@@ -174,7 +174,7 @@ class WorkerEngine:
     """An Engine whose work happens in a worker process. The worker script serves load and run (see worker_runtime.py)."""
 
     def __init__(self, name, manifest_entries, capabilities, script, *, interpreter=None, interpreter_env=INTERPRETER_ENV,
-                 load_timeout=900.0, run_timeout=300.0, base_dir=None):
+                 load_timeout=900.0, run_timeout=300.0, base_dir=None, load_options=None):
         if not getattr(capabilities, "isolated", False):
             raise ValueError("a worker engine must declare capabilities.isolated=True")
         self.name = name
@@ -184,6 +184,7 @@ class WorkerEngine:
         self._interpreter = interpreter
         self._interpreter_env = interpreter_env
         self._load_timeout, self._run_timeout, self._base = float(load_timeout), float(run_timeout), base_dir
+        self._load_options = dict(load_options or {})
         self._worker = None
         self._n = 0
 
@@ -196,7 +197,8 @@ class WorkerEngine:
         worker = WorkerProcess([interp, self._script], base_dir=self._base)
         worker.start()
         try:
-            worker.request("load", self._load_timeout, model_dirs={k: str(v) for k, v in model_dirs.items()})
+            extra = {"options": dict(self._load_options)} if self._load_options else {}
+            worker.request("load", self._load_timeout, model_dirs={k: str(v) for k, v in model_dirs.items()}, **extra)
         except BaseException:
             worker.close()
             raise
