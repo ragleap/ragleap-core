@@ -1,8 +1,7 @@
 {
   "name": "@ragleap/graph",
   "version": "0.1.0",
-  "private": true,
-  "description": "TypeScript port of ragleap-graph (work in progress, not published)",
+  "description": "TypeScript port of ragleap-graph: a Neo4j graph index (entities, relations, communities, temporal edges) over the HTTP Query API",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -27,8 +26,12 @@
     "node": ">=22"
   },
   "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/postbuild.mjs",
+    "prepublishOnly": "npm run build",
     "test": "node --test test/parity.test.ts test/runner.test.ts test/graphIndex.test.ts test/upsert.test.ts test/live.test.ts test/liveIndex.test.ts test/liveUpsert.test.ts test/queries.test.ts test/liveQueries.test.ts test/communities.test.ts test/communitiesParity.test.ts test/communityIndex.test.ts test/communityIndexParity.test.ts test/liveCommunityIndex.test.ts test/tenantIsolation.test.ts test/liveTenantIsolation.test.ts test/liveUserIsolation.test.ts test/temporal.test.ts test/temporalParity.test.ts test/liveTemporal.test.ts"
   },
   "devDependencies": {

@@ -1,4 +1,6 @@
-# @ragleap/graph (work in progress, not published)
+# @ragleap/graph
+
+Early release (0.x): the API can still change. Install with `npm install @ragleap/graph`. It needs Node 22 or newer (the full suite and the live tests run on Node 24; the offline tests and a clean install of the package were also run on Node 22) and a Neo4j that offers the HTTP Query API (tested on Neo4j 5.26 Community). It is not a complete port: see "Not ported yet" below.
 
 TypeScript port of the Python package ragleap-graph, built the same way as the Java port: outputs are compared with the real Python code at a pinned commit.
 
