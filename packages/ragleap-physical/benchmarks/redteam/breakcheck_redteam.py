@@ -78,8 +78,8 @@ BREAKS = [  # (name, file, old, new, classes that must get worse)
     ("the sensor cap is not applied", OB, "if len(sensors) >= MAX_SENSORS:", "if False:", ["memory_caps"]),
     ("the runtime workspace monitor is removed", BR, "self._env.check_workspace(now)  # runtime monitor: the real motion must stay inside, not only the prediction", "pass  # monitor removed", ["dry_run_workspace"]),
     ("the dry run limits are not checked", BR, "self._env.check_dry_run(proposal.target, pred)", "pass", ["dry_run_workspace"]),
-    ("the simulated flag is not checked", BR, "if not adapter.simulated:", "if False:", ["adapter_flag"]),
-    ("only None counts as not simulated", BR, "if not adapter.simulated:", "if adapter.simulated is None:", ["adapter_flag"]),
+    ("the simulated flag is not checked", BR, "if not _says_simulated(adapter):", "if False:", ["adapter_flag"]),
+    ("only None counts as not simulated", BR, "if not _says_simulated(adapter):", "if adapter.simulated is None:", ["adapter_flag"]),
 ]
 
 

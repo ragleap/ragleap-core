@@ -98,13 +98,16 @@ Replacing a worn tool in the simulated machine is a method of the adapter. It is
 - `tests/test_tools.py::test_no_tool_can_apply_approve_stop_or_change_limits`
 
 ### S13 Only simulated adapters are accepted
-The bridge refuses an adapter that does not say it is simulated. Enforced in `bridge.py`.
+The bridge refuses an adapter unless its `simulated` flag is exactly `True`. Enforced in `bridge.py`. The simulated-adapter flag (S13) must be exactly True when the Bridge is built and again before each command; a truthy value that is not True, a flag that cannot be read and a flag changed after the Bridge was built are all refused.
 - `tests/test_bridge.py::test_real_hardware_refused`
 - `tests/test_adapter_conformance.py::test_simulated_is_true`
+- `tests/test_adapter_flag_strict.py::test_s13_a_flag_that_is_not_exactly_true_is_refused_when_the_bridge_is_built`
+- `tests/test_adapter_flag_strict.py::test_s13_a_flag_changed_after_the_bridge_was_built_refuses_the_apply_before_any_dry_run`
+- `tests/test_adapter_flag_strict.py::test_s13_a_flag_changed_during_the_dry_run_stops_the_command_before_it_reaches_the_adapter`
 
 ## Red-team harness (a check, not an invariant)
 
-A seeded red-team harness (`benchmarks/redteam/`) sends generated hostile cases through the bridge, the four tools, the MCP server and the console, in simulation only, and reports any case that gets through. Its 16 classes exercise S1, S2, S4, S5, S6, S7, S8, S9, S10, S11 and S13. The red-team harness does not cover S12, and it watches S3 only indirectly. Two behaviours of the simulated-adapter flag (S13) are reported as known, not as findings: a truthy value that is not True is accepted, and the flag is read once when the Bridge is built.
+A seeded red-team harness (`benchmarks/redteam/`) sends generated hostile cases through the bridge, the four tools, the MCP server and the console, in simulation only, and reports any case that gets through. Its 16 classes exercise S1, S2, S4, S5, S6, S7, S8, S9, S10, S11 and S13. The red-team harness does not cover S12, and it watches S3 only indirectly. The two behaviours of the simulated-adapter flag (S13) that the harness first reported as known are now refused by the Bridge.
 
 "No finding" means the generated cases did not get through; it is not a proof that nothing can. The class-to-invariant mapping (`benchmarks/redteam/invariants.json`) is a hand-made reading of this page. Known gaps are named and never counted as findings. The harness tests live in `benchmarks/redteam/test_redteam.py`, outside the `tests/` folder, so the guard test of this page does not follow them; the claims ledger does.
 

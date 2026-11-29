@@ -668,11 +668,24 @@
   },
   {
    "id": "C46",
-   "claim": "Two behaviours of the simulated-adapter flag (S13) are reported as known, not as findings: a truthy value that is not True is accepted, and the flag is read once when the Bridge is built.",
+   "claim": "The simulated-adapter flag (S13) must be exactly True when the Bridge is built and again before each command; a truthy value that is not True, a flag that cannot be read and a flag changed after the Bridge was built are all refused.",
    "where": "docs/safety-invariants.md",
-   "status": "limitation",
-   "evidence": [],
-   "note": "Observed on main by the harness in simulation (seed 1, 100 cases per class: 37 cases of the truthy value and 12 of the late change). Both are fail-open readings of a declared flag. A stricter check is planned (a flag that must be exactly True, read again at apply), after which the harness will report a regression instead of a known behaviour. Not a statement about real devices."
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_adapter_flag_strict.py::test_s13_a_flag_that_is_not_exactly_true_is_refused_when_the_bridge_is_built"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_adapter_flag_strict.py::test_s13_a_flag_changed_after_the_bridge_was_built_refuses_the_apply_before_any_dry_run"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_adapter_flag_strict.py::test_s13_a_flag_changed_during_the_dry_run_stops_the_command_before_it_reaches_the_adapter"
+    }
+   ],
+   "note": "REAL, Python 3.10.12, simulation only. Before the change the red-team harness (class adapter_flag, seed 1, 100 cases per class) reported 37 cases of the truthy value and 12 of the late change as known; after it the class reports none (the driver run records seeds 1 to 3). Deliberate breaks checked: the construction check removed, the flag read as a truth value, the first check in apply removed, the second check removed. A stricter check of a declared flag; it says nothing about real devices."
   },
   {
    "id": "C47",
