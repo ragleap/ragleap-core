@@ -232,3 +232,21 @@ def test_the_engine_checks_agree_with_the_worker_script():
     w = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(w)
     assert w.MAX_CHARS == ze.MAX_CHARS and tuple(w._OPTIONS) == tuple(ze._OPTIONS)
+
+
+def test_device_cpu_is_default(box, start):
+    start()
+    args = json.loads((box.bin / "args.json").read_text())
+    assert "--cpu" in args and "--gpu" not in args
+
+
+def test_device_cuda_starts_server_with_gpu_flag(box, start):
+    eng = start(device="cuda")
+    args = json.loads((box.bin / "args.json").read_text())
+    assert "--gpu" in args and "--cpu" not in args
+    assert eng.capabilities.hardware == frozenset({"cpu"})
+
+
+def test_device_must_be_cpu_or_cuda():
+    with pytest.raises(ValueError):
+        make_zonos3_engine(device="tpu")

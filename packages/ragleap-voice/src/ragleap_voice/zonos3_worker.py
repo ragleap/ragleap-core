@@ -123,6 +123,13 @@ def _check_voices():
                            % (", ".join(missing), FILES["voices"]))
 
 
+def _device_note():
+    if _state.get("device", "cpu") == "cuda":
+        return ("the server was started with --gpu (requested); it may have fallen back to the CPU, which this note does not check; "
+                "speed and emotion are not controlled.")
+    return "the server ran on the CPU (--cpu); speed and emotion are not controlled."
+
+
 def load(msg):
     _stop()
     root = (msg.get("model_dirs") or {}).get(MODEL)
@@ -136,16 +143,19 @@ def load(msg):
     if not binary:
         raise RuntimeError("%s is not on the PATH. Build it from the model's own repository (it is not covered by the lock) "
                            "and put it on the PATH of the process that starts the engine." % BINARY)
+    device = (msg.get("options") or {}).get("device", "cpu")
+    if device not in ("cpu", "cuda"):
+        raise ValueError("device must be cpu or cuda")
     port = _free_port()
     fd, log = tempfile.mkstemp(prefix="zonos3-server-", suffix=".log")
-    cmd = [binary, paths["backbone"], "--zac", paths["zac"], "--spk-encoder", paths["spk"], "--cpu",
+    cmd = [binary, paths["backbone"], "--zac", paths["zac"], "--spk-encoder", paths["spk"], "--gpu" if device == "cuda" else "--cpu",
            "--host", "127.0.0.1", "--port", str(port), "--tts-default-voices-dir", paths["voices"]]
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=fd, stderr=subprocess.STDOUT,
                                 preexec_fn=_die_with_parent if os.name == "posix" else None)
     finally:
         os.close(fd)
-    _state.update(port=port, proc=proc, log=log)
+    _state.update(port=port, proc=proc, log=log, device=device)
     try:
         _wait_until_up(proc)
         _check_voices()
@@ -192,7 +202,7 @@ def run(msg):
         rate = w.getframerate()
     return {"wav_path": out, "sample_rate": int(rate),
             "notes": ["voice: %s (a stock voice of the model; language %s; seed %d)." % (name, language, seed),
-                      "the server ran on the CPU (--cpu); speed and emotion are not controlled.",
+                      _device_note(),
                       "naturalness is not measured by listening; the origin of the stock voice recordings is not recorded."]}
 
 
