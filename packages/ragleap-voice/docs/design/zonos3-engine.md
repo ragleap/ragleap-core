@@ -134,3 +134,17 @@ Run [measured: Colab, Tesla T4, one session, main at ec708d9, model pulled with 
 Limits: one run, two short sentences, one GPU model, Hindi and Telugu only, nobody has listened to any clip, no other server build or driver. This supports "the cuda option started the server on the GPU and was faster"; it does not support any statement about quality.
 
 Result notes: the worker now reads the `backend = ...` line of the server's own log and reports it, or says that no such line was found. A request for `--gpu` can fall back to the CPU without an error (backend-device.h in the server source), so the flag alone is not evidence.
+
+
+## 12. How the server quotes a file name for ffmpeg (read 2026-11-29)
+
+Read [source, not tested]: servers/ggml/src/audio-decode.cpp in the local copy of the pinned server commit, lines 21 to 25 and 328 to 347 (the Linux and macOS path). The Windows branch (it avoids _popen and builds the command with quote_windows_argument and CreateProcess) was only seen in a search for command names; its function bodies were not read.
+
+- shell_quote_path wraps the path in single quotes and replaces every single quote with the sequence quote, backslash, quote, quote. That is the usual way to pass one argument to /bin/sh: inside single quotes the shell treats $, backticks, semicolons, pipes, spaces and newlines literally. No file name that breaks out of it was found by reading.
+- The command is the ffmpeg path, then -nostdin -v error -i, then the quoted path, then -ac 1 -ar and a number, run with popen. The quoted path is the only caller-controlled part. A name that starts with a dash comes after -i, so it is read as the input file (from reading the command line; not tested).
+- A NUL byte inside a name cuts the C string, which can change which file is opened and cannot add a command.
+- Not covered by the quoting: ffmpeg parses whatever file it is given; audio_ffmpeg_path() uses the ZONOS3_FFMPEG variable, then a binary next to the server, then ffmpeg on the PATH, and the lock covers none of them. The worker's environment passes PATH and not ZONOS3_FFMPEG.
+
+Status: not a live exposure. The engine uses only the four locked stock voices and never passes a file name from outside the verified folder.
+
+Before any path takes audio from outside that folder (cloning, issue #763): copy the audio into a private folder the engine creates and give it a name the engine chooses, never the caller's path; limit size and duration and convert it in our code or in a separate restricted process before the server sees it; record which ffmpeg is used; and test hostile names (quotes, a command substitution, a newline, a leading dash) against a real server. This section is a code read, not a test.
