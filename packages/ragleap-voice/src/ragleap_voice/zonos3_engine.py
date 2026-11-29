@@ -47,7 +47,7 @@ def make_zonos3_engine(device="cpu", **kw):
     if device not in ("cpu", "cuda"):
         raise ValueError("device must be cpu or cuda")
     if device == "cuda":
-        kw["load_options"] = {"device": "cuda"}  # experimental: the declared hardware stays cpu until a GPU run is recorded
-    caps = Capabilities(kind="tts", languages=LANGUAGES, hardware=frozenset({"cpu"}), isolated=True)
+        kw["load_options"] = {"device": "cuda"}  # one T4 run: docs/design/zonos3-engine.md section 11
+    caps = Capabilities(kind="tts", languages=LANGUAGES, hardware=frozenset({"cpu", "cuda"}), isolated=True)
     kw.setdefault("interpreter", sys.executable)
     return Zonos3Engine("zonos3", (MODEL,), caps, str(SCRIPT), **kw)

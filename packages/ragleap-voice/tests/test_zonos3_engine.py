@@ -25,6 +25,7 @@ if os.path.exists(os.path.join(root, "die")):
     sys.exit(3)
 json.dump(argv, open(os.path.join(here, "args.json"), "w"))
 open(os.path.join(here, "pid.txt"), "w").write(str(os.getpid()))
+print("zonos3: backend = " + ("CUDA0 | fake gpu" if "--gpu" in argv else "CPU | fake cpu") + "; loaded 3 tensors", flush=True)
 IDS = ["default_f76cf78a50cf8496", "default_c3bb44b62cf13a5c"]
 
 
@@ -116,7 +117,7 @@ def test_capabilities():
     assert eng.name == "zonos3" and eng.manifest_entries == (MODEL,)
     assert caps.kind == "tts" and caps.languages == LANGUAGES == {"hi", "te"}
     assert caps.isolated is True and caps.clone is False and caps.emotion == frozenset()
-    assert caps.hardware == frozenset({"cpu"})
+    assert caps.hardware == frozenset({"cpu", "cuda"})
 
 
 def test_refuses_speed_emotion_voice_and_other_languages():
@@ -244,9 +245,21 @@ def test_device_cuda_starts_server_with_gpu_flag(box, start):
     eng = start(device="cuda")
     args = json.loads((box.bin / "args.json").read_text())
     assert "--gpu" in args and "--cpu" not in args
-    assert eng.capabilities.hardware == frozenset({"cpu"})
+    assert eng.capabilities.hardware == frozenset({"cpu", "cuda"})
 
 
 def test_device_must_be_cpu_or_cuda():
     with pytest.raises(ValueError):
         make_zonos3_engine(device="tpu")
+
+
+def test_notes_report_the_backend_line_of_the_server_log(box, start):
+    eng = start(device="cuda")
+    text = " ".join(getattr(eng.run(tts()), "notes", ()))
+    assert "--gpu" in text and "backend: CUDA0 | fake gpu" in text
+
+
+def test_cpu_notes_report_the_cpu_backend_line(box, start):
+    eng = start()
+    text = " ".join(getattr(eng.run(tts()), "notes", ()))
+    assert "--cpu" in text and "backend: CPU | fake cpu" in text

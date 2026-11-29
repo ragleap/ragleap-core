@@ -46,7 +46,7 @@ class Synthesizer:
     """
 
     def __init__(self, *, manifest=None, **engine_options):
-        caps = Capabilities(kind="tts", languages=LANGUAGES, hardware=frozenset({"cpu"}), isolated=True)
+        caps = Capabilities(kind="tts", languages=LANGUAGES, hardware=frozenset({"cpu", "cuda"}), isolated=True)
         engine_options.setdefault("interpreter", sys.executable)
         self._engine = _ResidentZonos3("zonos3", (MODEL,), caps, str(SCRIPT), **engine_options)
         self._registry = Registry()
