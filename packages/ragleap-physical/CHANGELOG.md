@@ -6,12 +6,13 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ### Added
 - CI: a Windows job and a macOS job run the test suite on every change to this package (Python 3.11 and 3.13 on Windows, 3.10 and 3.13 on macOS). They are informative for now, not blocking, and their results are not a claim of Windows or macOS support.
-- The red-team harness has three more classes, for the memory caps (S11), the dry run and the workspace box (S6) and the simulated-adapter flag (S13). The flag class reports two behaviours of main as it stands as known, not as findings: a truthy value that is not True is accepted, and a flag changed after the Bridge is built is not noticed. S12 has no class (no honest probe) and S3 is covered only indirectly.
+- The red-team harness has three more classes, for the memory caps (S11), the dry run and the workspace box (S6) and the simulated-adapter flag (S13). The flag class first reported two behaviours of main as known, not as findings (a truthy value that is not True was accepted, and a flag changed after the Bridge was built was not noticed); the Bridge now refuses both. S12 has no class (no honest probe) and S3 is covered only indirectly.
 - A page `docs/versioning.md` states what the version numbers 0.0.x, 0.1.0 and 1.0.0 are meant to promise and the conditions for entering each. A version number is a label, not a safety claim.
 - A break-it review of the busy refusal of the operator console (`tests/test_console_busy_linger_review.py`): the refusal is lingered and counted, a flood of silent refused clients does not delay a stop, helpers do not leak threads or sockets, the helper cap holds, a client that sends more than 1 MiB is cut off, and a helper that cannot start does not leak its slot.
 - CI: a Windows job (`ragleap-physical-windows-repeat.yml`) repeats three console tests many times on Python 3.11 and 3.13 and counts the failures, so that a change to the busy refusal is judged by a rate and not by one run. It is informative, starts by hand, and runs on pull requests that change `console.py`.
 
 ### Changed
+- The Bridge refuses an adapter unless its `simulated` flag is exactly `True` (S13). The flag is checked when the Bridge is built and again in `apply`, before the dry run and just before the command reaches the adapter. A truthy value that is not `True`, a flag that cannot be read and a flag changed after the Bridge was built are all refused with `CapabilityError`, and a refused apply puts the bridge in the safe state. A stricter check of a declared flag; it says nothing about real devices.
 - The licence of the `mcp` SDK (extra `interop`, used by tests only) is recorded in `THIRD_PARTY_NOTICES.md`: MIT, from the package metadata of versions 1.28.0 and 1.30.0 on PyPI, read on 2026-11-26 (#1116). Versions in between were not read.
 
 ### Fixed

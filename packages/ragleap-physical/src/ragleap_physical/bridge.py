@@ -46,6 +46,14 @@ class _StopRequested(Exception):
     """Internal: stop was requested while an apply was running."""
 
 
+def _says_simulated(adapter: Any) -> bool:
+    """S13: true only when the adapter's ``simulated`` flag is exactly True. A truthy value that is not True, and a flag that cannot be read, count as no."""
+    try:
+        return adapter.simulated is True
+    except Exception:  # a flag that cannot be read is not a yes
+        return False
+
+
 def _same_identity(a: str, b: str) -> bool:
     """Ids are the same person if they match after Unicode NFKC and case folding (letter case must not matter)."""
     fold = lambda s: unicodedata.normalize("NFKC", s).casefold().strip()
@@ -71,7 +79,7 @@ class Bridge:
                  audit_sink: Optional[Callable[[dict], None]] = None, max_pending: int = 50,
                  max_records: int = 1000, max_audit: int = 10000, chunk_s: float = 0.25) -> None:
         ident(org_id, "org_id")
-        if not adapter.simulated:
+        if not _says_simulated(adapter):
             raise CapabilityError("real hardware is not supported in this version")
         if not isinstance(max_capability, Capability):
             raise CapabilityError("max_capability must be a Capability")
@@ -234,6 +242,10 @@ class Bridge:
         if self._stop_flag.is_set():
             self._log("rejected", proposal_id=proposal.proposal_id, code="stopped")
             raise SafetyStop("the bridge is stopped")
+        if not _says_simulated(self._adapter):  # S13 again at apply: the flag was read when the Bridge was built, it is read now, before any approval is used
+            self._log("rejected", proposal_id=proposal.proposal_id, code="not_simulated")
+            self._safe_stop("the adapter no longer says it is simulated")
+            raise CapabilityError("real hardware is not supported in this version")
         rec = self._ledger.get(proposal.proposal_id)
         if rec is None or rec["state"] != "approved":
             state = "unknown" if rec is None else rec["state"]
@@ -262,6 +274,8 @@ class Bridge:
             self._env.check_dry_run(proposal.target, pred)
             if self._stop_flag.is_set():  # a stop that landed during the dry run: no command reaches the adapter
                 raise _StopRequested()
+            if not _says_simulated(self._adapter):  # S13 once more, after the dry run and just before the command
+                raise CapabilityError("real hardware is not supported in this version")
             rec["state"] = "dry_run_ok"
             self._applied_at.append(self._clock())
             self._adapter.apply(proposal.target, proposal.command, proposal.value)

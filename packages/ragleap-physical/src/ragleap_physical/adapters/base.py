@@ -33,7 +33,7 @@ class Adapter(ABC):
     @property
     @abstractmethod
     def simulated(self) -> bool:
-        """True for simulators. This version refuses anything else."""
+        """Exactly True for simulators. This version refuses anything else, including a truthy value that is not True and a flag that cannot be read."""
 
     def targets(self) -> Optional[list]:
         """Names of every joint this adapter can move, or None if it cannot say. The bridge needs them all in the envelope."""
