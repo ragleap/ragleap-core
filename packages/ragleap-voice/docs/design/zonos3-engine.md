@@ -119,3 +119,18 @@ Run against the real server [measured: laptop CPU, WSL2, one run, seed 1, clone 
 - Flaw found: a bad option (for example `{"color": 1}`) failed inside the worker, the `Synthesizer` treated that as an unknown state and stopped the server, and the next call took 16.2 s to start it again. The engine now checks the option names, the seed range and the text length (2000 characters, a starting value) before the server is asked; these raise `UnsupportedFeatureError`, which the `Synthesizer` keeps the server for. The worker script still checks the same things, and a test compares the two sets of constants.
 
 So the object removes the restart cost and not the generation cost: on a CPU this is still not live speech, and a GPU is the lever (the Colab T4 runs of 2026-11-17 and 2026-11-24 gave a real-time factor of 0.13 to 0.17 with the raw server). Not done: any `Synthesizer` run on a GPU, any run under several threads, Windows and macOS.
+
+
+## 11. A GPU run through the engine and the Synthesizer (2026-11-29)
+
+Pull request 1611 added the device argument (`make_zonos3_engine(device="cuda")` starts the server with `--gpu` instead of `--cpu`; the default is cpu). This section records the first GPU run through the engine and the resident Synthesizer, and why the engine now declares cpu and cuda.
+
+Run [measured: Colab, Tesla T4, one session, main at ec708d9, model pulled with `models pull` (15 files verified), CUDA server restored from the saved build, `Synthesizer(load_options={"device": ...})`, seed 1, one short greeting in Hindi and one in Telugu, two calls each, cuda first and then cpu in the same session]:
+- Evidence of the device: the server log said `backend = CUDA0 | Tesla T4` for the cuda run and `backend = CPU | Intel Xeon @ 2.00 GHz` for the cpu run. nvidia-smi during generation showed at most 70 percent utilisation and 1949 MiB for cuda, and 3 MiB for cpu (one reading of 22 percent during the first cpu call is not explained).
+- Speed, cuda: first call 11.0 s (real-time factor 5.32, includes loading); warm calls 0.3 to 0.4 s for 1.9 to 2.1 s of audio (real-time factor 0.17 to 0.20).
+- Speed, cpu (the Xeon of that Colab machine, not the laptop): first call 38.9 s (20.86); warm calls 8.5 to 8.8 s for 1.9 to 2.2 s of audio (3.88 to 4.73).
+- Same seed, same device: identical SHA-256 on both calls, on cuda and on cpu. cuda against cpu: the SHA-256 differs for both sentences, and the clip lengths differ too (Hindi 2.07 s on cuda and 1.87 s on cpu; Telugu 1.87 s and 2.20 s). So GPU audio is not a copy of CPU audio; whether the difference can be heard is unknown.
+
+Limits: one run, two short sentences, one GPU model, Hindi and Telugu only, nobody has listened to any clip, no other server build or driver. This supports "the cuda option started the server on the GPU and was faster"; it does not support any statement about quality.
+
+Result notes: the worker now reads the `backend = ...` line of the server's own log and reports it, or says that no such line was found. A request for `--gpu` can fall back to the CPU without an error (backend-device.h in the server source), so the flag alone is not evidence.

@@ -8,6 +8,7 @@ import http.client
 import importlib.util
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -123,11 +124,23 @@ def _check_voices():
                            % (", ".join(missing), FILES["voices"]))
 
 
+def _backend():
+    try:
+        with open(_state["log"], "rb") as f:
+            text = f.read(65536).decode("utf-8", "replace")
+    except (KeyError, OSError):
+        return None
+    m = re.search(r"zonos3: backend = ([^;\r\n]+)", text)
+    return m.group(1).strip() if m else None
+
+
 def _device_note():
-    if _state.get("device", "cpu") == "cuda":
-        return ("the server was started with --gpu (requested); it may have fallen back to the CPU, which this note does not check; "
-                "speed and emotion are not controlled.")
-    return "the server ran on the CPU (--cpu); speed and emotion are not controlled."
+    flag = "--gpu" if _state.get("device", "cpu") == "cuda" else "--cpu"
+    seen = _backend()
+    if seen:
+        return "the server was started with %s and its log reports backend: %s; speed and emotion are not controlled." % (flag, seen)
+    return ("the server was started with %s; its log had no backend line, so the device that ran is not confirmed; "
+            "speed and emotion are not controlled." % flag)
 
 
 def load(msg):

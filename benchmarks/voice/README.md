@@ -792,3 +792,8 @@ Limits specific to this measurement:
 - A strong recogniser can read a mispronounced word back correctly, so a low error is not proof of correct pronunciation. Naturalness, accent, emotion and voice similarity were not measured and nobody listened. The WAV files are not committed.
 - The origin, licence and consent of the stock voice recordings are not stated in the files read (see docs/zonos3-mini-licence-notes.md). The model is not verified and not in the default path.
 - Not comparable with the Indic sections: different recogniser, different sentence filter, a control that those runs lacked.
+
+
+## ZONOS3-Mini through the engine on a Colab T4 (one run)
+
+Tesla T4, one Colab session, `Synthesizer(load_options={"device": "cuda"})` and then `"cpu"`, seed 1, one short Hindi and one short Telugu sentence, two calls each (details: packages/ragleap-voice/docs/design/zonos3-engine.md section 11). The server log reported the CUDA backend for the first run and the CPU for the second. Warm real-time factor on the T4: 0.17 to 0.20; the first call, which includes loading, 5.32. On the CPU of that Colab machine: 3.88 to 4.73 warm, 20.86 on the first call. The same seed gave the same SHA-256 on each device; cuda and cpu clips differ in SHA-256 and in length. Limits: one run, two sentences, one GPU, nobody has listened to the clips, one reading of 22 percent GPU utilisation during the first cpu call is unexplained.
