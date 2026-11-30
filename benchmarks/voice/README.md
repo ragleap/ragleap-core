@@ -797,3 +797,22 @@ Limits specific to this measurement:
 ## ZONOS3-Mini through the engine on a Colab T4 (one run)
 
 Tesla T4, one Colab session, `Synthesizer(load_options={"device": "cuda"})` and then `"cpu"`, seed 1, one short Hindi and one short Telugu sentence, two calls each (details: packages/ragleap-voice/docs/design/zonos3-engine.md section 11). The server log reported the CUDA backend for the first run and the CPU for the second. Warm real-time factor on the T4: 0.17 to 0.20; the first call, which includes loading, 5.32. On the CPU of that Colab machine: 3.88 to 4.73 warm, 20.86 on the first call. The same seed gave the same SHA-256 on each device; cuda and cpu clips differ in SHA-256 and in length. Limits: one run, two sentences, one GPU, nobody has listened to the clips, one reading of 22 percent GPU utilisation during the first cpu call is unexplained.
+
+
+## IndicConformer int8 sherpa-onnx packaging on five Indian languages (one run)
+
+Script: colab_indic_sherpa.py. Packaging: Docglasses-AI/indic-conformer-600m-sherpa-onnx-int8 at revision 9fa6d9a76a863c4449935086f56155d3bc3994c1 (int8, one file per language, CTC decoding, `sherpa_onnx` loader; a conversion of the upstream model by third parties, see packages/ragleap-voice/docs/design/indian-asr-audit.md). Test set and scoring as in the Whisper large-v3 comparison above: the first 60 FLEURS test clips per language, same normaliser and helpers, 95% bootstrap intervals over clips. Colab CPU, 2 threads, one run, 2026-11-30.
+
+| Language | Word error (95% interval) | Character error | Original model, CTC (above) | Whisper large-v3 (above) |
+|---|---|---|---|---|
+| Hindi | 12.9% [10.0, 16.4] | 5.3% | 10.6% | 26.8% |
+| Tamil | 30.1% [25.1, 36.0] | 12.0% | 29.0% | 49.3% |
+| Telugu | 23.6% [18.5, 29.4] | 7.6% | 21.8% | 73.9% |
+| Malayalam | 24.3% [21.2, 27.9] | 6.6% | 21.8% | 111.4% |
+| Kannada | 16.1% [12.9, 19.4] | 4.2% | 16.1% | 67.2% |
+
+300 of 300 clips decoded without an error. Real-time factor 0.58 to 0.59 on 2 CPU threads (one machine). On these clips the word error is 0 to 2.5 points above the original model's CTC figures, inside the intervals, so one run cannot tell the two apart; it is lower than Whisper large-v3 in all five languages.
+
+SHA-256 of the files used (sizes match the repository listing): indicconformer-tokens.txt 68,875 bytes d4130fcac3d8300b5c225070b01a23487087835465b6898ea5ebf7023e7e55b4; hi 658,569,148 e7d10ea05377022004fb548c3d59bc0c114bd62276f0190410c0da64e16d4930; ta 658,569,148 89773ffd03c20f150ec28406d8fb7e21a6a2017fa7d994eec03521dda85c65a7; te 658,569,148 c5e8e2bb70419fb5575b126480953661f9245b2b0c82924621c0e60c77e81958; ml 658,569,148 5f4961492d8110ebf05b081fd1d8dc6980c8162661dd7a0f81ef416e990792cd; kn 658,569,148 cd402a375b7af0f64e3e3cb38d451535dfc1f9c053c67bc39232210e01f9e649.
+
+Limits: one run, 60 consecutive clips per language, read speech only; no noise, telephone audio, long recordings or accents; the `sherpa-onnx` package version was not pinned (the installed version is recorded in the summary file the script writes); the original model may have seen FLEURS in training (not known), so the figures could be optimistic; nobody has listened to anything; other languages of the packaging are not measured; the origin and licence of the intermediate conversion repository are not read (audit notes section 6).

@@ -36,3 +36,8 @@ Licence [read]: the copy's LICENSE file is the standard MIT text with the upstre
 2. If acceptable: a manifest entry and lock (protected files), a read of the abid1010 repository and its licence, and a worker design (the sherpa_onnx package as an optional extra or an isolated worker; the core stays standard library only).
 3. Read bodhan-ai/indic-transcribe-core the same way.
 4. Until then the Whisper engine keeps declaring no Indian language, and no claim is made that any route here is better than another product.
+
+
+## 6. Measurement of the sherpa-onnx packaging (2026-11-30)
+
+[measured, one run] benchmarks/voice/README.md has the figures (script colab_indic_sherpa.py): on the first 60 FLEURS test clips per language, word error hi 12.9, ta 30.1, te 23.6, ml 24.3, kn 16.1, against 10.6, 29.0, 21.8, 21.8, 16.1 for the original model with CTC decoding and 26.8 to 111.4 for Whisper large-v3. The int8 files used are listed there with their SHA-256 and sizes (a lock still has to be made). Still [unread]: the intermediate conversion repository (the card names two similar repository names), the original LICENSE file, training-data rights. Still [unmeasured]: noise, telephone audio, long recordings, the other 17 languages. Not decided: the worker design, and whether the sherpa_onnx package is an extra or lives only in an isolated worker environment.
