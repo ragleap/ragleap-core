@@ -134,6 +134,27 @@ It is off by default, so 0.5.x behaviour is unchanged, and it is separate from `
 
 Resume checks the whole path read-only first: every child run must exist, belong to exactly the same scope, be awaiting approval and hold the same pending action; then the deepest run is claimed first (the atomic gate), then each parent. Anything that does not match raises `ResumeError("the nested run does not match")` and nothing runs. Every agent in the tree needs a store that survives until the decision; with an in-memory store a restart loses the child run, an approval fails closed and a rejection still closes the top run. A store without `save_if_status` is not atomic across processes.
 
+## Skills (0.7.0)
+
+A skill is a folder with a `SKILL.md` file in the open [Agent Skills](https://agentskills.io/specification) format: YAML frontmatter with a `name` and a `description`, then Markdown instructions. A skill is **text that tells the model what to do**, so it is as dangerous as a prompt. `ragleap_agents.skills` therefore never runs anything from a skill (no scripts, no commands, no network; only `SKILL.md` is read) and treats trust as a decision you sign.
+
+    from ragleap_agents import Agent, load_skills, sign_skills
+
+    sign_skills("skills/", key)                     # once, after you have READ the files: writes skills/.manifest.json
+    catalog = load_skills("skills/", key=key)       # trusted: every file must match the signed manifest
+    agent = Agent(llm, tools, policy, skills=catalog)       # or skills=lambda scope: catalogs[scope.tenant]
+    agent.run(task, scope=acme, skills=["refund-policy"])   # you activate named skills
+
+- **Trusted and untrusted.** A catalog is trusted only if every file matches a manifest signed with your `Key` (a changed, added, removed or linked file refuses the whole load). `load_skills(path, untrusted=True)` loads unsigned skills: their text is shown to the model fenced as advice ("REFERENCE NOTES"), they cannot be offered to the model, and activating one marks the run `tainted` (outbound tools then need approval).
+- **A skill can only narrow.** In the specification `allowed-tools` pre-approves tools. Here a skill never approves anything: if an active skill lists tools, the agent's tools are intersected with that list. Approval stays in `Policy`.
+- **Per tenant.** `skills=` can be a function `scope -> catalog`. An unknown skill name and another tenant's skill name raise the same `SkillError("no_such_skill")`. A failing lookup stops the run (`skills_unavailable`) before any model call.
+- **Activation.** By you, in `run(..., skills=[...])` (at most 3 skills, 24 KiB of skill text). With `allow_model_activation=True` (and `prompt_style` `json`) the model also sees `name: description` lines of a trusted catalog and may ask for a skill with the reserved action `use_skill`; that costs one step, and every refusal looks the same to the model.
+- **Resume.** A run records each active skill with the SHA-256 of its `SKILL.md`. Resuming with a skill that changed, or with a different trust level, is refused with `ResumeError("unknown run")`.
+- **Audit.** `skill.activated` and `skill.refused` hold the skill name and a hash prefix, never the text.
+- **Strict format.** A subset of YAML (one-line plain, single- and double-quoted scalars; `metadata` as a block). Block scalars (`>`, `|`), comments, anchors, tags, duplicate or unknown keys, hidden characters (zero-width, bidi, control, private-use, line separators), symlinks and hard links are refused. Names are ASCII (`a-z`, `0-9`, single hyphens) and must equal the folder name.
+
+A signature shows the files were not changed since you signed them. It does not show that their instructions are wise, and a model may ignore a skill. With a native tool-calling adapter the adapter still advertises all tools to the provider; a call outside the narrowed set is refused by the loop.
+
 ## The safety model
 
 - **Every proposal is checked.** The tool must exist and the arguments must fit
@@ -161,7 +182,7 @@ through them. Approval prompts are only as good as the human reading them.
 
 ## Status
 
-v0.5.1, alpha. 251 tests on Python 3.10, 3.11 and 3.12 (see `tests/`), most with a scripted
+v0.7.0, alpha. 458 tests on Python 3.10, 3.11 and 3.12 (see `tests/`), most with a scripted
 model or a local fake server; each safety property above has a test that fails if the property
 is broken.
 
@@ -169,7 +190,7 @@ is broken.
 since 0.1.0 a model reply that is not a single JSON object stops the run
 (`stop_reason="unparseable_reply"`) instead of reporting `done`. See the CHANGELOG.
 
-**Not verified:** the taint rule against a real model (none ever tried the injected action), any
+**Not verified:** skills with a real model (a skill may be ignored or misread), Windows and macOS, the taint rule against a real model (none ever tried the injected action), any
 provider other than Groq (Gemini has not been tried), long runs, concurrent resumes across
 processes (your store must make resume atomic), and equivalence with RagLeap Core's own agent
 loop, which this mirrors as of core commit `59fd555` (see `docs/design/agent-loop.md`).

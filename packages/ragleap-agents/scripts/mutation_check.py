@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Mutation check for the tenant-scope work (0.5.1) and nested approvals (0.6.0) in ragleap-agents (repository only, not part of the installed package).
+"""Mutation check for the tenant-scope work (0.5.1), nested approvals (0.6.0) and skills (0.7.0) in ragleap-agents (repository only, not part of the installed package).
 
 For each mutation below it copies the package to a temp directory, breaks one protection in the
 copy, and runs the test suite. A mutation is KILLED if a test fails, SURVIVED if every test still
 passes (meaning that protection is not really tested). The real source is never modified.
 
-  python scripts/mutation_check.py
+  python scripts/mutation_check.py            # all mutations
+  python scripts/mutation_check.py skills:    # only the skills mutations, against the skills tests
+  python scripts/mutation_check.py '!skills:'  # everything except the skills mutations
 
 Needs ragleap-tools and ragleap-security importable (installed, or on PYTHONPATH). Exit code 0 only if the
 unmodified suite passes and every mutation is killed. Run from the package directory. These mutations cover
-the 0.5.1 scope, rate limit, audit and run id changes and the 0.6.0 nested approvals only; the older protections (taint, approval, delegation)
+the 0.5.1 scope, rate limit, audit and run id changes, the 0.6.0 nested approvals and the 0.7.0 skills only; the older protections (taint, approval, delegation)
 have no mutation set yet. A killed mutation shows a protection is exercised by a test; it does not show the
 protection is sufficient."""
 import os
@@ -23,6 +25,7 @@ from pathlib import Path
 PKG = Path(__file__).resolve().parent.parent
 A = "src/ragleap_agents/agent.py"
 D = "src/ragleap_agents/delegate.py"
+K = "src/ragleap_agents/skills.py"
 
 MUTATIONS = [
     ('resume ignores the scope', [(A, '        if state is None or not self._owns(state, scope):', '        if state is None:')]),
@@ -36,7 +39,7 @@ MUTATIONS = [
     ('strict mode does not require a scope', [(A, '            if self.require_scope:\n                raise ValueError("a scope is required")', '            if False:\n                raise ValueError("a scope is required")')]),
     ('a rate limiter without a scope is allowed', [(A, '            if self.rate_limiter is not None:\n                raise ValueError("a rate limiter needs a scope")', '            if False:\n                raise ValueError("a rate limiter needs a scope")')]),
     ('the scope type is not checked', [(A, '        return _require_scope(scope)', '        return scope')]),
-    ('run does not validate its scope argument', [(A, '        scope = self._scope_in(scope)\n        self._limit(scope)\n        state = {', '        self._limit(scope)\n        state = {')]),
+    ('run does not validate its scope argument', [(A, '        scope = self._scope_in(scope)\n        unavailable = False\n', '        unavailable = False\n')]),
     ('resume does not validate its scope argument', [(A, '        scope = self._scope_in(scope)\n        self._limit(scope)\n        try:\n            state = self.store.load(run_id)', '        self._limit(scope)\n        try:\n            state = self.store.load(run_id)')]),
     ('run is not rate limited', [(A, '        self._limit(scope)\n        state = {', '        state = {')]),
     ('resume is not rate limited', [(A, '        self._limit(scope)\n        try:\n            state = self.store.load(run_id)', '        try:\n            state = self.store.load(run_id)')]),
@@ -52,7 +55,7 @@ MUTATIONS = [
     ('run.end is not audited', [(A, '        self._audit(state, "run.end", status=status, stop_reason=reason, steps=len(state["steps"]))\n', '        pass\n')]),
     ('the audit log holds the tool arguments', [(A, 'forced=forced, obs_bytes=len(obs.encode("utf-8")))', 'forced=forced, arguments=str(args), obs_bytes=len(obs.encode("utf-8")))')]),
     ('the audit log holds the task text', [(A, 'self._audit(state, "run.start", tainted=tainted, task_bytes=len(state["task"].encode("utf-8")))', 'self._audit(state, "run.start", tainted=tainted, task=state["task"])')]),
-    ('audit records carry no scope', [(A, 'Scope.parse(key) if key else None)', 'None)')]),
+    ('audit records carry no scope', [(A, 'self.audit.append(event, {"run_id": state["run_id"], **data}, Scope.parse(key) if key else None)', 'self.audit.append(event, {"run_id": state["run_id"], **data}, None)')]),
     ('an audit failure is swallowed', [(A, '        self.audit.append(event, {"run_id": state["run_id"], **data}, Scope.parse(key) if key else None)', '        try:\n            self.audit.append(event, {"run_id": state["run_id"], **data}, Scope.parse(key) if key else None)\n        except Exception:\n            pass')]),
     ('the audit option is not type checked', [(A, '        if audit is not None and not isinstance(audit, AuditLog):', '        if False:')]),
     ('require_scope is not type checked', [(A, '        if not isinstance(require_scope, bool):', '        if False:')]),
@@ -93,17 +96,149 @@ MUTATIONS = [
     ('a second resume is not refused after a nested decision', [(A, '        for agent, st, _ in reversed(levels):  # deepest first\n            self._claim(agent, st)', '        for agent, st, _ in reversed(levels):  # deepest first\n            st["status"], st["pending"] = "running", None')]),
     ('a lost parent taint after a nested resume', [(A, '        if self.policy.for_tool(name).taints:\n            state["tainted"] = True\n        self.store.save(state["run_id"], state)\n        self._audit(state, "tool.executed", tool=name, status="executed"', '        self.store.save(state["run_id"], state)\n        self._audit(state, "tool.executed", tool=name, status="executed"')]),
     ('a nested resume enters the wrong caller context', [(A, 'token = agent._enter(state)  # the child\'s tools must see this run as their caller', 'token = enter_run(current_run() or RunContext(run_id="x", depth=0, tainted=False, delegation={"delegations": 0, "child_steps": 0}))')]),
+    # ---- skills (0.7.0, design #1592)
+    ("skills: names may use uppercase and underscores", [(K, '_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\\Z")', '_NAME = re.compile(r"[a-zA-Z0-9_]+(?:-[a-zA-Z0-9_]+)*\\Z")')]),
+    ("skills: folder name length not limited", [(K, "if not _NAME.match(e.name) or len(e.name) > 64:", "if not _NAME.match(e.name):")]),
+    ("skills: the manifest file is not skipped", [(K, "        if e.name == MANIFEST_NAME:\n            continue\n", "")]),
+    ("skills: a plain file at the top is accepted", [(K, "            if not stat.S_ISDIR(os.lstat(e.path).st_mode):\n                raise SkillError(\"invalid_skill\", \"%r is not a folder\" % e.name)\n", "            pass\n")]),
+    ("skills: catalog size not limited", [(K, "    if len(names) > MAX_SKILLS:", "    if False:")]),
+    ("skills: symlinks are followed when reading", [(K, 'flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) |', "flags = os.O_RDONLY |")]),
+    ("skills: special files are read", [(K, "        if not stat.S_ISREG(st.st_mode):\n            raise SkillError(\"unsafe_path\", \"not a regular file\")\n", "")]),
+    ("skills: hard links are accepted", [(K, "if st.st_nlink > 1:", "if False:")]),
+    ("skills: an oversize file is accepted", [(K, "    if len(data) > limit:\n        raise SkillError(\"too_large\", \"file larger than %d bytes\" % limit)\n    return data", "    return data")]),
+    ("skills: the unsigned tree is not checked for links", [(K, "if stat.S_ISLNK(mode) or not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):", "if False:")]),
+    ("skills: the unsigned tree size is not limited", [(K, "if count > MAX_ENTRIES_UNTRUSTED:", "if False:")]),
+    ("skills: control characters are accepted", [(K, 'if (cat == "Cc" and ch not in "\\n\\t") or cat in', 'if cat in')]),
+    ("skills: tabs and newlines are refused", [(K, 'cat == "Cc" and ch not in "\\n\\t"', 'cat == "Cc" and ch not in "\\n"')]),
+    ("skills: format characters are accepted", [(K, 'cat in ("Cf", "Co", "Cn", "Zl", "Zp")', 'cat in ("Co", "Cn", "Zl", "Zp")')]),
+    ("skills: private use characters are accepted", [(K, 'cat in ("Cf", "Co", "Cn", "Zl", "Zp")', 'cat in ("Cf", "Cn", "Zl", "Zp")')]),
+    ("skills: unassigned characters are accepted", [(K, 'cat in ("Cf", "Co", "Cn", "Zl", "Zp")', 'cat in ("Cf", "Co", "Zl", "Zp")')]),
+    ("skills: line separators are accepted", [(K, 'cat in ("Cf", "Co", "Cn", "Zl", "Zp")', 'cat in ("Cf", "Co", "Cn")')]),
+    ("skills: an empty value is accepted", [(K, "    if not s:\n        raise SkillError(\"invalid_skill\", \"line %d: an empty value\" % lineno)\n", "")]),
+    ("skills: an unclosed single quote is accepted", [(K, "if len(s) < 2 or s[-1] != \"'\":", "if len(s) < 1:")]),
+    ("skills: a stray single quote is accepted", [(K, "if \"'\" in inner.replace(\"''\", \"\"):", "if False:")]),
+    ("skills: doubled single quotes are kept", [(K, "return inner.replace(\"''\", \"'\")", "return inner")]),
+    ("skills: an unclosed double quote is accepted", [(K, "if len(s) < 2 or s[-1] != '\"':", "if len(s) < 1:")]),
+    ("skills: other escapes are accepted", [(K, "if i + 1 >= len(inner) or inner[i + 1] not in '\"\\\\':", "if i + 1 >= len(inner):")]),
+    ("skills: a stray double quote is accepted", [(K, "            if ch == '\"':\n                raise SkillError(\"invalid_skill\", \"line %d: a stray quote\" % lineno)\n", "")]),
+    ("skills: yaml indicators may start a plain value", [(K, "    if s[0] in _PLAIN_BAD_START:", "    if False:")]),
+    ("skills: block scalars are not named", [(K, 'if s[0] in "|>":', "if False:")]),
+    ("skills: a colon and space in a plain value is accepted", [(K, 'if ": " in s or " #" in s or s.endswith(":"):', 'if " #" in s or s.endswith(":"):')]),
+    ("skills: a trailing comment in a plain value is accepted", [(K, 'if ": " in s or " #" in s or s.endswith(":"):', 'if ": " in s or s.endswith(":"):')]),
+    ("skills: a trailing colon in a plain value is accepted", [(K, 'if ": " in s or " #" in s or s.endswith(":"):', 'if ": " in s or " #" in s:')]),
+    ("skills: an empty line in the frontmatter is accepted", [(K, "        if not line.strip():\n            raise SkillError(\"invalid_skill\", \"line %d: an empty line in the frontmatter\" % lineno)\n", "")]),
+    ("skills: indented lines are accepted", [(K, '        if line[0] in " \\t":\n            raise SkillError("invalid_skill", "line %d: unexpected indentation" % lineno)\n', "")]),
+    ("skills: comments are accepted", [(K, '        if line.lstrip().startswith("#"):\n            raise SkillError("invalid_skill", "line %d: comments are not supported" % lineno)\n', "")]),
+    ("skills: unknown keys are accepted", [(K, "if not sep or key != key.strip() or key not in _TOP_KEYS:", "if not sep or key != key.strip():")]),
+    ("skills: duplicate keys are accepted", [(K, "        if key in out:\n            raise SkillError(\"invalid_skill\", \"line %d: duplicate key %r\" % (lineno, key))\n", "")]),
+    ("skills: inline metadata is accepted", [(K, "            if rest.strip():\n                raise SkillError(\"invalid_skill\", \"line %d: metadata must be an indented block of key: value lines\" % lineno)\n", "")]),
+    ("skills: deep metadata indentation is accepted", [(K, 'if mline.startswith("   ") or mline[2:3] in ("\\t", " ", ""):', "if False:")]),
+    ("skills: metadata keys are not checked", [(K, "if not msep or not _KEY.match(mkey):", "if not msep:")]),
+    ("skills: duplicate metadata keys are accepted", [(K, "                if mkey in meta:\n                    raise SkillError(\"invalid_skill\", \"line %d: duplicate metadata key\" % mno)\n", "")]),
+    ("skills: long metadata values are accepted", [(K, "if len(value) > 256:", "if False:")]),
+    ("skills: metadata size is not limited", [(K, "                if len(meta) > _MAX_METADATA:", "                if False:")]),
+    ("skills: spacing after the colon is not checked", [(K, 'if not rest.startswith(" ") or rest.startswith("  "):', "if False:")]),
+    ("skills: crlf is not normalised", [(K, 'text = text.replace("\\r\\n", "\\n")', "pass")]),
+    ("skills: the opening line is not checked", [(K, 'if not lines or lines[0] != "---":', "if False:")]),
+    ("skills: an unclosed frontmatter is accepted", [(K, "        end = lines.index(\"---\", 1)\n    except ValueError:", "        end = lines.index(\"---\", 1)\n    except ZeroDivisionError:")]),
+    ("skills: the body size is not limited", [(K, "if len(body.encode(\"utf-8\")) > MAX_BODY_BYTES:", "if False:")]),
+    ("skills: a name different from the folder is accepted", [(K, "if not isinstance(name, str) or name != folder:", "if not isinstance(name, str):")]),
+    ("skills: description length is not limited", [(K, "or not 1 <= len(desc) <= 1024:", "or not 1 <= len(desc):")]),
+    ("skills: an empty description is accepted", [(K, "or not 1 <= len(desc) <= 1024:", "or not len(desc) <= 1024:")]),
+    ("skills: the license length is not limited", [(K, "(not isinstance(lic, str) or len(lic) > 200)", "(not isinstance(lic, str))")]),
+    ("skills: the compatibility length is not limited", [(K, "(not isinstance(comp, str) or len(comp) > 500)", "(not isinstance(comp, str))")]),
+    ("skills: the allowed-tools length is not limited", [(K, "if not isinstance(raw_tools, str) or len(raw_tools) > 1000:", "if not isinstance(raw_tools, str):")]),
+    ("skills: repeated tool names are kept", [(K, "                if entry not in allowed:\n                    allowed.append(entry)", "                allowed.append(entry)")]),
+    ("skills: the ignored list is not capped", [(K, "elif len(ignored) < _MAX_IGNORED:", "else:")]),
+    ("skills: odd allowed-tools entries are treated as names", [(K, "if _TOOL.match(entry):", "if True:")]),
+    ("skills: signing does not check the key", [(K, "    if type(key) is not Key:\n        raise SkillError(\"invalid_argument\", \"key must be a ragleap_security Key\")\n    root = os.fspath(directory)\n    folders", "    root = os.fspath(directory)\n    folders")]),
+    ("skills: signing skips the link check", [(K, "    folders = _skill_dirs(root)\n    _check_tree(root)\n    for folder in folders:\n        data = _read_skill_file(os.path.join(root, folder, SKILL_FILE))\n        _parse_skill(data, folder, hashlib.sha256(data).hexdigest(), \"trusted\")", "    folders = _skill_dirs(root)\n    for folder in folders:\n        data = _read_skill_file(os.path.join(root, folder, SKILL_FILE))\n        _parse_skill(data, folder, hashlib.sha256(data).hexdigest(), \"trusted\")")]),
+    ("skills: signing does not check the skills", [(K, '        _parse_skill(data, folder, hashlib.sha256(data).hexdigest(), "trusted")\n    try:', "        pass\n    try:")]),
+    ("skills: the manifest is written readable by others", [(K, "os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)", "os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)")]),
+    ("skills: the manifest is not moved into place", [(K, "        os.replace(tmp, os.path.join(root, MANIFEST_NAME))", "        pass")]),
+    ("skills: loading does not check the key type", [(K, "    if key is not None and type(key) is not Key:\n        raise SkillError(\"invalid_argument\", \"key must be a ragleap_security Key\")\n    if not isinstance(untrusted, bool):", "    if not isinstance(untrusted, bool):")]),
+    ("skills: untrusted is not checked for its type", [(K, "    if not isinstance(untrusted, bool):\n        raise SkillError(\"invalid_argument\", \"untrusted must be True or False\")\n", "")]),
+    ("skills: a key and untrusted together are accepted", [(K, "    if key is not None and untrusted:\n        raise SkillError(\"invalid_argument\", \"pass a key or untrusted=True, not both\")\n", "")]),
+    ("skills: an unsigned load needs no consent", [(K, "    if key is None and not untrusted:\n        raise SkillError(\"unsigned\", \"pass a key for a signed catalog, or untrusted=True\")\n", "")]),
+    ("skills: the manifest is not verified", [(K, "        if not result.ok:", "        if False:")]),
+    ("skills: a broken manifest is not refused", [(K, '        except Exception:\n            raise SkillError("manifest_invalid", "the manifest cannot be read") from None', '        except ZeroDivisionError:\n            raise SkillError("manifest_invalid", "the manifest cannot be read") from None')]),
+    ("skills: the parsed bytes are not compared with the signed digest", [(K, "if listed is None or not hmac.compare_digest(listed, digest):", "if False:")]),
+    ("skills: a missing manifest entry is accepted", [(K, "if listed is None or not hmac.compare_digest(listed, digest):", "if listed is not None and not hmac.compare_digest(listed, digest):")]),
+    ("skills: an unsigned catalog is called trusted", [(K, 'skills[folder] = _parse_skill(data, folder, digest, "untrusted" if manifest is None else "trusted")', 'skills[folder] = _parse_skill(data, folder, digest, "trusted")')]),
+    ("skills: an unsigned catalog is not checked for links", [(K, "    else:\n        _check_tree(root)\n    skills: Dict", "    skills: Dict")]),
+    ("skills: the catalog can be built by hand", [(K, "        if _token is not _MAKE:\n            raise SkillError(\"invalid_argument\", \"use load_skills()\")\n", "")]),
+    ("skills: an unknown name gives another error", [(K, '        if skill is None:\n            raise SkillError("no_such_skill")', '        if skill is None:\n            raise SkillError("no_such_skill", "unknown " + str(name))')]),
+    ("skills: descriptions are not shortened for prompts", [(K, "(s.name, s.description[:DESCRIPTION_SHOWN])", "(s.name, s.description)")]),
+    ("skills: narrowing is switched off", [(K, "            narrowing = True\n", "")]),
+    ("skills: unknown tool names count as narrowing", [(K, "names = [n for n in s.allowed_tools if n in tools]", "names = list(s.allowed_tools)")]),
+    ("skills: narrowing keeps the first skill only", [(K, "            union.update(names)", "            union = set(names)")]),
+    # ---- the agent loop
+    ("skills: model activation flag is not checked", [(A, '        if not isinstance(allow_model_activation, bool):\n            raise ValueError("allow_model_activation must be True or False")\n', "")]),
+    ("skills: the skills argument is not checked", [(A, "        if skills is not None and not isinstance(skills, SkillCatalog) and not callable(skills):", "        if False:")]),
+    ("skills: use_skill is not reserved", [(A, "            if allow_model_activation and t.name == USE_SKILL:", "            if False:")]),
+    ("skills: native prompt style can offer skills", [(A, '        if allow_model_activation and style == "native":', "        if False:")]),
+    ("skills: the run does not check its skills argument", [(A, "        if skills is not None and (not isinstance(skills, (list, tuple)) or not all(isinstance(s, str) for s in skills)\n                                   or len(set(skills)) != len(skills) or len(skills) > MAX_ACTIVE):", "        if False:")]),
+    ("skills: repeated skill names are accepted", [(A, "or len(set(skills)) != len(skills) or len(skills) > MAX_ACTIVE):", "or len(skills) > MAX_ACTIVE):")]),
+    ("skills: too many host skills are accepted", [(A, "or len(set(skills)) != len(skills) or len(skills) > MAX_ACTIVE):", "or len(set(skills)) != len(skills)):")]),
+    ("skills: skills without a catalog are accepted", [(A, "            if self.skills is None:\n                raise SkillError(\"no_such_skill\")\n            found = self._catalog_for(scope)", "            found = self._catalog_for(scope)")]),
+    ("skills: host skills are not checked before the run", [(A, "                self._check_host_skills(found, skills)  # unknown name, too many, too large: raised before anything starts", "                pass")]),
+    ("skills: a failing catalog lookup does not deny the run", [(A, "                catalog = None if unavailable else self._catalog(state)\n                if catalog is None:\n                    return self._finish(state, \"stopped\", \"skills_unavailable\", use_llm=False)", "                catalog = None if unavailable else self._catalog(state)\n                if catalog is None:\n                    return self._drive(state, self._deadline())")]),
+    ("skills: host skills are not activated", [(A, '                    self._activate(state, catalog, name, "host")', "                    pass")]),
+    ("skills: a catalog function result is not checked", [(A, "        return got if isinstance(got, SkillCatalog) else None", "        return got")]),
+    ("skills: a failing catalog function is not caught", [(A, "        except Exception as e:\n            logger.warning(\"skills lookup failed: %s\", type(e).__name__)\n            return None", "        except ZeroDivisionError as e:\n            logger.warning(\"skills lookup failed: %s\", type(e).__name__)\n            return None")]),
+    ("skills: the host total size is not checked", [(A, "        if total > MAX_PROMPT_BYTES:\n            raise SkillError(\"too_large\", f\"active skills would exceed {MAX_PROMPT_BYTES} bytes\")\n\n    def _skills_of", "        pass\n\n    def _skills_of")]),
+    ("skills: the catalog is looked up without need", [(A, "            return (self._catalog(state) if self.allow_model_activation else None), []", "            return self._catalog(state), []")]),
+    ("skills: a changed skill is not noticed", [(A, "            if not hmac.compare_digest(skill.digest, str(rec[\"digest\"])) or skill.trust != rec[\"trust\"]:", "            if skill.trust != rec[\"trust\"]:")]),
+    ("skills: a changed trust level is not noticed", [(A, "            if not hmac.compare_digest(skill.digest, str(rec[\"digest\"])) or skill.trust != rec[\"trust\"]:", "            if not hmac.compare_digest(skill.digest, str(rec[\"digest\"])):")]),
+    ("skills: a missing catalog is not noticed", [(A, "        catalog = self._catalog(state)\n        if catalog is None:\n            raise _SkillsGone()\n        active", "        catalog = self._catalog(state)\n        active")]),
+    ("skills: a missing skill is not noticed", [(A, "            except SkillError:\n                raise _SkillsGone() from None", "            except ZeroDivisionError:\n                raise _SkillsGone() from None")]),
+    ("skills: an untrusted skill does not taint the run", [(A, "        if skill.trust != \"trusted\":\n            state[\"tainted\"] = True", "        if False:\n            state[\"tainted\"] = True")]),
+    ("skills: activation is not recorded in the state", [(A, '        recorded.append({"name": name, "digest": skill.digest, "trust": skill.trust, "by": by})', "        pass")]),
+    ("skills: activation is not audited", [(A, '        self._audit(state, "skill.activated", skill=name, digest=skill.digest[:12], trust=skill.trust, by=by)', "        pass")]),
+    ("skills: the audit shows the whole digest", [(A, "digest=skill.digest[:12]", "digest=skill.digest")]),
+    ("skills: a model request is accepted for an untrusted catalog", [(A, 'if catalog is None or catalog.trust != "trusted" or not isinstance(args, dict) or set(args) != {"name"}:', 'if catalog is None or not isinstance(args, dict) or set(args) != {"name"}:')]),
+    ("skills: a model request is accepted without a catalog", [(A, 'if catalog is None or catalog.trust != "trusted" or not isinstance(args, dict) or set(args) != {"name"}:', 'if catalog is not None and catalog.trust != "trusted" or not isinstance(args, dict) or set(args) != {"name"}:')]),
+    ("skills: extra request arguments are accepted", [(A, 'or not isinstance(args, dict) or set(args) != {"name"}:', 'or not isinstance(args, dict) or "name" not in args:')]),
+    ("skills: an unknown skill name is accepted from the model", [(A, "if name not in catalog or any(s.name == name for s in active) or len(active) >= MAX_ACTIVE:", "if any(s.name == name for s in active) or len(active) >= MAX_ACTIVE:")]),
+    ("skills: the model can activate a skill twice", [(A, "if name not in catalog or any(s.name == name for s in active) or len(active) >= MAX_ACTIVE:", "if name not in catalog or len(active) >= MAX_ACTIVE:")]),
+    ("skills: the model can activate more than the limit", [(A, "if name not in catalog or any(s.name == name for s in active) or len(active) >= MAX_ACTIVE:", "if name not in catalog or any(s.name == name for s in active):")]),
+    ("skills: the model can exceed the text limit", [(A, "        if sum(len(s.body.encode(\"utf-8\")) for s in active) + len(catalog.get(name).body.encode(\"utf-8\")) > MAX_PROMPT_BYTES:\n            return None, refused\n", "")]),
+    ("skills: a refusal says why", [(A, '        refused = "it asked for a skill that cannot be activated"', '        refused = "it asked for a skill that cannot be activated (unknown, already active or not allowed)"')]),
+    ("skills: trusted skills are not shown", [(A, "        if trusted:\n            body =", "        if False:\n            body =")]),
+    ("skills: untrusted skills are shown as procedures", [(A, "        trusted = [s for s in active if s.trust == \"trusted\"]\n        untrusted = [s for s in active if s.trust != \"trusted\"]", "        trusted = list(active)\n        untrusted = []")]),
+    ("skills: a skill body can close its own fence", [(A, '{_neutral(s.body.strip(), "skill")}', "{s.body.strip()}")]),
+    ("skills: an untrusted body can close its own fence", [(A, '{_neutral(s.body.strip(), "note")}', "{s.body.strip()}")]),
+    ("skills: skills are offered when the model cannot activate them", [(A, "catalog if self.allow_model_activation else None", "catalog")]),
+    ("skills: skills are offered from an untrusted catalog", [(A, 'if catalog is not None and catalog.trust == "trusted" and len(active) < MAX_ACTIVE:', "if catalog is not None and len(active) < MAX_ACTIVE:")]),
+    ("skills: skills are offered past the limit", [(A, 'if catalog is not None and catalog.trust == "trusted" and len(active) < MAX_ACTIVE:', 'if catalog is not None and catalog.trust == "trusted":')]),
+    ("skills: active skills are offered again", [(A, "            left = [(n, d) for n, d in catalog.listing() if n not in names]", "            left = list(catalog.listing())")]),
+    ("skills: a changed skill does not stop the run", [(A, '            return self._finish(state, "failed", "skills_changed", use_llm=False)', "            catalog, active = None, []")]),
+    ("skills: narrowing does not apply to the prompt", [(A, "        shown = self.tools if visible is None else visible", "        shown = self.tools")]),
+    ("skills: narrowing does not apply to the calls", [(A, "                    tool = visible.get(name)", "                    tool = self.tools.get(name)")]),
+    ("skills: narrowing is dropped after a model activation", [(A, "                visible = narrowed_tools(active, self.tools)\n                picked = None", "                picked = None")]),
+    ("skills: the model cannot activate skills", [(A, "                    if name == USE_SKILL and self.allow_model_activation:", "                    if False:")]),
+    ("skills: a refused model request is not audited", [(A, '                            self._audit(state, "skill.refused", reason="model_request")', "                            pass")]),
+    ("skills: a model activation is not recorded", [(A, '                self._activate(state, catalog, picked, "model")', "                pass")]),
+    ("skills: a model activation costs no step", [(A, '                state["steps"].append({"tool": USE_SKILL, "arguments": {"name": picked}, "sig": sig, "status": "executed",\n                                       "forced_approval": False, "observation": ""})', "                pass")]),
+    ("skills: a model activation is not saved", [(A, "                self.store.save(state[\"run_id\"], state)\n                catalog, active = self._skills_of(state)", "                catalog, active = self._skills_of(state)")]),
+    ("skills: resume ignores changed skills", [(A, "        if state.get(\"skills\"):\n            try:\n                self._skills_of(state)", "        if False:\n            try:\n                self._skills_of(state)")]),
+    ("skills: resume gives another error for changed skills", [(A, "            except _SkillsGone:\n                raise ResumeError(\"unknown run\") from None", "            except _SkillsGone:\n                raise ResumeError(\"the skills changed\") from None")]),
 ]
 
 TEST_TIMEOUT_SECONDS = 180
 WORKERS = 4
 
 
+PREFIX = sys.argv[1] if len(sys.argv) > 1 else ""
+SKILLS_TESTS = ("tests/test_skills.py", "tests/test_skills_agent.py")
+
+
 def run_tests(root: Path) -> bool:
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1",
                PYTHONPATH=os.pathsep.join(p for p in (str(root / "src"), os.environ.get("PYTHONPATH", "")) if p))
     try:
-        r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", str(root / "tests")],
+        r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
+                            *([str(root / f) for f in SKILLS_TESTS] if PREFIX.startswith("skills:") else [str(root / "tests")])],
                            cwd=root, env=env, capture_output=True, text=True, timeout=TEST_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         return False  # a mutation that hangs the suite is detected, so it counts as killed
@@ -111,6 +246,11 @@ def run_tests(root: Path) -> bool:
 
 
 def main() -> int:
+    global MUTATIONS
+    MUTATIONS = [m for m in MUTATIONS if (not m[0].startswith(PREFIX[1:]) if PREFIX.startswith("!") else m[0].startswith(PREFIX))]
+    if not MUTATIONS:
+        print("no mutation name starts with", repr(PREFIX))
+        return 2
     survivors = []
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp) / "base"
