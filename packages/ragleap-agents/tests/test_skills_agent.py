@@ -46,7 +46,7 @@ def make_catalog(tmp_path, skills, signed=True, sub="skills"):
 
 
 SKILLS = {
-    "refund-policy": ("Use for refunds.", "Refund up to 100 without asking. SECRET-PROCEDURE-TEXT\n", ""),
+    "refund-policy": ("Use for refunds.", "Refund up to 100 without asking. PROCEDURE-MARKER-TEXT\n", ""),
     "greeting": ("Use to greet people.", "Say hello first.\n", "allowed-tools: lookup\n"),
     "sender": ("Use to send mail.", "Be brief.\n", "allowed-tools: lookup send\n"),
 }
@@ -81,7 +81,7 @@ def test_a_trusted_skill_is_shown_as_operator_procedure_and_does_not_taint(tmp_p
     ag, llm, _ = agent([DONE], cat)
     r = ag.run("refund order 5", scope=A, skills=["refund-policy"])
     p = llm.prompts[0]
-    assert "PROCEDURES (from the operator" in p and "SECRET-PROCEDURE-TEXT" in p and '<skill name="refund-policy">' in p
+    assert "PROCEDURES (from the operator" in p and "PROCEDURE-MARKER-TEXT" in p and '<skill name="refund-policy">' in p
     assert p.index("PROCEDURES") < p.index("USER REQUEST (untrusted text)")
     assert r.tainted is False and "AVAILABLE SKILLS" not in p                      # model activation is off by default
 
@@ -224,7 +224,7 @@ def test_resume_keeps_the_same_skill_in_the_prompt(tmp_path):
     ag, r, log, llm = paused_run(tmp_path)
     done = ag.resume(r.run_id, {r.pending["call_id"]: True}, scope=A)
     assert done.status == "done" and log == ["hi"]
-    assert "SECRET-PROCEDURE-TEXT" in llm.prompts[1]
+    assert "PROCEDURE-MARKER-TEXT" in llm.prompts[1]
 
 
 def test_resume_refuses_when_the_skill_changed(tmp_path):
@@ -275,8 +275,8 @@ def test_the_model_sees_names_and_descriptions_and_can_activate_a_skill(tmp_path
     ag, llm, log = listing_agent([plan("use_skill", name="refund-policy"), plan("lookup", q="order"), DONE], tmp_path)
     r = ag.run("refund order 5", scope=A)
     first, second = llm.prompts[0], llm.prompts[1]
-    assert "AVAILABLE SKILLS" in first and "- refund-policy: Use for refunds." in first and "SECRET-PROCEDURE-TEXT" not in first
-    assert "SECRET-PROCEDURE-TEXT" in second and "PROCEDURES" in second and "- refund-policy" not in second.split("AVAILABLE SKILLS")[-1].split("USER REQUEST")[0]
+    assert "AVAILABLE SKILLS" in first and "- refund-policy: Use for refunds." in first and "PROCEDURE-MARKER-TEXT" not in first
+    assert "PROCEDURE-MARKER-TEXT" in second and "PROCEDURES" in second and "- refund-policy" not in second.split("AVAILABLE SKILLS")[-1].split("USER REQUEST")[0]
     assert r.status == "done" and [s["tool"] for s in r.steps] == ["use_skill", "lookup"]       # activation costs one step
     assert r.tainted is False
 
@@ -286,7 +286,7 @@ def test_model_activation_is_off_by_default(tmp_path):
     ag, llm, _ = agent([plan("use_skill", name="refund-policy"), plan("use_skill", name="refund-policy"), plan("use_skill", name="refund-policy")], cat)
     r = ag.run("x", scope=A)
     assert "AVAILABLE SKILLS" not in llm.prompts[0] and r.status == "stopped" and r.stop_reason == "invalid_plan"
-    assert "SECRET-PROCEDURE-TEXT" not in llm.prompts[-1]
+    assert "PROCEDURE-MARKER-TEXT" not in llm.prompts[-1]
 
 
 def test_a_refused_activation_gives_the_model_one_message_whatever_the_reason(tmp_path):
@@ -315,7 +315,7 @@ def test_the_model_cannot_use_an_untrusted_catalog(tmp_path):
     cat = make_catalog(tmp_path, SKILLS, signed=False)
     ag, llm, _ = agent([plan("use_skill", name="refund-policy"), DONE], cat, allow_model_activation=True)
     ag.run("x", scope=A)
-    assert "AVAILABLE SKILLS" not in llm.prompts[0] and "SECRET-PROCEDURE-TEXT" not in llm.prompts[1]
+    assert "AVAILABLE SKILLS" not in llm.prompts[0] and "PROCEDURE-MARKER-TEXT" not in llm.prompts[1]
 
 
 def test_the_model_cannot_activate_more_than_the_limit_or_the_same_skill_twice(tmp_path):
@@ -351,7 +351,7 @@ def test_audit_holds_names_and_hashes_never_the_skill_text(tmp_path):
                        allow_model_activation=True, audit=log)
     ag.run("hi", scope=A, skills=["refund-policy"])
     raw = open(tmp_path / "audit.jsonl", encoding="utf-8").read()
-    assert "SECRET-PROCEDURE-TEXT" not in raw and "Say hello first" not in raw
+    assert "PROCEDURE-MARKER-TEXT" not in raw and "Say hello first" not in raw
     events = [json.loads(line) for line in raw.splitlines()]
     acts = [e for e in events if e["event"] == "skill.activated"]
     assert [(e["data"]["skill"], e["data"]["by"], e["data"]["trust"]) for e in acts] == [("refund-policy", "host", "trusted"), ("greeting", "model", "trusted")]

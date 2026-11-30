@@ -369,10 +369,10 @@ def test_ordinary_unicode_text_is_fine(tmp_path):
 
 
 def test_error_details_never_contain_skill_text(tmp_path):
-    secret = "SUPERSECRETTEXT"
+    marker = "MARKERTEXTONLY"
     with pytest.raises(SkillError) as e:
-        parse(tmp_path, f"---\nname: the-skill\ndescription: {secret}\nauthor: {secret}\n---\n{secret}\n")
-    assert secret not in str(e.value) and secret not in e.value.detail
+        parse(tmp_path, f"---\nname: the-skill\ndescription: {marker}\nauthor: {marker}\n---\n{marker}\n")
+    assert marker not in str(e.value) and marker not in e.value.detail
 
 
 # ---------------------------------------------------------------- narrowing
