@@ -718,24 +718,24 @@
   },
   {
    "id": "C49",
-   "claim": "a burst of 200 connections opened from another process while every console slot is taken is accepted within 10 s",
+   "claim": "a burst of 200 connections opened from another process while every console slot is taken is accepted within 5 s",
    "where": "CHANGELOG.md",
    "status": "verified",
    "evidence": [
     {
      "type": "test",
-     "ref": "tests/test_console_busy_linger_review.py::test_a_burst_of_busy_refusals_from_another_process_is_accepted_within_ten_seconds"
+     "ref": "tests/test_console_busy_linger_review.py::test_a_burst_of_connections_from_another_process_is_accepted_within_five_seconds"
     }
    ],
-   "note": "Issue 1336. REAL, Python 3.10.12, Linux loopback, simulated adapters only. Measured by a separate script, one run each: 0.04 s with the console's listen queue of 128 and 32.77 s with the standard library default of 5 and the same helper threads. Deliberate break checked: the queue set back to 5 fails the test."
+   "note": "REAL, Python 3.10.12, Linux loopback, simulated adapters only. Measured with benchmarks/console_burst.py, ten bursts of 200 connections from another process, on one machine whose kernel allows a listen queue of 4096 (net.core.somaxconn): opening time median 0.037 s (slowest 0.059 s) with a listen queue of 512; median 1.03 s with 128, where about half of the bursts lost one connection to the kernel's one-second retry; median 32.8 s with 5 and the helper threads; median 0.079 s when the refusal is closed in the accept loop (a stand-in for the earlier code). Not tested on other systems. Deliberate break checked: the queue set back to 5 fails the test."
   },
   {
    "id": "C50",
-   "claim": "A burst far larger than the console's listen queue of 128 can still overflow it, and a client whose connection is dropped then waits about a second for the kernel's retry",
+   "claim": "A burst far larger than the console's listen queue of 512 can still overflow it, and a client whose connection is dropped then waits about a second for the kernel's retry",
    "where": "CHANGELOG.md",
    "status": "limitation",
    "evidence": [],
-   "note": "A larger queue moves the limit and does not remove it. A stop request sent during such a burst can wait for the kernel's retry (about a second per dropped connection). Local clients only: the console listens on loopback and needs a token."
+   "note": "A larger queue moves the limit and does not remove it. A stop request sent during such a burst can wait for the kernel's retry (about a second per dropped connection). Local clients only: the console listens on loopback and needs a token. The kernel caps the queue (4096 on the machine measured); other systems are not tested."
   },
   {
    "id": "C51",
