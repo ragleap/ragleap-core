@@ -37,3 +37,10 @@ Status: proposal. Nothing is built; no code, manifest or coverage change. Eviden
 ## 5. Order of work [plan]
 
 Read parler_worker.py and the audio code; build the engine and worker with a fake worker test; run it for real on a laptop CPU and compare the text with the Colab run on the same clips; record peak memory and load time; only then consider the Silero gate, long audio and the other languages of the packaging.
+
+
+## 6. First code (2026-11-30)
+
+Built, not registered and not exported (like the ZONOS3-Mini engine): sherpa_engine.py (make_sherpa_engine, languages hi, ta, te, ml, kn, a language required, text only, CPU only, no options, no timestamps) and sherpa_worker.py (the sherpa_onnx package imported inside load, the model file of one language in memory at a time, greedy CTC decoding as on the packaging card; the audio must be mono 16-bit PCM at 16 kHz and at most 35 s, a starting value just above the longest clip of the one measured run). Tests (tests/test_sherpa_engine.py) use a fake sherpa_onnx injected into the loaded worker script, the same way as the Parler test, and one real subprocess test of the missing-environment message. [tested with fakes only]
+
+Answers to section 4: the Parler test pattern settles question 3 (fakes injected into sys.modules before the worker script is loaded by path); the worker script needs no code from the package beyond worker_runtime.py (question 1); the core does not check the sample rate or channels of a WAV, so the worker does (question 4). Still open: that the real package accepts a plain list of floats in accept_waveform (the measured run passed a numpy array; a conversion in the worker is the fallback), peak memory, load time and speed through the worker, the package version, and the questions about long audio and noise. Not run against the real model through the worker yet.
