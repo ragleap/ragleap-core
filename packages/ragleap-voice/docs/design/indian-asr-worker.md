@@ -1,0 +1,39 @@
+# Indian-language speech recognition: an isolated worker for the sherpa-onnx packaging (proposal, 2026-11-30)
+
+Status: proposal. Nothing is built; no code, manifest or coverage change. Evidence tags: [read] read in a file or page, named; [measured] our own measurement; [3rd] a third party's statement; [unread] not read; [plan] an intention.
+
+## 1. What the worker contract already gives
+
+[read: parts of worker.py, worker_runtime.py, engine.py and parler_engine.py; the full body of _result and parler_worker.py were not read]
+- A WorkerEngine runs a script in an interpreter environment the user builds. load sends the verified model folders; run writes the request audio to a file in the worker's private folder and sends its path with the language, timestamps and options; the worker answers one JSON line.
+- The result reader accepts text (a string) and segments, as well as a wav path for speech output. A speech-to-text worker therefore needs no extension of the contract for plain text.
+- A speech-to-text request carries audio bytes. isolated=True is required of the capabilities. Parler is the pattern: an environment variable naming the interpreter, a script path, a tuple of manifest names and a set of languages.
+
+## 2. Proposal
+
+- Files (names are proposals): sherpa_engine.py and sherpa_worker.py in the voice package, next to the Parler and ZONOS3-Mini ones; an interpreter environment variable, for example RAGLEAP_VOICE_SHERPA_PYTHON. The core stays standard library only; the sherpa_onnx package lives only in the environment the user builds, and the lock does not cover it.
+- Manifest entry: indic-conformer-sherpa-int8 (unverified, not a default). Languages hi, ta, te, ml, kn (the measured ones). Capabilities: kind stt, hardware cpu only (only a CPU was measured), detects_language False: the language is required, and a request without one is refused.
+- Loading: the worker loads one language file at a time (about 630 MiB each) and keeps it until another language is asked for [plan]. Memory with all five loaded and the cost of switching are unmeasured.
+- Decoding: the loader call the card shows is OfflineRecognizer.from_nemo_ctc with model, tokens, num_threads and greedy_search, and it takes float32 mono audio at 16 kHz [read: the packaging card]. The worker checks the WAV format and refuses anything else rather than converting it; how the core converts other formats is [unread].
+- Result: text only. timestamps=True and any option other than the ones checked in the worker are refused. The notes say: CTC decoding, int8 files, the origin of the files is not verified, no gate was run, other audio can behave differently.
+
+## 3. Limits to state and enforce
+
+- Audio length: measured clips were up to 32.8 s, decoded without an error [measured, one run]; a third party reports dropped words on continuous speech longer than about 18 s [3rd]; the effect of length was not separated in our run. Proposal: a stated maximum duration as a starting value (not a finding) until it is measured; cutting longer audio belongs with the voice-activity gate and is not designed here.
+- Never chosen by engine=auto: auto considers the built-in engines that declare the language, ordered by name, and checks verification after the pick (PR 1570, tests/test_auto_routing.py). Whisper declares no Indian language, so registering this engine by default would make auto pick it for hi, ta, te, ml and kn and then raise ModelNotVerifiedError. It stays unregistered and unexported, like the ZONOS3-Mini engine, and is used by name with allow_unverified until the entry is verified.
+- The entry cannot be verified until the intermediate repository named on the card (not found) and the original LICENSE are settled (docs/design/indian-asr-audit.md).
+- Claims: no statement that it is better than any other product; the figures are in benchmarks/voice/README.md with their limits.
+
+## 4. Open questions (not guessed)
+
+1. How parler_worker.py structures load and run, so the new script matches it [unread].
+2. Whether sherpa_onnx works under the worker's stripped environment (a private HOME, PATH, LD_LIBRARY_PATH and a few others) [unmeasured].
+3. How a test can give the worker a stub sherpa_onnx: the stripped environment has no PYTHONPATH, so the stub must sit where the worker script looks [unread].
+4. Audio formats: what transcribe() accepts and converts for the Whisper engine, and whether the worker should share that code [unread].
+5. Peak memory, per-language load time and real-time factor through the worker on a laptop CPU, against the Colab figure (0.58 to 0.59, 2 threads, one run).
+6. Pinning of the sherpa_onnx version (the measured run did not pin it; the installed version is in the summary file of that run).
+7. Long audio, noise and telephone audio: unmeasured.
+
+## 5. Order of work [plan]
+
+Read parler_worker.py and the audio code; build the engine and worker with a fake worker test; run it for real on a laptop CPU and compare the text with the Colab run on the same clips; record peak memory and load time; only then consider the Silero gate, long audio and the other languages of the packaging.
