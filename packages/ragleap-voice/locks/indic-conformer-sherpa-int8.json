@@ -1,0 +1,38 @@
+{
+  "files": [
+    {
+      "path": "indicconformer-hi.int8.onnx",
+      "sha256": "e7d10ea05377022004fb548c3d59bc0c114bd62276f0190410c0da64e16d4930",
+      "size": 658569148
+    },
+    {
+      "path": "indicconformer-kn.int8.onnx",
+      "sha256": "cd402a375b7af0f64e3e3cb38d451535dfc1f9c053c67bc39232210e01f9e649",
+      "size": 658569148
+    },
+    {
+      "path": "indicconformer-ml.int8.onnx",
+      "sha256": "5f4961492d8110ebf05b081fd1d8dc6980c8162661dd7a0f81ef416e990792cd",
+      "size": 658569148
+    },
+    {
+      "path": "indicconformer-ta.int8.onnx",
+      "sha256": "89773ffd03c20f150ec28406d8fb7e21a6a2017fa7d994eec03521dda85c65a7",
+      "size": 658569148
+    },
+    {
+      "path": "indicconformer-te.int8.onnx",
+      "sha256": "c5e8e2bb70419fb5575b126480953661f9245b2b0c82924621c0e60c77e81958",
+      "size": 658569148
+    },
+    {
+      "path": "indicconformer-tokens.txt",
+      "sha256": "d4130fcac3d8300b5c225070b01a23487087835465b6898ea5ebf7023e7e55b4",
+      "size": 68875
+    }
+  ],
+  "model": "indic-conformer-sherpa-int8",
+  "revision": "9fa6d9a76a863c4449935086f56155d3bc3994c1",
+  "schema": 1,
+  "source_url": "https://huggingface.co/Docglasses-AI/indic-conformer-600m-sherpa-onnx-int8"
+}

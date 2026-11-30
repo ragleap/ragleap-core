@@ -182,3 +182,27 @@ capabilities = []
 min_hardware = "unknown"
 status = "unverified"
 default = false
+
+# Per-language int8 ONNX packaging of IndicConformer-600M for the sherpa-onnx loader (CTC decoding only; 22 languages exist in the
+# repository, the lock covers five: hi, ta, te, ml, kn, plus the shared tokens file). Only .onnx and .txt files: no Python, no
+# pickle-capable file. Measured once on a Colab CPU (60 FLEURS test clips per language, word error hi 12.9, ta 30.1, te 23.6,
+# ml 24.3, kn 16.1; benchmarks/voice/README.md): close to the original model with CTC, far lower than Whisper large-v3 on these
+# five languages. Not reviewed: the licence is MIT per the cards and per a LICENSE file in this repository and its copy (holder: the
+# original authors); the original repository's own LICENSE file and any statement of training-data rights were not read.
+# Provenance gap: the card says the weights come from another repository that could not be read (not found), so the chain from the
+# original model to these files is not verified; no step names a revision of the original. The loader is the sherpa_onnx package
+# (not covered by the lock, not pinned). Nobody has listened; noise, telephone audio and long recordings are not measured.
+# See docs/design/indian-asr-audit.md. The entry cannot be verified until the provenance and the licence are settled.
+[[model]]
+name = "indic-conformer-sherpa-int8"
+kind = "stt"
+source_url = "https://huggingface.co/Docglasses-AI/indic-conformer-600m-sherpa-onnx-int8"
+revision = "9fa6d9a76a863c4449935086f56155d3bc3994c1"
+sha256 = "7c6b3006c7c320d0b63e63584049cea9bfe2fc44786bf97ae4c67d8891371a3b"
+code_license = "MIT"
+weights_license = "MIT"
+languages = ["hi", "ta", "te", "ml", "kn"]
+capabilities = []
+min_hardware = "unknown"
+status = "unverified"
+default = false
