@@ -1,12 +1,15 @@
-"""Break-it review of the busy refusal of the operator console (a refused connection gets its 503 and is then handed to at most
-eight helper threads that run the bounded lingering close). Standard library only, loopback only.
+"""Break-it review of the operator console's busy refusals: a connection that is refused as busy gets its 503 and is then handed to at most
+eight helper threads that run the bounded lingering close (a lingering close reads and discards what the client has sent). Standard library only, loopback only.
 
-Linux cannot show the Windows reset itself (WinError 10053). These tests check what the design promises and what it must not cost: the busy refusal
-is lingered and counted, a flood of silent refused clients never delays a stop, helpers neither leak threads or sockets nor outlive the linger time, a
-client that sends more than one mebibyte is cut off, the helper cap holds, and a helper that cannot start does not leak its slot. The numbers below are
-written out here (8 helpers, 0.5 s, 1 MiB); none is read from the module, so a changed constant is caught instead of moving the test with it.
-Each test was run against a stand-in of the design with deliberate breaks, and against the merged code."""
+Linux cannot show the Windows reset itself (WinError 10053). These tests check what the design promises and what it must not cost: the busy refusal is
+lingered and counted, a flood of silent refused clients never delays a stop, helpers neither leak threads or sockets nor outlive the linger time, a client
+that sends more than one mebibyte is cut off, the helper cap holds (it is read from the counters and from a stand-in for the lingering close, not from
+the module's constant), a helper that cannot start does not leak its slot, and a burst of connections from another process is accepted quickly. The numbers
+below (8 helpers, 0.5 s, 1 MiB, 5 s, 8 s) are written out here, so a changed constant is caught instead of moving the test with it. The cap tests assume
+that the helpers call the lingering close as ``console.linger``: they fail, not skip, if no refusal calls it. The flood is paced because a tight burst from the
+same process slows the accept loop; the burst from another process is the one test that is not paced."""
 import contextlib
+import json
 import os
 import socket
 import subprocess
@@ -117,7 +120,7 @@ def busy_console(cap=2):
         console.MAX_CONNECTIONS, console.READ_TIMEOUT_S = old
 
 
-# ---- the busy refusal is lingered, bounded and given back
+# ---- the busy refusal is lingered, counted and bounded
 def test_a_busy_refusal_is_lingered_and_counted():
     with busy_console() as (s, port, held):
         calls0, bytes0 = s.server.lingered_calls, s.server.lingered_bytes
@@ -194,7 +197,7 @@ def test_a_busy_refusal_ends_cleanly_for_a_client_that_sent_a_body():
             c.close()
 
 
-# ---- what a busy refusal must not cost
+# ---- the rest of the contract
 def test_a_busy_connection_is_answered_with_503_and_counted_as_refused():
     with busy_console() as (s, port, held):
         refused0 = s.server.refused_busy
@@ -272,9 +275,8 @@ def test_no_more_than_eight_helpers_run_at_once():
                 flood = silent(port, 30)
                 assert wait_for(lambda: s.server.refused_busy >= refused0 + 30, 5.0)
                 time.sleep(0.3)
-            if state["max"] == 0:
-                pytest.skip("busy refusals do not call console.linger yet: there are no helpers on this tree")
-            assert state["max"] <= HELPERS, "%d helpers lingered at the same time (the plan allows 8)" % state["max"]
+            assert state["max"] >= 1, "busy refusals did not call console.linger: the helper tests would be empty"
+            assert state["max"] <= HELPERS, "%d helpers lingered at the same time (the cap is 8)" % state["max"]
         finally:
             release.set()
             close_all(flood)
@@ -357,23 +359,63 @@ def test_shutting_the_console_down_does_not_wait_for_lingering_helpers():
         console.MAX_CONNECTIONS, console.READ_TIMEOUT_S = old
 
 
-BURST_CLIENT = (
-    "import socket, sys, time\n"
-    "port, n = int(sys.argv[1]), int(sys.argv[2])\n"
-    "started, socks = time.monotonic(), []\n"
+def test_the_counters_add_up_while_every_helper_is_stuck():
+    release = threading.Event()
+
+    def stuck(connection, *args, **kwargs):
+        release.wait(8.0)
+        return 0
+
+    with busy_console() as (s, port, held):
+        server = s.server
+        refused0, unlingered0, calls0 = server.refused_busy, server.refused_unlingered, server.lingered_calls
+        flood = []
+        try:
+            with mock.patch.object(console, "linger", stuck):
+                flood = silent(port, 30)  # thirty refusals arrive while the first eight helpers are stuck
+                assert wait_for(lambda: server.refused_busy >= refused0 + 30, 5.0)
+                time.sleep(0.3)
+                assert server.refused_busy - refused0 == 30
+                assert server.refused_unlingered - unlingered0 == 22, "the refusals that found every helper busy were not counted"
+                assert server.lingering_now == 8, server.lingering_now
+                assert server.lingering_peak == 8, server.lingering_peak
+            release.set()
+            assert wait_for(lambda: server.lingering_now == 0, 5.0), "a helper did not finish"
+            assert server.lingered_calls - calls0 == 8
+        finally:
+            release.set()
+            close_all(flood)
+
+
+# Run in a separate process (a burst from the test's own process mostly measures contention for the interpreter lock): open many connections without a
+# pause, say how long it took, keep them open a moment.
+BURST_CODE = (
+    "import json, socket, sys, time\n"
+    "port, n, limit = int(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3])\n"
+    "start = time.monotonic()\n"
+    "socks = []\n"
     "for _ in range(n):\n"
-    "    c = socket.create_connection(('127.0.0.1', port), timeout=60)\n"
-    "    c.sendall(b'POST /v1/apply HTTP/1.1\\r\\n')\n"
+    "    if time.monotonic() - start > limit:\n"
+    "        break\n"
+    "    try:\n"
+    "        c = socket.create_connection(('127.0.0.1', port), timeout=limit)\n"
+    "    except OSError:\n"
+    "        break\n"
     "    socks.append(c)\n"
-    "print(round(time.monotonic() - started, 2))\n"
+    "    try:\n"
+    "        c.sendall(b'POST /v1/apply HTTP/1.1\\r\\n')\n"
+    "    except OSError:\n"
+    "        pass\n"
+    "print(json.dumps({'opened': len(socks), 'seconds': round(time.monotonic() - start, 3)}), flush=True)\n"
+    "time.sleep(1.0)\n"
 )
 
 
-def test_a_burst_of_busy_refusals_from_another_process_is_accepted_within_ten_seconds():
-    # A tight burst of 200 connections from another process overflowed the standard library's listen queue of 5: each dropped connection waited about
-    # a second for the kernel's retry (32.77 s in total on one machine). With the console's queue of 128 the same burst takes well under a second.
+def test_a_burst_of_connections_from_another_process_is_accepted_within_five_seconds():
     with busy_console() as (s, port, held):
-        done = subprocess.run([sys.executable, "-c", BURST_CLIENT, str(port), "200"], capture_output=True, text=True, timeout=120)
-        assert done.returncode == 0, done.stderr[-300:]
-        assert float(done.stdout.strip()) < 10.0, "the burst waited for the kernel's retry of dropped connections: %s s" % done.stdout.strip()
-        assert wait_for(lambda: probe_status(s.base) == 503, 5.0), "the console stopped answering after the burst"
+        refused0 = s.server.refused_busy
+        done = subprocess.run([sys.executable, "-c", BURST_CODE, str(port), "200", "8"], capture_output=True, text=True, timeout=60)
+        info = json.loads(done.stdout.strip().splitlines()[-1])
+        assert info["opened"] == 200, "only %(opened)d of 200 connections were established in %(seconds)s s" % info
+        assert info["seconds"] < 5.0, "the burst took %.1f s: the listen queue is too short for it" % info["seconds"]
+        assert wait_for(lambda: s.server.refused_busy >= refused0 + 200, 5.0)
