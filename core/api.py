@@ -1181,6 +1181,41 @@ def retention_purge(dry_run: bool = True):
     return {"dry_run": dry_run, "tables": retention.purge(trigger="api", dry_run=dry_run)}
 
 
+class SpellcheckRequest(BaseModel):
+    text: str
+
+
+class SpellcheckApplyRequest(BaseModel):
+    text: str
+    changes: list
+    accept: list
+
+
+@app.post("/spellcheck")
+def spellcheck_propose(req: SpellcheckRequest):
+    """Propose spelling and grammar changes for a short text. Changes nothing: a person reviews the list and sends the
+    ones they accept to /spellcheck/apply. Off unless SPELLCHECK_ENABLED=true."""
+    from core import spellcheck
+    if not spellcheck.enabled():
+        raise HTTPException(status_code=404, detail="Not enabled.")
+    out = spellcheck.propose(req.text)
+    if not out["ok"]:
+        raise HTTPException(status_code=out["status"], detail=out["message"])
+    return {"changes": out["changes"]}
+
+
+@app.post("/spellcheck/apply")
+def spellcheck_apply(req: SpellcheckApplyRequest):
+    """Apply only the accepted changes (plain string work, no model call). Nothing is stored."""
+    from core import spellcheck
+    if not spellcheck.enabled():
+        raise HTTPException(status_code=404, detail="Not enabled.")
+    out = spellcheck.apply(req.text, req.changes, req.accept)
+    if not out["ok"]:
+        raise HTTPException(status_code=400, detail=out["message"])
+    return {"text": out["text"], "applied": out["applied"], "skipped": out["skipped"]}
+
+
 @app.get("/office-files/{name}")
 def office_download(name: str):
     """Download a file made by the create_office_file tool. Owner only (core/permissions.py). Only a name the app made is accepted."""
