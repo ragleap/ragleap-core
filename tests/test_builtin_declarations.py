@@ -61,7 +61,7 @@ def test_egress_classes_and_no_invented_hosts():
             assert net == {"egress": "owner_configured"}, tool
     assert BY_TOOL["fetch_page"]["network"] == {"egress": "runtime_chosen"}
     assert {t for t, d in BY_TOOL.items() if "network" not in d} == {
-        "create_task", "run_code", "run_shell", "list_files", "read_file", "preview_change",
+        "create_task", "create_office_file", "run_code", "run_shell", "list_files", "read_file", "preview_change",
         "write_file", "delete_file", "request_access", "delegate"}
 
 
