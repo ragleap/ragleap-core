@@ -33,7 +33,7 @@ DELEGATE_INHERITS = {"max_depth": 1, "max_children": 3, "child_tokens": 8000, "t
 _TITLES = {
     "send_webhook": "Send a webhook", "send_slack": "Send a Slack message", "send_email": "Send an email",
     "update_crm_record": "Update a CRM record", "schedule_event": "Schedule a calendar event",
-    "notify_owner": "Notify the owner", "mcp_call": "Call an MCP tool", "create_task": "Create a task ticket",
+    "notify_owner": "Notify the owner", "mcp_call": "Call an MCP tool", "create_task": "Create a task ticket", "create_office_file": "Create a Word, Excel or PowerPoint file",
     "run_code": "Run code in the sandbox", "run_shell": "Run a shell command in the sandbox",
     "fetch_page": "Fetch a web page", "list_files": "List files in a granted folder",
     "read_file": "Read a file in a granted folder", "preview_change": "Preview a file change",
@@ -49,6 +49,8 @@ _NOTES = {
     "notify_owner": "Sends to the owner's approval chat.",
     "mcp_call": "Calls a tool on an MCP server that is on the owner's allow list.",
     "create_task": "Creates a task ticket in the core's own database.",
+    "create_office_file": "Builds a Word, Excel or PowerPoint file from a small JSON spec inside the app. No code runs and there is no network. "
+                          "The file name is made by the app; the owner downloads the file. Off by default.",
     "run_code": "Runs in the sandbox runner container, which has no network.",
     "run_shell": "Runs in the sandbox runner container, which has no network.",
     "fetch_page": "Reads a public page whose address is chosen at run time, so no host list can be declared. "

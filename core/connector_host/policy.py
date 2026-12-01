@@ -17,7 +17,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 BUILTIN_EFFECT = {
     "send_webhook": "external_send", "send_slack": "external_send", "send_email": "external_send",
     "update_crm_record": "external_send", "schedule_event": "external_send", "notify_owner": "external_send",
-    "mcp_call": "external_send", "create_task": "write", "run_code": "execute", "run_shell": "execute",
+    "mcp_call": "external_send", "create_task": "write", "create_office_file": "write", "run_code": "execute", "run_shell": "execute",
     "fetch_page": "read", "list_files": "read", "read_file": "read", "preview_change": "read",
     "write_file": "write", "delete_file": "write", "request_access": "write", "delegate": "execute",
 }

@@ -17,14 +17,14 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PUBLISHED = json.loads((ROOT / "docs" / "capability-schema-v1.schema.json").read_text(encoding="utf-8"))
 ALL = bd.builtin_declarations()
 BY_TOOL = {d["operations"][0]["name"]: d for d in ALL}
-EVERY_TOOL = set(ACTION_TOOLS) | {"delegate"}      # the 17 tools of the gate and the one the agent loop handles itself
+EVERY_TOOL = set(ACTION_TOOLS) | {"delegate"}      # the 18 tools of the gate and the one the agent loop handles itself
 
 
 def test_there_is_one_declaration_for_every_executable_tool_and_nothing_else():
     assert set(BY_TOOL) == EVERY_TOOL
-    assert len(ALL) == len(EVERY_TOOL) == 18
+    assert len(ALL) == len(EVERY_TOOL) == 19
     assert all(len(d["operations"]) == 1 for d in ALL)
-    assert len({d["id"] for d in ALL}) == 18
+    assert len({d["id"] for d in ALL}) == 19
 
 
 @pytest.mark.parametrize("tool", sorted(EVERY_TOOL))
@@ -61,7 +61,7 @@ def test_egress_classes_and_no_invented_hosts():
             assert net == {"egress": "owner_configured"}, tool
     assert BY_TOOL["fetch_page"]["network"] == {"egress": "runtime_chosen"}
     assert {t for t, d in BY_TOOL.items() if "network" not in d} == {
-        "create_task", "run_code", "run_shell", "list_files", "read_file", "preview_change",
+        "create_task", "create_office_file", "run_code", "run_shell", "list_files", "read_file", "preview_change",
         "write_file", "delete_file", "request_access", "delegate"}
 
 
@@ -98,7 +98,7 @@ def test_unknown_tool_is_refused():
 def test_all_register_in_one_registry_then_it_can_be_sealed():
     reg = DeclarationRegistry()
     regs = bd.register_builtins(reg)
-    assert len(regs) == 18 and len(reg.ids()) == 18
+    assert len(regs) == 19 and len(reg.ids()) == 19
     assert bd.register_builtins(reg)[0].hash == regs[0].hash      # same content: no-op
     reg.seal()
     with pytest.raises(RegistryError):

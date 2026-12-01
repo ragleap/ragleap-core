@@ -1181,6 +1181,19 @@ def retention_purge(dry_run: bool = True):
     return {"dry_run": dry_run, "tables": retention.purge(trigger="api", dry_run=dry_run)}
 
 
+@app.get("/office-files/{name}")
+def office_download(name: str):
+    """Download a file made by the create_office_file tool. Owner only (core/permissions.py). Only a name the app made is accepted."""
+    from core import office_files
+    path = office_files.resolve(name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Not found.")
+    with open(path, "rb") as f:
+        data = f.read()
+    return Response(content=data, media_type=office_files.CONTENT_TYPES[name.rsplit(".", 1)[1]],
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Content-Type-Options": "nosniff"})
+
+
 @app.get("/file-grants")
 def office_file_grants():
     """Folder grants and the file-access switches for the dashboard Files tab (names only, never host paths)."""

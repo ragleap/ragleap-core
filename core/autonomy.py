@@ -237,6 +237,9 @@ def _send_via_channel(channel: str, target: str, content: str) -> str:
         elif channel == "shell":
             from core.code_exec import run_shell
             return run_shell(content)
+        elif channel == "office_file":
+            from core.office_files import create_office_file
+            return create_office_file(content)
         elif channel == "fetch":
             from core.page_fetch import fetch_page
             return fetch_page(target)
@@ -643,6 +646,7 @@ TOOL_HANDLERS = {
     "mcp_call": "core.mcp_client:call_tool",
     "run_code": "core.code_exec:run_code",
     "run_shell": "core.code_exec:run_shell",
+    "create_office_file": "core.office_files:create_office_file",
     "fetch_page": "core.page_fetch:fetch_page",
     "list_files": "core.file_access:list_files",
     "read_file": "core.file_access:read_file",
