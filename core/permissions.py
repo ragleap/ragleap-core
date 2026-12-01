@@ -70,6 +70,8 @@ RULES = (
     ("GET", "/retention", "admin"),
     ("POST", "/retention/purge", "owner"),
     ("GET", "/office-files/{name}", "owner"),
+    ("POST", "/spellcheck", "operator"),
+    ("POST", "/spellcheck/apply", "operator"),
     ("GET", "/metrics", "admin"),
     ("GET", "/settings", "admin"),
     ("PUT", "/settings", "admin"),
