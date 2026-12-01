@@ -84,6 +84,7 @@ RULES = (
     ("PATCH", "/employees/{role}", "admin"),
     ("POST", "/employees/{role}/restore-default", "admin"),
     ("POST", "/research/check", "operator"),
+    ("POST", "/review-panel/install", "admin"),
     ("PATCH", "/profile", "admin"),
     ("DELETE", "/documents/{document_id}", "admin"),
     ("POST", "/folder-ingest/approve", "admin"),
