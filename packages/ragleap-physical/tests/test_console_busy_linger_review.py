@@ -76,7 +76,7 @@ def close_all(socks):
 
 
 def read_until_end(c, seconds=10.0):
-    """Read until the server ends the connection. Returns (data, how) with how in eof, reset, timeout, error."""
+    """Read until the server ends the connection. Returns (data, how) with how in eof, reset, timeout, or error:<exception class>:<error number>."""
     c.settimeout(seconds)
     data = b""
     try:
@@ -89,8 +89,28 @@ def read_until_end(c, seconds=10.0):
         return data, "timeout"
     except ConnectionResetError:
         return data, "reset"
-    except OSError:
-        return data, "error"
+    except OSError as e:
+        return data, "error:%s:%s" % (type(e).__name__, getattr(e, "winerror", None) or e.errno)
+
+
+class _RaisesOnRecv:
+    """A stand-in socket whose recv raises the given exception."""
+
+    def __init__(self, exc):
+        self.exc = exc
+
+    def settimeout(self, seconds):
+        pass
+
+    def recv(self, n):
+        raise self.exc
+
+
+def test_read_until_end_names_the_exception_it_could_not_classify():
+    assert read_until_end(_RaisesOnRecv(ConnectionAbortedError(10053, "x")), 1.0) == (b"", "error:ConnectionAbortedError:10053")
+    assert read_until_end(_RaisesOnRecv(OSError(5, "x")), 1.0) == (b"", "error:OSError:5")
+    assert read_until_end(_RaisesOnRecv(ConnectionResetError(104, "x")), 1.0) == (b"", "reset")
+    assert read_until_end(_RaisesOnRecv(socket.timeout("x")), 1.0) == (b"", "timeout")
 
 
 def probe_status(base):
