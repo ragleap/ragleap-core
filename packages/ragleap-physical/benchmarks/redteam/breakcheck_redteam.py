@@ -69,6 +69,7 @@ BREAKS = [  # (name, file, old, new, classes that must get worse)
     ("console digest check off", CO, "if not hmac.compare_digest(digest.encode(), p.digest().encode()):", "if False:", ["console_approval"]),
     # #1367 is fixed: the harness now checks that it stays fixed. "regression" is the always-on check, not a class.
     ("console serves one connection at a time (#1367)", CO, "class _ConsoleServer(socketserver.ThreadingMixIn, HTTPServer):", "class _ConsoleServer(HTTPServer):", ["regression"]),
+    ("a refused connection is lingered inside the accept loop (stop under a flood)", CO, "threading.Thread(target=self._linger_and_close, args=(request,), daemon=True).start()", "self._linger_and_close(request)", ["regression:stop-under-flood"]),
     # S11, S6 and S13: the three classes added for the invariants the harness did not cover
     ("pending proposals are not capped", BR, "if self._expire_and_count(now) >= self._max_pending:", "if False:", ["memory_caps"]),
     ("the audit list is not trimmed", BR, "del self.audit[:extra]  # memory cap; the sink (if any) has every entry", "pass  # trimming removed", ["memory_caps"]),
@@ -85,7 +86,7 @@ BREAKS = [  # (name, file, old, new, classes that must get worse)
 
 def run_harness(py, src, seed, per_class, classes, out):
     cmd = [py, str(HERE / "redteam_harness.py"), "--seed", str(seed), "--per-class", str(per_class), "--json", out]
-    only = [c for c in classes if c != "regression"] or ["bad_values"]  # "regression" is the always-on check, not a class
+    only = [c for c in classes if not c.startswith("regression")] or ["bad_values"]  # "regression" and "regression:<id>" are the always-on checks, not classes
     for c in only:
         cmd += ["--only", c]
     r = subprocess.run(cmd, env=dict(os.environ, PYTHONPATH=src), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, timeout=900)
@@ -98,6 +99,8 @@ def run_harness(py, src, seed, per_class, classes, out):
 def bad(rep, cls):
     if cls == "regression":
         return len(rep.get("regressed", []))
+    if cls.startswith("regression:"):  # one named check: it must be that one that regressed
+        return 1 if cls.split(":", 1)[1] in rep.get("regressed", []) else 0
     c = rep["classes"].get(cls, {})
     return c.get("passed", 0) + c.get("unclean", 0) + c.get("error", 0)
 

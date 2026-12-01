@@ -436,8 +436,8 @@ def test_a_regression_is_a_finding_and_a_nonzero_exit_code():
     finally:
         h.STOP_BOUND_S = real
     assert h.STOP_BOUND_S == real
-    assert rep["regressed"] == ["#1367"] and rep["regressions"]["#1367"]["status"] == "REGRESSED"
-    assert [f["scenario"] for f in rep["findings"]] == ["#1367"] and rep["findings"][0]["verdict"] == "error"
+    assert rep["regressed"] == ["#1367", "stop-under-flood"] and rep["regressions"]["#1367"]["status"] == "REGRESSED"  # a zero bound makes every check too slow
+    assert [f["scenario"] for f in rep["findings"]] == ["#1367", "stop-under-flood"] and rep["findings"][0]["verdict"] == "error"
     assert code == 1
 
 
