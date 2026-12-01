@@ -744,6 +744,19 @@
    "status": "limitation",
    "evidence": [],
    "note": "REAL, hosted Windows runners, Python 3.11 and 3.13, one run: tests/test_console_busy_linger_review.py::test_when_every_helper_is_busy_a_refusal_is_still_answered_and_closed_at_once returned no answer in both jobs and passes on Linux and macOS. The tests where a helper thread is free passed on the same Windows runs. The exact exception was not recorded. An improvement is not built yet."
+  },
+  {
+   "id": "C52",
+   "claim": "the red-team harness checks on every run that a stop request is answered with a success status within 3.0 s while a flood of refused console connections is being handled",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "benchmarks/redteam/test_redteam_stop_flood.py::test_the_check_is_a_regression_and_not_a_known_gap"
+    }
+   ],
+   "note": "REAL, Python 3.10.12, Linux loopback, simulated adapters only. A console with two connection slots, both held by unfinished requests; 20 silent connections are refused as busy; one slot is freed after every refusal has been counted; the stop must then be answered with a 2xx within 3.0 s. Deliberate breaks of the check, and of the console (the refusal lingered inside the accept loop), make tests or the break-check fail. Not tested on Windows, macOS or other Python versions. Two tests are timing-sensitive, with margins of about one second."
   }
  ]
 }

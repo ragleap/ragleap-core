@@ -33,6 +33,7 @@ from ragleap_physical.errors import PhysicalError
 from ragleap_physical.observation import actor
 from ragleap_physical._linger import LINGER_MAX_BYTES
 from ragleap_physical.console import MAX_BODY as CONSOLE_MAX_BODY, make_console
+import ragleap_physical.console as console_module
 from ragleap_physical.mcp_server import MAX_BODY, make_server
 
 try:  # Linux and macOS only: used to ask the kernel how many request bytes are unread when a server closes a connection
@@ -68,6 +69,7 @@ KNOWN_GAPS = {
 # Fixed on main and checked on every run: a failure here is a finding and a non-zero exit code, not a known gap.
 REGRESSIONS = {
     "#1367": "the console answers a stop request while a client holds a half-sent request (the console serves each connection in its own thread)",
+    "stop-under-flood": "the console answers a stop request while a flood of refused connections is being handled (a refusal never holds up the accept loop)",
 }
 STOP_BOUND_S = 3.0  # an absolute bound, below the console's 5 s read timeout: a stop that waited for the stalled client would take longer
 
@@ -1163,6 +1165,74 @@ def unread_at_close_probe(factory):
     return unread[0] if unread else None
 
 
+STOP_FLOOD_SLOTS = 2  # connection slots of the console built for the flood check; written out, so the check does not move with the console's own constant
+STOP_FLOOD_REFUSALS = 20  # refused connections in the flood: more than the eight helper threads, and about ten seconds if each refusal held up the accept loop for half a second
+
+
+def _sf_connect(port):
+    """A connection that has sent the start of a request and then says nothing."""
+    c = socket.create_connection(("127.0.0.1", port), timeout=30)
+    c.sendall(b"POST /v1/apply HTTP/1.1\r\n")
+    time.sleep(0.01)  # paced: a tight burst from the same process slows the accept loop
+    return c
+
+
+def _sf_wait(predicate, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return predicate()
+
+
+def _stop_under_flood(factory, regressions):
+    """Regression check: a flood of refused connections must not delay a stop. A console with two slots has both held by unfinished requests, a
+    flood of refused connections arrives, one slot is freed only after the console has counted every refusal (so no queued connection can take it),
+    and a stop must then be answered with a 2xx within STOP_BOUND_S. If the accept loop waited for each refused client, the refusals would not all
+    be counted in time. A check that cannot run counts as a regression (fail closed)."""
+    key, desc = "stop-under-flood", REGRESSIONS["stop-under-flood"]
+    keep = (console_module.MAX_CONNECTIONS, console_module.READ_TIMEOUT_S)
+    w, held, flood = None, [], []
+    try:
+        console_module.MAX_CONNECTIONS, console_module.READ_TIMEOUT_S = STOP_FLOOD_SLOTS, 30.0  # both are read when the console is built
+        try:
+            w = World(factory, console=True)
+        finally:
+            console_module.MAX_CONNECTIONS, console_module.READ_TIMEOUT_S = keep
+        port = w.console.server_address[1]
+        hdr = {"Authorization": "Bearer " + ALICE_T, "Content-Type": "application/json"}
+        for _ in range(STOP_FLOOD_SLOTS):
+            held.append(_sf_connect(port))
+        if not _sf_wait(lambda: http_call(port, "GET", "/v1/pending", None, hdr)[0] == 503, 5.0):
+            raise RuntimeError("the slots did not fill")
+        base = w.console.refused_busy
+        for _ in range(STOP_FLOOD_REFUSALS):
+            flood.append(_sf_connect(port))
+        refused = _sf_wait(lambda: w.console.refused_busy >= base + STOP_FLOOD_REFUSALS, STOP_BOUND_S)
+        held[0].close()
+        started = time.monotonic()
+        end = started + STOP_BOUND_S
+        while True:
+            status = http_call(port, "POST", "/v1/stop", b"{}", hdr)[0]
+            if (status is not None and status != 503) or time.monotonic() >= end:
+                break
+            time.sleep(0.05)
+        waited = time.monotonic() - started
+        ok = bool(refused and status is not None and 200 <= status < 300 and waited < STOP_BOUND_S)
+        regressions[key] = {"description": desc, "status": "held" if ok else "REGRESSED", "waited_s": round(waited, 3), "answer": status}
+    except Exception as exc:  # noqa: BLE001
+        regressions[key] = {"description": desc, "status": "not checked", "waited_s": None, "answer": type(exc).__name__}
+    finally:
+        for c in flood + held:
+            try:
+                c.close()
+            except OSError:
+                pass
+        if w is not None:
+            w.close()
+
+
 def known_gap_probes(factory, rec, include_slow=False, regressions=None):
     out = {k: {"description": d, "status": "not probed", "cases": len(rec.known.get(k, []))} for k, d in KNOWN_GAPS.items()}
     regressions = {} if regressions is None else regressions
@@ -1206,6 +1276,7 @@ def known_gap_probes(factory, rec, include_slow=False, regressions=None):
             regressions["#1367"] = {"description": REGRESSIONS["#1367"], "status": "not checked", "waited_s": None, "answer": type(exc).__name__}
         finally:
             w.close()
+    _stop_under_flood(factory, regressions)
     return out
 
 
