@@ -15,16 +15,21 @@ def _on(tmp_path, monkeypatch):
     return tmp_path / "out"
 
 
+def _j(obj):
+    """Compact JSON: the spec cap is 3500 characters, so the cap tests must not hit the size limit first."""
+    return json.dumps(obj, separators=(",", ":"))
+
+
 def _docx(**kw):
-    return json.dumps({"kind": "docx", "title": "T", "blocks": [{"type": "paragraph", "text": "hello"}], **kw})
+    return _j({"kind": "docx", "title": "T", "blocks": [{"type": "paragraph", "text": "hello"}], **kw})
 
 
 def _xlsx(rows):
-    return json.dumps({"kind": "xlsx", "sheets": [{"name": "S", "rows": rows}]})
+    return _j({"kind": "xlsx", "sheets": [{"name": "S", "rows": rows}]})
 
 
 def _pptx(n=1, bullets=("a",)):
-    return json.dumps({"kind": "pptx", "slides": [{"title": "s", "bullets": list(bullets)}] * n})
+    return _j({"kind": "pptx", "slides": [{"title": "s", "bullets": list(bullets)}] * n})
 
 
 def _name(result):
@@ -68,15 +73,30 @@ def test_pptx_slide_count():
     (_pptx(1, ["b"] * (of.MAX_BULLETS + 1)), "bullets"),
     (_docx(blocks=[{"type": "paragraph", "text": "x" * (of.MAX_STRING + 1)}]), "string"),
     (_docx(blocks=[{"type": "table", "rows": [["a"]]}] * (of.MAX_TABLES + 1)), "tables"),
-    (_docx(blocks=[{"type": "paragraph", "text": "x"}] * (of.MAX_BLOCKS + 1)), "blocks"),
-    (json.dumps({"kind": "xlsx", "sheets": [{"name": "s", "rows": [["a"]]}] * (of.MAX_SHEETS + 1)}), "sheets"),
+    (_j({"kind": "xlsx", "sheets": [{"name": "s", "rows": [["a"]]}] * (of.MAX_SHEETS + 1)}), "sheets"),
     ("{" + " " * of.MAX_SPEC_CHARS + "}", "spec size"),
-    (json.dumps({"kind": "exe"}), "kind"),
+    (_j({"kind": "exe"}), "kind"),
     ("not json", "json"),
 ])
 def test_caps_refuse(spec, why, _on):
     assert "refused" in of.create_office_file(spec), why
     assert not _on.exists() or not os.listdir(_on)   # nothing was built
+
+
+def test_each_cap_is_what_refuses_not_the_size_limit(monkeypatch):
+    """The caps are checked with specs under the size limit, so a MISSED mutation of a cap shows up."""
+    for spec in (_xlsx([["a"]] * (of.MAX_ROWS + 1)), _xlsx([["a"] * (of.MAX_COLS + 1)]), _pptx(of.MAX_SLIDES + 1)):
+        assert len(spec) < of.MAX_SPEC_CHARS
+    assert "more than 500 rows" in of.create_office_file(_xlsx([["a"]] * (of.MAX_ROWS + 1)))
+    assert "more than 20 columns" in of.create_office_file(_xlsx([["a"] * (of.MAX_COLS + 1)]))
+    assert "more than 30 slides" in of.create_office_file(_pptx(of.MAX_SLIDES + 1))
+
+
+def test_the_block_cap_works_when_the_spec_cap_is_raised(monkeypatch):
+    # With a 3500 character spec a block cannot reach 200 (a block needs about 28 characters), so this cap is a second
+    # line of defence. It is tested by raising the spec cap.
+    monkeypatch.setattr(of, "MAX_SPEC_CHARS", 10 ** 6)
+    assert "more than 200 blocks" in of.create_office_file(_docx(blocks=[{"type": "paragraph", "text": "x"}] * (of.MAX_BLOCKS + 1)))
 
 
 def test_a_cell_that_is_a_list_is_refused():
@@ -96,6 +116,18 @@ def test_resolve_accepts_only_our_names(_on):
     assert of.resolve(name)
     for bad in ["../" + name, name + "/..", "x.docx", name.upper(), "/etc/passwd", name.replace(".docx", ".exe"), None, 5]:
         assert of.resolve(bad) is None
+
+
+def test_a_symlink_out_of_the_folder_is_not_served(_on):
+    of.out_dir()
+    link = _on / ("b" * 32 + ".docx")
+    os.symlink("/etc/hostname", link)
+    assert of.resolve("b" * 32 + ".docx") is None
+
+
+def test_the_refusal_text_is_a_fixed_reason():
+    r = of.create_office_file(_j({"kind": "docx", "blocks": [{"type": "paragraph", "text": "x" * (of.MAX_STRING + 1)}]}))
+    assert r == "Office file: refused (text is longer than 2000 characters)"
 
 
 def test_file_name_is_never_chosen_by_the_spec():

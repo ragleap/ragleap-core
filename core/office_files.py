@@ -18,6 +18,7 @@ Files live in the app container, so a redeploy removes them. That is acceptable 
 Never raises.
 """
 import concurrent.futures
+import contextvars
 import json
 import logging
 import os
@@ -37,7 +38,7 @@ CONTENT_TYPES = {
 NAME_RE = re.compile(r"[0-9a-f]{32}\.(docx|xlsx|pptx)")
 
 MAX_SPEC_CHARS = 3500
-MAX_BLOCKS = 200
+MAX_BLOCKS = 200   # with the 3500 character spec cap a block count of 200 cannot be reached; kept as a second line of defence
 MAX_TABLES = 10
 MAX_ROWS = 500
 MAX_COLS = 20
@@ -52,10 +53,20 @@ TIME_CAP_SECONDS = 20
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+_EXT = {"docx": "docx", "xlsx": "xlsx", "pptx": "pptx"}   # the extension comes from this table, never from the spec text
+
+
+_REASON = contextvars.ContextVar("office_refusal_reason", default="not accepted")
 
 
 class Refused(Exception):
-    """The spec is not acceptable. The message is safe to show to the owner."""
+    """The spec is not acceptable. It carries no text: the reason is a fixed string kept by _refuse."""
+
+
+def _refuse(reason: str):
+    """Remember the (fixed, owner-safe) reason and stop. The reason never comes from an exception object."""
+    _REASON.set(reason)
+    raise Refused()
 
 
 def enabled() -> bool:
@@ -76,24 +87,24 @@ def _s(value, what="text") -> str:
     if value is None:
         return ""
     if isinstance(value, (dict, list)):
-        raise Refused(f"{what} must be plain text")
+        _refuse(f"{what} must be plain text")
     text = _CONTROL.sub("", str(value))
     if len(text) > MAX_STRING:
-        raise Refused(f"{what} is longer than {MAX_STRING} characters")
+        _refuse(f"{what} is longer than {MAX_STRING} characters")
     return text
 
 
 def _rows(rows, what="table") -> list:
     if not isinstance(rows, list) or not rows:
-        raise Refused(f"{what} needs a list of rows")
+        _refuse(f"{what} needs a list of rows")
     if len(rows) > MAX_ROWS:
-        raise Refused(f"{what} has more than {MAX_ROWS} rows")
+        _refuse(f"{what} has more than {MAX_ROWS} rows")
     out = []
     for r in rows:
         if not isinstance(r, list):
-            raise Refused(f"each row of {what} must be a list")
+            _refuse(f"each row of {what} must be a list")
         if len(r) > MAX_COLS:
-            raise Refused(f"{what} has more than {MAX_COLS} columns")
+            _refuse(f"{what} has more than {MAX_COLS} columns")
         out.append([_s(c, "a cell") for c in r])
     return out
 
@@ -102,76 +113,76 @@ def parse_spec(content: str) -> dict:
     """The validated spec, or Refused. Nothing is built before every check has passed."""
     text = (content or "").strip()
     if not text:
-        raise Refused("empty")
+        _refuse("empty")
     if len(text) > MAX_SPEC_CHARS:
-        raise Refused(f"the spec is longer than {MAX_SPEC_CHARS} characters")
+        _refuse(f"the spec is longer than {MAX_SPEC_CHARS} characters")
     try:
         spec = json.loads(text)
     except Exception:
-        raise Refused("the spec is not valid JSON")
+        _refuse("the spec is not valid JSON")
     if not isinstance(spec, dict):
-        raise Refused("the spec must be a JSON object")
+        _refuse("the spec must be a JSON object")
     kind = spec.get("kind")
     if kind not in KINDS:
-        raise Refused("kind must be docx, xlsx or pptx")
+        _refuse("kind must be docx, xlsx or pptx")
     clean = {"kind": kind, "title": _s(spec.get("title"), "the title")}
     if kind == "docx":
         blocks = spec.get("blocks")
         if not isinstance(blocks, list) or not blocks:
-            raise Refused("a docx needs a list of blocks")
+            _refuse("a docx needs a list of blocks")
         if len(blocks) > MAX_BLOCKS:
-            raise Refused(f"more than {MAX_BLOCKS} blocks")
+            _refuse(f"more than {MAX_BLOCKS} blocks")
         out, tables = [], 0
         for b in blocks:
             if not isinstance(b, dict):
-                raise Refused("each block must be an object")
+                _refuse("each block must be an object")
             t = b.get("type")
             if t == "heading":
                 level = b.get("level", 1)
                 if level not in (1, 2, 3):
-                    raise Refused("heading level must be 1, 2 or 3")
+                    _refuse("heading level must be 1, 2 or 3")
                 out.append({"type": t, "level": level, "text": _s(b.get("text"))})
             elif t == "paragraph":
                 out.append({"type": t, "text": _s(b.get("text"))})
             elif t == "bullets":
                 items = b.get("items")
                 if not isinstance(items, list) or not items or len(items) > MAX_ROWS:
-                    raise Refused("bullets need a list of items")
+                    _refuse("bullets need a list of items")
                 out.append({"type": t, "items": [_s(i, "a bullet") for i in items]})
             elif t == "table":
                 tables += 1
                 if tables > MAX_TABLES:
-                    raise Refused(f"more than {MAX_TABLES} tables")
+                    _refuse(f"more than {MAX_TABLES} tables")
                 out.append({"type": t, "rows": _rows(b.get("rows"))})
             else:
-                raise Refused("block type must be heading, paragraph, bullets or table")
+                _refuse("block type must be heading, paragraph, bullets or table")
         clean["blocks"] = out
     elif kind == "xlsx":
         sheets = spec.get("sheets")
         if not isinstance(sheets, list) or not sheets:
-            raise Refused("an xlsx needs a list of sheets")
+            _refuse("an xlsx needs a list of sheets")
         if len(sheets) > MAX_SHEETS:
-            raise Refused(f"more than {MAX_SHEETS} sheets")
+            _refuse(f"more than {MAX_SHEETS} sheets")
         out = []
         for i, sh in enumerate(sheets):
             if not isinstance(sh, dict):
-                raise Refused("each sheet must be an object")
+                _refuse("each sheet must be an object")
             name = re.sub(r"[\[\]:*?/\\]", " ", _s(sh.get("name"), "a sheet name")).strip()[:31] or f"Sheet{i + 1}"
             out.append({"name": name, "rows": _rows(sh.get("rows"), "a sheet")})
         clean["sheets"] = out
     else:
         slides = spec.get("slides")
         if not isinstance(slides, list) or not slides:
-            raise Refused("a pptx needs a list of slides")
+            _refuse("a pptx needs a list of slides")
         if len(slides) > MAX_SLIDES:
-            raise Refused(f"more than {MAX_SLIDES} slides")
+            _refuse(f"more than {MAX_SLIDES} slides")
         out = []
         for sl in slides:
             if not isinstance(sl, dict):
-                raise Refused("each slide must be an object")
+                _refuse("each slide must be an object")
             bullets = sl.get("bullets", [])
             if not isinstance(bullets, list) or len(bullets) > MAX_BULLETS:
-                raise Refused(f"a slide has at most {MAX_BULLETS} bullets")
+                _refuse(f"a slide has at most {MAX_BULLETS} bullets")
             out.append({"title": _s(sl.get("title"), "a slide title"),
                         "bullets": [_s(b, "a bullet") for b in bullets]})
         clean["slides"] = out
@@ -264,12 +275,23 @@ def _folder_bytes() -> int:
     return total
 
 
-def resolve(name: str):
-    """The full path of one of our files, or None. Only a name we made is accepted (no path, no dots)."""
+def _safe_path(name):
+    """The full path of a file name we made, or None. Strict name, normalised path, must stay inside the folder."""
     if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         return None
-    p = os.path.join(out_dir(), name)
-    return p if os.path.isfile(p) else None
+    base = os.path.realpath(out_dir())
+    full = os.path.realpath(os.path.join(base, name))
+    if not full.startswith(base + os.sep):
+        return None
+    return full
+
+
+def resolve(name: str):
+    """The full path of one of our existing files, or None. Only a name we made is accepted (no path, no dots)."""
+    full = _safe_path(name)
+    if full is None or not os.path.isfile(full):
+        return None
+    return full
 
 
 # ---------- the executor the gate calls ----------
@@ -283,8 +305,10 @@ def create_office_file(content: str) -> str:
         cleanup()
         if _folder_bytes() >= MAX_TOTAL_BYTES:
             return "Office file: refused (the folder is full; files are deleted after 7 days)"
-        name = uuid.uuid4().hex + "." + spec["kind"]
-        path = os.path.join(out_dir(), name)
+        name = uuid.uuid4().hex + "." + _EXT[spec["kind"]]
+        path = _safe_path(name)
+        if path is None:
+            return "Office file: failed"
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
             fut = pool.submit(_BUILDERS[spec["kind"]], spec, path)
@@ -299,10 +323,10 @@ def create_office_file(content: str) -> str:
             _remove(path)
             return "Office file: refused (too large)"
         return f"Office file created: {name} ({size // 1024 + 1} KB). The owner can download it from /office-files/{name}"
-    except Refused as e:
-        return f"Office file: refused ({e})"
-    except Exception as e:  # never raises
-        logger.warning("office file failed: %s", type(e).__name__)
+    except Refused:
+        return f"Office file: refused ({_REASON.get()})"
+    except Exception:  # never raises
+        logger.warning("office file failed")
         return "Office file: failed"
 
 
