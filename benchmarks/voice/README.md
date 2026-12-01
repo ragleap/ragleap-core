@@ -833,3 +833,19 @@ Script: laptop_sherpa_worker_run.py. The engine and worker of packages/ragleap-v
 Every word error, interval and character error equals the Colab figure. 300 of 300 clips decoded; none was refused. The first call of each language, which loads the 628 MiB file, took 6.0 to 7.1 s; starting the worker took 0.1 s. No worker process was left after close(). The Colab run did not record its sherpa-onnx version, so the two runs are not known to use the same version. The worker passes the samples as a plain list of floats built with the standard array module, and the result equals the Colab run that passed a numpy array.
 
 Limits: one run, 60 consecutive read-speech clips per language, one machine; no noise, telephone audio, long recordings or accents (the longest clip was 32.8 s, below the worker's 35 s limit, so the limit and the reported loss of words on speech longer than about 18 s were not tested); the figures could be optimistic if FLEURS was in the training data (not known); nobody has listened; the origin of the model files is not verified, so the entry stays unverified.
+
+
+## Clips over 18 s in the sherpa-onnx laptop run (computed from the saved texts)
+
+Script: laptop_sherpa_length_split.py. No new decoding: it splits the 300 clips of the laptop run above by length and compares word error (plain word edit distance on the raw reference text, so the figures differ a little from the table of that run). One third party reported lost words on continuous speech longer than about 18 s.
+
+| Language | Up to 18 s: clips, word error | Over 18 s: clips, word error |
+|---|---|---|
+| Hindi | 52, 13.8% | 8, 13.7% |
+| Tamil | 51, 29.7% | 9, 40.0% |
+| Telugu | 56, 25.1% | 4, 24.2% |
+| Malayalam | 46, 29.1% | 14, 20.5% |
+| Kannada | 46, 14.7% | 14, 20.8% |
+| All five | 251, 21.6% | 49, 22.6% |
+
+Pooled, the two groups are close, and a loss of words on long speech is not visible in this data. Per language the difference goes both ways, with 4 to 14 long clips each, which is within what chance gives, so none of it is a finding. Limits: the long clips are different sentences, not the same ones cut differently, so length is not separated from content; the longest clip was 32.8 s, so the worker's 35 s limit and anything longer were not tested; only total word error was looked at, not the number of dropped words; one run.

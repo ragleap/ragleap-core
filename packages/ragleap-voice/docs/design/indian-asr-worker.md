@@ -53,3 +53,10 @@ Answers to section 4: the Parler test pattern settles question 3 (fakes injected
 Answers to section 4: question 2 (the stripped environment): sherpa_onnx started and decoded under it. Question 5: the figures above, one run, one machine. Question 6: the version used was 2.0.3 (the Colab run's version was not recorded). The worker's plain list of floats gave the same text scores as a numpy array on Colab (the question of section 6).
 
 Still open: question 7 (long audio, noise, telephone audio), including the reported loss of words after about 18 s and the 35 s limit, which no clip came close to; the intermediate repository and the original LICENSE (the entry stays unverified); registering the engine, which stays off for the reason in section 3.
+
+
+## 8. Clips over 18 s (2026-12-01)
+
+[measured, from the saved texts of the laptop run, no new decoding] benchmarks/voice/README.md has the table (script laptop_sherpa_length_split.py). Of the 300 clips, 49 are longer than 18 s. Pooled word error was 22.6% on those and 21.6% on the 251 shorter ones, so the reported loss of words on speech longer than about 18 s is not visible. Per language the difference goes both ways (Tamil and Kannada higher, Malayalam lower, Hindi and Telugu flat) with 4 to 14 long clips each, which is within chance.
+
+Not settled: question 7 of section 4 for long audio. Length is not separated from content, the longest clip was 32.8 s, so the 35 s limit stays an untested starting value. A cleaner test would cut the same recordings into pieces, or use continuous recordings. Noise and telephone audio are still unmeasured.
