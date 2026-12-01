@@ -1,0 +1,313 @@
+"""
+Office file generator (#729): Word, Excel and PowerPoint files built from structured JSON.
+
+No model-written code runs here. The model gives a small JSON spec (text and tables); this module
+builds the file with python-docx, openpyxl and python-pptx, which are already in requirements.lock.
+Only the gate may call create_office_file (the boundary scan lists it as an executor).
+
+Safety rules, each with a test:
+  * opt-in: OFFICE_FILES_ENABLED=true, off by default;
+  * caps on spec size, blocks, tables, rows, columns, slides, sheets and string length, and a time cap
+    (the build runs in a worker thread so the event loop is never blocked);
+  * Excel: a cell text that starts with = + - @ (or a tab or CR) is stored as plain text, so no
+    formula is ever created; no hyperlinks, images, external links or macros in any format;
+  * the file name is a uuid made here, never chosen by the model; the folder is fixed, private to the
+    app and is not an ingest or file-access root;
+  * disk: 16 MB per file, 100 MB for the folder, files older than 7 days are deleted.
+Files live in the app container, so a redeploy removes them. That is acceptable for a 7-day hand-over.
+Never raises.
+"""
+import concurrent.futures
+import json
+import logging
+import os
+import re
+import tempfile
+import time
+import uuid
+
+logger = logging.getLogger(__name__)
+
+KINDS = ("docx", "xlsx", "pptx")
+CONTENT_TYPES = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+NAME_RE = re.compile(r"[0-9a-f]{32}\.(docx|xlsx|pptx)")
+
+MAX_SPEC_CHARS = 3500
+MAX_BLOCKS = 200
+MAX_TABLES = 10
+MAX_ROWS = 500
+MAX_COLS = 20
+MAX_SHEETS = 10
+MAX_SLIDES = 30
+MAX_BULLETS = 12
+MAX_STRING = 2000
+MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_TOTAL_BYTES = 100 * 1024 * 1024
+MAX_AGE_SECONDS = 7 * 24 * 3600
+TIME_CAP_SECONDS = 20
+
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+class Refused(Exception):
+    """The spec is not acceptable. The message is safe to show to the owner."""
+
+
+def enabled() -> bool:
+    return os.environ.get("OFFICE_FILES_ENABLED", "").strip().lower() == "true"
+
+
+def out_dir() -> str:
+    """The fixed output folder (inside the container's temp area). OFFICE_FILES_DIR is owner configuration."""
+    d = os.environ.get("OFFICE_FILES_DIR", "").strip() or os.path.join(tempfile.gettempdir(), "ragleap-office-files")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
+# ---------- spec checks ----------
+
+def _s(value, what="text") -> str:
+    """One cleaned string: control characters removed, length capped by refusing, never by cutting."""
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        raise Refused(f"{what} must be plain text")
+    text = _CONTROL.sub("", str(value))
+    if len(text) > MAX_STRING:
+        raise Refused(f"{what} is longer than {MAX_STRING} characters")
+    return text
+
+
+def _rows(rows, what="table") -> list:
+    if not isinstance(rows, list) or not rows:
+        raise Refused(f"{what} needs a list of rows")
+    if len(rows) > MAX_ROWS:
+        raise Refused(f"{what} has more than {MAX_ROWS} rows")
+    out = []
+    for r in rows:
+        if not isinstance(r, list):
+            raise Refused(f"each row of {what} must be a list")
+        if len(r) > MAX_COLS:
+            raise Refused(f"{what} has more than {MAX_COLS} columns")
+        out.append([_s(c, "a cell") for c in r])
+    return out
+
+
+def parse_spec(content: str) -> dict:
+    """The validated spec, or Refused. Nothing is built before every check has passed."""
+    text = (content or "").strip()
+    if not text:
+        raise Refused("empty")
+    if len(text) > MAX_SPEC_CHARS:
+        raise Refused(f"the spec is longer than {MAX_SPEC_CHARS} characters")
+    try:
+        spec = json.loads(text)
+    except Exception:
+        raise Refused("the spec is not valid JSON")
+    if not isinstance(spec, dict):
+        raise Refused("the spec must be a JSON object")
+    kind = spec.get("kind")
+    if kind not in KINDS:
+        raise Refused("kind must be docx, xlsx or pptx")
+    clean = {"kind": kind, "title": _s(spec.get("title"), "the title")}
+    if kind == "docx":
+        blocks = spec.get("blocks")
+        if not isinstance(blocks, list) or not blocks:
+            raise Refused("a docx needs a list of blocks")
+        if len(blocks) > MAX_BLOCKS:
+            raise Refused(f"more than {MAX_BLOCKS} blocks")
+        out, tables = [], 0
+        for b in blocks:
+            if not isinstance(b, dict):
+                raise Refused("each block must be an object")
+            t = b.get("type")
+            if t == "heading":
+                level = b.get("level", 1)
+                if level not in (1, 2, 3):
+                    raise Refused("heading level must be 1, 2 or 3")
+                out.append({"type": t, "level": level, "text": _s(b.get("text"))})
+            elif t == "paragraph":
+                out.append({"type": t, "text": _s(b.get("text"))})
+            elif t == "bullets":
+                items = b.get("items")
+                if not isinstance(items, list) or not items or len(items) > MAX_ROWS:
+                    raise Refused("bullets need a list of items")
+                out.append({"type": t, "items": [_s(i, "a bullet") for i in items]})
+            elif t == "table":
+                tables += 1
+                if tables > MAX_TABLES:
+                    raise Refused(f"more than {MAX_TABLES} tables")
+                out.append({"type": t, "rows": _rows(b.get("rows"))})
+            else:
+                raise Refused("block type must be heading, paragraph, bullets or table")
+        clean["blocks"] = out
+    elif kind == "xlsx":
+        sheets = spec.get("sheets")
+        if not isinstance(sheets, list) or not sheets:
+            raise Refused("an xlsx needs a list of sheets")
+        if len(sheets) > MAX_SHEETS:
+            raise Refused(f"more than {MAX_SHEETS} sheets")
+        out = []
+        for i, sh in enumerate(sheets):
+            if not isinstance(sh, dict):
+                raise Refused("each sheet must be an object")
+            name = re.sub(r"[\[\]:*?/\\]", " ", _s(sh.get("name"), "a sheet name")).strip()[:31] or f"Sheet{i + 1}"
+            out.append({"name": name, "rows": _rows(sh.get("rows"), "a sheet")})
+        clean["sheets"] = out
+    else:
+        slides = spec.get("slides")
+        if not isinstance(slides, list) or not slides:
+            raise Refused("a pptx needs a list of slides")
+        if len(slides) > MAX_SLIDES:
+            raise Refused(f"more than {MAX_SLIDES} slides")
+        out = []
+        for sl in slides:
+            if not isinstance(sl, dict):
+                raise Refused("each slide must be an object")
+            bullets = sl.get("bullets", [])
+            if not isinstance(bullets, list) or len(bullets) > MAX_BULLETS:
+                raise Refused(f"a slide has at most {MAX_BULLETS} bullets")
+            out.append({"title": _s(sl.get("title"), "a slide title"),
+                        "bullets": [_s(b, "a bullet") for b in bullets]})
+        clean["slides"] = out
+    return clean
+
+
+# ---------- builders (plain text only: no links, images or formulas) ----------
+
+def _build_docx(spec, path):
+    import docx
+    d = docx.Document()
+    if spec["title"]:
+        d.add_heading(spec["title"], 0)
+    for b in spec["blocks"]:
+        if b["type"] == "heading":
+            d.add_heading(b["text"], b["level"])
+        elif b["type"] == "paragraph":
+            d.add_paragraph(b["text"])
+        elif b["type"] == "bullets":
+            for i in b["items"]:
+                d.add_paragraph(i, style="List Bullet")
+        else:
+            rows = b["rows"]
+            cols = max(len(r) for r in rows) or 1
+            t = d.add_table(rows=len(rows), cols=cols)
+            for ri, r in enumerate(rows):
+                for ci, c in enumerate(r):
+                    t.cell(ri, ci).text = c
+    d.save(path)
+
+
+def _build_xlsx(spec, path):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for sh in spec["sheets"]:
+        ws = wb.create_sheet(sh["name"])
+        for ri, r in enumerate(sh["rows"], start=1):
+            for ci, text in enumerate(r, start=1):
+                cell = ws.cell(row=ri, column=ci)
+                cell.value = text
+                if text.startswith(_FORMULA_START):
+                    cell.data_type = "s"   # plain text: a formula is never created
+    wb.save(path)
+
+
+def _build_pptx(spec, path):
+    import pptx
+    p = pptx.Presentation()
+    for sl in spec["slides"]:
+        slide = p.slides.add_slide(p.slide_layouts[1])
+        slide.shapes.title.text = sl["title"]
+        frame = slide.placeholders[1].text_frame
+        frame.text = sl["bullets"][0] if sl["bullets"] else ""
+        for b in sl["bullets"][1:]:
+            frame.add_paragraph().text = b
+    p.save(path)
+
+
+_BUILDERS = {"docx": _build_docx, "xlsx": _build_xlsx, "pptx": _build_pptx}
+
+
+# ---------- disk ----------
+
+def cleanup(now=None) -> int:
+    """Delete our files older than MAX_AGE_SECONDS. Returns how many were removed."""
+    now = time.time() if now is None else now
+    removed = 0
+    d = out_dir()
+    for name in os.listdir(d):
+        p = os.path.join(d, name)
+        try:
+            if NAME_RE.fullmatch(name) and os.path.isfile(p) and now - os.path.getmtime(p) > MAX_AGE_SECONDS:
+                os.remove(p)
+                removed += 1
+        except OSError:
+            pass
+    return removed
+
+
+def _folder_bytes() -> int:
+    d = out_dir()
+    total = 0
+    for name in os.listdir(d):
+        if NAME_RE.fullmatch(name):
+            try:
+                total += os.path.getsize(os.path.join(d, name))
+            except OSError:
+                pass
+    return total
+
+
+def resolve(name: str):
+    """The full path of one of our files, or None. Only a name we made is accepted (no path, no dots)."""
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+        return None
+    p = os.path.join(out_dir(), name)
+    return p if os.path.isfile(p) else None
+
+
+# ---------- the executor the gate calls ----------
+
+def create_office_file(content: str) -> str:
+    """Build one file from a JSON spec. Returns a short result text. Never raises."""
+    try:
+        if not enabled():
+            return "Office file: refused (not enabled)"
+        spec = parse_spec(content)
+        cleanup()
+        if _folder_bytes() >= MAX_TOTAL_BYTES:
+            return "Office file: refused (the folder is full; files are deleted after 7 days)"
+        name = uuid.uuid4().hex + "." + spec["kind"]
+        path = os.path.join(out_dir(), name)
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        try:
+            fut = pool.submit(_BUILDERS[spec["kind"]], spec, path)
+            fut.result(timeout=TIME_CAP_SECONDS)
+        except concurrent.futures.TimeoutError:
+            _remove(path)
+            return "Office file: refused (took too long)"
+        finally:
+            pool.shutdown(wait=False)
+        size = os.path.getsize(path)
+        if size > MAX_FILE_BYTES or _folder_bytes() > MAX_TOTAL_BYTES:
+            _remove(path)
+            return "Office file: refused (too large)"
+        return f"Office file created: {name} ({size // 1024 + 1} KB). The owner can download it from /office-files/{name}"
+    except Refused as e:
+        return f"Office file: refused ({e})"
+    except Exception as e:  # never raises
+        logger.warning("office file failed: %s", type(e).__name__)
+        return "Office file: failed"
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass

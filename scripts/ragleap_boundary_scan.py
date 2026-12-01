@@ -25,11 +25,12 @@ EXECUTORS = {
     "page_fetch": {"fetch_page"},
     "mcp_client": {"call_tool"},
     "file_access": {"list_files", "read_file", "preview_change", "write_file", "delete_file", "preview_raw", "stat_raw"},
+    "office_files": {"create_office_file"},   # builds a Word/Excel/PowerPoint file from a JSON spec (#729)
     "subagents": {"run_delegation"},      # starting a child run is an execution path too (P1-C)
 }
 EXECUTOR_HOME = {"core/autonomy.py"}
 SENDER_ONLY_IN = "_send_via_channel"   # inside autonomy.py the action senders may appear only in this function
-SENDER_MODULES = {"action_senders", "code_exec", "page_fetch", "mcp_client"}
+SENDER_MODULES = {"action_senders", "code_exec", "page_fetch", "mcp_client", "office_files"}
 DELEGATION_MODULES = {"subagents"}
 DELEGATION_ONLY_IN = "execute_delegation"   # inside autonomy.py run_delegation may appear only in this function
 # Named exceptions (module file, executor module, function) with the reason.

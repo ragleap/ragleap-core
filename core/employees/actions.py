@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 # in items #3/#5/#6), so keep headroom plus one retry.
 ACTION_PLAN_MAX_TOKENS = int(os.environ.get("ACTION_PLAN_MAX_TOKENS", "1024"))
 MAX_ACTION_CONTENT = 2000
+# A few tools need more room than the default; the planner answer itself is still limited by the loop's token cap.
+_CONTENT_CAPS = {"create_office_file": 3500}
 
 ACTION_TOOLS = {
     "send_webhook": {"channel": "webhook"},
@@ -48,6 +50,7 @@ ACTION_TOOLS = {
     "write_file": {"channel": "files_write"},
     "delete_file": {"channel": "files_delete"},
     "request_access": {"channel": "files_request"},
+    "create_office_file": {"channel": "office_file"},
 }
 
 
@@ -295,6 +298,22 @@ def available_tools() -> Dict[str, str]:
             "content is one or two sentences saying why you need it, under 300 characters. "
             "Use it only when you need files and no existing grant fits."
         )
+    # Opt-in: OFFICE_FILES_ENABLED=true. Builds a file inside the app from a small JSON spec; nothing is sent out.
+    try:
+        from core import office_files as _office_files
+        office_on = _office_files.enabled()
+    except Exception:
+        office_on = False
+    if office_on:
+        tools["create_office_file"] = (
+            "Create a Word (docx), Excel (xlsx) or PowerPoint (pptx) file. target is ignored (leave empty). "
+            "content is ONE compact JSON object, at most 3500 characters, plain text only (no links, no formulas). "
+            'docx: {"kind":"docx","title":"..","blocks":[{"type":"heading","level":1,"text":".."},{"type":"paragraph","text":".."},'
+            '{"type":"bullets","items":[".."]},{"type":"table","rows":[["a","b"],["1","2"]]}]}. '
+            'xlsx: {"kind":"xlsx","sheets":[{"name":"..","rows":[["a","b"],["1","2"]]}]}. '
+            'pptx: {"kind":"pptx","slides":[{"title":"..","bullets":[".."]}]}. '
+            "Limits: 500 rows, 20 columns, 30 slides, 10 tables, 2000 characters per text. The owner downloads the file."
+        )
     # Opt-in: BROWSER_FETCH_ENABLED=true plus a non-empty BROWSER_ALLOWED_DOMAINS.
     try:
         from core import page_fetch
@@ -354,7 +373,7 @@ def _validate_plan(plan: Dict, tools: Dict[str, str]) -> Optional[Dict]:
     if tool not in tools:
         return None
     target = str(plan.get("target", "") or "").strip()
-    content = str(plan.get("content", "") or "").strip()[:MAX_ACTION_CONTENT]
+    content = str(plan.get("content", "") or "").strip()[:_CONTENT_CAPS.get(tool, MAX_ACTION_CONTENT)]
     subject = str(plan.get("subject", "") or "").replace("\r", " ").replace("\n", " ").strip()[:200]
     if not content:
         return None
@@ -397,6 +416,16 @@ def _validate_plan(plan: Dict, tools: Dict[str, str]) -> Optional[Dict]:
         try:
             page_fetch.validate_url(target)
         except ValueError:
+            return None
+    elif tool == "create_office_file":
+        target = ""  # the file name is made by the app; the model never chooses a name or a path
+        from core import office_files
+        raw = str(plan.get("content", "") or "").strip()
+        if len(raw) > _CONTENT_CAPS[tool]:
+            return None  # never build from a silently truncated spec
+        try:
+            office_files.parse_spec(raw)
+        except office_files.Refused:
             return None
     elif tool == "run_shell":
         target = ""
