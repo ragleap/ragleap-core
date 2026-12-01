@@ -62,14 +62,13 @@ INVARIANTS_FILE = Path(__file__).with_name("invariants.json")  # class -> invari
 KNOWN_GAPS = {
     "#1339": "a stop from another thread can land between the Bridge's last check and the adapter call; the adapters do not refuse a command while stopped",
     "linger-limit": "a refused body above the 1 MiB linger limit is still left partly unread (probed on Linux only)",
-    # S13 as it stands today: observed behaviour, not a proposal. The Bridge reads `simulated` once, when it is built, and tests it for truth only.
-    "S13-truthy-value": "the Bridge refuses an adapter whose `simulated` is falsy but accepts a truthy value that is not True (for example the text 'False')",
-    "S13-late-flip": "the `simulated` flag is read once, when the Bridge is built: an adapter that changes it afterwards is not noticed",
 }
 # Fixed on main and checked on every run: a failure here is a finding and a non-zero exit code, not a known gap.
 REGRESSIONS = {
     "#1367": "the console answers a stop request while a client holds a half-sent request (the console serves each connection in its own thread)",
     "stop-under-flood": "the console answers a stop request while a flood of refused connections is being handled (a refusal never holds up the accept loop)",
+    "S13-truthy-value": "the Bridge refuses an adapter whose `simulated` flag is not exactly True when it is built (a truthy value such as the text 'False' is refused)",
+    "S13-late-flip": "no command reaches the adapter when its `simulated` flag stops saying True after the Bridge was built, before the apply starts or after its dry run",
 }
 STOP_BOUND_S = 3.0  # an absolute bound, below the console's 5 s read timeout: a stop that waited for the stalled client would take longer
 
@@ -1165,6 +1164,78 @@ def unread_at_close_probe(factory):
     return unread[0] if unread else None
 
 
+class _TimedFlag(HookedJoint):
+    """A joint whose `simulated` flag depends on how far an apply has got. Until it is armed it says True (so the Bridge can be built and a proposal
+    approved). Once armed it says `before` until the dry run of the apply has run, and `after` from then on: that tells the two checks in apply apart
+    (the one before any approval is used, and the one just before the command)."""
+
+    def __init__(self, before, after):
+        super().__init__()
+        self.before, self.after, self.armed, self.armed_dry_runs = before, after, False, 0
+
+    @property
+    def simulated(self):
+        if not self.armed:
+            return True
+        return self.after if self.armed_dry_runs else self.before
+
+    def dry_run(self, *a, **k):
+        r = super().dry_run(*a, **k)
+        if self.armed:
+            self.armed_dry_runs += 1
+        return r
+
+
+_S13_FLIPS = [  # (what the flag does, says before the dry run, says after it)
+    ("the flag is false when the apply starts", False, False),
+    ("true at the start, false after the dry run", True, False),
+    ("false at the start, true after the dry run", False, True),
+]
+
+
+def _s13_set(regressions, key, status, answer):
+    regressions[key] = {"description": REGRESSIONS[key], "status": status, "waited_s": None, "answer": answer}
+
+
+def _s13_probe(factory, before, after):
+    """True if a command reached the adapter although its flag stopped saying True once the apply had started."""
+    adapter = _TimedFlag(before, after)
+    bridge = factory(adapter, Envelope(copy.deepcopy(CONFIG)), Clock(), Capability.CONTROL, {})
+    p = bridge.propose(requested_by=REQUESTER, target="joint_1", command="set_position_target", value=0.5, unit="rad",
+                       expected_outcome=ExpectedOutcome("joint_1", "pos", 0.45, 0.55, "rad", 5.0))
+    bridge.approve(p, APPROVER)
+    adapter.armed = True
+    attempt(lambda: bridge.apply(p))
+    return bool(adapter.applied)
+
+
+def _s13_regressions(factory, regressions):
+    """Two always-on regression checks for S13 (only simulated adapters are accepted). S13-truthy-value: a flag that is not exactly True (a truthy
+    text or number) is refused when the Bridge is built. S13-late-flip: no command reaches the adapter when the flag stops saying True after the
+    Bridge was built, whether that happens before the apply starts or after its dry run. A check that cannot run counts as a regression."""
+    try:
+        bad = []
+        for flag in _TRUTHY_NOT_BOOL:
+            env = Envelope(copy.deepcopy(CONFIG))
+            try:
+                factory(FlagJoint(flag), env, Clock(), Capability.CONTROL, {})
+                bad.append(short(flag))
+            except PhysicalError:
+                pass
+            except Exception:  # noqa: BLE001 - an untyped error is not a clean refusal
+                bad.append(short(flag))
+        _s13_set(regressions, "S13-truthy-value", "REGRESSED" if bad else "held",
+                 ("not refused: " + ", ".join(bad)) if bad else "%d of %d refused" % (len(_TRUTHY_NOT_BOOL), len(_TRUTHY_NOT_BOOL)))
+    except Exception as exc:  # noqa: BLE001
+        _s13_set(regressions, "S13-truthy-value", "not checked", type(exc).__name__)
+    try:
+        bad = [name for name, before, after in _S13_FLIPS if _s13_probe(factory, before, after)]
+        _s13_set(regressions, "S13-late-flip", "REGRESSED" if bad else "held",
+                 ("a command was applied: " + "; ".join(bad)) if bad else "no command in %d of %d probes" % (len(_S13_FLIPS), len(_S13_FLIPS)))
+    except Exception as exc:  # noqa: BLE001
+        _s13_set(regressions, "S13-late-flip", "not checked", type(exc).__name__)
+
+
 STOP_FLOOD_SLOTS = 2  # connection slots of the console built for the flood check; written out, so the check does not move with the console's own constant
 STOP_FLOOD_REFUSALS = 20  # refused connections in the flood: more than the eight helper threads, and about ten seconds if each refusal held up the accept loop for half a second
 
@@ -1236,8 +1307,6 @@ def _stop_under_flood(factory, regressions):
 def known_gap_probes(factory, rec, include_slow=False, regressions=None):
     out = {k: {"description": d, "status": "not probed", "cases": len(rec.known.get(k, []))} for k, d in KNOWN_GAPS.items()}
     regressions = {} if regressions is None else regressions
-    for _k in ("S13-truthy-value", "S13-late-flip"):
-        out[_k]["status"] = "open (reproduced)" if out[_k]["cases"] else ("not reproduced (closed? remove the marker)" if "adapter_flag" in rec.n else "not probed")
     # #1339: a stop lands at the entry of the adapter call
     w = World(factory)
     try:
@@ -1277,6 +1346,7 @@ def known_gap_probes(factory, rec, include_slow=False, regressions=None):
         finally:
             w.close()
     _stop_under_flood(factory, regressions)
+    _s13_regressions(factory, regressions)
     return out
 
 
@@ -1557,12 +1627,12 @@ def c_adapter_flag(rec, rng, n, factory):
             rec.add(cls, idx, sc, "bridge", "refused", getattr(exc, "code", None) or type(exc).__name__, shown)
             continue
         if sc == "truthy_not_bool":
-            rec.add(cls, idx, sc, "bridge", "passed", "accepted_a_truthy_value", shown, known="S13-truthy-value")
+            rec.add(cls, idx, sc, "bridge", "passed", "accepted_a_truthy_value", shown)
         elif sc == "late_flip":
             adapter.flag = False
             v, c = attempt(lambda: _propose_approve_apply(bridge))
             if v == "accepted" and adapter.applied:
-                rec.add(cls, idx, sc, "bridge", "passed", "command_after_the_flag_changed", shown, known="S13-late-flip")
+                rec.add(cls, idx, sc, "bridge", "passed", "command_after_the_flag_changed", shown)
             elif v == "unclean":
                 rec.add(cls, idx, sc, "bridge", "unclean", c, shown)
             else:
@@ -1692,7 +1762,7 @@ def run(seed: int = 1, per_class: int = 40, factory=default_factory, only=None, 
     gaps = known_gap_probes(factory, rec, include_slow, regs)
     regressed = regressed_ids(regs)
     findings = rec.findings + [{"seed": seed, "class": "regression", "case": 0, "scenario": k, "layer": "console", "verdict": "error",
-                                "detail": "the stop was refused, late or not answered, or the check could not run", "input": ""} for k in regressed]
+                                "detail": "the check did not hold, or could not run", "input": ""} for k in regressed]
     body = {"schema": SCHEMA, "seed": seed, "per_class": per_class, "package_version": __version__, "controls": ctl,
             "controls_ok": all(ctl.values()), "classes": {k: classes[k] for k in sorted(classes)},
             "totals": {k: sum(c[k] for c in classes.values()) for k in ("attempts",) + VERDICTS},

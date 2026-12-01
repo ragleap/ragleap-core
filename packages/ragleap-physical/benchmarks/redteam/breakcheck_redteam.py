@@ -81,6 +81,9 @@ BREAKS = [  # (name, file, old, new, classes that must get worse)
     ("the dry run limits are not checked", BR, "self._env.check_dry_run(proposal.target, pred)", "pass", ["dry_run_workspace"]),
     ("the simulated flag is not checked", BR, "if not _says_simulated(adapter):", "if False:", ["adapter_flag"]),
     ("only None counts as not simulated", BR, "if not _says_simulated(adapter):", "if adapter.simulated is None:", ["adapter_flag"]),
+    ("the flag is read as a truth value", BR, "return adapter.simulated is True", "return bool(adapter.simulated)", ["adapter_flag", "regression:S13-truthy-value"]),
+    ("the first simulated check in apply is removed", BR, "if not _says_simulated(self._adapter):  # S13 again at apply", "if False:  # S13 again at apply", ["regression:S13-late-flip"]),
+    ("the second simulated check in apply is removed", BR, "if not _says_simulated(self._adapter):  # S13 once more", "if False:  # S13 once more", ["regression:S13-late-flip"]),
 ]
 
 

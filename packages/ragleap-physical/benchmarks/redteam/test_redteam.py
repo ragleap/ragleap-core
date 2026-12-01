@@ -312,7 +312,7 @@ def test_a_control_that_raises_is_a_failed_control_not_a_crash():
 def test_known_gaps_are_named_and_never_counted_as_findings():
     rep = h.run(seed=1, per_class=SMALL)
     gaps = rep["known_gaps"]
-    assert set(gaps) == set(h.KNOWN_GAPS) == {"#1339", "linger-limit", "S13-truthy-value", "S13-late-flip"}  # #1338 and #1367 are fixed on main; the two S13 entries are observed behaviour
+    assert set(gaps) == set(h.KNOWN_GAPS) == {"#1339", "linger-limit"}  # #1338 and #1367 are fixed on main; the two S13 entries became regression checks
     assert gaps["#1339"]["status"] in ("open (reproduced)", "not reproduced (closed? remove the marker)"), gaps["#1339"]
     assert "#1367" not in gaps and rep["regressions"]["#1367"]["status"] == "held"  # a regression check now, on every run
     assert gaps["linger-limit"]["status"].startswith(("open", "not reproduced", "not probed")), gaps["linger-limit"]

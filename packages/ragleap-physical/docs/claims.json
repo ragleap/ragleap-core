@@ -757,6 +757,27 @@
     }
    ],
    "note": "REAL, Python 3.10.12, Linux loopback, simulated adapters only. A console with two connection slots, both held by unfinished requests; 20 silent connections are refused as busy; one slot is freed after every refusal has been counted; the stop must then be answered with a 2xx within 3.0 s. Deliberate breaks of the check, and of the console (the refusal lingered inside the accept loop), make tests or the break-check fail. Not tested on Windows, macOS or other Python versions. Two tests are timing-sensitive, with margins of about one second."
+  },
+  {
+   "id": "C53",
+   "claim": "the red-team harness checks on every run that the Bridge refuses an adapter whose simulated flag is not exactly True, and that no command reaches the adapter when the flag stops saying True after the Bridge was built, before an apply starts or after its dry run",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "benchmarks/redteam/test_redteam_s13.py::test_the_two_checks_are_regressions_and_not_known_gaps"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/redteam/test_redteam_s13.py::test_a_bridge_without_the_first_check_in_apply_is_reported"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/redteam/test_redteam_s13.py::test_a_bridge_without_the_second_check_in_apply_is_reported"
+    }
+   ],
+   "note": "REAL, Python 3.10.12, Linux, simulated adapters only. Eight truthy values that are not exactly True must each be refused when the Bridge is built; three probes with a flag that changes during an apply must not reach the adapter. Deliberate breaks of the Bridge through the harness (the flag read as a truth value; the first check in apply removed; the second removed) are each reported by the regression check, and the break-check rows are caught. A hostile adapter can still say True: the check is about the flag, not about real devices. Not tested on Windows, macOS or other Python versions."
   }
  ]
 }
