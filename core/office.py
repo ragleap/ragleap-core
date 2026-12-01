@@ -182,7 +182,7 @@ OTHER = "Other roles"
 # tests/test_office_org.py fails if a shipped role is missing, duplicated, or if the regulated
 # group stops matching SENSITIVE_DOMAIN_ROLES.
 DEPARTMENTS = [
-    ("Leadership & admin", ["ceo", "manager", "secretary", "data_analyst", "researcher"]),
+    ("Leadership & admin", ["ceo", "manager", "secretary", "data_analyst", "researcher", "critic", "judge", "panel_chair"]),
     ("Sales & marketing", ["sales", "marketing", "content_writer", "social_media_manager",
                            "b2b_lead_qualifier", "franchise_inquiry_agent", "vehicle_sales_agent",
                            "real_estate_agent", "podcast_producer_agent"]),

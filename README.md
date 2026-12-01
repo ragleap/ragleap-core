@@ -65,7 +65,7 @@ English · [Afrikaans](readmes/README.af.md) · [العربية](readmes/README.
 
 RagLeap Core is the open-source engine behind RagLeap — a self-hosted, agentic system that runs your business from your own documents on your own server, with no vendor lock-in.
 
-**47 role-based AI Employees:** 9 core generalist roles (AI Manager, Secretary, CEO, Sales, Support, HR, Finance, Marketing, Operations) plus 37 vertical-specific global roles (Recruiter, Real Estate Agent, Legal Intake, Healthcare Intake, Insurance Agent, and more), plus an AI Researcher that cites its sources — full list in [`core/employees/defaults.py`](core/employees/defaults.py).
+**50 role-based AI Employees:** 9 core generalist roles (AI Manager, Secretary, CEO, Sales, Support, HR, Finance, Marketing, Operations) plus 37 vertical-specific global roles (Recruiter, Real Estate Agent, Legal Intake, Healthcare Intake, Insurance Agent, and more), plus an AI Researcher that cites its sources and a three-role review panel (Critic, Judge, Panel Chair) — full list in [`core/employees/defaults.py`](core/employees/defaults.py).
 
 **What it does:**
 - Self-learning, outcome-weighted memory
@@ -308,7 +308,7 @@ WhatsApp, Telegram, and Discord bots are included in this repo too — single-te
 | It's not... | It is... |
 |---|---|
 | A hosted product | Self-hosted software you run yourself today. Hosting is planned inside ragleap-core (no date) |
-| Multi-tenant, with persistent cross-session memory | Single-tenant today: one document set per deployment, served by a staff of AI employees (47 roles), not by one bot. Multi-tenant use is planned (no date) |
+| Multi-tenant, with persistent cross-session memory | Single-tenant today: one document set per deployment, served by a staff of AI employees (50 roles), not by one bot. Multi-tenant use is planned (no date) |
 | A multi-tenant platform | Not yet: multi-tenant use is planned (no date). WhatsApp/Telegram/Discord/Voice channel adapters are included, single-tenant |
 | A no-code SaaS dashboard | A codebase you deploy and configure |
 | Feature-complete | The foundational subset — see [Roadmap](#roadmap) |

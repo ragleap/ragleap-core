@@ -1230,6 +1230,13 @@ def employee_restore_default(role: str):
     return {"role": role, "result": result}
 
 
+@app.post("/review-panel/install")
+def review_panel_install():
+    """Add the review panel roles (researcher, critic, judge, panel chair) that this install does not have yet. Never changes an existing role."""
+    from core import panel
+    return panel.install()
+
+
 @app.post("/research/check")
 def research_check(req: ResearchCheckRequest):
     """Check that a researcher's answer cites its sources consistently ([S1] marks and a Sources list). Pure text work;
