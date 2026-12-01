@@ -1191,6 +1191,31 @@ class SpellcheckApplyRequest(BaseModel):
     accept: list
 
 
+class ReportTemplateRequest(BaseModel):
+    values: dict
+
+
+@app.get("/report-templates")
+def report_templates_list():
+    """The ready-made outlines for the office file tool, with their fields. Off unless REPORT_TEMPLATES_ENABLED=true."""
+    from core import report_templates
+    if not report_templates.enabled():
+        raise HTTPException(status_code=404, detail="Not enabled.")
+    return {"templates": report_templates.listing()}
+
+
+@app.post("/report-templates/{template_id}/render")
+def report_template_render(template_id: str, req: ReportTemplateRequest):
+    """Fill a template and return the outline (the `content` for create_office_file). Builds no file and sends nothing."""
+    from core import report_templates
+    if not report_templates.enabled():
+        raise HTTPException(status_code=404, detail="Not enabled.")
+    out = report_templates.render(template_id, req.values)
+    if not out["ok"]:
+        raise HTTPException(status_code=out["status"], detail=out["message"])
+    return {"kind": out["kind"], "spec": out["spec"], "content": out["content"]}
+
+
 @app.post("/spellcheck")
 def spellcheck_propose(req: SpellcheckRequest):
     """Propose spelling and grammar changes for a short text. Changes nothing: a person reviews the list and sends the
