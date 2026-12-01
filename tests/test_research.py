@@ -109,6 +109,22 @@ def test_empty_or_oversized_text_gives_none():
     assert cit.check("   ") is None and cit.check(None) is None and cit.check("x" * (cit.MAX_TEXT + 1)) is None
 
 
+@pytest.mark.parametrize("line,number", [
+    ("S1: Physics book", 1), ("[S2] Mountain guide", 2), ("- S3. A book", 3), ("* s4 - lower case", 4), ("> S12) quoted", 12),
+    ("S1", None), ("S1:", None), ("S1x title", None), ("S1234: too many digits", None), ("title S1: no", None), ("", None),
+])
+def test_listed_line_forms(line, number):
+    assert cit._listed_number(line) == number
+
+
+def test_hostile_long_lines_are_fast():
+    import time
+    t0 = time.time()
+    cit.check("*_ " * 6600 + "\nSources\n" + "- " * 9000)
+    cit.check(("S" + "1" * 10 + " ") * 1800 + "\nSources\n" + ">" * 19000)
+    assert time.time() - t0 < 2
+
+
 def test_a_mark_in_the_sources_list_does_not_count_as_a_citation():
     assert not cit.check("Claim.\n\nSources\n[S1] a")["ok"]
 
