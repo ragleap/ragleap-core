@@ -45,8 +45,14 @@ from core.employees import learning as employee_learning
 logger = logging.getLogger(__name__)
 
 
+class SettingsUnreadable(Exception):
+    """The autonomy settings could not be read. Only raised when the caller asked for strict reading."""
+
+
 def get_autonomy_settings() -> Dict:
-    """Get current autonomy config. Single-tenant: one row, created on first access."""
+    """Get current autonomy config. Single-tenant: one row, created on first access. On a read error the safe default is returned
+    (mode off, nothing allowed) and marked with "_unreadable": True, so that a caller that must not mistake the default for the
+    real settings (the approval digest, see _settings_for_digest) can tell."""
     conn = get_connection()
     try:
         cur = conn.cursor()
@@ -72,9 +78,22 @@ def get_autonomy_settings() -> Dict:
         }
     except Exception as e:
         logger.error(f"get_autonomy_settings error: {e}")
-        return {"mode": "off", "channels": [], "actions": [], "approval_channel": "telegram", "approval_target": ""}
+        return {"mode": "off", "channels": [], "actions": [], "approval_channel": "telegram", "approval_target": "", "_unreadable": True}
     finally:
         conn.close()
+
+
+def _settings_for_digest() -> Dict:
+    """The settings for the approval digest, read STRICTLY: if they cannot be read (the read failed, or fell back to the marked safe
+    default) this raises SettingsUnreadable. A default read at proposal time and again at approval time would match itself and let
+    the action through."""
+    try:
+        s = get_autonomy_settings()
+    except Exception as e:
+        raise SettingsUnreadable(str(e)) from e
+    if s.get("_unreadable"):
+        raise SettingsUnreadable("the autonomy settings fell back to the safe default")
+    return s
 
 
 def set_autonomy(mode: str, channels: Optional[List[str]] = None,
@@ -424,16 +443,18 @@ def action_hash(action_id, action_type, channel, target, content, subject, role)
 
 
 def policy_digest(settings: Optional[Dict] = None) -> str:
-    """SHA-256 of the autonomy settings an approval is given under: mode, allowed actions, allowed channels and the approval
-    chat. It is stored (and signed) with a pending action and compared again right before the action runs, so an approval
-    given under one policy cannot run under another. (When the capability registry is wired into the gate, its generation
-    joins this digest.) get_autonomy_settings falls back to the safe default when the database fails, which also changes
-    the digest, so a failure refuses the action."""
+    """SHA-256 of the autonomy settings an approval is given under: mode, allowed actions, allowed channels, the approval chat and
+    the approval expiry hours (an approval's window must not be widened after the fact). It is stored (and signed) with a pending
+    action and compared again right before the action runs, so an approval given under one policy cannot run under another.
+    NOT in it yet: the capability registry's generation (it joins when the gate uses the registry, Phase 1 proper) and the
+    sensitive-role rules (decided when the action is proposed, never re-checked at execution). The settings are read STRICTLY
+    (_settings_for_digest): if they cannot be read this raises SettingsUnreadable instead of using the safe default."""
     import hashlib
-    s = settings if settings is not None else get_autonomy_settings()
-    body = json.dumps({"v": 1, "mode": s.get("mode"), "actions": sorted(str(a) for a in (s.get("actions") or [])),
+    s = settings if settings is not None else _settings_for_digest()
+    body = json.dumps({"v": 2, "mode": s.get("mode"), "actions": sorted(str(a) for a in (s.get("actions") or [])),
                        "channels": sorted(str(c) for c in (s.get("channels") or [])),
-                       "approval_channel": s.get("approval_channel"), "approval_target": s.get("approval_target")},
+                       "approval_channel": s.get("approval_channel"), "approval_target": s.get("approval_target"),
+                       "expiry_hours": _approval_expiry_hours()},
                       sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()
 
@@ -441,6 +462,14 @@ def policy_digest(settings: Optional[Dict] = None) -> str:
 def _approval_mac(key: bytes, key_id, action_id, ahash, policy) -> str:
     import hashlib
     msg = "|".join(("approval2", str(key_id), str(action_id), str(ahash), str(policy)))
+    return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _approval_mac_v1(key: bytes, key_id, action_id, ahash) -> str:
+    """The signature format of v0.13.10 and v0.13.11 (no settings digest). Used ONLY to tell an honest old row from a tampered one
+    when reporting a refusal; a row signed this way is never run."""
+    import hashlib
+    msg = "|".join(("approval1", str(key_id), str(action_id), str(ahash)))
     return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -460,12 +489,24 @@ def verify_approval(action_id, action_type, channel, target, content, subject, r
                     stored_policy=None, current_policy=None):
     """(ok, reason): does the exact action about to run still match what was proposed, under the policy it was approved
     under? A row without a hash or without a policy digest (made before the binding existed, or written by hand) is refused,
-    never run. Fails closed on any error."""
+    never run. The reason tells an honest old row from a tampered one ONLY where a signature exists to prove it: a signature with
+    no hash is tamper; a row from v0.13.10 or v0.13.11 shows its old valid signature. A row with neither hash nor signature (a
+    pre-hash row, or one whose hash AND signature were blanked) cannot be told apart: it is reported as old and still refused.
+    Fails closed on any error."""
     try:
         if not stored_hash:
-            return False, "unbound_refused"
+            return False, ("tampered_hash_missing" if stored_sig else "unbound_refused")
         if not stored_policy:
-            return False, "unbound_policy_refused"
+            if not hmac.compare_digest(action_hash(action_id, action_type, channel, target, content, subject, role), str(stored_hash)):
+                return False, "hash_mismatch"
+            if stored_sig:
+                kid, _, mac = str(stored_sig).partition(":")
+                old_key = _signing_keys()[1].get(kid)
+                if old_key is None:
+                    return False, "unknown_key"
+                if not hmac.compare_digest(_approval_mac_v1(old_key, kid, action_id, str(stored_hash)), mac):
+                    return False, "bad_signature"
+            return False, "unbound_policy_refused"      # an honest row from v0.13.10 or v0.13.11 (or hash-only, with no key then)
         if not hmac.compare_digest(action_hash(action_id, action_type, channel, target, content, subject, role), str(stored_hash)):
             return False, "hash_mismatch"
         key_id, keys = _signing_keys()
@@ -485,6 +526,9 @@ def verify_approval(action_id, action_type, channel, target, content, subject, r
         if not hmac.compare_digest(str(now), str(stored_policy)):
             return False, "policy_changed"          # the autonomy settings are not the ones it was approved under
         return True, ok_reason
+    except SettingsUnreadable:
+        logger.error("Autonomy settings could not be read: the approved action was not run.")
+        return False, "settings_unreadable"
     except Exception as e:
         logger.warning("Approval check failed, refusing: %s", e)
         return False, "check_failed"
@@ -494,6 +538,8 @@ _REFUSAL_TEXT = {
     "hash_mismatch": "it does not match what was proposed",
     "policy_changed": "your autonomy settings changed after it was proposed",
     "unbound_refused": "it was created before approvals were bound to the exact action",
+    "tampered_hash_missing": "its stored record was altered: the signature is there but the hash is gone",
+    "settings_unreadable": "the autonomy settings could not be read just now",
     "unbound_policy_refused": "it was created before approvals were bound to your autonomy settings",
 }
 
@@ -914,7 +960,12 @@ def execute_or_request(action_type: str, channel: str, target: str,
     elif mode == "semi":
         subject = subject or ""
         stored, ahash = None, None
-        pdigest = policy_digest()                   # the settings this approval is given under
+        try:
+            pdigest = policy_digest()               # the settings this approval is given under
+        except SettingsUnreadable:
+            logger.error("Autonomy settings could not be read: no action was proposed and no approval message was sent.")
+            _audit_event("action_not_stored", action_type=action_type, channel=channel, target=target, role=role, reason="settings_unreadable")
+            return {"status": "error", "result": "the autonomy settings could not be read; nothing was proposed or sent"}
         conn = get_connection()
         try:
             cur = conn.cursor()

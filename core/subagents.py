@@ -96,12 +96,17 @@ def reservation_limit(parent: Dict) -> int:
     return room if left is None else min(room, left)
 
 
-def reserve_child(parent_id: str, cap: int, limit: int) -> Optional[Dict]:
-    """Reserve `cap` tokens and one child slot on the PARENT's row in ONE conditional UPDATE (compare-and-swap in the database).
-    Two spawns that look at the same remaining budget cannot both win: the row lock makes the second UPDATE re-check the
-    condition against the first one's result. None = refused (slots used up, not enough budget left, or the database could not
-    be reached: a spawn limit is a safety counter, so it fails CLOSED). A crash after this call leaves a reservation that only
-    lowers what the parent may still spawn and goes away with the parent run."""
+# The reservation counter lives on the PARENT's row. That equals a counter for the whole tree only while every child's parent is the
+# root run (MAX_DEPTH == 1). run_delegation therefore refuses to reserve against a parent that is itself a child unless this is
+# "tree" (a root-level counter every reservation compare-and-swaps against, which does not exist yet). The property is enforced in
+# code, not by pinning the number: raising MAX_DEPTH or its default cannot silently break the bound.
+RESERVATION_SCOPE = "parent"
+
+
+def reserve_child_result(parent_id: str, cap: int, limit: int):
+    """("ok", {"reserved":..., "spawned":...}) when the reservation was made, ("refused", None) when the conditional UPDATE matched
+    no row (slots used up or not enough budget), ("error", None) when the database could not be reached. The caller gets the
+    reason with the result and does not have to guess it from a second read."""
     from core.employees._db import get_connection
     try:
         conn = get_connection()
@@ -115,10 +120,19 @@ def reserve_child(parent_id: str, cap: int, limit: int) -> Optional[Dict]:
             cur.close()
         finally:
             conn.close()
-        return {"reserved": int(row[0]), "spawned": int(row[1])} if row else None
+        return ("ok", {"reserved": int(row[0]), "spawned": int(row[1])}) if row else ("refused", None)
     except Exception as e:
         logger.warning("Sub-agent reservation failed (refusing the spawn): %s", e)
-        return None
+        return "error", None
+
+
+def reserve_child(parent_id: str, cap: int, limit: int) -> Optional[Dict]:
+    """Reserve `cap` tokens and one child slot on the PARENT's row in ONE conditional UPDATE (compare-and-swap in the database); see
+    reserve_child_result. Returns the new totals, or None when refused (slots used up, not enough budget left, or the database could
+    not be reached: a spawn limit is a safety counter, so it fails CLOSED). A crash after this call leaves a reservation that only
+    lowers what the parent may still spawn; reconcile_children frees it when a spawn is refused for budget."""
+    state, row = reserve_child_result(parent_id, cap, limit)
+    return row if state == "ok" else None
 
 
 def refund_child(parent_id: str, cap: int) -> None:
@@ -475,6 +489,10 @@ def run_delegation(parent: Dict, service, role: Optional[str], target: str, task
     from core import agent_loop, autonomy
     if not isinstance(auth, dict) or auth.get("allowed") is not True or not auth.get("spawn_id"):
         return agent_loop._finish(parent, service, role, "done", "The proposed sub-agent task was not allowed.")      # defence in depth
+    if int(parent.get("depth") or 0) > 0 and RESERVATION_SCOPE != "tree":                # see RESERVATION_SCOPE
+        _emit("subagent_denied", parent_run=parent.get("id"), role=target, reason="reservation_scope_unsupported", depth=int(parent.get("depth") or 0))
+        return agent_loop._finish(parent, None, role, "budget", "Stopped: a sub-agent below the first level needs a budget counter for the whole "
+                                  "tree, which does not exist yet (reason: reservation_scope_unsupported).")
     sig = ["delegate", target, hashlib.sha256(task.encode()).hexdigest()[:16]]
     if any(s.get("sig") == sig for s in parent["steps"]):
         return agent_loop._finish(parent, service, role, "done", "Stopped: the same action was proposed twice.")
@@ -512,13 +530,16 @@ def run_delegation(parent: Dict, service, role: Optional[str], target: str, task
     try:
         cap = child_tokens()
         limit = reservation_limit(parent)
-        if reserve_child(parent["id"], cap, limit) is None:       # P1-B: one atomic UPDATE, before anything is created
-            swept = reconcile_children(parent["id"])              # P1-E: free what a dead child left behind, then try once more
-            if not (swept["changed"] and reserve_child(parent["id"], cap, limit) is not None):
-                code, facts = refusal_reason(parent["id"], cap, limit)
-                _emit("subagent_denied", parent_run=parent["id"], role=target, reason=code, **facts)
-                return agent_loop._finish(parent, service if code == "child_limit" else None, role,
-                                          "done" if code == "child_limit" else "budget", _refusal_text(code, facts))
+        state, _ = reserve_child_result(parent["id"], cap, limit)       # P1-B: one atomic UPDATE, before anything is created
+        if state == "refused":
+            if reconcile_children(parent["id"])["changed"]:             # P1-E: free what a dead child left behind, then try once more
+                state, _ = reserve_child_result(parent["id"], cap, limit)
+        if state != "ok":
+            # the reason comes with the result: a database error is never reported as a full budget (P1-G)
+            code, facts = ("reservation_unavailable", {}) if state == "error" else refusal_reason(parent["id"], cap, limit)
+            _emit("subagent_denied", parent_run=parent["id"], role=target, reason=code, **facts)
+            return agent_loop._finish(parent, service if code == "child_limit" else None, role,
+                                      "done" if code == "child_limit" else "budget", _refusal_text(code, facts))
         child = {"id": None, "role": target, "query": child_query, "context_answer": "", "status": "running",
                  "steps": [], "tainted": child_tainted, "pending_action_id": None, "summary": "",
                  "parent_id": parent["id"], "depth": int(parent.get("depth") or 0) + 1, "tokens_used": 0,
