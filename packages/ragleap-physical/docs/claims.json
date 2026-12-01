@@ -739,11 +739,11 @@
   },
   {
    "id": "C51",
-   "claim": "When every helper thread is busy, a refused connection is closed at once and a Windows client that has already sent its request can lose the 503 (seen on hosted Windows runners with Python 3.11 and 3.13, one run)",
+   "claim": "When every helper thread is busy, a refused connection is closed at once and a Windows client that has already sent its request can lose the 503 (seen on hosted Windows runners: 23 of 80 repeats failed on Python 3.13 and 0 of 80 on Python 3.11, in three repeat runs)",
    "where": "CHANGELOG.md",
    "status": "limitation",
    "evidence": [],
-   "note": "REAL, hosted Windows runners, Python 3.11 and 3.13, one run: tests/test_console_busy_linger_review.py::test_when_every_helper_is_busy_a_refusal_is_still_answered_and_closed_at_once returned no answer in both jobs and passes on Linux and macOS. The tests where a helper thread is free passed on the same Windows runs. The exact exception was not recorded. An improvement is not built yet."
+   "note": "REAL, hosted Windows runners (windows-latest), tests/test_console_busy_linger_review.py::test_when_every_helper_is_busy_a_refusal_is_still_answered_and_closed_at_once, repeated by ragleap-physical-windows-repeat.yml. Run 46141001842 (20 repeats): Python 3.11 passed 20, Python 3.13 passed 19. Run 46422432681 (30 repeats): 3.11 passed 30, 3.13 passed 16 and failed 14. Run 46597789429 (30 repeats): 3.11 passed 30, 3.13 passed 22 and failed 8. Totals: 3.11 passed 80 of 80; 3.13 passed 57 and failed 23 of 80. The failure count on 3.13 moved between runs (1 of 20, 14 of 30, 8 of 30), and the review file was replaced in PR 1614 after the first run, so no single rate is stated. In run 46597789429 the first failure printed was a ConnectionAbortedError with error number 10053, and the client had received no bytes; the exceptions of the other failures were not printed. The same test passed (XPASS) in the last six full-suite Windows jobs and failed in three of four earlier full-suite job runs. The two tests where a helper thread is free passed 80 of 80 on both Pythons. The cause is not verified, and no change to the console has been tried for it yet."
   },
   {
    "id": "C52",
