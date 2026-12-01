@@ -1216,6 +1216,33 @@ def report_template_render(template_id: str, req: ReportTemplateRequest):
     return {"kind": out["kind"], "spec": out["spec"], "content": out["content"]}
 
 
+class ResearchCheckRequest(BaseModel):
+    text: str
+
+
+@app.post("/employees/{role}/restore-default")
+def employee_restore_default(role: str):
+    """Add a built-in role that this install does not have yet. Never changes a role that already exists."""
+    from core.employees import roles as employee_roles
+    result = employee_roles.ensure_default_role(role)
+    if result == "unknown":
+        raise HTTPException(status_code=404, detail="No such built-in role.")
+    return {"role": role, "result": result}
+
+
+@app.post("/research/check")
+def research_check(req: ResearchCheckRequest):
+    """Check that a researcher's answer cites its sources consistently ([S1] marks and a Sources list). Pure text work;
+    it cannot prove a source is real. Off unless RESEARCH_ENABLED=true."""
+    from core import citations
+    if not citations.enabled():
+        raise HTTPException(status_code=404, detail="Not enabled.")
+    out = citations.check(req.text)
+    if out is None:
+        raise HTTPException(status_code=400, detail="The text is empty or too long.")
+    return out
+
+
 @app.post("/spellcheck")
 def spellcheck_propose(req: SpellcheckRequest):
     """Propose spelling and grammar changes for a short text. Changes nothing: a person reviews the list and sends the

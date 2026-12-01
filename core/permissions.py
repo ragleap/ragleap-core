@@ -82,6 +82,8 @@ RULES = (
     ("POST", "/autonomy", "admin"),
     ("POST", "/channels/{channel}/role", "admin"),
     ("PATCH", "/employees/{role}", "admin"),
+    ("POST", "/employees/{role}/restore-default", "admin"),
+    ("POST", "/research/check", "operator"),
     ("PATCH", "/profile", "admin"),
     ("DELETE", "/documents/{document_id}", "admin"),
     ("POST", "/folder-ingest/approve", "admin"),

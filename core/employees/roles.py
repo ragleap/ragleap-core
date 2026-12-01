@@ -35,6 +35,19 @@ def seed_default_roles() -> int:
         conn.close()
 
 
+def ensure_default_role(role: str) -> str:
+    """Add ONE built-in role that this install does not have yet (a new install gets every built-in role on first start,
+    an old one does not). Returns "created", "exists" (nothing is changed) or "unknown" (not a built-in role)."""
+    default = next((r for r in DEFAULT_ROLES if r["role"] == role), None)
+    if default is None:
+        return "unknown"
+    if get_role(role) is not None:
+        return "exists"
+    upsert_role(default["role"], display_name=default["display_name"], channels=default["channels"],
+                skill_tags=default["skill_tags"], personality=default["personality"])
+    return "created"
+
+
 def get_role(role: str) -> Optional[Dict]:
     conn = get_connection()
     try:
