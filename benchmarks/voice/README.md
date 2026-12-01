@@ -816,3 +816,20 @@ Script: colab_indic_sherpa.py. Packaging: Docglasses-AI/indic-conformer-600m-she
 SHA-256 of the files used (sizes match the repository listing): indicconformer-tokens.txt 68,875 bytes d4130fcac3d8300b5c225070b01a23487087835465b6898ea5ebf7023e7e55b4; hi 658,569,148 e7d10ea05377022004fb548c3d59bc0c114bd62276f0190410c0da64e16d4930; ta 658,569,148 89773ffd03c20f150ec28406d8fb7e21a6a2017fa7d994eec03521dda85c65a7; te 658,569,148 c5e8e2bb70419fb5575b126480953661f9245b2b0c82924621c0e60c77e81958; ml 658,569,148 5f4961492d8110ebf05b081fd1d8dc6980c8162661dd7a0f81ef416e990792cd; kn 658,569,148 cd402a375b7af0f64e3e3cb38d451535dfc1f9c053c67bc39232210e01f9e649.
 
 Limits: one run, 60 consecutive clips per language, read speech only; no noise, telephone audio, long recordings or accents; the `sherpa-onnx` package version was not pinned (the installed version is recorded in the summary file the script writes); the original model may have seen FLEURS in training (not known), so the figures could be optimistic; nobody has listened to anything; other languages of the packaging are not measured; the origin and licence of the intermediate conversion repository are not read (audit notes section 6).
+
+
+## IndicConformer int8 through the sherpa-onnx engine and worker on a laptop CPU (one run)
+
+Script: laptop_sherpa_worker_run.py. The engine and worker of packages/ragleap-voice (sherpa_engine.py, sherpa_worker.py; not registered, not exported) with the sherpa-onnx package 2.0.3 in a separate environment, the five int8 files pulled with `models pull indic-conformer-sherpa-int8 --allow-unverified` (6 files verified, about 11.5 minutes) and the same 300 clips as the Colab section above (the first 60 FLEURS test clips for each of hi, ta, te, ml, kn). Laptop CPU (Ryzen 5 7520U, up to 4 threads), one run, 2026-12-01.
+
+| Language | Word error (95% interval) | Character error | Colab run (above) | Warm real-time factor | Worker peak memory after the language |
+|---|---|---|---|---|---|
+| Hindi | 12.9% [10.0, 16.4] | 5.3% | 12.9% | 0.19 | 977 MiB |
+| Tamil | 30.1% [25.1, 36.0] | 12.0% | 30.1% | 0.20 | 983 MiB |
+| Telugu | 23.6% [18.5, 29.4] | 7.6% | 23.6% | 0.19 | 1029 MiB |
+| Malayalam | 24.3% [21.2, 27.9] | 6.6% | 24.3% | 0.18 | 1128 MiB |
+| Kannada | 16.1% [12.9, 19.4] | 4.2% | 16.1% | 0.19 | 1128 MiB |
+
+Every word error, interval and character error equals the Colab figure. 300 of 300 clips decoded; none was refused. The first call of each language, which loads the 628 MiB file, took 6.0 to 7.1 s; starting the worker took 0.1 s. No worker process was left after close(). The Colab run did not record its sherpa-onnx version, so the two runs are not known to use the same version. The worker passes the samples as a plain list of floats built with the standard array module, and the result equals the Colab run that passed a numpy array.
+
+Limits: one run, 60 consecutive read-speech clips per language, one machine; no noise, telephone audio, long recordings or accents (the longest clip was 32.8 s, below the worker's 35 s limit, so the limit and the reported loss of words on speech longer than about 18 s were not tested); the figures could be optimistic if FLEURS was in the training data (not known); nobody has listened; the origin of the model files is not verified, so the entry stays unverified.
