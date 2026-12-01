@@ -449,7 +449,7 @@ def test_a_child_is_started_only_after_the_gate_agreed_and_is_driven_with_the_in
     gate = inspect.getsource(autonomy.execute_delegation)          # P1-C (deliberate change): the gate function, then the spawn
     assert gate.index("authorize_spawn(") < gate.index("run_delegation(")
     ds = inspect.getsource(subagents.run_delegation)
-    assert ds.index("reserve_child(") < ds.index("_drive(")
+    assert ds.index("reserve_child_result(") < ds.index("_drive(")
     drive = inspect.getsource(agent_loop._drive)
     # P1-A (deliberate change): the parent limit now lives in subagents.resolved_tools, which _drive AND run_delegation both call,
     # so the list that is hashed into the start record is the list that runs.
@@ -1281,3 +1281,107 @@ def test_a_spawn_over_the_child_limit_is_refused_with_its_code(world, monkeypatc
     parent, children = parent_and_children()
     assert children == [] and "reason: child_limit" in parent["summary"]
     assert any(e == "subagent_denied" and f["reason"] == "child_limit" and f["spawned"] == subagents.max_children() for e, f in events)
+
+
+# ---- P1-G: the reservation reports its own reason; the bound is per parent and refuses below the first level; one transaction ----
+
+def test_reserve_child_result_tells_ok_refused_and_error_apart(world, monkeypatch):
+    from core.employees._db import get_connection
+    import core.employees._db as db
+    monkeypatch.setattr(subagents, "max_children", lambda: 5)
+    parent = _bare_parent()
+    state, row = subagents.reserve_child_result(parent["id"], 1000, 1500)
+    assert state == "ok" and row == {"reserved": 1000, "spawned": 1}
+    assert subagents.reserve_child_result(parent["id"], 1000, 1500) == ("refused", None)
+    assert subagents.reserve_child(parent["id"], 1000, 1500) is None and subagents.reserve_child(parent["id"], 400, 1500)["spawned"] == 2
+    monkeypatch.setattr(db, "get_connection", lambda: (_ for _ in ()).throw(RuntimeError("db down")))
+    assert subagents.reserve_child_result(parent["id"], 1, 10 ** 9) == ("error", None)
+
+
+def test_a_database_error_at_the_reservation_is_not_reported_as_a_full_budget(world, monkeypatch):
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: ("error", None))
+    monkeypatch.setattr(subagents, "refusal_reason", lambda *a, **k: ("budget_reserved", {"reserved": 1, "limit": 1, "cap": 1}))   # must NOT be used for an error
+    agent_loop.run(Q, "d", FakeService([plan("delegate", "support", TASK), DONE, "Parent summary."]), None)
+    parent, children = parent_and_children()
+    assert children == [] and "reason: reservation_unavailable" in parent["summary"] and "fully reserved" not in parent["summary"]
+    assert any(e == "subagent_denied" and f["reason"] == "reservation_unavailable" for e, f in events)
+
+
+@pytest.mark.parametrize("max_depth", [2, 3, 5])
+@pytest.mark.parametrize("parent_depth", [1, 2])
+def test_no_reservation_is_placed_against_a_parent_that_is_itself_a_child(world, monkeypatch, max_depth, parent_depth):
+    """The property, not the number: however the depth limit is raised, a parent below the first level cannot reserve while the
+    counter is per parent (no counter for the whole tree exists)."""
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    monkeypatch.setattr(subagents, "MAX_DEPTH", max_depth)
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not reserve")))
+    parent = dict(_bare_parent(), depth=parent_depth)
+    out = subagents.run_delegation(parent, None, None, "support", TASK, {"allowed": True, "spawn_id": "s"})
+    assert out is not None and _children_of(parent["id"]) == 0
+    assert any(e == "subagent_denied" and f["reason"] == "reservation_scope_unsupported" for e, f in events)
+    assert "reservation_scope_unsupported" in (agent_loop.get_run(parent["id"]).get("summary") or "")
+
+
+def test_the_scope_guard_does_not_stop_a_root_parent_and_a_tree_wide_counter_lifts_it(world, monkeypatch):
+    calls = []
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: (calls.append(a), ("refused", None))[1])
+    monkeypatch.setattr(subagents, "reconcile_children", lambda pid: {"changed": False})
+    monkeypatch.setattr(subagents, "refusal_reason", lambda *a, **k: ("budget_reserved", {"reserved": 1, "limit": 1, "cap": 1}))
+    root = _bare_parent()
+    auth = {"allowed": True, "spawn_id": "s", "force_approval": False}
+    subagents.run_delegation(root, None, None, "support", TASK, auth)
+    assert len(calls) == 1                                                         # depth 0: it reached the reservation
+    monkeypatch.setattr(subagents, "RESERVATION_SCOPE", "tree")
+    below = dict(_bare_parent(), depth=1)
+    subagents.run_delegation(below, None, None, "support", TASK, auth)
+    assert len(calls) == 2                                                         # a tree-wide counter would allow it
+
+
+def test_the_child_limit_counter_and_the_child_rows_agree_after_every_path(world):
+    from core.employees._db import get_connection
+    agent_loop.run(Q, "d", FakeService(basic_replies()), None)
+    parent, children = parent_and_children()
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT spawned FROM agent_runs WHERE id = %s", (parent["id"],))
+    assert cur.fetchone()[0] == len(children) == 1
+    cur.close()
+    conn.close()
+
+
+def test_a_failed_child_insert_leaves_no_child_row_and_the_counters_agree_after_the_refund(world, monkeypatch):
+    from core.employees._db import get_connection
+    real = agent_loop._save_child
+    monkeypatch.setattr(agent_loop, "_save_child", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("insert failed")))
+    agent_loop.run(Q, "d", FakeService([plan("delegate", "support", TASK), DONE, "Parent summary."]), None)
+    parent, children = parent_and_children()
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT reserved_tokens, spawned FROM agent_runs WHERE id = %s", (parent["id"],))
+    assert cur.fetchone() == (0, 0) and children == []
+    cur.close()
+    conn.close()
+    monkeypatch.setattr(agent_loop, "_save_child", real)
+
+
+def test_save_child_writes_the_child_and_its_start_record_in_one_transaction(world):
+    """If the second insert fails, the first is rolled back: nothing is committed, so a refund never runs against a half-written child."""
+    import uuid
+    from core.employees._db import get_connection
+    parent = _bare_parent()
+    rid = str(uuid.uuid4())
+    child = {"id": None, "role": "support", "query": "q", "context_answer": "", "status": "running", "steps": [], "tainted": False,
+             "pending_action_id": None, "summary": "", "parent_id": parent["id"], "depth": 1, "tokens_used": 0}
+    bad = {"spawn_id": str(uuid.uuid4()), "run_id": rid, "parent_id": parent["id"], "role": "support", "depth": 1, "forced": False,
+           "key_id": None, "sig": None, "tools_hash": "t", "task_hash": "k", "tainted": False}          # the start record cannot be written
+    with pytest.raises(Exception):
+        agent_loop._save_child(child, bad, reserved=1000)
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT count(*) FROM agent_runs WHERE id = %s", (rid,))
+    assert cur.fetchone()[0] == 0
+    cur.close()
+    conn.close()

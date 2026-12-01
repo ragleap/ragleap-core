@@ -132,7 +132,7 @@ def test_verify_approval_names_the_reason_for_each_refusal(world):
     assert autonomy.verify_approval("AAAA1111", *f, h, None, pd) == (False, "signature_missing")
     assert autonomy.verify_approval("AAAA1111", *f, "0" * 64, sig, pd) == (False, "hash_mismatch")
     assert autonomy.verify_approval("AAAA1111", *f, None, None, None) == (False, "unbound_refused")
-    assert autonomy.verify_approval("AAAA1111", *f, h, sig, None) == (False, "unbound_policy_refused")
+    assert autonomy.verify_approval("AAAA1111", *f, h, sig, None) == (False, "bad_signature")      # a current-format signature with no digest is not an honest old row
     assert autonomy.verify_approval("AAAA1111", *f, h, sig, pd, current_policy="0" * 64) == (False, "policy_changed")
     assert autonomy.verify_approval("AAAA1111", *f, h, sig, "0" * 64, current_policy="0" * 64) == (False, "bad_signature")      # the policy is signed too
 
@@ -174,8 +174,15 @@ def test_without_any_key_only_the_hash_is_kept_and_it_still_catches_a_changed_fi
 
 
 def _insert_raw(aid, hashed=True, policy=True, sig=None):
+    """sig=None: the signature the gate writes; sig='': no signature at all; sig='old': the v0.13.10/v0.13.11 format (no digest)."""
     f = [BASE[k] for k in ("action_type", "channel", "target", "content", "subject", "role")]
     h, s_ = autonomy.approval_binding(aid, *f)
+    if sig == "old":
+        kid, keys = autonomy._signing_keys()
+        sig = f"{kid}:{autonomy._approval_mac_v1(keys[kid], kid, aid, h)}"
+    elif sig == "":
+        sig = None
+        s_ = None
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("INSERT INTO autonomy_pending (action_id, action_type, channel, target, content, subject, role, action_hash, action_sig, policy_hash) "
@@ -189,7 +196,7 @@ def _insert_raw(aid, hashed=True, policy=True, sig=None):
 def test_a_row_without_a_hash_is_refused_never_run(world):
     sent, events, _ = world
     aid = uuid.uuid4().hex[:8].upper()
-    _insert_raw(aid, hashed=False)                       # a row from before P1-A, or one written by hand
+    _insert_raw(aid, hashed=False, sig="")               # a row from before P1-A (no hash, no signature)
     reply = autonomy.process_approval_response(f"YES {aid}")
     assert sent == [] and "NOT run" in reply and "created before approvals were bound" in reply, reply
     assert any(e == "approval_mismatch" and f["reason"] == "unbound_refused" for e, f in events)
@@ -198,7 +205,7 @@ def test_a_row_without_a_hash_is_refused_never_run(world):
 def test_a_row_with_a_hash_but_no_policy_digest_is_refused(world):
     sent, events, _ = world
     aid = uuid.uuid4().hex[:8].upper()
-    _insert_raw(aid, policy=False)                       # proposed by v0.13.10 or v0.13.11, still pending at the upgrade
+    _insert_raw(aid, policy=False, sig="old")            # proposed by v0.13.10 or v0.13.11, still pending at the upgrade (old signature)
     reply = autonomy.process_approval_response(f"YES {aid}")
     assert sent == [] and "NOT run" in reply and "bound to your autonomy settings" in reply, reply
     assert any(f.get("reason") == "unbound_policy_refused" for e, f in events)
@@ -344,3 +351,139 @@ def test_rejecting_needs_no_reference_and_runs_nothing(world):
     sent, _, _ = world
     aid = _propose()
     assert "rejected" in autonomy.process_approval_response(f"NO {aid}") and sent == []
+
+
+# ---- P1-G: provenance of a refusal, strict settings, expiry hours in the digest ----
+
+def test_a_signature_with_no_hash_is_reported_as_tampered_not_as_old(world):
+    sent, events, _ = world
+    aid = uuid.uuid4().hex[:8].upper()
+    _insert_raw(aid, hashed=False)                       # the signature is still there
+    reply = autonomy.process_approval_response(f"YES {aid}")
+    assert sent == [] and "altered" in reply and "created before" not in reply, reply
+    assert any(e == "approval_mismatch" and f["reason"] == "tampered_hash_missing" for e, f in events)
+
+
+def test_a_row_with_neither_hash_nor_signature_is_reported_as_old_and_the_limit_is_stated(world):
+    """Documented limit: blanking BOTH hash and signature cannot be told apart from a pre-hash row. It is refused either way."""
+    sent, events, _ = world
+    aid = uuid.uuid4().hex[:8].upper()
+    _insert_raw(aid, hashed=False, sig="")
+    assert "NOT run" in autonomy.process_approval_response(f"YES {aid}") and sent == []
+    assert any(f.get("reason") == "unbound_refused" for e, f in events)
+    text = (os.path.join(os.path.dirname(__file__), "..", "docs", "approval-chats.md"))
+    assert "cannot be told apart" in open(text, encoding="utf-8").read()
+
+
+def test_the_reason_for_a_row_without_a_settings_digest_depends_on_what_its_old_signature_proves(world):
+    f = [BASE[k] for k in ("action_type", "channel", "target", "content", "subject", "role")]
+    h, _ = autonomy.approval_binding("AAAA1111", *f)
+    kid, keys = autonomy._signing_keys()
+    old = f"{kid}:{autonomy._approval_mac_v1(keys[kid], kid, 'AAAA1111', h)}"
+    assert autonomy.verify_approval("AAAA1111", *f, None, "x:y", None) == (False, "tampered_hash_missing")
+    assert autonomy.verify_approval("AAAA1111", *f, None, None, None) == (False, "unbound_refused")
+    assert autonomy.verify_approval("AAAA1111", *f, h, old, None) == (False, "unbound_policy_refused")              # an honest old row
+    assert autonomy.verify_approval("AAAA1111", *f, h, kid + ":" + "0" * 64, None) == (False, "bad_signature")      # a forged old signature
+    assert autonomy.verify_approval("AAAA1111", *f, h, "ffffffffffff:" + "0" * 64, None) == (False, "unknown_key")
+    assert autonomy.verify_approval("AAAA1111", *f, "0" * 64, old, None) == (False, "hash_mismatch")                 # fields do not match the hash
+    assert autonomy.verify_approval("AAAA1111", *f, h, None, None) == (False, "unbound_policy_refused")             # hash only (no key then)
+
+
+def test_changing_the_expiry_hours_after_the_proposal_refuses_the_approval(world, monkeypatch):
+    sent, events, _ = world
+    monkeypatch.setenv("APPROVAL_EXPIRY_HOURS", "168")
+    aid = _propose()
+    monkeypatch.setenv("APPROVAL_EXPIRY_HOURS", "720")         # the window is widened after the fact
+    reply = autonomy.process_approval_response(f"YES {aid}")
+    assert sent == [] and "autonomy settings changed" in reply
+    assert any(f.get("reason") == "policy_changed" for e, f in events)
+    base = dict(mode="semi", actions=[], channels=[], approval_channel="telegram", approval_target="1")
+    monkeypatch.setenv("APPROVAL_EXPIRY_HOURS", "24")
+    d24 = autonomy.policy_digest(base)
+    monkeypatch.setenv("APPROVAL_EXPIRY_HOURS", "25")
+    assert d24 != autonomy.policy_digest(base)
+    monkeypatch.setenv("APPROVAL_EXPIRY_HOURS", "24")
+    assert d24 == autonomy.policy_digest(base)
+
+
+def _unreadable(monkeypatch):
+    monkeypatch.setattr(autonomy, "_settings_for_digest", lambda: (_ for _ in ()).throw(autonomy.SettingsUnreadable("db read failed")))
+
+
+def test_unreadable_settings_at_proposal_leave_no_pending_row_and_send_no_message(world, monkeypatch):
+    sent, events, prompts = world
+    _unreadable(monkeypatch)
+    res = autonomy.execute_or_request(action_type="followup", channel="telegram", target="999", content="hello there", subject="s", role="support")
+    assert res["status"] == "error" and "could not be read" in res["result"]
+    assert prompts == [] and sent == []
+    assert any(e == "action_not_stored" and f.get("reason") == "settings_unreadable" for e, f in events)
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT count(*) FROM autonomy_pending")
+    assert cur.fetchone()[0] == 0
+    cur.close()
+    conn.close()
+
+
+def test_unreadable_settings_at_approval_refuse_with_their_own_reason(world, monkeypatch):
+    sent, events, _ = world
+    aid = _propose()
+    _unreadable(monkeypatch)
+    reply = autonomy.process_approval_response(f"YES {aid}")
+    assert sent == [] and "NOT run" in reply and "could not be read" in reply, reply
+    assert any(e == "approval_mismatch" and f["reason"] == "settings_unreadable" for e, f in events)
+
+
+def test_a_connection_that_cannot_be_opened_is_unreadable_for_the_digest_and_still_raises_for_everyone_else(monkeypatch):
+    import core.autonomy as au
+    monkeypatch.setattr(au, "get_connection", lambda: (_ for _ in ()).throw(RuntimeError("db down")))
+    with pytest.raises(au.SettingsUnreadable):
+        au._settings_for_digest()
+    with pytest.raises(RuntimeError):
+        au.get_autonomy_settings()                              # as before: a failed CONNECTION was never caught by the normal reader
+
+
+def test_a_failed_query_gives_the_marked_safe_default_and_the_digest_refuses_it(monkeypatch):
+    import core.autonomy as au
+
+    class Cur:
+        def execute(self, *a, **k):
+            raise RuntimeError("query failed")
+
+        def close(self):
+            pass
+
+    class Conn:
+        def cursor(self):
+            return Cur()
+
+        def close(self):
+            pass
+    monkeypatch.setattr(au, "get_connection", lambda: Conn())
+    d = au.get_autonomy_settings()
+    assert d["mode"] == "off" and d["actions"] == [] and d["channels"] == [] and d["_unreadable"] is True      # nothing permissive, and marked
+    with pytest.raises(au.SettingsUnreadable):
+        au._settings_for_digest()
+    with pytest.raises(au.SettingsUnreadable):
+        au.policy_digest()
+
+
+def test_real_settings_are_never_marked_unreadable(world):
+    assert "_unreadable" not in autonomy.get_autonomy_settings() and autonomy._settings_for_digest()["mode"] == "semi"
+
+
+def test_the_bound_rows_helper_reads_the_settings_once(monkeypatch):
+    sys.path.insert(0, os.path.dirname(__file__))
+    from _bound_rows import insert_bound
+    calls = []
+    real = autonomy.policy_digest
+    monkeypatch.setattr(autonomy, "policy_digest", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    aid = uuid.uuid4().hex[:8].upper()
+    insert_bound(aid, "followup", "telegram", "1", "x")
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM autonomy_pending WHERE action_id = %s", (aid,))
+    conn.commit()
+    cur.close()
+    conn.close()
+    assert len(calls) == 1
