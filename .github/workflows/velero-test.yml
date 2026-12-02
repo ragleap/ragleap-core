@@ -9,11 +9,11 @@ on:
       velero_version:
         description: 'Velero version (a very new release can be compared against the previous one)'
         required: false
-        default: 'v1.18.4'
+        default: 'v1.19.0'
       aws_plugin_version:
         description: 'velero-plugin-for-aws version'
         required: false
-        default: 'v1.14.4'
+        default: 'v1.15.0'
       s3_image:
         description: 'S3 stand-in image'
         required: false
@@ -72,8 +72,8 @@ jobs:
           kind version || echo "kind is not preinstalled; the test script downloads v0.24.0"
       - name: Back up, delete and restore with Velero
         env:
-          VELERO_VERSION: ${{ inputs.velero_version || 'v1.18.4' }}
-          AWS_PLUGIN_VERSION: ${{ inputs.aws_plugin_version || 'v1.14.4' }}
+          VELERO_VERSION: ${{ inputs.velero_version || 'v1.19.0' }}
+          AWS_PLUGIN_VERSION: ${{ inputs.aws_plugin_version || 'v1.15.0' }}
           S3_IMAGE: ${{ inputs.s3_image || 'rustfs/rustfs@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b' }}
           CLUSTER: ${{ inputs.cluster || 'kind' }}
           K3D_VERSION: ${{ inputs.k3d_version || 'v5.9.0' }}
@@ -97,8 +97,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Back up, delete and restore with Velero
         env:
-          VELERO_VERSION: ${{ inputs.velero_version || 'v1.18.4' }}
-          AWS_PLUGIN_VERSION: ${{ inputs.aws_plugin_version || 'v1.14.4' }}
+          VELERO_VERSION: ${{ inputs.velero_version || 'v1.19.0' }}
+          AWS_PLUGIN_VERSION: ${{ inputs.aws_plugin_version || 'v1.15.0' }}
           S3_IMAGE: ${{ inputs.s3_image || 'rustfs/rustfs@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b' }}
           CLUSTER: ${{ matrix.cluster }}
           K3D_VERSION: ${{ inputs.k3d_version || 'v5.9.0' }}
