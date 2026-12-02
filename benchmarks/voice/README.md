@@ -868,3 +868,22 @@ Increase over the clean figure, int8 against original: Hindi white +5.3 / +3.3, 
 What it shows: under noise the int8 files lose about as much as the original at 10 and 5 dB; over the simulated telephone path they lose about 9 points (Hindi) and 7 points (Tamil) more than the original did, and the original's Hindi telephone figure (16.3%) lies below the int8 interval. Where this packaging is weakest in our data is simulated 8 kHz audio: 26.5% word error in Hindi and 46.4% in Tamil.
 
 Limits: not like for like (a Tesla T4 and a different library for the original, a CPU, int8 weights and CTC-only decoding here, so a gap can come from the quantisation, the decoding or the harness; the original's CTC and RNNT results are not separated); 30 consecutive read-speech clips per language, so the intervals are wide and probably too narrow; synthetic noise and a simulated telephone path, not a call; babble speakers come from the same corpus; two languages only; one run; nobody has listened. The clean baseline gap for Tamil (4.4 points) was above the 4 points I had written down in advance as worth noting.
+
+
+## IndicConformer int8 (sherpa-onnx): the telephone codec and the resampler separated from the noise (one run)
+
+Script: colab_indic_sherpa_phone.py. Same packaging, revision, sherpa-onnx 2.0.3, clips (the first 30 FLEURS test clips for Hindi and Tamil), babble recipe and level fix as the noise section above; Colab CPU, one run, 2026-12-01. The earlier telephone condition stacks babble at 10 dB and an 8 kHz mu-law path. Here the parts are separated: clean clips through the ffmpeg path (phone_clean), and the same paths built with the voice package's own helpers (down2, ulaw_encode, ulaw_decode, up2; ragleap_voice.audio) instead of ffmpeg.
+
+| Condition | Hindi | Tamil |
+|---|---|---|
+| clean (control; equals the earlier run) | 11.3% [8.5, 14.8] | 30.0% [23.3, 38.4] |
+| babble 10 dB, then ffmpeg telephone path (control; equals the earlier run) | 26.5% [21.0, 33.0] | 46.4% [35.9, 57.4] |
+| clean, then ffmpeg telephone path | 10.8% [7.9, 13.9] | 30.2% [24.0, 37.7] |
+| clean, then our own path | 11.3% [8.2, 14.7] | 30.7% [24.7, 38.0] |
+| babble 10 dB, then our own path | 25.4% [20.4, 31.5] | 47.3% [36.4, 58.3] |
+
+Paired differences (95% bootstrap interval over clips, seed 1234): ffmpeg path minus clean: -0.5 [-2.4, +1.2] (Hindi), +0.2 [-2.3, +2.5] (Tamil). Our path minus ffmpeg path on clean input: +0.5 [-1.1, +2.3], +0.6 [-1.6, +2.9]. On babble input: -1.1 [-3.7, +1.2], +1.0 [-1.3, +3.4]. Every interval includes zero. No decode was empty.
+
+What it shows: the controls reproduced the earlier run exactly; clean audio through 8 kHz mu-law and back cost no measurable accuracy, so the extra loss of the earlier telephone condition comes from the noise together with the narrow band, not from the codec; the voice package's own resampler and mu-law code gave results within about 1 point of ffmpeg's, which is the first measurement of those helpers on recognition (their docstring said it had not been done).
+
+Limits: 30 consecutive read-speech clips per language, so a difference under about 3 points cannot be told from zero; a simulated path, not a call (no packet loss, jitter, carrier codecs or real microphones); two languages; one run; nobody has listened; our float to 16-bit conversion (round(x * 32767)) may differ by one level from the one used by the ffmpeg path; our mu-law encoder differs from ffmpeg's on 851 of 65,536 inputs by one code (module docstring); the original model was not run on the new conditions, so whether the extra loss under noisy telephone audio comes from the int8 files is not separated.

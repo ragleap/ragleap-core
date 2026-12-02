@@ -67,3 +67,10 @@ Not settled: question 7 of section 4 for long audio. Length is not separated fro
 [measured, one Colab CPU run, sherpa-onnx 2.0.3] benchmarks/voice/README.md has the table (script colab_indic_sherpa_noise.py), with the noise recipe of colab_noise_engines_measure.py, Hindi and Tamil, 30 clips each. Under white noise and babble the engine loses about as much as the original model did; over the simulated 8 kHz mu-law path it lost 26.5% (Hindi) and 46.4% (Tamil) word error, about 9 and 7 points more than the original model's recorded figures. No empty output in 300 decodes.
 
 Answers to section 4, question 7, in part: noise and a simulated telephone path are measured once, for two languages; a real call, other languages, accents and long recordings are not. Not decided: whether a front end (the Silero gate, a denoiser, 8 kHz-aware handling) helps; nothing was tested with it. The telephone weakness matters for the phone package, which is meant for this kind of audio.
+
+
+## 10. The telephone path split into its parts (2026-12-01)
+
+[measured, one Colab CPU run, sherpa-onnx 2.0.3] benchmarks/voice/README.md has the table (script colab_indic_sherpa_phone.py). This corrects the reading of section 9: clean audio through the 8 kHz mu-law path costs no measurable accuracy (Hindi -0.5, Tamil +0.2 points against clean, intervals include zero), so the extra loss of the noisy telephone condition (babble at 10 dB, then the path) is about the noise together with the narrow band, not the codec. The voice package's own helpers (down2, ulaw_encode, ulaw_decode, up2) gave results within about 1 point of ffmpeg's in all four paired comparisons.
+
+Not settled: whether the larger loss than the original model's under noisy telephone audio is an effect of the int8 files (the original was not run on these conditions); real calls; other languages; whether a front end helps (nothing was tested with one).
