@@ -22,7 +22,8 @@ BUILTIN_EFFECT = {
     "write_file": "write", "delete_file": "write", "request_access": "write", "delegate": "execute",
 }
 OUTBOUND_BUILTINS = frozenset({"send_webhook", "send_slack", "send_email", "update_crm_record", "schedule_event",
-                               "mcp_call", "fetch_page", "write_file", "delete_file"})
+                               "mcp_call", "fetch_page", "write_file", "delete_file",
+                               "run_shell", "run_code", "notify_owner", "create_office_file"})
 TAINTING_BUILTINS = frozenset({"fetch_page", "mcp_call", "list_files", "read_file", "preview_change"})
 ALWAYS_APPROVAL_OPERATIONS = frozenset({"write_file", "delete_file", "request_access"})
 # Operations denied unless the owner grants them by name (a declaration cannot remove this). `delegate` starts sub-agents.

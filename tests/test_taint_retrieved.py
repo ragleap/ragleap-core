@@ -13,6 +13,7 @@ from core.employees import actions as act
 
 SLACK_PLAN = {"tool": "send_slack", "channel": "slack", "target": "slack", "content": "hello", "subject": ""}
 CODE_PLAN = {"tool": "run_code", "channel": "code", "target": "", "content": "print(1)", "subject": ""}
+TASK_PLAN = {"tool": "create_task", "channel": "task", "target": "", "content": "Review draft", "subject": ""}
 
 
 def test_documents_taint_a_run_by_default():
@@ -47,8 +48,15 @@ def test_legacy_path_forces_approval_for_outbound_tools_after_documents():
         assert gate.call_args.kwargs["force_semi"] is False
 
 
-def test_legacy_path_does_not_force_non_outbound_tools():
+def test_legacy_path_forces_approval_for_taint_gated_code_execution():
     with patch.object(act, "plan_action", return_value=CODE_PLAN), \
+         patch("core.autonomy.execute_or_request", return_value={"status": "pending_approval"}) as gate:
+        act.maybe_act("q", "a", None, None, tainted=True)
+        assert gate.call_args.kwargs["force_semi"] is True
+
+
+def test_legacy_path_does_not_force_non_outbound_tools():
+    with patch.object(act, "plan_action", return_value=TASK_PLAN), \
          patch("core.autonomy.execute_or_request", return_value={"status": "pending_approval"}) as gate:
         act.maybe_act("q", "a", None, None, tainted=True)
         assert gate.call_args.kwargs["force_semi"] is False

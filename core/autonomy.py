@@ -942,7 +942,19 @@ def execute_or_request(action_type: str, channel: str, target: str,
                 )
                 mode = "semi"
         except Exception as e:
-            logger.warning(f"SENSITIVE_DOMAIN_ROLES check failed, proceeding with configured mode: {e}")
+            logger.warning(
+                f"SENSITIVE_DOMAIN_ROLES check failed for role '{role}' "
+                f"(failing closed: degrading full->semi for action_type={action_type}): {e}"
+            )
+            _audit_event(
+                "action_forced_approval",
+                content=content,
+                reason="sensitive_role_check_failed",
+                action_type=action_type,
+                channel=channel,
+                role=role,
+            )
+            mode = "semi"
 
     if mode == "full":
         try:
