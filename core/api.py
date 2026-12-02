@@ -788,6 +788,36 @@ def create_integration(req: DataSourceCreateRequest):
         raise HTTPException(status_code=500, detail="Failed to create integration. See server logs for details.") from exc
 
 
+class SalesAnalysisRequest(BaseModel):
+    mapping: dict = {}
+    period: str = "month"
+    top_n: int = 5
+    currency: str = ""
+    date_order: str = "ymd"
+    mask_customers: bool = True
+
+
+@app.post("/integrations/{data_source_id}/sales-analysis")
+def integration_sales_analysis(data_source_id: str, req: SalesAnalysisRequest):
+    """Totals, periods, growth, top products and customers from a connected data source, computed by code with the source row
+    numbers. Read-only: it only calls the connector's fetch_data. Off unless SALES_ANALYSIS_ENABLED=true."""
+    from core import sales_analysis
+    if not sales_analysis.enabled():
+        raise HTTPException(status_code=404, detail="Not enabled.")
+    source = integrations_service.get_data_source(data_source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="Data source not found.")
+    try:
+        rows = get_connector(source).fetch_data(None)
+    except Exception:
+        logger.warning("sales analysis: the data source could not be read")
+        raise HTTPException(status_code=502, detail="The data source could not be read.")
+    out = sales_analysis.analyze(rows, req.mapping, req.period, req.top_n, req.currency, req.date_order, req.mask_customers)
+    if not out["ok"]:
+        raise HTTPException(status_code=400, detail=out["message"])
+    return out["result"]
+
+
 @app.get("/integrations")
 def list_integrations():
     return {"data_sources": integrations_service.list_data_sources()}
