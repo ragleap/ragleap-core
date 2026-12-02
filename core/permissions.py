@@ -95,6 +95,7 @@ RULES = (
     ("POST", "/integrations/csv", "admin"),
     ("POST", "/integrations/{data_source_id}/sync", "admin"),
     ("POST", "/integrations/{data_source_id}/test", "admin"),
+    ("POST", "/integrations/{data_source_id}/sales-analysis", "admin"),
     ("POST", "/n8n-workflows", "admin"),
     ("PATCH", "/n8n-workflows/{workflow_id}", "admin"),
     ("DELETE", "/n8n-workflows/{workflow_id}", "admin"),
