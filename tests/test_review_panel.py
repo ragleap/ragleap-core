@@ -41,6 +41,17 @@ def test_the_judge_prompt():
         assert must in p, must
 
 
+def test_the_critic_first_checks_that_every_part_of_the_question_is_answered():
+    p = _role("critic")["personality"]
+    assert "every part of the question is answered" in p and "first objection" in p
+    assert p.index("every part of the question") < p.index("each claim")
+    assert "nothing serious" in p and "every claim is supported" in p
+
+
+def test_the_judge_cannot_be_highly_confident_with_an_open_issue():
+    assert "Confidence can be high only when no open issue remains" in _role("judge")["personality"]
+
+
 def test_the_chair_runs_the_three_steps_in_order_with_a_digest():
     p = _role("panel_chair")["personality"]
     a, b, c = p.index("Step 1"), p.index("Step 2"), p.index("Step 3")

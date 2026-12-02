@@ -14,8 +14,8 @@ This helps an operator get a second look on high-stakes work. It does not make a
 The panel chair is the parent run. It works in exactly three steps, one after another, with the delegate tool:
 
 1. The researcher answers the question and cites its sources as [S1], [S2] (see research.md).
-2. The critic receives the question and a digest of that answer. It lists at most five objections, strongest first: a claim without a source, a source that does not support it, out-of-date facts, evidence on the other side, wrong numbers or units, a missing point, a misleading reading. For a draft it also looks for claims that cannot be proven, risky promises and privacy or legal risk. If it finds nothing serious it says so.
-3. The judge receives the question, the digest and the objections. It marks each objection upheld, partly upheld or rejected, gives the final answer with the surviving citations, and ends with a confidence (low, medium or high) and the open issues. It adds no new facts and no new sources.
+2. The critic receives the question and a digest of that answer. It first checks that every part of the question is answered; a part that is not answered is its first objection. It lists at most five objections, strongest first: a claim without a source, a source that does not support it, out-of-date facts, evidence on the other side, wrong numbers or units, a missing point, a misleading reading. For a draft it also looks for claims that cannot be proven, risky promises and privacy or legal risk. If it finds nothing serious it says so.
+3. The judge receives the question, the digest and the objections. It marks each objection upheld, partly upheld or rejected, gives the final answer with the surviving citations, and ends with a confidence (low, medium or high) and the open issues. Confidence can be high only when no open issue remains. It adds no new facts and no new sources.
 
 The chair then gives you the judge's answer, the confidence and the open issues. If a step fails or is refused, it says so and gives only what exists.
 
