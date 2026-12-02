@@ -183,6 +183,32 @@ def _split_reasoning_and_answer(text: str) -> Tuple[Optional[str], str]:
 # token budget thinking). Callers that retry on an empty answer must treat this text as empty too.
 NO_ANSWER = "No answer generated."
 
+_THINKING_TAGS = ("think", "thinking", "thought", "reasoning")
+
+
+def _strip_thinking_blocks(text: str) -> str:
+    """Remove <think>, <thinking>, <thought> and <reasoning> blocks that some models write into the visible answer, so the
+    person (and any run that reads the answer) never sees the model's thinking. A block that is never closed means the
+    model was cut off while thinking: nothing visible is left, so NO_ANSWER is returned (callers already treat that as
+    empty). Plain string search, no regular expression: linear work and nothing to backtrack. Text without these tags is
+    returned unchanged."""
+    if not text or "<" not in text:
+        return text
+    changed = False
+    for tag in _THINKING_TAGS:
+        open_t, close_t = f"<{tag}>", f"</{tag}>"
+        while True:
+            low = text.lower()
+            a = low.find(open_t)
+            if a < 0:
+                break
+            b = low.find(close_t, a + len(open_t))
+            if b < 0:
+                return NO_ANSWER
+            text = text[:a] + text[b + len(close_t):]
+            changed = True
+    return (text.strip() or NO_ANSWER) if changed else text
+
 
 class GenerationService:
     """
@@ -483,6 +509,7 @@ Reply with ONLY the number of the best answer."""
                                 f"Truncation retry failed for '{config['provider']}': {retry_e}; "
                                 f"keeping original (possibly truncated) answer"
                             )
+                answer_text = _strip_thinking_blocks(answer_text)
                 reasoning = None
                 if reasoning_mode:
                     reasoning, answer_text = _split_reasoning_and_answer(answer_text)
