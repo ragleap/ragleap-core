@@ -67,6 +67,7 @@ jobs:
                 ok=$((ok + 1))
               else
                 bad=$((bad + 1))
+                echo "FAILURE ${t##*::} (run $i): $(grep -E '^E ' "$out" | head -1 | cut -c1-200)"
                 if [ "$shown" -lt 1 ]; then
                   shown=1
                   echo "FIRST FAILURE of ${t##*::} (run $i):"
