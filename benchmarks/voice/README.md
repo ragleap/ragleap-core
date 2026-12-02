@@ -849,3 +849,22 @@ Script: laptop_sherpa_length_split.py. No new decoding: it splits the 300 clips 
 | All five | 251, 21.6% | 49, 22.6% |
 
 Pooled, the two groups are close, and a loss of words on long speech is not visible in this data. Per language the difference goes both ways, with 4 to 14 long clips each, which is within what chance gives, so none of it is a finding. Limits: the long clips are different sentences, not the same ones cut differently, so length is not separated from content; the longest clip was 32.8 s, so the worker's 35 s limit and anything longer were not tested; only total word error was looked at, not the number of dropped words; one run.
+
+
+## IndicConformer int8 (sherpa-onnx) under noise and over a simulated telephone path (one run)
+
+Script: colab_indic_sherpa_noise.py. The int8 sherpa-onnx packaging (revision 9fa6d9a76a863c4449935086f56155d3bc3994c1; the files were checked against the lock of the manifest entry) with sherpa-onnx 2.0.3, greedy CTC decoding, on a Colab CPU, one run, 2026-12-01. The clips, babble pool, mixing, level fix (-23 dBFS RMS), seeds and the 8 kHz mu-law path are copied from colab_noise_engines_measure.py: the first 30 FLEURS test clips for Hindi and Tamil, babble from clips 30 to 59, normalizer version 1. The edit distance and the bootstrap (2000 resamples of clips, seed 1234) are reconstructions. The "original" columns are the figures of the original model in the section "Two engines under noise without a denoiser" above (a Tesla T4, 2026-10-21, a different library). I took the telephone column of that table to be the condition phone_babble10 (babble at 10 dB, then 8 kHz mu-law); I did not check that they are the same.
+
+| Condition | Hindi int8 | Hindi original | Tamil int8 | Tamil original |
+|---|---|---|---|---|
+| clean | 11.3% [8.5, 14.8] | 10.0% | 30.0% [23.3, 38.4] | 25.6% |
+| white noise 10 dB | 16.5% [12.9, 21.0] | 13.3% | 36.8% [30.0, 45.4] | 28.1% |
+| babble 10 dB | 17.8% [12.9, 24.5] | 15.8% | 41.0% [32.1, 51.0] | 29.6% |
+| babble 5 dB | 35.4% [26.9, 45.8] | 33.3% | 54.8% [43.2, 66.1] | 46.9% |
+| telephone (babble 10 dB, then 8 kHz mu-law) | 26.5% [21.0, 33.0] | 16.3% | 46.4% [35.9, 57.4] | 35.1% |
+
+Increase over the clean figure, int8 against original: Hindi white +5.3 / +3.3, babble 10 +6.5 / +5.8, babble 5 +24.2 / +23.3, telephone +15.3 / +6.3; Tamil white +6.9 / +2.5, babble 10 +11.1 / +4.0, babble 5 +24.8 / +21.4, telephone +16.4 / +9.5. Every noisy condition raised the error over clean, with the interval of the difference above zero in all eight cells. No decode was empty and no filler phrase of the script's short list appeared (0 of 300 decodes).
+
+What it shows: under noise the int8 files lose about as much as the original at 10 and 5 dB; over the simulated telephone path they lose about 9 points (Hindi) and 7 points (Tamil) more than the original did, and the original's Hindi telephone figure (16.3%) lies below the int8 interval. Where this packaging is weakest in our data is simulated 8 kHz audio: 26.5% word error in Hindi and 46.4% in Tamil.
+
+Limits: not like for like (a Tesla T4 and a different library for the original, a CPU, int8 weights and CTC-only decoding here, so a gap can come from the quantisation, the decoding or the harness; the original's CTC and RNNT results are not separated); 30 consecutive read-speech clips per language, so the intervals are wide and probably too narrow; synthetic noise and a simulated telephone path, not a call; babble speakers come from the same corpus; two languages only; one run; nobody has listened. The clean baseline gap for Tamil (4.4 points) was above the 4 points I had written down in advance as worth noting.

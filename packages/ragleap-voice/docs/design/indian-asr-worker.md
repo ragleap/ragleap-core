@@ -60,3 +60,10 @@ Still open: question 7 (long audio, noise, telephone audio), including the repor
 [measured, from the saved texts of the laptop run, no new decoding] benchmarks/voice/README.md has the table (script laptop_sherpa_length_split.py). Of the 300 clips, 49 are longer than 18 s. Pooled word error was 22.6% on those and 21.6% on the 251 shorter ones, so the reported loss of words on speech longer than about 18 s is not visible. Per language the difference goes both ways (Tamil and Kannada higher, Malayalam lower, Hindi and Telugu flat) with 4 to 14 long clips each, which is within chance.
 
 Not settled: question 7 of section 4 for long audio. Length is not separated from content, the longest clip was 32.8 s, so the 35 s limit stays an untested starting value. A cleaner test would cut the same recordings into pieces, or use continuous recordings. Noise and telephone audio are still unmeasured.
+
+
+## 9. Noise and the simulated telephone path (2026-12-01)
+
+[measured, one Colab CPU run, sherpa-onnx 2.0.3] benchmarks/voice/README.md has the table (script colab_indic_sherpa_noise.py), with the noise recipe of colab_noise_engines_measure.py, Hindi and Tamil, 30 clips each. Under white noise and babble the engine loses about as much as the original model did; over the simulated 8 kHz mu-law path it lost 26.5% (Hindi) and 46.4% (Tamil) word error, about 9 and 7 points more than the original model's recorded figures. No empty output in 300 decodes.
+
+Answers to section 4, question 7, in part: noise and a simulated telephone path are measured once, for two languages; a real call, other languages, accents and long recordings are not. Not decided: whether a front end (the Silero gate, a denoiser, 8 kHz-aware handling) helps; nothing was tested with it. The telephone weakness matters for the phone package, which is meant for this kind of audio.
