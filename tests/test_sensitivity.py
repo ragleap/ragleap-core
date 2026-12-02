@@ -72,10 +72,38 @@ def test_env_reviewed_safe_exempts_runtime_roles_but_never_builtin_sensitive():
         assert is_sensitive_role("healthcare_intake") is True
 
 
-def test_db_error_falls_back_to_name_only_and_never_raises():
+def test_db_error_fails_closed_for_custom_roles_and_never_raises():
+    # F-EC-002: a neutral name whose display name or tags are sensitive must not lose its sensitivity when the read fails.
     with patch.object(employee_roles, "get_role", side_effect=Exception("db down")):
         assert is_sensitive_role("tax_bot") is True
+        assert is_sensitive_role("pizza_bot") is True
+        assert is_sensitive_role("advisor") is True
+
+
+def test_db_error_does_not_change_the_answer_for_builtin_and_reviewed_roles():
+    with patch.object(employee_roles, "get_role", side_effect=Exception("db down")), \
+         _env(SENSITIVE_ROLES_REVIEWED_SAFE="pizza_bot"):
+        assert is_sensitive_role("sales") is False          # built-in, never reads the table
+        assert is_sensitive_role("pizza_bot") is False      # the owner reviewed it as safe
+        assert is_sensitive_role("legal_intake") is True
+
+
+def test_missing_role_row_still_uses_the_name_only():
+    with patch.object(employee_roles, "get_role", return_value=None):
         assert is_sensitive_role("pizza_bot") is False
+
+
+def test_autonomy_full_mode_keeps_approval_when_the_role_lookup_fails():
+    # Paired with test_autonomy_still_executes_for_benign_runtime_role (lookup works: executes).
+    fn = MagicMock(return_value="ok")
+    with patch.object(employee_roles, "get_role", side_effect=Exception("db down")), \
+         patch.object(autonomy, "get_autonomy_settings", return_value=_settings()), \
+         patch.object(autonomy, "get_connection", return_value=MagicMock()), \
+         patch.object(autonomy, "request_approval", return_value=True), \
+         patch.object(autonomy, "log_autonomous_action"):
+        r = autonomy.execute_or_request("x", "slack", "t", "c", execute_fn=fn, role="advisor")
+    assert r["status"] == "pending_approval"
+    fn.assert_not_called()
 
 
 def test_unexpected_failure_fails_closed():

@@ -59,8 +59,11 @@ def is_sensitive_role(role) -> bool:
             from core.employees import roles as employee_roles  # lazy: avoids an import cycle
             row = employee_roles.get_role(name)
         except Exception as e:
-            logger.warning(f"Sensitivity check could not read role '{name}' (using name only): {e}")
-            row = None
+            # The role's display name and tags are part of the classification, so when they cannot be read the answer is
+            # unknown, and unknown is treated as sensitive (the approval stays required). A role that simply does not exist
+            # is a different case: get_role returns None and the name alone decides, as before.
+            logger.warning(f"Sensitivity check could not read role '{name}' (treating it as sensitive): {e}")
+            return True
         if row:
             tokens |= _tokens(row.get("display_name"))
             for tag in row.get("skill_tags") or []:
