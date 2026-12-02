@@ -30,7 +30,7 @@ from .bridge import Bridge
 from .errors import (ApprovalError, CapabilityError, ConfigError, EnvelopeViolation, PhysicalError, SafetyStop,
                      ValidationError)
 from .observation import actor
-from ._linger import drain_now, linger
+from ._linger import linger
 
 MAX_BODY = 4096
 MIN_TOKEN = 24
@@ -71,8 +71,6 @@ class _ConsoleServer(socketserver.ThreadingMixIn, HTTPServer):
         self.refused_unlingered = 0
         self.lingering_now = 0
         self.lingering_peak = 0
-        self.drained_in_accept_calls = 0
-        self.drained_in_accept_bytes = 0
         self._helpers = threading.BoundedSemaphore(MAX_LINGER_HELPERS)
 
     def count(self, **deltas: int) -> None:
@@ -98,14 +96,6 @@ class _ConsoleServer(socketserver.ThreadingMixIn, HTTPServer):
                     self._helpers.release()
             else:
                 self.count(refused_unlingered=1)
-            # No helper thread took the connection (all are busy, or none could start), so it is closed at once. Closing a socket that still holds unread
-            # data makes the system send a reset, and on Windows a reset can destroy the 503. So first read and discard what the client has ALREADY
-            # sent (never waiting, at most DRAIN_MAX_BYTES), because this runs in the accept loop. Data that has not arrived yet is not covered.
-            try:
-                n = drain_now(request)
-                self.count(drained_in_accept_calls=1, drained_in_accept_bytes=n)
-            except Exception:  # a failing drain must not skip the close
-                pass
             self.shutdown_request(request)
             return
         try:
