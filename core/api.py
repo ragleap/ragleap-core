@@ -1280,6 +1280,42 @@ def research_check(req: ResearchCheckRequest):
     return out
 
 
+class AdDraftRequest(BaseModel):
+    brief: dict
+
+
+class AdCalendarRequest(BaseModel):
+    items: list
+    start_date: str
+    weekdays: list
+    time: str = "10:00"
+
+
+@app.post("/ad-drafts")
+def ad_drafts(req: AdDraftRequest):
+    """Write 1 to 3 short ad or social drafts for a platform and check each one (length, hashtags, numbers that are not in the
+    facts, claim words that need proof). Text for a person to read: nothing is posted, stored or sent. Off unless AD_DRAFTS_ENABLED=true."""
+    from core import ad_drafts as drafts
+    if not drafts.enabled():
+        raise HTTPException(status_code=404, detail="Not enabled.")
+    out = drafts.draft(req.brief)
+    if not out["ok"]:
+        raise HTTPException(status_code=out["status"], detail=out["message"])
+    return {k: out[k] for k in ("platform", "limit", "drafts", "notes")}
+
+
+@app.post("/ad-drafts/calendar")
+def ad_drafts_calendar(req: AdCalendarRequest):
+    """A content calendar: the chosen drafts on the weekdays asked for, one per day. No model, nothing is posted."""
+    from core import ad_drafts as drafts
+    if not drafts.enabled():
+        raise HTTPException(status_code=404, detail="Not enabled.")
+    out = drafts.calendar(req.items, req.start_date, req.weekdays, req.time)
+    if not out["ok"]:
+        raise HTTPException(status_code=400, detail=out["message"])
+    return {k: out[k] for k in ("entries", "unscheduled", "notes")}
+
+
 @app.post("/spellcheck")
 def spellcheck_propose(req: SpellcheckRequest):
     """Propose spelling and grammar changes for a short text. Changes nothing: a person reviews the list and sends the

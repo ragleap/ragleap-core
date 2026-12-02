@@ -72,6 +72,8 @@ RULES = (
     ("GET", "/office-files/{name}", "owner"),
     ("GET", "/report-templates", "viewer"),
     ("POST", "/report-templates/{template_id}/render", "operator"),
+    ("POST", "/ad-drafts", "operator"),
+    ("POST", "/ad-drafts/calendar", "operator"),
     ("POST", "/spellcheck", "operator"),
     ("POST", "/spellcheck/apply", "operator"),
     ("GET", "/metrics", "admin"),
