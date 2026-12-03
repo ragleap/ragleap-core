@@ -622,7 +622,7 @@ public final class GraphIndex implements GraphSearch, AutoCloseable {
 
     /**
      * Typed relations involving an entity; direction is "outgoing", "incoming" or "both". With asOf, only relations valid at
-     * that moment (valid_from <= asOf < valid_to; edges without those properties count as always valid); on a temporal
+     * that moment ({@code valid_from <= asOf < valid_to}; edges without those properties count as always valid); on a temporal
      * index closed edges are otherwise left out.
      */
     public List<RelationHit> findRelations(String entityName, String relationType, String namespace, String userId,
