@@ -152,8 +152,15 @@ def test_a_child_inherits_the_parent_taint_and_hands_its_own_back():
 
 
 def _call_sites(name):
+    # Every Python file of the repository except the tests (core, channels, scripts, sandbox, packages and anything added later), so
+    # a new directory cannot start a child unseen. Blind spot, written down on purpose: this finds calls by NAME (a bare call after
+    # `from core.subagents import run_delegation` counts), but not a call through getattr or a string; the boundary scan
+    # (scripts/ragleap_boundary_scan.py) covers attribute calls the other way round. Two mechanisms, different blind spots.
     calls = []
-    for p in list((ROOT / "core").rglob("*.py")) + list((ROOT / "channels").rglob("*.py")):
+    skip = {"tests", "node_modules", ".git", "__pycache__", "build", "dist", "venv", ".venv"}
+    for p in sorted(ROOT.rglob("*.py")):
+        if skip & set(p.relative_to(ROOT).parts):
+            continue
         for node in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) == name:
                 calls.append(str(p.relative_to(ROOT)))

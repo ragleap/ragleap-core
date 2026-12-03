@@ -487,8 +487,10 @@ def run_delegation(parent: Dict, service, role: Optional[str], target: str, task
     Returns None when the parent should go on with its next step, or an outcome dict when the parent must stop (finished, or
     waiting because the child needs an approval)."""
     from core import agent_loop, autonomy
-    if not isinstance(auth, dict) or auth.get("allowed") is not True or not auth.get("spawn_id"):
-        return agent_loop._finish(parent, service, role, "done", "The proposed sub-agent task was not allowed.")      # defence in depth
+    ok, why = autonomy.check_spawn_grant(auth, parent, target)     # evidence that the gate said yes, not an assertion (defence in depth)
+    if not ok:
+        _emit("subagent_denied", parent_run=str((parent or {}).get("id")), role=target, reason=why)
+        return agent_loop._finish(parent, None, role, "done", f"Stopped: the sub-agent was not started because there is no valid decision from the gate (reason: {why}).")
     if int(parent.get("depth") or 0) > 0 and RESERVATION_SCOPE != "tree":                # see RESERVATION_SCOPE
         _emit("subagent_denied", parent_run=parent.get("id"), role=target, reason="reservation_scope_unsupported", depth=int(parent.get("depth") or 0))
         return agent_loop._finish(parent, None, role, "budget", "Stopped: a sub-agent below the first level needs a budget counter for the whole "
