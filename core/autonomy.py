@@ -144,6 +144,29 @@ def _audit_event(event: str, **fields) -> None:
         pass
 
 
+_FAILED_SEND_RE = re.compile(r": failed$")
+
+
+def result_failed(result) -> Optional[str]:
+    """One reason code when the result text of an action shows that the effect did NOT happen, else None. Only the failure forms
+    that are known and fixed are recognised: the ': failed' ending of the notification, CRM and calendar senders, the generic
+    send error, an unsupported channel, a notification with no owner target, and the 'ERROR' prefix. NOT covered: the free-text
+    refusals of the tool modules (code, shell, MCP, page fetch, files, office files); those stay reported as before until they
+    return a typed result (CS-004 in the 2026-11-29 package). A result outside these forms is not proof that it worked."""
+    r = (str(result) if result is not None else "").strip()
+    if r.startswith("ERROR"):
+        return "action_error"
+    if r == "Send error; see server logs.":
+        return "send_error"
+    if r.startswith("Unsupported channel"):
+        return "unsupported_channel"
+    if r.startswith("notify_owner skipped"):
+        return "no_owner_target"
+    if _FAILED_SEND_RE.search(r):
+        return "send_failed"
+    return None
+
+
 def log_autonomous_action(action_type: str, channel: str, target: str,
                            content: str, result: str, approved: bool = True,
                            role: Optional[str] = None, decided_by: Optional[Dict] = None,
@@ -157,7 +180,7 @@ def log_autonomous_action(action_type: str, channel: str, target: str,
         # Keep only the fixed first line (size, truncation). The log never stores file contents.
         result = (result or "").split("\n", 1)[0]
     _r = result or ""
-    _outcome = "rejected" if not approved else ("error" if _r.startswith("ERROR") else "executed")
+    _outcome = "rejected" if not approved else ("error" if result_failed(_r) else "executed")
     _d = decided_by or {}
     _audit_event("action_" + _outcome, content=content, action_id=action_id, action_type=action_type,
                  channel=channel, target=target, role=role, outcome=_outcome,
@@ -965,6 +988,9 @@ def execute_or_request(action_type: str, channel: str, target: str,
             else:
                 result = _send_via_channel(channel, target, content)
             log_autonomous_action(action_type, channel, target, content, str(result), approved=True, role=role)
+            why = result_failed(result)
+            if why:
+                return {"status": "error", "reason": why, "result": result}
             return {"status": "executed", "result": result}
         except Exception as e:
             log_autonomous_action(action_type, channel, target, content, f"ERROR: {e}", approved=True, role=role)
@@ -1106,6 +1132,9 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
         action_type, _log_content(channel, content), result, approved=True
     )
     _notify_agent_loop(action_id, True, result, action_type)
+    why = result_failed(result)
+    if why:
+        return f"Action {action_id} was approved, but it did NOT go through ({why}).\n{result}"
     return f"Action {action_id} approved and executed.\n{result}"
 
 
