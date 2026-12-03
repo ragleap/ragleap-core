@@ -42,7 +42,8 @@ def emit(event: str, content=None, **fields) -> None:
 
     The line starts with "AUDIT " and holds: ts (UTC), audit (the event name) and the fields given (empty ones are
     left out, each cut to 200 characters). If content is given, only its sha256 is written (content_sha256, of the
-    full text); the text itself is never written. Turn the lines off with AUDIT_LOG_LINES=false. Never raises.
+    full text); the text itself is never written. Turn the lines off with AUDIT_LOG_LINES=false. Never raises:
+    if the line cannot be written, one warning is logged instead, so the action is never silently unrecorded.
     """
     if os.environ.get("AUDIT_LOG_LINES", "true").strip().lower() in ("false", "0", "no"):
         return
@@ -56,13 +57,19 @@ def emit(event: str, content=None, **fields) -> None:
                 from core import request_context
                 if request_context.current():
                     line["request_id"] = request_context.current()
-            except Exception:
-                pass
+            except Exception as e:
+                if "emit_request_id" not in _warned:
+                    _warned.add("emit_request_id")
+                    logger.warning("could not attach the request id to audit event %r (%s); the line is written without it",
+                                   event, type(e).__name__)
         if content is not None:
             line["content_sha256"] = sha256_hex(content)
         audit_logger.info("AUDIT %s", json.dumps(line, sort_keys=True, ensure_ascii=False))
-    except Exception:
-        pass
+    except Exception as e:
+        if "emit" not in _warned:
+            _warned.add("emit")
+            logger.warning("could not emit audit event %r (%s); the action it describes is not in the audit log",
+                           event, type(e).__name__)
 
 
 def should_record(method: str, path: str) -> bool:

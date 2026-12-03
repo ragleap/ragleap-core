@@ -86,3 +86,48 @@ def test_skip_and_proposal_lines(caplog, monkeypatch):
     assert not_allowed["reason"] == "action not allowed"
     assert proposed["audit"] == "action_proposed" and proposed["action_id"] == res["action_id"]
     assert proposed["content_sha256"] == BODY_SHA
+
+
+def _audit_warnings(caplog):
+    return [r.getMessage() for r in caplog.records
+            if r.name == "core.audit" and r.levelno == logging.WARNING]
+
+
+def test_emit_warns_once_when_the_audit_sink_fails(caplog, monkeypatch):
+    caplog.set_level(logging.WARNING, logger="core.audit")
+    monkeypatch.setattr(audit, "_warned", set())
+    secret = "sink exploded while writing hunter2"
+
+    def boom(*a, **k):
+        raise RuntimeError(secret)
+
+    monkeypatch.setattr(audit.audit_logger, "info", boom)
+    audit.emit("action_executed", content=BODY, action_id="AB12CD34")   # must not raise
+    audit.emit("action_executed", content=BODY, action_id="AB12CD34")
+    (warning,) = _audit_warnings(caplog)
+    assert "action_executed" in warning and "RuntimeError" in warning
+    assert secret not in warning and BODY not in warning   # no exception text, no payload
+
+
+def test_emit_writes_no_warning_when_the_sink_works(caplog, monkeypatch):
+    caplog.set_level(logging.WARNING, logger="core.audit")
+    monkeypatch.setattr(audit, "_warned", set())
+    audit.emit("action_executed", content=BODY, action_id="AB12CD34")
+    assert _audit_warnings(caplog) == []
+
+
+def test_emit_warns_and_still_writes_when_the_request_context_fails(caplog, monkeypatch):
+    from core import request_context
+    caplog.set_level(logging.WARNING, logger="core.audit")
+    caplog.set_level(logging.INFO, logger="ragleap.audit")
+    monkeypatch.setattr(audit, "_warned", set())
+
+    def boom():
+        raise RuntimeError("context gone")
+
+    monkeypatch.setattr(request_context, "current", boom)
+    audit.emit("action_proposed", action_id="AB12CD34")
+    (warning,) = _audit_warnings(caplog)
+    assert "request id" in warning and "context gone" not in warning
+    (line,) = _lines(caplog)
+    assert "request_id" not in line and line["action_id"] == "AB12CD34"

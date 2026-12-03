@@ -373,8 +373,9 @@ def cancel_run(run_id: str, decided_by: Optional[Dict] = None) -> Optional[Dict]
     try:
         from core import audit
         audit.emit("agent_run_cancel", run_id=top["id"], cancelled=len(cancelled), stopping=len(stopping), finished=len(finished))
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("Could not emit the agent_run_cancel audit event for run %s (%s); the cancellation is not in the audit log",
+                       top["id"], type(e).__name__)
     return {"run_id": top["id"], "cancelled": cancelled, "stopping": stopping, "already_finished": finished}
 
 
