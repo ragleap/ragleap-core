@@ -103,6 +103,18 @@ def reservation_limit(parent: Dict) -> int:
 RESERVATION_SCOPE = "parent"
 
 
+def check_depth_invariant() -> None:
+    """Raises when the depth limit is above 1 while the reservation counter is per parent: that combination would let the per-parent
+    bound be mistaken for a per-tree bound. Checked when this module is imported (the app does not start) and again by run_delegation's
+    scope guard on every spawn (which also refuses the reservation below the first level), so the invariant is structural and not only
+    a test that runs in CI."""
+    if MAX_DEPTH > 1 and RESERVATION_SCOPE != "tree":
+        raise RuntimeError(f"MAX_DEPTH={MAX_DEPTH} needs a tree-wide reservation counter (RESERVATION_SCOPE='tree'); refusing to start")
+
+
+check_depth_invariant()
+
+
 def reserve_reason(reserved: int, spawned: int) -> str:
     """The one cause of a refused reservation, from the numbers the refusing statement itself used: the slots come first."""
     return "child_limit" if int(spawned) >= max_children() else "budget_reserved"
@@ -206,6 +218,11 @@ def _refusal_text(code: str, facts: Dict) -> str:
     return "Stopped: the sub-agent budget could not be checked (reason: reservation_unavailable)."
 
 
+def _idle_text(seconds: int) -> str:
+    seconds = int(seconds)
+    return f"{seconds // 60} minutes" if seconds % 60 == 0 and seconds >= 120 else f"{seconds} seconds"
+
+
 def _abandon_child(child_id: str, status: str, stale_seconds: int) -> bool:
     """End a child run nobody is working on any more. ONE conditional UPDATE: it only changes a run that still has the status we
     saw and has not been saved for longer than the stale limit, so a child that is alive (its save moves updated_at) is never hit."""
@@ -213,10 +230,10 @@ def _abandon_child(child_id: str, status: str, stale_seconds: int) -> bool:
     conn = get_connection()
     try:
         cur = conn.cursor()
-        cur.execute("UPDATE agent_runs SET status = 'failed', updated_at = now(), "
-                    "summary = 'Stopped: this run was abandoned (no activity for over 15 minutes, for example after a restart); its budget reservation was released.' "
+        cur.execute("UPDATE agent_runs SET status = 'failed', updated_at = now(), summary = %s "
                     "WHERE id = %s AND status = %s AND updated_at < now() - make_interval(secs => %s)",
-                    (str(child_id), status, int(stale_seconds)))
+                    (f"Stopped: this run was abandoned (no activity for over {_idle_text(stale_seconds)}, for example after a restart); "
+                     "its budget reservation was released.", str(child_id), status, int(stale_seconds)))
         done = cur.rowcount == 1
         conn.commit()
         cur.close()
@@ -230,7 +247,11 @@ def reconcile_children(parent_id: str) -> Dict:
     spawn is refused for budget, so a leaked reservation cannot shrink the parent's budget for good. For every child that still holds
     a reservation: an ended child is settled to what it really used; a child "running" with no save for longer than the stale limit,
     or "waiting_approval" with no pending action and no save for that long, is ended as failed and settled; a live child or one
-    truly waiting for an approval is left alone. Every change writes an audit event. Never raises."""
+    truly waiting for an approval is left alone. "Waiting" is read from the child's own row: the claim of its approval restarts its clock
+    (see _claim_and_release), so a child whose approved effect is running is not mistaken for an abandoned one. Every change writes an
+    audit event. Never raises. NOT atomic across children: each child is handled by its own statements, so when one fails the counts
+    (settled, released) say what was done before the failure, `error` is set, and nothing is rolled back; "nothing was changed after the
+    failure" holds only from the failure point on."""
     from core import agent_loop
     from core.employees._db import get_connection
     out = {"settled": 0, "released": 0, "kept": 0, "changed": False}

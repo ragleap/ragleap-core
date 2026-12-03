@@ -80,6 +80,10 @@ class _FakeCursor:
             action_id = params[0]
             self._conn.staged_deletes.add(action_id)
             self._result = None
+        elif sql.lstrip().upper().startswith("UPDATE AGENT_RUNS SET UPDATED_AT"):
+            # P1-H-b: the claim restarts the clock of the run that waits on this action (same transaction as the delete)
+            self._conn.db.__dict__.setdefault("refreshed", []).append(params[0])
+            self._result = None
         else:
             raise AssertionError(f"Unexpected SQL in fake DB: {sql}")
 
