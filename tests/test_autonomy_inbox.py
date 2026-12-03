@@ -113,3 +113,27 @@ def test_routes(semi):
         with pytest.raises(HTTPException) as e:
             call()
         assert e.value.status_code == 404
+
+
+def test_an_old_pending_action_can_still_be_rejected_or_approved_beyond_the_newest_200(semi):
+    # CS-001 / LAB-15: resolve_pending used to look only inside list_pending(200), so the 201st-newest action could
+    # neither be rejected (cancelling its run) nor approved, and the stored row stayed behind.
+    oldest = make_pending(semi, "print('oldest')")
+    newer = [make_pending(semi, f"print({i})") for i in range(201)]
+    assert oldest not in ids_now()                      # really outside the newest 200
+    reply = au.resolve_pending(oldest, False)
+    assert reply is not None and "rejected" in reply
+    assert semi["sent"] == []
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT count(*) FROM autonomy_pending WHERE action_id = %s", (oldest,))
+        assert cur.fetchone()[0] == 0
+        cur.close()
+    finally:
+        conn.close()
+    second_oldest = newer[0]
+    assert second_oldest not in ids_now()
+    reply = au.resolve_pending(second_oldest, True)
+    assert reply is not None and "approved and executed" in reply
+    assert au.resolve_pending(oldest, True) is None     # a rejected action cannot be approved afterwards

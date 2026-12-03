@@ -396,6 +396,20 @@ def list_pending(limit: int = 50) -> List[Dict]:
     return out
 
 
+def _pending_exists(action_id: str) -> bool:
+    """Exact lookup by id. The old check looked only inside the newest 200 rows, so an older pending action could not be
+    rejected (for example by cancelling its run) and stayed approvable (CS-001 / LAB-15 in the 2026-11-29 package)."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM autonomy_pending WHERE action_id = %s", (action_id,))
+        found = cur.fetchone() is not None
+        cur.close()
+    finally:
+        conn.close()
+    return found
+
+
 def resolve_pending(action_id: str, approve: bool, decided_by: Optional[Dict] = None, action_hash: Optional[str] = None) -> Optional[str]:
     """
     Approve or reject one pending action through the SAME path as an owner chat
@@ -405,7 +419,7 @@ def resolve_pending(action_id: str, approve: bool, decided_by: Optional[Dict] = 
     action_id = (action_id or "").strip().upper()
     if not re.fullmatch(r"[A-Z0-9]{8}", action_id):
         return None
-    if not any(p["action_id"] == action_id for p in list_pending(200)):
+    if not _pending_exists(action_id):
         return None
     if action_hash is not None and not re.fullmatch(r"[0-9a-fA-F]{12,64}", str(action_hash).strip()):
         return f"Action {action_id} was not run: the reference must be 12 to 64 hex characters (the Ref shown with the action)."
