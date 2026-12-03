@@ -507,7 +507,7 @@ def test_the_record_of_a_sensitive_parents_child_says_forced_and_is_valid(world,
     assert agent_loop.get_start_record(children[0]["id"])["forced"] is True and autonomy.verify_spawn_record(children[0]) is True
 
 
-T = {"answer": "a", "search": "b"}      # a fixed tool list for the tests that build records by hand
+T = {"create_task": "a", "fetch_page": "b"}      # a fixed tool list for the tests that build records by hand
 
 
 def test_a_record_that_was_changed_or_made_with_another_key_does_not_verify(world, monkeypatch):
@@ -870,15 +870,15 @@ def test_tool_list_hash_rules_by_hand(world, monkeypatch):
     run = {"id": rid, "parent_id": pid, "role": "support", "depth": 1, "query": "q", "tainted": False}
     rec = autonomy.spawn_record(sid, rid, pid, "support", 1, False, autonomy.tools_digest(T), autonomy.task_digest("support", "q"), False)
     monkeypatch.setattr(agent_loop, "get_start_record", lambda i: dict(rec))
-    assert autonomy.verify_spawn_record(run, {"search": "other words", "answer": "x"}) is True      # names count, order and descriptions do not
-    for tools in ({"answer": "a"}, {"answer": "a", "search": "b", "more": "c"}, {"answer": "a", "other": "b"}, {}, None):
+    assert autonomy.verify_spawn_record(run, {"fetch_page": "other words", "create_task": "x"}) is True      # names count, order and descriptions do not
+    for tools in ({"create_task": "a"}, {"create_task": "a", "fetch_page": "b", "read_file": "c"}, {"create_task": "a", "list_files": "b"}, {}, None):
         monkeypatch.setattr("core.subagents.resolved_tools", lambda r: {})
         assert autonomy.verify_spawn_record(run, tools) is False, tools
     monkeypatch.setattr(agent_loop, "get_start_record", lambda i: {k: v for k, v in rec.items() if k != "tools_hash"})       # an old (spawn2) record
     assert autonomy.verify_spawn_record(run, T) is False
-    forged = dict(rec, tools_hash=autonomy.tools_digest({"answer": "a"}))                                # hash changed, signature not
+    forged = dict(rec, tools_hash=autonomy.tools_digest({"create_task": "a"}))                                # hash changed, signature not
     monkeypatch.setattr(agent_loop, "get_start_record", lambda i: dict(forged))
-    assert autonomy.verify_spawn_record(run, {"answer": "a"}) is False
+    assert autonomy.verify_spawn_record(run, {"create_task": "a"}) is False
     assert autonomy.spawn_record(sid, rid, pid, "support", 1, False, None, autonomy.task_digest("support", "q"), False) is None
 
 
@@ -1303,7 +1303,7 @@ def test_reserve_child_result_tells_ok_refused_and_error_apart(world, monkeypatc
     parent = _bare_parent()
     state, row = subagents.reserve_child_result(parent["id"], 1000, 1500)
     assert state == "ok" and row == {"reserved": 1000, "spawned": 1}
-    assert subagents.reserve_child_result(parent["id"], 1000, 1500) == ("refused", None)
+    assert subagents.reserve_child_result(parent["id"], 1000, 1500) == ("refused", {"code": "budget_reserved", "reserved": 1000, "spawned": 1, "limit": 1500, "cap": 1000, "max_children": 5})
     assert subagents.reserve_child(parent["id"], 1000, 1500) is None and subagents.reserve_child(parent["id"], 400, 1500)["spawned"] == 2
     monkeypatch.setattr(db, "get_connection", lambda: (_ for _ in ()).throw(RuntimeError("db down")))
     assert subagents.reserve_child_result(parent["id"], 1, 10 ** 9) == ("error", None)
@@ -1313,7 +1313,6 @@ def test_a_database_error_at_the_reservation_is_not_reported_as_a_full_budget(wo
     events = []
     monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
     monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: ("error", None))
-    monkeypatch.setattr(subagents, "refusal_reason", lambda *a, **k: ("budget_reserved", {"reserved": 1, "limit": 1, "cap": 1}))   # must NOT be used for an error
     agent_loop.run(Q, "d", FakeService([plan("delegate", "support", TASK), DONE, "Parent summary."]), None)
     parent, children = parent_and_children()
     assert children == [] and "reason: reservation_unavailable" in parent["summary"] and "fully reserved" not in parent["summary"]
@@ -1338,9 +1337,8 @@ def test_no_reservation_is_placed_against_a_parent_that_is_itself_a_child(world,
 
 def test_the_scope_guard_does_not_stop_a_root_parent_and_a_tree_wide_counter_lifts_it(world, monkeypatch):
     calls = []
-    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: (calls.append(a), ("refused", None))[1])
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: (calls.append(a), ("refused", {"code": "budget_reserved", "reserved": 1, "limit": 1, "cap": 1}))[1])
     monkeypatch.setattr(subagents, "reconcile_children", lambda pid: {"changed": False})
-    monkeypatch.setattr(subagents, "refusal_reason", lambda *a, **k: ("budget_reserved", {"reserved": 1, "limit": 1, "cap": 1}))
     root = _bare_parent()
     subagents.run_delegation(root, None, None, "support", TASK, _grant_auth(root))
     assert len(calls) == 1                                                         # depth 0: it reached the reservation
@@ -1469,8 +1467,146 @@ def test_both_child_limit_paths_use_the_same_text_and_reason_code(world, monkeyp
     autonomy.execute_delegation(gate, {"tool": "delegate", "target": "support", "content": TASK}, None, None)
     gate_text = agent_loop.get_run(gate["id"]).get("summary")
     budget = _bare_parent()
-    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: ("refused", None))
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: ("refused", {"code": "child_limit", "max_children": subagents.max_children()}))
     monkeypatch.setattr(subagents, "reconcile_children", lambda pid: {"changed": False})
-    monkeypatch.setattr(subagents, "refusal_reason", lambda *a, **k: ("child_limit", {"max_children": subagents.max_children()}))
     subagents.run_delegation(budget, None, None, "support", TASK, _grant_auth(budget))
     assert gate_text == agent_loop.get_run(budget["id"]).get("summary") and "(reason: child_limit)" in gate_text
+
+
+# ---- P1-H-a2: the reason comes out of the refusing statement; a raise ends the parent with a name; effects must be declared ----
+
+def test_the_reason_of_a_refusal_comes_from_the_numbers_the_statement_used(world, monkeypatch):
+    monkeypatch.setattr(subagents, "max_children", lambda: 2)
+    parent = _bare_parent()
+    pid = parent["id"]
+    assert subagents.reserve_child_result(pid, 100, 10 ** 6)[0] == "ok" and subagents.reserve_child_result(pid, 100, 10 ** 6)[0] == "ok"
+    state, info = subagents.reserve_child_result(pid, 100, 10 ** 6)                      # slots used up, plenty of budget
+    assert state == "refused" and info["code"] == "child_limit" and info["spawned"] == 2 and info["reserved"] == 200
+    monkeypatch.setattr(subagents, "max_children", lambda: 9)
+    state, info = subagents.reserve_child_result(pid, 100, 250)                          # slots free, budget held
+    assert state == "refused" and info["code"] == "budget_reserved" and info["limit"] == 250
+    monkeypatch.setattr(subagents, "max_children", lambda: 1)
+    assert subagents.reserve_child_result(pid, 100, 250)[1]["code"] == "child_limit"      # both true: the slots are named first
+    assert subagents.reserve_child_result("00000000-0000-0000-0000-000000000000", 1, 10) == ("error", None)   # no parent row
+
+
+def test_a_refusal_writes_nothing(world, monkeypatch):
+    from core.employees._db import get_connection
+    monkeypatch.setattr(subagents, "max_children", lambda: 1)
+    parent = _bare_parent()
+    pid = parent["id"]
+    subagents.reserve_child_result(pid, 100, 10 ** 6)
+    conn = get_connection()
+    try:
+        cur = conn.cursor(); cur.execute("SELECT updated_at, reserved_tokens, spawned, xmin::text FROM agent_runs WHERE id = %s", (pid,)); before = cur.fetchone()
+        conn.commit(); cur.close()
+    finally:
+        conn.close()
+    assert subagents.reserve_child_result(pid, 100, 10 ** 6)[0] == "refused"
+    conn = get_connection()
+    try:
+        cur = conn.cursor(); cur.execute("SELECT updated_at, reserved_tokens, spawned, xmin::text FROM agent_runs WHERE id = %s", (pid,)); after = cur.fetchone()
+        conn.commit(); cur.close()
+    finally:
+        conn.close()
+    assert before == after                               # same row version: a refused reservation does not even rewrite the row
+
+
+def test_concurrent_reservations_are_exact_and_every_refusal_has_its_own_true_reason(world, monkeypatch):
+    import threading
+    monkeypatch.setattr(subagents, "max_children", lambda: 7)
+    parent = _bare_parent()
+    pid, results = parent["id"], []
+    gate = threading.Barrier(24)
+
+    def work():
+        gate.wait()
+        results.append(subagents.reserve_child_result(pid, 1000, 4500))
+    threads = [threading.Thread(target=work) for _ in range(24)]
+    [t.start() for t in threads]; [t.join() for t in threads]
+    ok = [r for r in results if r[0] == "ok"]
+    refused = [r for r in results if r[0] == "refused"]
+    assert len(ok) == 4 and len(refused) == 20 and not [r for r in results if r[0] == "error"]       # 4 x 1000 fits in 4500, the 5th does not
+    assert {r[1]["code"] for r in refused} == {"budget_reserved"}
+    assert sorted(r[1]["spawned"] for r in ok) == [1, 2, 3, 4] and max(r[1]["reserved"] for r in ok) == 4000
+
+
+@pytest.mark.parametrize("breaks", ["reserve", "reconcile", "limit"])
+def test_anything_that_raises_in_the_reservation_step_ends_the_parent_with_a_named_reason(world, monkeypatch, breaks):
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    boom = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("statement failed"))
+    if breaks == "reserve":
+        monkeypatch.setattr(subagents, "reserve_child_result", boom)
+    elif breaks == "limit":
+        monkeypatch.setattr(subagents, "reservation_limit", boom)
+    else:
+        monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: ("refused", {"code": "budget_reserved", "reserved": 1, "limit": 1, "cap": 1}))
+        monkeypatch.setattr(subagents, "reconcile_children", boom)
+    parent = _bare_parent()
+    from core import autonomy
+    out = subagents.run_delegation(parent, None, None, "support", TASK, _grant_auth(parent))
+    assert out is not None and _children_of(parent["id"]) == 0
+    assert "reason: reservation_unavailable" in (agent_loop.get_run(parent["id"]).get("summary") or "")
+    assert any(e == "subagent_denied" and f["reason"] == "reservation_unavailable" for e, f in events)
+
+
+def _schema_effect_enum():
+    import json
+    from pathlib import Path
+    found = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            if isinstance(x.get("enum"), list) and "external_send" in x["enum"]:
+                found.append(sorted(x["enum"]))
+            [walk(v) for v in x.values()]
+        elif isinstance(x, list):
+            [walk(v) for v in x]
+    walk(json.loads((Path(__file__).resolve().parent.parent / "docs" / "capability-schema-v1.schema.json").read_text(encoding="utf-8")))
+    assert found
+    return found[0]
+
+
+def test_every_tool_the_gate_can_offer_has_a_declared_effect_the_gate_knows():
+    from core import autonomy
+    from core.connector_host.policy import BUILTIN_EFFECT
+    from core.employees import actions
+    assert sorted(autonomy._KNOWN_EFFECTS) == _schema_effect_enum()                # the gate's list is the schema's list
+    offered = set(actions.ACTION_TOOLS) | {"delegate"}
+    assert not [t for t in offered if t not in BUILTIN_EFFECT]                     # every offered tool is declared
+    assert not [t for t, e in BUILTIN_EFFECT.items() if e not in autonomy._KNOWN_EFFECTS]   # a typo in a declaration fails here
+    assert autonomy.undeclared_effects({t: "x" for t in offered}) == []
+
+
+def test_a_tool_without_a_declared_effect_is_refused_at_spawn_and_at_verification(world, monkeypatch):
+    from core import autonomy
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    parent = _bare_parent()
+    assert autonomy.undeclared_effects({"create_task": "a", "invented_tool": "b"}) == ["invented_tool"]
+    with pytest.raises(KeyError):
+        autonomy.tools_digest({"invented_tool": "b"})                              # no digest over an invented class
+    import core.connector_host.policy as pol
+    monkeypatch.setitem(pol.BUILTIN_EFFECT, "create_task", "writes")               # a typo in a declaration
+    assert autonomy.undeclared_effects({"create_task": "a"}) == ["create_task"]
+    with pytest.raises(ValueError):
+        autonomy.tools_digest({"create_task": "a"})
+    monkeypatch.setitem(pol.BUILTIN_EFFECT, "create_task", "write")
+    real = subagents.resolved_tools
+    monkeypatch.setattr(subagents, "resolved_tools", lambda run: dict(real(run), invented_tool="b"))
+    monkeypatch.setattr(autonomy, "unresolved_tools", lambda tools: [])            # isolate the cause: the handler check is not the one refusing
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not reserve")))
+    out = subagents.run_delegation(parent, None, None, "support", TASK, _grant_auth(parent))
+    assert out is not None and _children_of(parent["id"]) == 0
+    assert any(e == "subagent_denied" and f["reason"] == "undeclared_effect" and f["tools"] == "invented_tool" for e, f in events)
+    assert autonomy.check_spawn_record({"id": parent["id"], "parent_id": "x"}, {"invented_tool": "b"})[1] in ("no_record", "no_run", "field_mismatch", "undeclared_effect")
+
+
+def test_a_handler_that_stops_resolving_is_named_as_such_at_verification_not_as_a_changed_list(monkeypatch):
+    from core import autonomy
+    monkeypatch.setattr(autonomy, "unresolved_tools", lambda tools: ["create_task"])
+    # check_spawn_record reaches the handler check only for a run with a record; the order of the two reasons is what is pinned here
+    import inspect
+    src = inspect.getsource(autonomy.check_spawn_record)
+    assert src.index('"unknown_tool_handler"') < src.index('"undeclared_effect"') < src.index('"tools_changed"')

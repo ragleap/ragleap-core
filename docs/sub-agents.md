@@ -80,3 +80,11 @@ There is no separate owner prompt for the spawn itself. A spawn has no effect on
 `authorize_spawn` returns a grant with its yes: a signature (the same signing keys as the start record) over the spawn id, the parent, the target role and the forced-approval flag. `run_delegation` verifies it before it does anything else, so a made-up decision, a decision with the forced flag flipped, or a decision for another parent or role is refused with its own reason (`no_grant`, `unknown_key`, `bad_grant`, `grant_check_failed`) and starts nothing.
 
 What this does NOT cover: code running in the same process that can call `authorize_spawn` itself or read the signing key. For that the control is the boundary scan and the tripwire tests. The two use different methods and have different blind spots: the test finds calls to `run_delegation` by name in every Python file outside `tests/` (also a bare call after `from ... import`), but not a call through `getattr` or a string; the scan looks at attribute calls. If the plan check itself fails (for example the role table cannot be read), the parent finishes as failed with the reason `plan_check_failed`; the parent never just raises out of the loop.
+
+## The reservation and its reason
+
+A child's token budget and slot are reserved with ONE statement on the parent's row: the row is locked and read, and the update, if allowed, is computed from those locked values only. A refusal comes with its own reason out of the same statement (`child_limit` when the slots are used up, `budget_reserved` when the budget is held; the slots are named first when both are true), so the reason cannot disagree with the decision. A refusal writes nothing. If the statement, the budget lookup or the sweep of dead children raises, the parent finishes with the reason `reservation_unavailable`; it never leaves the loop with an exception.
+
+A tool with no declared effect class (or one the gate does not know) is never started (`undeclared_effect`), and a run whose handler no longer resolves is refused at verification as `unknown_tool_handler`, not as a changed tool list.
+
+Limits: the per-parent counter equals the per-tree bound only while the depth limit is 1 (a scope guard refuses reservations below the first level). The sweep of orphaned reservations still runs only when a spawn is refused.
