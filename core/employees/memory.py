@@ -22,6 +22,32 @@ def _dims() -> str:
     return str(int(configured_dimensions()))
 
 
+_DISABLED_COLUMN = {"seen": False, "checked_at": 0.0}
+
+
+def _not_disabled() -> str:
+    """' AND NOT disabled' once the disabled column exists (db/schema.sql), else ''. A disabled entry is never used to answer. Checking
+    first means the code works when it is deployed a moment before the schema; a positive answer is kept, a negative one is re-checked
+    every 60 seconds."""
+    import time
+    if _DISABLED_COLUMN["seen"]:
+        return " AND NOT disabled"
+    if time.time() - _DISABLED_COLUMN["checked_at"] < 60:
+        return ""
+    _DISABLED_COLUMN["checked_at"] = time.time()
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM information_schema.columns WHERE table_name = 'employee_memory' AND column_name = 'disabled'")
+        _DISABLED_COLUMN["seen"] = cur.fetchone() is not None
+        cur.close()
+    except Exception:
+        conn.rollback()
+    finally:
+        conn.close()
+    return " AND NOT disabled" if _DISABLED_COLUMN["seen"] else ""
+
+
 def seed_default_memory_seeds() -> int:
     """
     Seed DEFAULT_MEMORY_SEEDS (generic core seeds + the per-vertical
@@ -182,7 +208,7 @@ def semantic_search(query: str, top_k: int = 8, tags: Optional[List[str]] = None
                 """
                 SELECT id, text_content, summary, tags, importance, created_at
                 FROM employee_memory
-                WHERE embedding IS NOT NULL AND tags ?| %s::text[]
+                WHERE embedding IS NOT NULL AND tags ?| %s::text[]""" + _not_disabled() + """
                 ORDER BY embedding::halfvec(""" + _dims() + """) <=> %s::halfvec(""" + _dims() + """) LIMIT %s
                 """,
                 (list(tags), literal, top_k),
@@ -191,7 +217,7 @@ def semantic_search(query: str, top_k: int = 8, tags: Optional[List[str]] = None
             cur.execute(
                 """
                 SELECT id, text_content, summary, tags, importance, created_at
-                FROM employee_memory WHERE embedding IS NOT NULL
+                FROM employee_memory WHERE embedding IS NOT NULL""" + _not_disabled() + """
                 ORDER BY embedding::halfvec(""" + _dims() + """) <=> %s::halfvec(""" + _dims() + """) LIMIT %s
                 """,
                 (literal, top_k),
@@ -215,7 +241,7 @@ def tag_search(tags: List[str], top_k: int = 8) -> List[Dict]:
         cur.execute(
             """
             SELECT id, text_content, summary, tags, importance, created_at
-            FROM employee_memory WHERE tags ?| %s::text[]
+            FROM employee_memory WHERE tags ?| %s::text[]""" + _not_disabled() + """
             ORDER BY importance DESC, created_at DESC LIMIT %s
             """,
             (list(tags), top_k),

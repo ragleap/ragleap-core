@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 import hmac
+from typing import Optional
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request, Response, BackgroundTasks
 from fastapi.responses import StreamingResponse, JSONResponse, RedirectResponse
 from starlette.routing import Match
@@ -1314,6 +1315,88 @@ def ad_drafts_calendar(req: AdCalendarRequest):
     if not out["ok"]:
         raise HTTPException(status_code=400, detail=out["message"])
     return {k: out[k] for k in ("entries", "unscheduled", "notes")}
+
+
+class MemoryEditRequest(BaseModel):
+    changes: dict
+    reason: str = ""
+
+
+class MemoryPruneRequest(BaseModel):
+    ids: list
+
+
+class MemoryRestoreRequest(BaseModel):
+    version: int
+
+
+def _memory_admin():
+    from core import memory_admin
+    if not memory_admin.enabled():
+        raise HTTPException(status_code=404, detail="Not enabled.")
+    return memory_admin
+
+
+def _memory_result(out):
+    if not out["ok"]:
+        raise HTTPException(status_code=out["status"], detail=out["message"])
+    return {k: v for k, v in out.items() if k != "ok"}
+
+
+@app.get("/memory/export")
+def memory_export():
+    """All learned entries as JSON with a sha256 over the content (no embeddings). Owner only."""
+    return _memory_result(_memory_admin().export_entries())
+
+
+@app.get("/memory/review-due")
+def memory_review_due(limit: int = 25, offset: int = 0):
+    """Entries whose last review (or creation) is older than their review days."""
+    return _memory_result(_memory_admin().list_entries(due=True, limit=limit, offset=offset))
+
+
+@app.post("/memory/prune")
+def memory_prune(req: MemoryPruneRequest):
+    """Delete the listed entries that are due for review and not permanent. Owner only. Never automatic."""
+    return _memory_result(_memory_admin().prune(req.ids))
+
+
+@app.get("/memory")
+def memory_list(q: str = "", source: str = "", tag: str = "", due: Optional[bool] = None, disabled: Optional[bool] = None,
+                limit: int = 25, offset: int = 0):
+    """Skills and memory are the same table. Screens filter with source (comma separated) and tag."""
+    return _memory_result(_memory_admin().list_entries(q, source, tag, due, disabled, limit, offset))
+
+
+@app.get("/memory/{memory_id}")
+def memory_get(memory_id: str):
+    return _memory_result(_memory_admin().get_entry(memory_id))
+
+
+@app.patch("/memory/{memory_id}")
+def memory_edit(memory_id: str, req: MemoryEditRequest):
+    return _memory_result(_memory_admin().update_entry(memory_id, req.changes, req.reason))
+
+
+@app.get("/memory/{memory_id}/versions")
+def memory_versions(memory_id: str):
+    return _memory_result(_memory_admin().list_versions(memory_id))
+
+
+@app.post("/memory/{memory_id}/restore")
+def memory_restore(memory_id: str, req: MemoryRestoreRequest):
+    return _memory_result(_memory_admin().restore_version(memory_id, req.version))
+
+
+@app.post("/memory/{memory_id}/review")
+def memory_review(memory_id: str):
+    return _memory_result(_memory_admin().mark_reviewed(memory_id))
+
+
+@app.delete("/memory/{memory_id}")
+def memory_forget(memory_id: str):
+    """Forget for good: the row and its versions are deleted. Owner only."""
+    return _memory_result(_memory_admin().forget(memory_id))
 
 
 @app.post("/spellcheck")
