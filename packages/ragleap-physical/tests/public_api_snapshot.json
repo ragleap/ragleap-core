@@ -1,0 +1,2661 @@
+{
+ "modules": {
+  "ragleap_physical": {
+   "__all__": [
+    "ApplyResult",
+    "ApprovalError",
+    "Bridge",
+    "Capability",
+    "CapabilityError",
+    "ConfigError",
+    "Envelope",
+    "EnvelopeViolation",
+    "ExpectedOutcome",
+    "Observation",
+    "PhysicalError",
+    "PhysicalTools",
+    "Proposal",
+    "SafetyStop",
+    "ValidationError",
+    "__version__"
+   ],
+   "names": {
+    "ApplyResult": {
+     "abstract": [],
+     "bases": [],
+     "fields": [
+      {
+       "has_default": false,
+       "name": "proposal_id"
+      },
+      {
+       "has_default": false,
+       "name": "state"
+      },
+      {
+       "has_default": false,
+       "name": "outcome_ok"
+      },
+      {
+       "has_default": false,
+       "name": "final_observation"
+      },
+      {
+       "has_default": false,
+       "name": "proposal_digest"
+      },
+      {
+       "has_default": false,
+       "name": "envelope_digest"
+      }
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "proposal_id"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "state"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "outcome_ok"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "final_observation"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "proposal_digest"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "envelope_digest"
+        }
+       ]
+      }
+     }
+    },
+    "ApprovalError": {
+     "abstract": [],
+     "bases": [
+      "PhysicalError"
+     ],
+     "kind": "class",
+     "members": {}
+    },
+    "Bridge": {
+     "abstract": [],
+     "bases": [],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "adapter"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "envelope"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "org_id"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "max_capability"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "clock"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "ttl_s"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "audit_sink"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "max_pending"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "max_records"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "max_audit"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "chunk_s"
+        }
+       ]
+      },
+      "apply": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "proposal"
+        }
+       ]
+      },
+      "approve": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "proposal"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "approver"
+        }
+       ]
+      },
+      "clear_stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "envelope_view": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "get_proposal": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "proposal_id"
+        }
+       ]
+      },
+      "max_capability": {
+       "kind": "property"
+      },
+      "observe": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "pending_proposals": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "propose": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "requested_by"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "value"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "unit"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "expected_outcome"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "reason"
+        }
+       ]
+      },
+      "stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "Capability": {
+     "abstract": [],
+     "bases": [
+      "IntEnum"
+     ],
+     "enum_members": [
+      "OBSERVE",
+      "ANALYSE",
+      "RECOMMEND",
+      "CONTROL"
+     ],
+     "kind": "class",
+     "members": {}
+    },
+    "CapabilityError": {
+     "abstract": [],
+     "bases": [
+      "PhysicalError"
+     ],
+     "kind": "class",
+     "members": {}
+    },
+    "ConfigError": {
+     "abstract": [],
+     "bases": [
+      "PhysicalError",
+      "ValueError"
+     ],
+     "kind": "class",
+     "members": {}
+    },
+    "Envelope": {
+     "abstract": [],
+     "bases": [],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "config"
+        }
+       ]
+      },
+      "as_dict": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "check_dry_run": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "pred"
+        }
+       ]
+      },
+      "check_prediction": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_abs_vel"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_abs_force"
+        }
+       ]
+      },
+      "check_state": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "obs"
+        }
+       ]
+      },
+      "check_static": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "p"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "obs"
+        }
+       ]
+      },
+      "check_workspace": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "obs"
+        }
+       ]
+      },
+      "is_observe_only": {
+       "kind": "property"
+      },
+      "max_commands_per_s": {
+       "kind": "property"
+      },
+      "max_steps": {
+       "kind": "property"
+      },
+      "observe_only": {
+       "kind": "classmethod",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "cls"
+        }
+       ]
+      }
+     }
+    },
+    "EnvelopeViolation": {
+     "abstract": [],
+     "bases": [
+      "PhysicalError"
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "code"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "message"
+        }
+       ]
+      }
+     }
+    },
+    "ExpectedOutcome": {
+     "abstract": [],
+     "bases": [],
+     "fields": [
+      {
+       "has_default": false,
+       "name": "entity"
+      },
+      {
+       "has_default": false,
+       "name": "quantity"
+      },
+      {
+       "has_default": false,
+       "name": "lo"
+      },
+      {
+       "has_default": false,
+       "name": "hi"
+      },
+      {
+       "has_default": false,
+       "name": "unit"
+      },
+      {
+       "has_default": false,
+       "name": "by_sim_time_s"
+      }
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "entity"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "quantity"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "lo"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "hi"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "unit"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "by_sim_time_s"
+        }
+       ]
+      }
+     }
+    },
+    "Observation": {
+     "abstract": [],
+     "bases": [],
+     "fields": [
+      {
+       "has_default": false,
+       "name": "observation_id"
+      },
+      {
+       "has_default": false,
+       "name": "org_id"
+      },
+      {
+       "has_default": false,
+       "name": "source"
+      },
+      {
+       "has_default": false,
+       "name": "sim_time_s"
+      },
+      {
+       "has_default": false,
+       "name": "step"
+      },
+      {
+       "has_default": false,
+       "name": "seed"
+      },
+      {
+       "has_default": false,
+       "name": "entities"
+      },
+      {
+       "has_default": false,
+       "name": "sensors"
+      },
+      {
+       "has_default": true,
+       "name": "truncated"
+      },
+      {
+       "has_default": true,
+       "name": "dropped"
+      },
+      {
+       "has_default": true,
+       "name": "simulated"
+      },
+      {
+       "has_default": true,
+       "name": "trust"
+      }
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "observation_id"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "org_id"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "source"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "step"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "seed"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "entities"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "sensors"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "truncated"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "dropped"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "simulated"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "trust"
+        }
+       ]
+      },
+      "dropped": {
+       "kind": "constant",
+       "type": "int"
+      },
+      "entity": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "entity_id"
+        }
+       ]
+      },
+      "from_raw": {
+       "kind": "classmethod",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "cls"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "raw"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "org_id"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "observation_id"
+        }
+       ]
+      },
+      "simulated": {
+       "kind": "constant",
+       "type": "bool"
+      },
+      "to_dict": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "truncated": {
+       "kind": "constant",
+       "type": "bool"
+      },
+      "trust": {
+       "kind": "constant",
+       "type": "str"
+      }
+     }
+    },
+    "PhysicalError": {
+     "abstract": [],
+     "bases": [
+      "Exception"
+     ],
+     "kind": "class",
+     "members": {}
+    },
+    "PhysicalTools": {
+     "abstract": [],
+     "bases": [],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "bridge"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "proposer"
+        }
+       ]
+      },
+      "call": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "name"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "arguments"
+        }
+       ]
+      },
+      "list_tools": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "Proposal": {
+     "abstract": [],
+     "bases": [],
+     "fields": [
+      {
+       "has_default": false,
+       "name": "proposal_id"
+      },
+      {
+       "has_default": false,
+       "name": "org_id"
+      },
+      {
+       "has_default": false,
+       "name": "requested_by"
+      },
+      {
+       "has_default": false,
+       "name": "target"
+      },
+      {
+       "has_default": false,
+       "name": "command"
+      },
+      {
+       "has_default": false,
+       "name": "value"
+      },
+      {
+       "has_default": false,
+       "name": "value_unit"
+      },
+      {
+       "has_default": false,
+       "name": "expected_outcome"
+      },
+      {
+       "has_default": false,
+       "name": "state_ref"
+      },
+      {
+       "has_default": false,
+       "name": "reason"
+      },
+      {
+       "has_default": false,
+       "name": "created_at"
+      },
+      {
+       "has_default": false,
+       "name": "expires_at"
+      },
+      {
+       "has_default": true,
+       "name": "capability"
+      },
+      {
+       "has_default": true,
+       "name": "dry_run"
+      }
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "proposal_id"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "org_id"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "requested_by"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value_unit"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "expected_outcome"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "state_ref"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "reason"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "created_at"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "expires_at"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "capability"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "dry_run"
+        }
+       ]
+      },
+      "canonical": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "capability": {
+       "kind": "constant",
+       "type": "str"
+      },
+      "digest": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "dry_run": {
+       "kind": "constant",
+       "type": "bool"
+      },
+      "to_dict": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "SafetyStop": {
+     "abstract": [],
+     "bases": [
+      "PhysicalError"
+     ],
+     "kind": "class",
+     "members": {}
+    },
+    "ValidationError": {
+     "abstract": [],
+     "bases": [
+      "PhysicalError",
+      "ValueError"
+     ],
+     "kind": "class",
+     "members": {}
+    },
+    "__version__": {
+     "kind": "constant",
+     "type": "str"
+    }
+   }
+  },
+  "ragleap_physical.adapters": {
+   "__all__": [
+    "Adapter",
+    "DryRun",
+    "FakeArm3Adapter",
+    "FakeArmAdapter",
+    "FakeEnergySiteAdapter",
+    "FakeJointAdapter",
+    "FakeMTConnectAdapter",
+    "FakeMachineToolAdapter",
+    "Item",
+    "MeterSpec",
+    "MockROS2ObserveAdapter",
+    "parse_streams"
+   ],
+   "names": {
+    "Adapter": {
+     "abstract": [
+      "advance",
+      "apply",
+      "clear_stop",
+      "dry_run",
+      "observe_raw",
+      "simulated",
+      "stop"
+     ],
+     "bases": [
+      "ABC"
+     ],
+     "kind": "class",
+     "members": {
+      "advance": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "to_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "apply": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        }
+       ]
+      },
+      "clear_stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "dry_run": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "until_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "simulated": {
+       "kind": "property"
+      },
+      "stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "targets": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "DryRun": {
+     "abstract": [],
+     "bases": [],
+     "fields": [
+      {
+       "has_default": false,
+       "name": "final_pos"
+      },
+      {
+       "has_default": false,
+       "name": "max_abs_vel"
+      },
+      {
+       "has_default": false,
+       "name": "max_abs_force"
+      },
+      {
+       "has_default": false,
+       "name": "reached_time"
+      },
+      {
+       "has_default": true,
+       "name": "per_joint"
+      },
+      {
+       "has_default": true,
+       "name": "site_min"
+      },
+      {
+       "has_default": true,
+       "name": "site_max"
+      }
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "final_pos"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_abs_vel"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_abs_force"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "reached_time"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "per_joint"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "site_min"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "site_max"
+        }
+       ]
+      },
+      "per_joint": {
+       "kind": "constant",
+       "type": "NoneType"
+      },
+      "site_max": {
+       "kind": "constant",
+       "type": "NoneType"
+      },
+      "site_min": {
+       "kind": "constant",
+       "type": "NoneType"
+      }
+     }
+    },
+    "FakeArm3Adapter": {
+     "abstract": [],
+     "bases": [
+      "FakeArmAdapter"
+     ],
+     "kind": "class",
+     "members": {
+      "LENGTHS": {
+       "kind": "constant",
+       "type": "tuple"
+      },
+      "NAMES": {
+       "kind": "constant",
+       "type": "tuple"
+      },
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "seed"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "pos"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "dt"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "kp"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "kd"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "amax"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "inertia"
+        }
+       ]
+      },
+      "advance": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "to_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "apply": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        }
+       ]
+      },
+      "dry_run": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "until_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "FakeArmAdapter": {
+     "abstract": [],
+     "bases": [
+      "Adapter"
+     ],
+     "kind": "class",
+     "members": {
+      "BASE_Z": {
+       "kind": "constant",
+       "type": "float"
+      },
+      "L1": {
+       "kind": "constant",
+       "type": "float"
+      },
+      "L2": {
+       "kind": "constant",
+       "type": "float"
+      },
+      "NAMES": {
+       "kind": "constant",
+       "type": "tuple"
+      },
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "seed"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "pos"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "dt"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "kp"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "kd"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "amax"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "inertia"
+        }
+       ]
+      },
+      "advance": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "to_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "apply": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        }
+       ]
+      },
+      "clear_stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "dry_run": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "until_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "simulated": {
+       "kind": "property"
+      },
+      "stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "targets": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "FakeEnergySiteAdapter": {
+     "abstract": [],
+     "bases": [
+      "Adapter"
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "seed"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "meters"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "step_s"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "noise"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "shift_start_h"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "shift_end_h"
+        }
+       ]
+      },
+      "advance": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "to_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "apply": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        }
+       ]
+      },
+      "clear_stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "dry_run": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "until_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "simulated": {
+       "kind": "property"
+      },
+      "stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "targets": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "FakeJointAdapter": {
+     "abstract": [],
+     "bases": [
+      "Adapter"
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "seed"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "pos"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "dt"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "kp"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "kd"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "amax"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "inertia"
+        }
+       ]
+      },
+      "advance": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "to_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "apply": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        }
+       ]
+      },
+      "clear_stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "dry_run": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "until_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "simulated": {
+       "kind": "property"
+      },
+      "stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "targets": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "FakeMTConnectAdapter": {
+     "abstract": [],
+     "bases": [
+      "Adapter"
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "documents"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "items"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "seed"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "max_bytes"
+        }
+       ]
+      },
+      "advance": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "to_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "apply": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        }
+       ]
+      },
+      "clear_stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "dry_run": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "until_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "simulated": {
+       "kind": "property"
+      },
+      "stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "targets": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "FakeMachineToolAdapter": {
+     "abstract": [],
+     "bases": [
+      "Adapter"
+     ],
+     "kind": "class",
+     "members": {
+      "TARGET": {
+       "kind": "constant",
+       "type": "str"
+      },
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "seed"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "meas_sigma"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "proc_sigma"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "measure_every"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "base"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "accel"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "burst_prob"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "tol"
+        }
+       ]
+      },
+      "advance": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "to_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "apply": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        }
+       ]
+      },
+      "clear_stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "dry_run": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "until_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "replace_tool": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "simulated": {
+       "kind": "property"
+      },
+      "stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "targets": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "Item": {
+     "abstract": [],
+     "bases": [],
+     "fields": [
+      {
+       "has_default": false,
+       "name": "unit"
+      },
+      {
+       "has_default": true,
+       "name": "scale"
+      }
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "unit"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "scale"
+        }
+       ]
+      },
+      "scale": {
+       "kind": "constant",
+       "type": "float"
+      }
+     }
+    },
+    "MeterSpec": {
+     "abstract": [],
+     "bases": [],
+     "fields": [
+      {
+       "has_default": false,
+       "name": "id"
+      },
+      {
+       "has_default": false,
+       "name": "run_w"
+      },
+      {
+       "has_default": false,
+       "name": "idle_w"
+      }
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "id"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "run_w"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "idle_w"
+        }
+       ]
+      }
+     }
+    },
+    "MockROS2ObserveAdapter": {
+     "abstract": [],
+     "bases": [
+      "Adapter"
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "seed"
+        }
+       ]
+      },
+      "advance": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "to_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "apply": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        }
+       ]
+      },
+      "clear_stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "dry_run": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "until_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "ingest_fixture": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "position"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "KEYWORD_ONLY",
+         "name": "step"
+        }
+       ]
+      },
+      "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "simulated": {
+       "kind": "property"
+      },
+      "stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "targets": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "parse_streams": {
+     "kind": "function",
+     "params": [
+      {
+       "has_default": false,
+       "kind": "POSITIONAL_OR_KEYWORD",
+       "name": "document"
+      },
+      {
+       "has_default": false,
+       "kind": "POSITIONAL_OR_KEYWORD",
+       "name": "items"
+      },
+      {
+       "has_default": true,
+       "kind": "KEYWORD_ONLY",
+       "name": "max_bytes"
+      }
+     ]
+    }
+   }
+  }
+ }
+}

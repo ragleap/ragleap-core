@@ -778,6 +778,27 @@
     }
    ],
    "note": "REAL, Python 3.10.12, Linux, simulated adapters only. Eight truthy values that are not exactly True must each be refused when the Bridge is built; three probes with a flag that changes during an apply must not reach the adapter. Deliberate breaks of the Bridge through the harness (the flag read as a truth value; the first check in apply removed; the second removed) are each reported by the regression check, and the break-check rows are caught. A hostile adapter can still say True: the check is about the flag, not about real devices. Not tested on Windows, macOS or other Python versions."
+  },
+  {
+   "id": "C54",
+   "claim": "a test compares the names, kinds, base classes, public members and parameter names of everything in the `__all__` lists of ragleap_physical and ragleap_physical.adapters with a committed snapshot, so that a change to the public surface has to be made on purpose",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_public_api.py::test_the_public_api_matches_the_snapshot"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_public_api.py::test_every_name_in_all_exists_and_is_public"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_public_api.py::test_the_snapshot_file_is_canonical_so_that_a_change_is_reviewable"
+    }
+   ],
+   "note": "REAL, Python 3.10.12, Linux. The snapshot was generated from the code by the test file itself and was identical in three virtual environments. Deliberate changes each fail the test: a public name removed, a parameter removed, a parameter kind changed, a default flag flipped, a base class removed, an abstract method removed, an enum member or field removed, a member added to the snapshot that the code lacks, and (in the code) a name dropped from an __all__. Not compared: annotations, the values of defaults, behaviour, names outside the two __all__ lists, and the four tool names (a separate test). Not yet run by the driver on Python 3.11 to 3.14, Windows or macOS: the project's jobs do that."
   }
  ]
 }
