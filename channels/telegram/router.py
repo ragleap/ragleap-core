@@ -89,6 +89,16 @@ def handle_update(update: dict) -> bool:
     # Approvals are accepted only in a one-to-one chat with the same person on both sides.
     from_id = (message.get("from") or {}).get("id")
     private = message.get("chat", {}).get("type") == "private" and (from_id is None or str(from_id) == str(chat_id))
+    # Documents by message (CHANNEL_DOCUMENTS_ENABLED): only the owner's private chat; for anyone else this returns None and nothing changes.
+    try:
+        from channels.telegram import documents as _documents
+        doc_reply = _documents.handle(message, chat_id, private)
+    except Exception as e:
+        logger.warning(f"Telegram: documents handler error: {e}")
+        doc_reply = None
+    if doc_reply is not None:
+        send_telegram_message(chat_id, doc_reply)
+        return True
     if private:
         handle_incoming_message(chat_id, text)
     else:

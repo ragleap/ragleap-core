@@ -282,6 +282,9 @@ def _send_via_channel(channel: str, target: str, content: str) -> str:
         elif channel == "office_file":
             from core.office_files import create_office_file
             return create_office_file(content)
+        elif channel == "document_delete":
+            from core.channel_documents import delete_document_action
+            return delete_document_action(target, content)
         elif channel == "fetch":
             from core.page_fetch import fetch_page
             return fetch_page(target)
@@ -322,6 +325,12 @@ def _write_bundle(content: str):
 def _approval_preview(channel: str, content: str, limit: int = 300) -> str:
     """What a person reads before approving. Normal channels: the start of the content. A file write: grant-less
     summary with path, what it replaces, lines changed, short hashes and the start of the real diff."""
+    if channel == "document_delete":
+        try:
+            dd = json.loads(content)
+            return "Delete document: %s (%d parts). This cannot be undone." % (str(dd.get("filename"))[:120], int(dd.get("chunks") or 0))
+        except Exception:
+            return content[:limit]
     if channel == "files_delete":
         dd = _delete_bundle(content)
         if dd is not None:
@@ -645,15 +654,20 @@ def request_approval(action_type: str, channel: str, target: str,
 _FILE_CHANNEL_FOR_ACTION = {"write_file": "files_write", "delete_file": "files_delete", "request_access": "files_request"}
 _FORCED_ACTION_TYPES = tuple(_FILE_CHANNEL_FOR_ACTION)
 _FORCED_CHANNELS = tuple(_FILE_CHANNEL_FOR_ACTION.values())
+# Owner commands that always need approval too (#737). They are not agent tools: no planner tool and no TOOL_HANDLERS entry
+# exist for them, so only the owner's own chat command can propose one (tests/test_channel_documents.py checks that).
+_OWNER_COMMAND_CHANNEL_FOR_ACTION = {"delete_document": "document_delete"}
+_ALWAYS_ASK_ACTIONS = _FORCED_ACTION_TYPES + tuple(_OWNER_COMMAND_CHANNEL_FOR_ACTION)
+_ALWAYS_ASK_CHANNELS = _FORCED_CHANNELS + tuple(_OWNER_COMMAND_CHANNEL_FOR_ACTION.values())
 
 
 def file_pair_error(action_type: str, channel: str) -> Optional[str]:
     """Why this (action_type, channel) pair is refused, or None. A file label needs its own file channel and a
     file channel needs its own label, so a harmless label cannot carry a file effect past forced approval."""
-    want = _FILE_CHANNEL_FOR_ACTION.get(action_type)
+    want = _FILE_CHANNEL_FOR_ACTION.get(action_type) or _OWNER_COMMAND_CHANNEL_FOR_ACTION.get(action_type)
     if want is not None and channel != want:
         return f"action_type {action_type} must use channel {want}"
-    if want is None and channel in _FORCED_CHANNELS:
+    if want is None and channel in _ALWAYS_ASK_CHANNELS:
         return f"channel {channel} needs its own file action_type"
     return None
 
@@ -1057,7 +1071,7 @@ def execute_or_request(action_type: str, channel: str, target: str,
             _audit_event("action_skipped", content=why, reason="delete not possible", action_type=action_type, channel=channel, role=role)
             return {"status": "skipped", "result": why}
 
-    if mode == "full" and (force_semi or action_type in _FORCED_ACTION_TYPES or channel in _FORCED_CHANNELS):
+    if mode == "full" and (force_semi or action_type in _ALWAYS_ASK_ACTIONS or channel in _ALWAYS_ASK_CHANNELS):
         # caller (e.g. a run that has read untrusted web/MCP content) requires approval for this call
         logger.info(f"force_semi: {action_type} forced full->semi")
         _audit_event("action_forced_approval", content=content, reason="untrusted input, request_access, write_file or delete_file", action_type=action_type, channel=channel, role=role)
