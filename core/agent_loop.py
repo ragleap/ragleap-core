@@ -362,7 +362,8 @@ def cancel_run(run_id: str, decided_by: Optional[Dict] = None) -> Optional[Dict]
                     if r.get("pending_action_id"):
                         try:
                             from core import autonomy
-                            autonomy.resolve_pending(r["pending_action_id"], approve=False, decided_by=decided_by)
+                            if autonomy.resolve_pending(r["pending_action_id"], approve=False, decided_by=decided_by) is None:
+                                logger.warning("The pending action of cancelled run %s was not found (already decided, expired or removed)", rid)
                         except Exception as e:
                             logger.warning("Could not reject the pending action of a cancelled run (non-fatal): %s", e)
                     continue
