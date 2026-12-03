@@ -2,6 +2,7 @@ package com.ragleap.vectorstores;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.charset.StandardCharsets;
@@ -127,5 +128,73 @@ class RedisBackendTest {
         } catch (java.sql.SQLException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private static List<Object> infoWith(Object... attributes) {
+        return List.of("index_name", "idx", "attributes", List.of(attributes));
+    }
+
+    @Test
+    void tagCaseSensitiveReadsTheFlagOfTheNamedTagFieldOnly() {
+        List<Object> cs = List.of("identifier", "tenant_id", "attribute", "tenant_id", "type", "TAG", "SEPARATOR", ",", "casesensitive");
+        List<Object> plain = List.of("identifier", "tenant_id", "attribute", "tenant_id", "type", "TAG", "SEPARATOR", ",");
+        assertEquals(Boolean.TRUE, RedisBackend.tagCaseSensitive(infoWith(cs), "tenant_id"));
+        assertEquals(Boolean.FALSE, RedisBackend.tagCaseSensitive(infoWith(plain), "tenant_id"));
+        // the same words as byte arrays (what the RESP client returns)
+        List<Object> raw = new java.util.ArrayList<>();
+        for (Object w : cs) {
+            raw.add(((String) w).getBytes(StandardCharsets.UTF_8));
+        }
+        assertEquals(Boolean.TRUE, RedisBackend.tagCaseSensitive(infoWith(raw), "tenant_id"));
+        // a field that is not a TAG field says nothing, even if the word CASESENSITIVE appears (Python needs "TAG")
+        List<Object> text = List.of("identifier", "tenant_id", "attribute", "tenant_id", "type", "TEXT", "CASESENSITIVE");
+        assertNull(RedisBackend.tagCaseSensitive(infoWith(text), "tenant_id"));
+        // another field's flag does not count
+        List<Object> other = List.of("identifier", "document_id", "attribute", "document_id", "type", "TAG", "CASESENSITIVE");
+        assertNull(RedisBackend.tagCaseSensitive(infoWith(other), "tenant_id"));
+        assertEquals(Boolean.FALSE, RedisBackend.tagCaseSensitive(infoWith(other, plain), "tenant_id"));
+        assertNull(RedisBackend.tagCaseSensitive(List.of("index_name", "idx"), "tenant_id"));
+        assertNull(RedisBackend.tagCaseSensitive("not a list", "tenant_id"));
+    }
+
+    /** A reply with a trailing key that has no field list is ignored, and only the well-formed exact match is deleted. */
+    @Test
+    void deleteIgnoresATrailingKeyWithoutFields(@TempDir Path tmp) throws Exception {
+        String[] replies = {
+            "*1\r\n*2\r\n$4\r\nname\r\n$6\r\nsearch\r\n",
+            "*4\r\n$10\r\nindex_name\r\n$3\r\nidx\r\n$10\r\nattributes\r\n*1\r\n*7\r\n$10\r\nidentifier\r\n$9\r\ntenant_id\r\n$9\r\nattribute\r\n$9\r\ntenant_id\r\n$4\r\ntype\r\n$3\r\nTAG\r\n$13\r\nCASESENSITIVE\r\n",
+            "*4\r\n:3\r\n$2\r\nk1\r\n*2\r\n$11\r\ndocument_id\r\n$2\r\nd1\r\n$2\r\nk2\r\n",
+            ":1\r\n"
+        };
+        List<List<String>> seen = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        try (java.net.ServerSocket ss = new java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))) {
+            Thread th = new Thread(() -> {
+                try (java.net.Socket s = ss.accept()) {
+                    java.io.InputStream in = new java.io.BufferedInputStream(s.getInputStream());
+                    for (String reply : replies) {
+                        int n = Integer.parseInt(readLine(in).substring(1));
+                        List<String> cmd = new java.util.ArrayList<>();
+                        for (int k = 0; k < n; k++) {
+                            int len = Integer.parseInt(readLine(in).substring(1));
+                            cmd.add(new String(in.readNBytes(len), StandardCharsets.UTF_8));
+                            in.readNBytes(2);
+                        }
+                        seen.add(cmd);
+                        s.getOutputStream().write(reply.getBytes(StandardCharsets.UTF_8));
+                        s.getOutputStream().flush();
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            });
+            th.start();
+            try (RedisBackend be = new RedisBackend("redis://127.0.0.1:" + ss.getLocalPort(), "idx", "p:", tmp.resolve("r.sqlite3").toString())) {
+                be.initSchema(8);
+                assertEquals(false, be.deleteDocument("d1"));
+            }
+            th.join(5000);
+        }
+        assertEquals(4, seen.size());
+        assertEquals(List.of("DEL", "k1"), seen.get(3));
     }
 }

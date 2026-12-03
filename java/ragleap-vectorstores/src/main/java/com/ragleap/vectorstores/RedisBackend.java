@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
 /**
@@ -52,6 +53,7 @@ import java.util.regex.Pattern;
  */
 public final class RedisBackend implements VectorBackend, AutoCloseable {
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final Logger LOG = Logger.getLogger(RedisBackend.class.getName());
     private static final String MISSING = "RedisBackend requires redis_url= - e.g. 'redis://localhost:6379/0'. "
             + "This must point at a Redis Stack instance (or plain Redis with the RediSearch module loaded) - "
             + "init_schema() will raise a clear error if the 'search' module is not available.";
@@ -322,12 +324,18 @@ public final class RedisBackend implements VectorBackend, AutoCloseable {
         try {
             Object info = c.command("FT.INFO", indexName);
             tenantField = containsText(info, "tenant_id");
+            if (tenantField && !Boolean.TRUE.equals(tagCaseSensitive(info, "tenant_id"))) {
+                LOG.warning("RedisBackend: index '" + indexName + "' matches tenant_id without regard to case (it was "
+                        + "created by ragleap-vectorstores 0.7.0 or older, or its flags could not be read). Results are "
+                        + "checked for an exact tenant_id match, but a search can then return fewer than top_k hits. "
+                        + "Create a new index_name (and re-ingest) to get a case-sensitive tenant_id field.");
+            }
             return;   // the index already exists: reused, its dimension is not checked (like Python)
         } catch (SQLException e) {
             // no such index (or any failure): create it
         }
         c.command("FT.CREATE", indexName, "ON", "HASH", "PREFIX", "1", keyPrefix, "SCORE", "1.0", "SCHEMA",
-                "document_id", "TAG", "SEPARATOR", ",", "tenant_id", "TAG", "SEPARATOR", ",",
+                "document_id", "TAG", "SEPARATOR", ",", "CASESENSITIVE", "tenant_id", "TAG", "SEPARATOR", ",", "CASESENSITIVE",
                 "document_name", "TEXT", "WEIGHT", "1.0",
                 "chunk_index", "NUMERIC", "token_count", "NUMERIC", "text", "TEXT", "WEIGHT", "1.0",
                 "vector", "VECTOR", "HNSW", "6", "TYPE", "FLOAT32", "DIM", Integer.toString(dimensions),
@@ -374,6 +382,55 @@ public final class RedisBackend implements VectorBackend, AutoCloseable {
         }
     }
 
+    /** All strings in a (nested) FT.INFO reply, in order. */
+    private static void flatStrings(Object o, List<String> out) {
+        if (o instanceof List<?> l) {
+            for (Object x : l) {
+                flatStrings(x, out);
+            }
+        } else if (o instanceof byte[] || o instanceof String) {
+            String t = str(o);
+            if (t != null) {
+                out.add(t);
+            }
+        }
+    }
+
+    /**
+     * True or false if FT.INFO shows the TAG field called name with or without the CASESENSITIVE flag; null if the field
+     * or its flags cannot be found (like Python's _tag_case_sensitive).
+     */
+    static Boolean tagCaseSensitive(Object info, String name) {
+        if (!(info instanceof List<?> top)) {
+            return null;
+        }
+        for (int i = 0; i + 1 < top.size(); i++) {
+            String key = top.get(i) instanceof byte[] || top.get(i) instanceof String ? str(top.get(i)) : null;
+            if (key == null || !key.equalsIgnoreCase("attributes") || !(top.get(i + 1) instanceof List<?> attrs)) {
+                continue;
+            }
+            for (Object attr : attrs) {
+                List<String> words = new ArrayList<>();
+                flatStrings(attr, words);
+                boolean tag = false;
+                for (String w : words) {
+                    if (w.toUpperCase(Locale.ROOT).equals("TAG")) {
+                        tag = true;
+                    }
+                }
+                if (words.contains(name) && tag) {
+                    for (String w : words) {
+                        if (w.toUpperCase(Locale.ROOT).equals("CASESENSITIVE")) {
+                            return Boolean.TRUE;
+                        }
+                    }
+                    return Boolean.FALSE;
+                }
+            }
+        }
+        return null;
+    }
+
     private static Map<String, String> fields(Object o) throws SQLException {
         List<Object> l = asList(o);
         Map<String, String> m = new HashMap<>();
@@ -402,14 +459,33 @@ public final class RedisBackend implements VectorBackend, AutoCloseable {
         }
         String filter = filterClause(metadataFilter, tenantField, indexName);
         Object reply = c.command("FT.SEARCH", indexName, filter + "=>[KNN " + topK + " @vector $vec AS score]",
-                "RETURN", "5", "text", "score", "document_id", "document_name", "chunk_index",
+                "RETURN", "6", "text", "score", "document_id", "document_name", "chunk_index", "tenant_id",
                 "SORTBY", "score", "ASC", "DIALECT", "2", "LIMIT", "0", Integer.toString(topK),
                 "PARAMS", "2", "vec", floatBytes(embedding));
         List<Object> l = asList(reply);
         List<SearchResult> out = new ArrayList<>();
+        // Exact match on the filtered fields, whatever the index does with case: an index made by 0.7.0 or older treats
+        // "ACME" and "acme" as the same tag, and a chunk of another tenant must never be returned.
+        Map<String, String> exact = new LinkedHashMap<>();
+        if (metadataFilter != null) {
+            for (Map.Entry<String, Object> e : metadataFilter.entrySet()) {
+                if (e.getKey().equals("document_id") || e.getKey().equals("tenant_id")) {
+                    exact.put(e.getKey(), pyStr(e.getValue()));
+                }
+            }
+        }
         for (int i = 1; i + 1 < l.size(); i += 2) {
             String key = str(l.get(i));
             Map<String, String> f = fields(l.get(i + 1));
+            boolean same = true;
+            for (Map.Entry<String, String> w : exact.entrySet()) {
+                if (!w.getValue().equals(f.get(w.getKey()))) {
+                    same = false;
+                }
+            }
+            if (!same) {
+                continue;
+            }
             String text = need(f, "text");
             String score = need(f, "score");
             String docId = need(f, "document_id");
@@ -481,12 +557,13 @@ public final class RedisBackend implements VectorBackend, AutoCloseable {
             RespClient c = client;
             if (c != null) {
                 List<Object> l = asList(c.command("FT.SEARCH", indexName, "(@document_id:{" + escapeTag(documentId) + "})",
-                        "DIALECT", "2", "LIMIT", "0", "10000"));
+                        "RETURN", "1", "document_id", "DIALECT", "2", "LIMIT", "0", "10000"));
                 List<Object> cmd = new ArrayList<>();
                 cmd.add("DEL");
-                for (int i = 1; i < l.size(); i += 2) {
+                for (int i = 1; i + 1 < l.size(); i += 2) {
                     String key = str(l.get(i));
-                    if (key != null) {
+                    // only chunks whose document_id is exactly this one (an old index matches tags without regard to case)
+                    if (key != null && documentId.equals(fields(l.get(i + 1)).get("document_id"))) {
                         cmd.add(key);
                     }
                 }

@@ -119,6 +119,11 @@ database.
   one parenthesised group. An existing index that was created without the `tenant_id` field (by an older version)
   rejects a `tenant_id` filter with `IllegalStateException`: use a new `indexName`. Same as the Python `RedisBackend` of
   ragleap-vectorstores 0.7.0.
+- `document_id` and `tenant_id` are created as case-sensitive TAG fields, and every hit of a filtered search is checked
+  for an exact match of those two values (so a search can return fewer than `topK` hits on an older index). An index
+  created by version 0.2.0 or older compares tags without regard to case: `initSchema` logs a warning for it, and a new
+  `indexName` (and re-ingesting) is needed to get case-sensitive tags. `deleteDocument` deletes only chunks whose
+  `document_id` matches exactly. Same as the Python `RedisBackend` of ragleap-vectorstores 0.7.1.
 
 Copied from Python on purpose (possible Python issues, not fixed here): an existing index is reused without checking its dimension; any failure of `FT.INFO`,
 even a connection failure, makes `initSchema` try to create the index; `deleteDocument` removes at most 10000 chunks
