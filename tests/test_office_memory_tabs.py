@@ -25,7 +25,7 @@ def test_the_tabs_are_wired_into_the_refresh():
 
 
 def test_skills_show_only_the_learned_sources_and_memory_shows_everything():
-    assert 'const SKILL_SOURCES = "interaction,auto_learn,owner_approval,owner";' in JS
+    assert 'const SKILL_SOURCES = "interaction,auto_learn,owner_approval,owner,import";' in JS
     assert 'kind === "skills" ? "&source="' in JS
 
 
@@ -72,3 +72,13 @@ def test_no_null_or_array_is_passed_to_replace_children():
         assert ", null" not in arg and ": null)" not in arg.replace("? h(", "?h(") or "? h(" in arg, line
         assert ".map(" not in arg or 'h("div", { class: "list" }' in arg, line
     assert "add(els.bar, [" in mem
+
+
+def test_import_is_owner_only_goes_to_the_import_route_and_everything_arrives_off():
+    mem = JS[JS.index("// ---- Skills and Memory tabs"):JS.index("// ---- Connectors tab")]
+    assert 'memOwner() ? memImport(kind) : null' in mem
+    assert 'api("POST", "/memory/import", { bundle })' in mem
+    assert "The file is not valid JSON." in mem and "f.size > 1000000" in mem
+    assert "Every imported entry is switched off" in mem and 'memState[kind].mode = "disabled"' in mem
+    assert 'it.source === "import" && it.disabled' in mem
+    assert "e.message" not in mem[mem.index("let bundle = null"):mem.index("const r = await api")]      # a parse error text is never shown

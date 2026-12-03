@@ -12,9 +12,14 @@ What a person can do, and what the code guarantees:
                   ids a person sends, and only if they are due and not permanent.
   forget          the row is deleted and its versions go with it (ON DELETE CASCADE): nothing is kept.
   export          the entries as JSON with a sha256 over the content, so a copy can be checked. No embeddings.
+  import          an export can be brought in. The sha256 must match. Every imported entry arrives SWITCHED OFF, as source "import", never
+                  permanent, never with the owner_instruction tag, and without an embedding; a person switches an entry on after reading it
+                  (the embedding is made then). Text that steers prompts is a supply-chain risk, so nothing imported is active by itself.
+  reserved tag    owner_instruction (text that is obeyed always) cannot be added or removed here, only read, edited and switched off.
 Opt-in: MEMORY_ADMIN_ENABLED=true. Needs the additive block at the end of db/schema.sql. Error texts are fixed strings.
 """
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -31,6 +36,10 @@ MAX_REASON = 200
 PAGE_MAX = 100
 MAX_IDS = 100
 MAX_EXPORT = 5000
+MAX_IMPORT = 200
+MAX_IMPORT_CHARS = 600_000
+EXPORT_FORMAT = "ragleap-memory-export-1"
+RESERVED_TAGS = frozenset({"owner_instruction"})
 EDITABLE = ("text", "tags", "importance", "permanent", "disabled", "review_after_days")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
@@ -80,6 +89,35 @@ def _item(row):
 def _embed(text):
     from core.embedding import EmbeddingService
     return EmbeddingService().embed_text(text)
+
+
+def _embed_literal(text):
+    """The pgvector literal for a text, or None if it could not be embedded."""
+    try:
+        vec = _embed(text)
+    except Exception:
+        vec = None
+    return ("[" + ",".join(str(float(x)) for x in vec) + "]") if vec else None
+
+
+def _reserved(tags):
+    return {t for t in (tags or []) if t in RESERVED_TAGS}
+
+
+def _text_without_embedding(eid):
+    """The text of an entry that has no embedding yet (an imported one), else None."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT text_content FROM employee_memory WHERE id = %s AND embedding IS NULL", (eid,))
+        row = cur.fetchone()
+        cur.close()
+        return row[0] if row else None
+    except Exception:
+        conn.rollback()
+        return None
+    finally:
+        conn.close()
 
 
 def list_entries(q="", source="", tag="", due=None, disabled=None, limit=25, offset=0):
@@ -192,13 +230,16 @@ def update_entry(entry_id, changes, reason=""):
     reason = _CONTROL.sub("", reason).strip()[:MAX_REASON] if isinstance(reason, str) else ""
     embedding_literal = None
     if "text" in clean:
-        try:
-            vec = _embed(clean["text"])
-        except Exception:
-            vec = None
-        if not vec:
+        embedding_literal = _embed_literal(clean["text"])
+        if not embedding_literal:
             return _fail(502, "The new text could not be embedded now, so nothing was changed. Try again later.")
-        embedding_literal = "[" + ",".join(str(float(x)) for x in vec) + "]"
+    elif clean.get("disabled") is False:
+        # Switching an imported entry on: it has no embedding yet, so make it now (nothing changes if that fails).
+        waiting = _text_without_embedding(eid)
+        if waiting is not None:
+            embedding_literal = _embed_literal(waiting)
+            if not embedding_literal:
+                return _fail(502, "The entry could not be embedded now, so it was not switched on. Try again later.")
     conn = get_connection()
     try:
         cur = conn.cursor()
@@ -208,12 +249,18 @@ def update_entry(entry_id, changes, reason=""):
             conn.rollback()
             return _fail(404, "No such entry.")
         old_text, old_tags, old_imp, old_perm, source = row
+        if "tags" in clean and _reserved(clean["tags"]) != _reserved(old_tags):
+            conn.rollback()
+            return _fail(400, "The owner_instruction tag cannot be added or removed here.")
         if any(k in clean for k in ("text", "tags", "importance", "permanent")):
             cur.execute("SELECT COALESCE(MAX(version), 0) + 1 FROM employee_memory_versions WHERE memory_id = %s", (eid,))
             version = cur.fetchone()[0]
             cur.execute("INSERT INTO employee_memory_versions (memory_id, version, text_content, tags, importance, permanent, reason) "
                         "VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s)", (eid, version, old_text, json.dumps(old_tags), old_imp, old_perm, reason))
         sets, params = ["updated_at = now()"], []
+        if embedding_literal and "text" not in clean:
+            sets.append("embedding = %s")
+            params.append(embedding_literal)
         if "text" in clean:
             t = clean["text"]
             sets += ["text_content = %s", "summary = %s", "content_hash = %s", "embedding = %s", "token_count = %s"]
@@ -343,6 +390,18 @@ def prune(ids):
         conn.close()
 
 
+def _digest(items):
+    """sha256 over the items in one canonical form. importance is always a float and review_after_days a whole number, because a copy
+    that went through JSON in a browser turns 1.0 into 1."""
+    canon = []
+    for it in items:
+        c = dict(it) if isinstance(it, dict) else it
+        if isinstance(c, dict) and isinstance(c.get("importance"), (int, float)) and not isinstance(c.get("importance"), bool):
+            c["importance"] = float(c["importance"])
+        canon.append(c)
+    return hashlib.sha256(json.dumps(canon, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
 def export_entries():
     """All entries as plain data (no embeddings) with a sha256 over the content, so a copy can be checked."""
     import datetime
@@ -359,6 +418,72 @@ def export_entries():
         return _db_failure(e)
     finally:
         conn.close()
-    digest = hashlib.sha256(json.dumps(items, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
-    return {"ok": True, "format": "ragleap-memory-export-1", "exported_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "count": len(items), "items": items, "sha256": digest}
+    return {"ok": True, "format": EXPORT_FORMAT, "exported_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "count": len(items), "items": items, "sha256": _digest(items)}
+
+
+def _clean_import_item(it):
+    """(row values, None) or (None, fixed reason). Whatever the file says about source, id, permanent or disabled is ignored."""
+    if not isinstance(it, dict):
+        return None, "is not an entry"
+    t = it.get("text")
+    t = _CONTROL.sub("", t).strip() if isinstance(t, str) else ""
+    if not MIN_TEXT <= len(t) <= MAX_TEXT:
+        return None, f"needs a text of {MIN_TEXT} to {MAX_TEXT} characters"
+    tags = it.get("tags", [])
+    if not isinstance(tags, list) or len(tags) > MAX_TAGS * 2 or any(not isinstance(x, str) for x in tags):
+        return None, "has tags that are not a list of texts"
+    tags = [x for x in dict.fromkeys(_CONTROL.sub("", x).strip() for x in tags)
+            if x and len(x) <= MAX_TAG and x not in RESERVED_TAGS and not x.startswith("source:")][:MAX_TAGS - 1]
+    imp = it.get("importance", 0.5)
+    imp = float(imp) if isinstance(imp, (int, float)) and not isinstance(imp, bool) and 0 <= imp <= 1 else 0.5
+    days = it.get("review_after_days", 180)
+    days = days if isinstance(days, int) and not isinstance(days, bool) and 1 <= days <= 3650 else 180
+    return (t, tags + ["source:import"], imp, days), None
+
+
+def import_entries(bundle):
+    """Bring in an export. All or nothing: a wrong format, count or digest, or one bad entry, imports nothing. Every entry arrives
+    switched off (source "import", not permanent, no owner_instruction tag, no embedding). An entry whose first 200 characters match an
+    existing imported one is skipped."""
+    if not isinstance(bundle, dict) or bundle.get("format") != EXPORT_FORMAT:
+        return _fail(400, "This is not a RagLeap memory export.")
+    items = bundle.get("items")
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_IMPORT:
+        return _fail(400, f"An import must hold 1 to {MAX_IMPORT} entries.")
+    if bundle.get("count") != len(items) or isinstance(bundle.get("count"), bool):
+        return _fail(400, "The count does not match the entries, so nothing was imported.")
+    try:
+        size = len(json.dumps(items, ensure_ascii=False))
+        digest = _digest(items)
+    except (TypeError, ValueError, RecursionError):
+        return _fail(400, "The entries could not be read, so nothing was imported.")
+    if size > MAX_IMPORT_CHARS:
+        return _fail(400, "The file is too big, so nothing was imported.")
+    claimed = bundle.get("sha256")
+    if not isinstance(claimed, str) or not hmac.compare_digest(claimed.lower(), digest):
+        return _fail(400, "The sha256 does not match the entries, so nothing was imported.")
+    rows = []
+    for n, it in enumerate(items, 1):
+        row, why = _clean_import_item(it)
+        if row is None:
+            return _fail(400, f"Entry {n} {why}, so nothing was imported.")
+        rows.append(row)
+    conn = get_connection()
+    imported = 0
+    try:
+        cur = conn.cursor()
+        for text, tags, imp, days in rows:
+            cur.execute("INSERT INTO employee_memory (text_content, summary, tags, importance, source, permanent, review_after_days, content_hash, "
+                        "token_count, disabled) VALUES (%s, %s, %s::jsonb, %s, 'import', false, %s, %s, %s, true) "
+                        "ON CONFLICT (content_hash, source) DO NOTHING RETURNING id",
+                        (text, text[:300], json.dumps(tags), imp, days, hashlib.md5(text[:200].encode()).hexdigest()[:8], len(text.split())))
+            imported += 1 if cur.fetchone() else 0
+        conn.commit()
+        cur.close()
+    except Exception as e:
+        conn.rollback()
+        return _db_failure(e)
+    finally:
+        conn.close()
+    return {"ok": True, "imported": imported, "skipped": len(rows) - imported}
