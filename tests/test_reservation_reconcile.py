@@ -165,18 +165,17 @@ def test_a_database_error_changes_nothing_and_never_raises(events, monkeypatch):
 
 
 def test_the_refusal_reason_names_the_real_cause_with_the_figures(events, monkeypatch):
+    # P1-H: the reason now comes out of the refusing statement (reserve_child_result), not from a second read.
     monkeypatch.setattr(subagents, "max_children", lambda: 3)
     pid = _parent(5000)
-    assert subagents.refusal_reason(pid, CAP, 5500) == ("budget_reserved", {"reserved": 5000, "limit": 5500, "cap": CAP, "spawned": 1, "max_children": 3})
+    assert subagents.reserve_child_result(pid, CAP, 5500) == ("refused", {"code": "budget_reserved", "reserved": 5000, "limit": 5500, "cap": CAP, "spawned": 1, "max_children": 3})
     _exec("UPDATE agent_runs SET spawned = 3 WHERE id = %s", (pid,))
-    assert subagents.refusal_reason(pid, CAP, 10 ** 9)[0] == "child_limit"
-    assert subagents.refusal_reason(pid, CAP, 10 ** 9 + 0)[1]["spawned"] == 3
-    _exec("UPDATE agent_runs SET spawned = 1, reserved_tokens = 0 WHERE id = %s", (pid,))
-    assert subagents.refusal_reason(pid, CAP, 10 ** 9)[0] == "reservation_unavailable"        # nothing explains a refusal any more
-    assert subagents.refusal_reason("00000000-0000-0000-0000-000000000000", CAP, 1)[0] == "reservation_unavailable"
+    state, info = subagents.reserve_child_result(pid, CAP, 10 ** 9)
+    assert state == "refused" and info["code"] == "child_limit" and info["spawned"] == 3
+    assert subagents.reserve_child_result("00000000-0000-0000-0000-000000000000", CAP, 1) == ("error", None)
     import core.employees._db as db
     monkeypatch.setattr(db, "get_connection", lambda: (_ for _ in ()).throw(RuntimeError("db down")))
-    assert subagents.refusal_reason(pid, CAP, 1) == ("reservation_unavailable", {})
+    assert subagents.reserve_child_result(pid, CAP, 1) == ("error", None)
 
 
 def test_the_refusal_texts_carry_the_code_and_the_figures():

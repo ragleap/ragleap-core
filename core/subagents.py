@@ -103,24 +103,40 @@ def reservation_limit(parent: Dict) -> int:
 RESERVATION_SCOPE = "parent"
 
 
+def reserve_reason(reserved: int, spawned: int) -> str:
+    """The one cause of a refused reservation, from the numbers the refusing statement itself used: the slots come first."""
+    return "child_limit" if int(spawned) >= max_children() else "budget_reserved"
+
+
 def reserve_child_result(parent_id: str, cap: int, limit: int):
-    """("ok", {"reserved":..., "spawned":...}) when the reservation was made, ("refused", None) when the conditional UPDATE matched
-    no row (slots used up or not enough budget), ("error", None) when the database could not be reached. The caller gets the
-    reason with the result and does not have to guess it from a second read."""
+    """(\"ok\", {reserved, spawned}) when the reservation was made; (\"refused\", {code, reserved, spawned, limit, cap, max_children})
+    when slots or budget did not allow it, where `code` (child_limit or budget_reserved) comes from the SAME statement and the SAME
+    locked row version that made the decision, so it cannot disagree with the refusal; (\"error\", None) when the database could not be
+    reached or the parent row does not exist. ONE statement: the parent row is locked (FOR UPDATE) and read, and the update, if
+    allowed, is computed from those locked values only, never from a second read. A refusal writes nothing."""
     from core.employees._db import get_connection
     try:
         conn = get_connection()
         try:
             cur = conn.cursor()
-            cur.execute("UPDATE agent_runs SET reserved_tokens = reserved_tokens + %s, spawned = spawned + 1 "
-                        "WHERE id = %s AND spawned < %s AND reserved_tokens + %s <= %s "
-                        "RETURNING reserved_tokens, spawned", (int(cap), str(parent_id), max_children(), int(cap), int(limit)))
+            cur.execute(
+                "WITH o AS (SELECT id, reserved_tokens AS r0, spawned AS s0 FROM agent_runs WHERE id = %(id)s FOR UPDATE), "
+                "u AS (UPDATE agent_runs a SET reserved_tokens = o.r0 + %(cap)s, spawned = o.s0 + 1 FROM o "
+                "      WHERE a.id = o.id AND o.s0 < %(maxc)s AND o.r0 + %(cap)s <= %(limit)s RETURNING a.reserved_tokens AS r1, a.spawned AS s1) "
+                "SELECT o.r0, o.s0, u.r1, u.s1 FROM o LEFT JOIN u ON TRUE",
+                {"id": str(parent_id), "cap": int(cap), "maxc": max_children(), "limit": int(limit)})
             row = cur.fetchone()
             conn.commit()
             cur.close()
         finally:
             conn.close()
-        return ("ok", {"reserved": int(row[0]), "spawned": int(row[1])}) if row else ("refused", None)
+        if not row:
+            return "error", None                         # no such parent row: nothing to reserve against, and no reason to give
+        r0, s0, r1, s1 = row
+        if s1 is not None:
+            return "ok", {"reserved": int(r1), "spawned": int(s1)}
+        return "refused", {"code": reserve_reason(r0, s0), "reserved": int(r0), "spawned": int(s0), "limit": int(limit), "cap": int(cap),
+                           "max_children": max_children()}
     except Exception as e:
         logger.warning("Sub-agent reservation failed (refusing the spawn): %s", e)
         return "error", None
@@ -179,33 +195,6 @@ def release_child(child_id: str) -> bool:
     except Exception as e:
         logger.warning("Sub-agent reservation release failed (the reservation stays; that only lowers the budget): %s", e)
         return False
-
-
-def refusal_reason(parent_id: str, cap: int, limit: int):
-    """Why a reservation was refused, as (code, facts) for the audit and for the parent's summary. Read AFTER the refusal, only to
-    explain it (the refusal itself is the one atomic UPDATE). Codes: child_limit, budget_reserved, reservation_unavailable."""
-    from core.employees._db import get_connection
-    try:
-        conn = get_connection()
-        try:
-            cur = conn.cursor()
-            cur.execute("SELECT reserved_tokens, spawned FROM agent_runs WHERE id = %s", (str(parent_id),))
-            row = cur.fetchone()
-            cur.close()
-        finally:
-            conn.close()
-        if not row:
-            return "reservation_unavailable", {}
-        reserved, spawned = int(row[0]), int(row[1])
-        facts = {"reserved": reserved, "limit": int(limit), "cap": int(cap), "spawned": spawned, "max_children": max_children()}
-        if spawned >= max_children():
-            return "child_limit", facts
-        if reserved + int(cap) > int(limit):
-            return "budget_reserved", facts
-        return "reservation_unavailable", facts          # the state changed between the refusal and this read
-    except Exception as e:
-        logger.warning("Could not explain a refused sub-agent reservation: %s", e)
-        return "reservation_unavailable", {}
 
 
 def _refusal_text(code: str, facts: Dict) -> str:
@@ -513,6 +502,10 @@ def run_delegation(parent: Dict, service, role: Optional[str], target: str, task
     if unknown:
         _emit("subagent_denied", parent_run=parent["id"], role=target, reason="unknown_tool_handler", tools=",".join(unknown))
         return agent_loop._finish(parent, service, role, "done", "Stopped: a tool of this sub-agent has no known handler, so it was not started.")
+    undeclared = autonomy.undeclared_effects(child_tools)
+    if undeclared:                                       # a tool with no declared effect class is never started (P1-H); not a handler problem
+        _emit("subagent_denied", parent_run=parent["id"], role=target, reason="undeclared_effect", tools=",".join(undeclared))
+        return agent_loop._finish(parent, service, role, "done", "Stopped: a tool of this sub-agent has no declared effect class, so it was not started (reason: undeclared_effect).")
     child_query = task[:agent_loop.TEXT_CAP]
     child_tainted = bool(parent["tainted"])
     record = autonomy.spawn_record(auth.get("spawn_id"), child_id, parent["id"], target, child_depth, auth["force_approval"],
@@ -530,15 +523,23 @@ def run_delegation(parent: Dict, service, role: Optional[str], target: str, task
         agent_loop._save(parent)
         return None
     try:
-        cap = child_tokens()
-        limit = reservation_limit(parent)
-        state, _ = reserve_child_result(parent["id"], cap, limit)       # P1-B: one atomic UPDATE, before anything is created
-        if state == "refused":
-            if reconcile_children(parent["id"])["changed"]:             # P1-E: free what a dead child left behind, then try once more
-                state, _ = reserve_child_result(parent["id"], cap, limit)
+        cap = None
+        try:                                                            # anything that raises here ends the parent with a named reason
+            cap = child_tokens()
+            limit = reservation_limit(parent)
+            state, info = reserve_child_result(parent["id"], cap, limit)   # P1-B: one atomic statement, before anything is created
+            if state == "refused":
+                if reconcile_children(parent["id"])["changed"]:         # P1-E: free what a dead child left behind, then try once more
+                    state, info = reserve_child_result(parent["id"], cap, limit)
+        except Exception as e:
+            logger.warning("Sub-agent reservation step failed (refusing the spawn): %s", e)
+            state, info = "error", None
         if state != "ok":
-            # the reason comes with the result: a database error is never reported as a full budget (P1-G)
-            code, facts = ("reservation_unavailable", {}) if state == "error" else refusal_reason(parent["id"], cap, limit)
+            # the reason comes out of the refusing statement itself (P1-H); an error or anything else is never reported as a full budget
+            if state == "refused" and isinstance(info, dict) and info.get("code") in ("child_limit", "budget_reserved"):
+                code, facts = info["code"], {k: v for k, v in info.items() if k != "code"}
+            else:
+                code, facts = "reservation_unavailable", {}
             _emit("subagent_denied", parent_run=parent["id"], role=target, reason=code, **facts)
             return agent_loop._finish(parent, service if code == "child_limit" else None, role,
                                       "done" if code == "child_limit" else "budget", _refusal_text(code, facts))

@@ -778,15 +778,36 @@ def unresolved_tools(tools) -> list:
     return sorted(str(k) for k in (tools or {}) if _handler_identity(k).startswith("unresolved"))
 
 
+_KNOWN_EFFECTS = frozenset({"read", "write", "external_send", "execute"})    # the enum of the capability schema (a test compares them)
+
+
+def undeclared_effects(tools) -> list:
+    """Names of tools that have no declared effect class (or one the gate does not know). A child with such a tool is not started and
+    a run with one is refused at verification: a digest over an invented class would bind nothing. It asks tools_digest itself, so
+    the single place that reads the declarations (and the one allowed import of the connector host, pinned by a test) stays one."""
+    bad = []
+    for name in sorted(str(k) for k in (tools or {})):
+        try:
+            tools_digest({name: ""})
+        except (KeyError, ValueError):
+            bad.append(name)
+    return bad
+
+
 def tools_digest(tools) -> str:
     """SHA-256 of what a run could DO: for every tool its name, the module:qualname of the function behind it and its declared
     effect class, sorted by name, with a version tag. Descriptions are not part of it on purpose (they embed the owner's own
     configuration). An empty list has a real digest like any other; refusing a run with no tools is a separate, explicit check
-    (reason no_tools when starting, empty_tool_list when verifying)."""
+    (reason no_tools when starting, empty_tool_list when verifying). A tool with no declared effect (KeyError) or an unknown class (ValueError) raises here on purpose: the
+    callers refuse it first (undeclared_effects), so no digest is ever made over an invented class."""
     import hashlib
     from core.connector_host.policy import BUILTIN_EFFECT
-    entries = [{"name": n, "handler": _handler_identity(n), "effect": BUILTIN_EFFECT.get(n, "unknown")}
-               for n in sorted(str(k) for k in (tools or {}))]
+    entries = []
+    for n in sorted(str(k) for k in (tools or {})):
+        effect = BUILTIN_EFFECT[n]                       # KeyError: no declared effect
+        if effect not in _KNOWN_EFFECTS:
+            raise ValueError(f"unknown effect class {effect!r} for tool {n!r}")
+        entries.append({"name": n, "handler": _handler_identity(n), "effect": effect})
     return hashlib.sha256(json.dumps({"v": 2, "tools": entries}, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -825,7 +846,7 @@ def check_spawn_record(run: Dict, tools=None):
     row's; the tool list the run is about to use (`tools`, else subagents.resolved_tools) is not empty and has the recorded
     digest; the role and instruction text in the row hash to the recorded digest; the run's taint is not lower than the taint it
     started with; and the key is still configured (current or previous) and the signature matches. The reason names the first
-    failing check (no_run, no_record, field_mismatch, empty_tool_list, old_record_format, tools_changed, task_changed,
+    failing check (no_run, no_record, field_mismatch, empty_tool_list, old_record_format, unknown_tool_handler, undeclared_effect, tools_changed, task_changed,
     taint_lowered, unknown_key, bad_signature, check_failed) so the audit says what really happened."""
     try:
         import hmac
@@ -848,6 +869,10 @@ def check_spawn_record(run: Dict, tools=None):
         recorded_tools, recorded_task = rec.get("tools_hash"), rec.get("task_hash")
         if not recorded_tools or not recorded_task or rec.get("tainted") is None:
             return False, "old_record_format"        # a record written before spawn4
+        if unresolved_tools(tools):
+            return False, "unknown_tool_handler"      # a handler that no longer resolves is its own cause, not a changed list
+        if undeclared_effects(tools):
+            return False, "undeclared_effect"
         if not hmac.compare_digest(str(tools_digest(tools)), str(recorded_tools)):
             return False, "tools_changed"
         if not hmac.compare_digest(str(task_digest(run.get("role"), run.get("query"))), str(recorded_task)):
