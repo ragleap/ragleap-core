@@ -527,3 +527,20 @@ CREATE TABLE IF NOT EXISTS sso_logins (
     verifier TEXT NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL
 );
+
+-- Memory and skills management (#734, #735): disable, review, edit history. Additive and idempotent.
+ALTER TABLE employee_memory ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE employee_memory ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+ALTER TABLE employee_memory ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS employee_memory_versions (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    memory_id   UUID NOT NULL REFERENCES employee_memory(id) ON DELETE CASCADE,
+    version     INTEGER NOT NULL,
+    text_content TEXT NOT NULL,
+    tags        JSONB NOT NULL DEFAULT '[]',
+    importance  REAL NOT NULL DEFAULT 0.7,
+    permanent   BOOLEAN NOT NULL DEFAULT false,
+    reason      TEXT NOT NULL DEFAULT '',
+    edited_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (memory_id, version)
+);
