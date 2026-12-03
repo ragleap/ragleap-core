@@ -347,6 +347,7 @@ class AutonomyActionRequest(BaseModel):
     target: str
     content: str
     subject: str = ""
+    role: str | None = None
 
 
 class RoleUpdateRequest(BaseModel):
@@ -1131,7 +1132,7 @@ def execute_autonomous_action(req: AutonomyActionRequest):
         raise HTTPException(status_code=400, detail=bad_pair)
     return autonomy.execute_or_request(
         action_type=req.action_type, channel=req.channel, target=req.target,
-        content=req.content, subject=req.subject,
+        content=req.content, subject=req.subject, role=req.role,
     )
 
 
