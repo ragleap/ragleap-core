@@ -1327,6 +1327,10 @@ class MemoryPruneRequest(BaseModel):
     ids: list
 
 
+class MemoryImportRequest(BaseModel):
+    bundle: dict
+
+
 class MemoryRestoreRequest(BaseModel):
     version: int
 
@@ -1354,6 +1358,12 @@ def memory_export():
 def memory_review_due(limit: int = 25, offset: int = 0):
     """Entries whose last review (or creation) is older than their review days."""
     return _memory_result(_memory_admin().list_entries(due=True, limit=limit, offset=offset))
+
+
+@app.post("/memory/import")
+def memory_import(req: MemoryImportRequest):
+    """Bring in an export. The sha256 must match. Every entry arrives switched off. Owner only."""
+    return _memory_result(_memory_admin().import_entries(req.bundle))
 
 
 @app.post("/memory/prune")

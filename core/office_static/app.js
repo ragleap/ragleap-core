@@ -604,7 +604,7 @@
   };
 
   // ---- Skills and Memory tabs: what the AI employees learned. Same table; Skills shows the learned sources only ----
-  const SKILL_SOURCES = "interaction,auto_learn,owner_approval,owner";
+  const SKILL_SOURCES = "interaction,auto_learn,owner_approval,owner,import";
   const memState = { skills: { q: "", mode: "all", offset: 0 }, memory: { q: "", mode: "all", offset: 0 } };
   const memEls = {};
   const memSel = new Set();
@@ -698,6 +698,7 @@
       memOwner() && it.review_due && !it.permanent ? h("button", { type: "button", class: "ghost", on: { click: () => { if (memSel.has(it.id)) memSel.delete(it.id); else memSel.add(it.id); refreshMem(kind); } } }, memSel.has(it.id) ? "Unselect" : "Select for prune") : null,
       memOwner() ? memConfirm("Forget", "bad", () => memCall(kind, "DELETE", path, undefined, "Forgotten for good.")) : null);
     return h("article", { class: "item" }, row,
+      it.source === "import" && it.disabled ? h("div", { class: "sub" }, "Imported and switched off. Read it, then switch it on if you trust it.") : null,
       h("div", { class: "sub" }, "importance " + it.importance + " | review every " + it.review_after_days + " d | last review " + (it.reviewed_at ? ago(it.reviewed_at) : "never") + " | added " + ago(it.created_at) + (tags.length ? " | " + tags.join(", ") : "")),
       acts, holder);
   };
@@ -710,6 +711,26 @@
       a.click();
       memNote(kind, "Exported " + d.count + " entries. sha256 " + String(d.sha256).slice(0, 16) + " ...");
     } catch (e) { if (String(e.message) !== "unauthorized") memNote(kind, "Could not export: " + clip(e.message, 160)); }
+  };
+  // Import: the file is sent as it is; the server checks the format and the sha256. Everything arrives switched off.
+  const memImport = (kind) => {
+    const input = h("input", { type: "file", accept: ".json" });
+    input.addEventListener("change", async () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      try {
+        if (f.size > 1000000) throw new Error("That file is too big to import.");
+        let bundle = null;
+        try { bundle = JSON.parse(await f.text()); } catch (e) { throw new Error("The file is not valid JSON."); }
+        const r = await api("POST", "/memory/import", { bundle });
+        memNote(kind, "Imported " + r.imported + ", skipped " + r.skipped + ". Every imported entry is switched off. Read it, then switch it on if you trust it.");
+        memState[kind].mode = "disabled";
+        memState[kind].offset = 0;
+      } catch (e) { if (String(e.message) !== "unauthorized") memNote(kind, "Could not import: " + clip(e.message, 160)); }
+      input.value = "";
+      await refreshMem(kind);
+    });
+    return h("label", { class: "sub" }, "Import a file ", input);
   };
   const buildMemShell = (kind) => {
     const st = memState[kind];
@@ -725,7 +746,8 @@
         : "Everything the AI employees remember. Edit keeps the old version. Forget deletes an entry and its history for good (owner only). Nothing is deleted by itself."),
       h("div", { class: "row" }, q, h("button", { type: "button", class: "ghost", on: { click: go } }, "Search")),
       h("div", { class: "row" }, mode("all", "All"), mode("due", "Due for review"), mode("disabled", "Switched off"),
-        memOwner() ? h("button", { type: "button", class: "ghost", on: { click: () => memExport(kind) } }, "Export") : null), els.msg));
+        memOwner() ? h("button", { type: "button", class: "ghost", on: { click: () => memExport(kind) } }, "Export") : null,
+        memOwner() ? memImport(kind) : null), els.msg));
     els.wrap = h("div", { class: "list" }, els.head, els.bar, els.list);
     memEls[kind] = els;
     return els;

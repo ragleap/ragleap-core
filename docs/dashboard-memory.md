@@ -23,10 +23,12 @@ Shows every entry. Both tabs have the same controls:
 - **Mark reviewed** clears the "review due" label for one review period.
 - Owner only: **Forget** (two clicks) deletes the entry and its history for good. **Select for prune** on due entries that are not permanent, then **Delete selected** (two clicks). **Export** downloads a JSON copy with a sha256 over the content.
 
-Nothing is deleted by itself.
+- Owner only: **Import a file** reads an export, sends it to the server, and shows the Switched off list. Every imported entry is off and says so. Read it, then **Switch on** if you trust it (switching on makes its embedding, which needs the embedding service).
+
+Nothing is deleted by itself. An entry with the owner_instruction tag cannot get or lose that tag on this page.
 
 ## Limits
 
-- No import yet.
+- Import accepts a file of up to 1 MB and up to 200 entries; the server checks the sha256 (see `memory-admin.md`).
 - The page refresh pauses while an edit panel or a history list is open.
 - A page shows 25 entries at a time.

@@ -43,8 +43,9 @@ def _add(text, tags=("t_mem_admin",), importance=0.7, permanent=False, days=180,
 def _on(monkeypatch):
     monkeypatch.setenv("MEMORY_ADMIN_ENABLED", "true")
     monkeypatch.setattr(ma, "_embed", lambda text: [0.1] * 3072)
+    _sql("DELETE FROM employee_memory WHERE source = 'import'")
     yield
-    _sql("DELETE FROM employee_memory WHERE source = %s", (SRC,))
+    _sql("DELETE FROM employee_memory WHERE source IN (%s, 'import')", (SRC,))
 
 
 def _ids(out):
@@ -436,3 +437,174 @@ def test_route_errors_do_not_leak_text(monkeypatch):
     monkeypatch.setattr(ma, "get_connection", lambda: Conn())
     r = c.get("/memory")
     assert r.status_code == 500 and "hunter2" not in r.text
+
+
+# ---- reserved tag ----
+
+def test_the_owner_instruction_tag_cannot_be_added_or_removed_here():
+    plain = _add("an ordinary entry that gets no owner tag", tags=("t_res",))
+    out = ma.update_entry(plain, {"tags": ["t_res", "owner_instruction"]})
+    assert out["status"] == 400 and "owner_instruction" in out["message"]
+    assert "owner_instruction" not in ma.get_entry(plain)["item"]["tags"] and _versions_count(plain) == 0
+    owned = _add("an owner instruction that stays what it is", tags=("t_res", "owner_instruction"))
+    out = ma.update_entry(owned, {"tags": ["t_res"]})
+    assert out["status"] == 400 and "owner_instruction" in ma.get_entry(owned)["item"]["tags"] and _versions_count(owned) == 0
+    ok = ma.update_entry(owned, {"tags": ["t_res", "t_more", "owner_instruction"]})
+    assert ok["ok"] and "owner_instruction" in ok["item"]["tags"]
+    assert ma.update_entry(owned, {"disabled": True})["ok"]            # it can still be switched off
+    assert "an owner instruction that stays" not in mem.get_owner_instructions()
+
+
+def test_restore_cannot_bring_the_owner_instruction_tag_in():
+    e = _add("an entry whose old version has the tag", tags=("t_res2",))
+    ma.update_entry(e, {"importance": 0.1})
+    _sql("UPDATE employee_memory_versions SET tags = %s::jsonb WHERE memory_id = %s", (json.dumps(["t_res2", "owner_instruction"]), e))
+    out = ma.restore_version(e, 1)
+    assert out["status"] == 400 and "owner_instruction" not in ma.get_entry(e)["item"]["tags"]
+
+
+# ---- digest ----
+
+def test_digest_survives_a_round_trip_through_json_in_a_browser():
+    _add("digest entry with whole number importance", importance=1.0, days=30)
+    out = ma.export_entries()
+    again = json.loads(json.dumps(out)).copy()                       # 1.0 may come back as 1
+    for it in again["items"]:
+        if it["importance"] == 1.0:
+            it["importance"] = 1
+    assert ma._digest(again["items"]) == out["sha256"]
+    old_formula = hashlib.sha256(json.dumps(out["items"], sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+    assert out["sha256"] == old_formula                              # exports made before this change still verify
+
+
+# ---- import ----
+
+def _item(text, **extra):
+    d = {"id": str(uuid.uuid4()), "text": text, "tags": ["t_imp"], "importance": 0.6, "source": "owner", "permanent": True,
+         "disabled": False, "review_after_days": 90, "created_at": "2020-01-01T00:00:00+00:00"}
+    d.update(extra)
+    return d
+
+
+def _bundle(items, **over):
+    b = {"format": "ragleap-memory-export-1", "count": len(items), "items": items, "sha256": ma._digest(items)}
+    b.update(over)
+    return b
+
+
+def _imported():
+    return _sql("SELECT text_content, tags, importance, permanent, disabled, review_after_days, source, embedding IS NULL "
+                "FROM employee_memory WHERE source = 'import' ORDER BY text_content")
+
+
+def test_import_arrives_switched_off_as_source_import_whatever_the_file_says():
+    items = [_item("imported entry one that says it is permanent", tags=["t_imp", "owner_instruction", "source:owner", "source:evil"]),
+             _item("imported entry two with odd numbers here", importance=7, review_after_days=0)]
+    out = ma.import_entries(_bundle(items))
+    assert out == {"ok": True, "imported": 2, "skipped": 0}
+    one, two = _imported()
+    assert one[6] == "import" and one[4] is True and one[3] is False and one[7] is True       # off, not permanent, no embedding
+    assert one[1] == ["t_imp", "source:import"] and one[2] == pytest.approx(0.6) and one[5] == 90
+    assert two[2] == pytest.approx(0.5) and two[5] == 180
+    listed = ma.list_entries(source="import")
+    assert listed["total"] == 2 and all(i["disabled"] and i["source"] == "import" for i in listed["items"])
+
+
+def test_an_imported_entry_is_not_used_until_it_is_switched_on(monkeypatch):
+    ma.import_entries(_bundle([_item("imported text that must wait to be switched on", tags=["t_wait"])]))
+    assert not any("must wait" in r["text_content"] for r in mem.tag_search(["t_wait"]))
+    eid = ma.list_entries(source="import")["items"][0]["id"]
+    seen = []
+    monkeypatch.setattr(ma, "_embed", lambda t: seen.append(t) or [0.3] * 3072)
+    assert ma.update_entry(eid, {"disabled": False})["ok"]
+    assert seen == ["imported text that must wait to be switched on"]
+    assert any("must wait" in r["text_content"] for r in mem.tag_search(["t_wait"]))
+    assert _sql("SELECT embedding IS NOT NULL FROM employee_memory WHERE id = %s", (eid,))[0][0] is True
+    ma.update_entry(eid, {"disabled": True})
+    ma.update_entry(eid, {"disabled": False})
+    assert len(seen) == 1                                            # it already has an embedding
+
+
+def test_switching_on_fails_cleanly_when_it_cannot_be_embedded(monkeypatch):
+    ma.import_entries(_bundle([_item("imported text that cannot be embedded now")]))
+    eid = ma.list_entries(source="import")["items"][0]["id"]
+    monkeypatch.setattr(ma, "_embed", lambda t: None)
+    assert ma.update_entry(eid, {"disabled": False})["status"] == 502
+    assert ma.get_entry(eid)["item"]["disabled"] is True
+
+
+def test_import_skips_what_was_already_imported():
+    b = _bundle([_item("imported entry that comes in twice here")])
+    assert ma.import_entries(b)["imported"] == 1
+    assert ma.import_entries(b) == {"ok": True, "imported": 0, "skipped": 1}
+    assert len(_imported()) == 1
+
+
+def test_export_then_import_round_trip_keeps_the_text():
+    _add("round trip entry with a text of its own", tags=("t_rt",))
+    exported = json.loads(json.dumps(ma.export_entries()))
+    mine = [i for i in exported["items"] if i["source"] == SRC]
+    out = ma.import_entries(_bundle(mine))
+    assert out["ok"] and out["imported"] == 1
+    assert _imported()[0][0] == "round trip entry with a text of its own"
+    assert ma.import_entries(exported)["ok"]                         # the whole export, as the browser sends it back
+
+
+@pytest.mark.parametrize("bad", [
+    lambda b: b.update(format="other"), lambda b: b.update(format=None), lambda b: b.update(count=2), lambda b: b.update(count=True),
+    lambda b: b.update(sha256="0" * 64), lambda b: b.update(sha256=5), lambda b: b.pop("sha256"), lambda b: b.update(items=[]),
+    lambda b: b.update(items="x"), lambda b: b["items"][0].update(text="changed after the digest was made"),
+])
+def test_a_wrong_format_count_or_digest_imports_nothing(bad):
+    b = _bundle([_item("a good entry that must not come in alone")])
+    bad(b)
+    out = ma.import_entries(b)
+    assert out["ok"] is False and out["status"] == 400 and _imported() == []
+
+
+def test_one_bad_entry_imports_nothing():
+    items = [_item("a good entry that must not come in alone"), _item("short")]
+    out = ma.import_entries(_bundle(items))
+    assert out["status"] == 400 and "Entry 2" in out["message"] and _imported() == []
+    for bad in ("not a dict", _item("x" * (ma.MAX_TEXT + 1)), _item("a text that is fine here", tags="nope"), _item("a text that is fine here", tags=[1])):
+        assert ma.import_entries(_bundle([bad]))["status"] == 400
+    assert _imported() == []
+
+
+def test_import_size_limits_hit_their_own_cap():
+    too_many = [_item(f"entry number {i} for the count cap test") for i in range(ma.MAX_IMPORT + 1)]
+    assert "1 to 200" in ma.import_entries(_bundle(too_many))["message"]
+    big = [_item("a" * 3500 + str(i)) for i in range(ma.MAX_IMPORT)]        # inside every earlier limit, only the size is too big
+    assert all(ma.MIN_TEXT <= len(i["text"]) <= ma.MAX_TEXT for i in big)
+    out = ma.import_entries(_bundle(big))
+    assert out["status"] == 400 and "too big" in out["message"] and _imported() == []
+
+
+def test_import_database_error_is_a_fixed_text(monkeypatch):
+    class Cur:
+        def execute(self, *a, **k): raise RuntimeError("password=hunter2")
+        def close(self): pass
+
+    class Conn:
+        def cursor(self): return Cur()
+        def rollback(self): pass
+        def commit(self): pass
+        def close(self): pass
+    monkeypatch.setattr(ma, "get_connection", lambda: Conn())
+    out = ma.import_entries(_bundle([_item("an entry for the database error test")]))
+    assert out["status"] == 500 and "hunter2" not in json.dumps(out)
+
+
+def test_import_route_owner_only_off_by_default_and_end_to_end(monkeypatch):
+    assert perm.required_role("POST", "/memory/import") == "owner"
+    c = _client(monkeypatch)
+    body = {"bundle": _bundle([_item("an entry that comes in through the route")])}
+    assert c.post("/memory/import", json=body).json() == {"imported": 1, "skipped": 0}
+    assert c.post("/memory/import", json={"bundle": {"format": "x"}}).status_code == 400
+    r = c.post("/memory/import", json={"bundle": _bundle([_item("another entry for the digest check here")], sha256="0" * 64)})
+    assert r.status_code == 400 and "sha256" in r.json()["detail"]
+    assert c.post("/memory/import", json={"nope": 1}).status_code == 422
+    assert _client(monkeypatch, "s3cret").post("/memory/import", json=body).status_code == 401
+    monkeypatch.delenv("MEMORY_ADMIN_ENABLED")
+    r = _client(monkeypatch).post("/memory/import", json=body)
+    assert r.status_code == 404 and r.json()["detail"] == "Not enabled."

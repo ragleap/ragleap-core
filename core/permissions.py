@@ -79,6 +79,7 @@ RULES = (
     ("GET", "/memory/export", "owner"),
     ("GET", "/memory/review-due", "admin"),
     ("POST", "/memory/prune", "owner"),
+    ("POST", "/memory/import", "owner"),
     ("GET", "/memory", "admin"),
     ("GET", "/memory/{memory_id}", "admin"),
     ("PATCH", "/memory/{memory_id}", "admin"),
