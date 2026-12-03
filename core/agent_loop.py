@@ -632,6 +632,14 @@ def on_resolved(action_id: str, approved: bool, result: str, action_type: Option
             subagents.on_child_ended(run_)
         return
     obs = str(result or "")
+    from core import autonomy as _au
+    why = _au.result_failed(obs)
+    if why:
+        # Approved, but the effect did not happen: do not record it as executed or plan on from it.
+        step["status"] = "failed"
+        step["observation"] = obs[:OBS_CAP]
+        _finish(run_, None, run_.get("role"), "failed", f"Stopped: the approved step did not go through ({why}).")
+        return
     step["status"] = "executed"
     step["observation"] = obs[:OBS_CAP]
     if step.get("tool") in TAINTING_TOOLS and _external_content(obs):
