@@ -372,3 +372,52 @@ def test_concurrent_transient_refusal_then_yes_retry(monkeypatch):
     assert len(sent) == 1
     assert len(notified) == 1 and notified[0][0][:2] == ("HHHH8888", True)
     assert "HHHH8888" not in db.rows
+
+
+def test_cursor_failure_without_rollback_does_not_leak_and_closes(monkeypatch):
+    closed = []
+
+    class Boom:
+        def cursor(self):
+            raise RuntimeError("secret /srv/app path")
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(autonomy, "get_connection", lambda: Boom())
+    reply = autonomy.process_approval_response("YES ABCD1234")
+    assert reply == "Error processing approval; see server logs."
+    assert "secret" not in reply
+    assert closed == [True]
+
+
+def test_autocommit_true_connection_is_switched_off_for_for_update(monkeypatch):
+    db, _, sent, _, _, _ = _setup_world(monkeypatch)
+    db.insert("IIII9999", "followup", "telegram", "999", "hello", "subj", "support")
+
+    real_connect = db.connect
+    seen_autocommit_during_query = []
+
+    class AutocommitConn:
+        def __init__(self):
+            self._inner = real_connect()
+            self.autocommit = True
+
+        def cursor(self):
+            seen_autocommit_during_query.append(self.autocommit)
+            return self._inner.cursor()
+
+        def commit(self):
+            return self._inner.commit()
+
+        def rollback(self):
+            return self._inner.rollback()
+
+        def close(self):
+            return self._inner.close()
+
+    monkeypatch.setattr(autonomy, "get_connection", lambda: AutocommitConn())
+    reply = autonomy.process_approval_response("YES IIII9999")
+    assert "approved and executed" in reply
+    assert seen_autocommit_during_query == [False]
+    assert len(sent) == 1

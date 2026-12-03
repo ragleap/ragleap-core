@@ -1094,8 +1094,8 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
     action_id = m.group(2)
 
     eh = (expected_hash or "").strip().lower() or None
-    conn = get_connection()
-    cur = conn.cursor()
+    conn = None
+    cur = None
     closed = False
     claimed = False
 
@@ -1105,14 +1105,20 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
             return
         closed = True
         try:
-            cur.close()
+            if cur is not None:
+                cur.close()
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
 
     def _rollback_and_close():
         if not closed:
             try:
-                conn.rollback()
+                if conn is not None and hasattr(conn, "rollback"):
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
             finally:
                 _close_db()
 
@@ -1125,6 +1131,10 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
         _close_db()
 
     try:
+        conn = get_connection()
+        if getattr(conn, "autocommit", False) is True:
+            conn.autocommit = False
+        cur = conn.cursor()
         # Lock the pending row with SELECT ... FOR UPDATE without deleting yet. Verification runs
         # while the lock is held; the row is only deleted (releasing the lock) right before sending,
         # on reject/expiry, or on a permanent integrity refusal. Transient local failures roll back
