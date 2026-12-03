@@ -38,11 +38,11 @@
   let ssoErrorLeft = !!ssoError;
   const tabButtons = {};
   const expanded = new Set();
-  const TABS = [["setup", "Setup"], ["overview", "Overview"], ["approvals", "Approvals"], ["employees", "Employees"], ["tasks", "Tasks"], ["documents", "Documents"], ["files", "Files"], ["proactive", "Proactive"], ["sources", "Connectors"], ["runs", "Agent runs"], ["log", "Activity"], ["settings", "Settings"], ["audit", "Audit"], ["users", "Users"]];
+  const TABS = [["setup", "Setup"], ["overview", "Overview"], ["approvals", "Approvals"], ["employees", "Employees"], ["tasks", "Tasks"], ["documents", "Documents"], ["files", "Files"], ["skills", "Skills"], ["memory", "Memory"], ["proactive", "Proactive"], ["sources", "Connectors"], ["runs", "Agent runs"], ["log", "Activity"], ["settings", "Settings"], ["audit", "Audit"], ["users", "Users"]];
   // The lowest role that can use each tab (the server enforces the same rules in core/permissions.py).
   const RANK = { viewer: 0, operator: 1, admin: 2, owner: 3 };
   const TAB_ROLE = { setup: "admin", overview: "viewer", approvals: "operator", employees: "viewer", tasks: "operator", documents: "viewer",
-    files: "viewer", proactive: "viewer", sources: "operator", runs: "operator", log: "operator", settings: "admin", audit: "admin", users: "owner" };
+    files: "viewer", skills: "admin", memory: "admin", proactive: "viewer", sources: "operator", runs: "operator", log: "operator", settings: "admin", audit: "admin", users: "owner" };
   // An older server without /me shows the tabs it always had, and no Audit or Users tab.
   const canSee = (id) => (me ? RANK[me.role] >= RANK[TAB_ROLE[id]] : id !== "audit" && id !== "users");
 
@@ -603,6 +603,166 @@
       : h("p", { class: "empty" }, "No proactive triggers yet. Add one above."));
   };
 
+  // ---- Skills and Memory tabs: what the AI employees learned. Same table; Skills shows the learned sources only ----
+  const SKILL_SOURCES = "interaction,auto_learn,owner_approval,owner";
+  const memState = { skills: { q: "", mode: "all", offset: 0 }, memory: { q: "", mode: "all", offset: 0 } };
+  const memEls = {};
+  const memSel = new Set();
+  const MEM_PAGE = 25;
+  const memNote = (kind, text) => { if (memEls[kind]) memEls[kind].msg.textContent = text; };
+  const memOwner = () => !!me && RANK[me.role] >= RANK.owner;
+  // Two clicks: the first one only arms the button (and pauses the page refresh), the second one acts.
+  const memConfirm = (label, kind, action) => {
+    const b = h("button", { type: "button", class: kind }, label);
+    let timeout = null;
+    b.addEventListener("click", async () => {
+      if (!b.dataset.armed) {
+        b.dataset.armed = "1";
+        armed = true;
+        b.textContent = "Click again to confirm";
+        timeout = setTimeout(() => { delete b.dataset.armed; b.textContent = label; armed = false; }, 6000);
+        return;
+      }
+      clearTimeout(timeout);
+      armed = false;
+      b.disabled = true;
+      await action();
+    });
+    return b;
+  };
+  const memCall = async (kind, method, path, body, done) => {
+    try {
+      await api(method, path, body);
+      memNote(kind, done);
+    } catch (e) {
+      if (String(e.message) !== "unauthorized") memNote(kind, "Could not do it: " + clip(e.message, 160));
+    }
+    armed = false;
+    await refreshMem(kind);
+  };
+  const memEditPanel = (kind, it, holder) => {
+    const text = h("textarea", { rows: 6, maxlength: 4000 });
+    const tags = h("input", { type: "text", maxlength: 600, placeholder: "Tags, separated by commas" });
+    const imp = h("input", { type: "text", maxlength: 5, placeholder: "Importance 0 to 1" });
+    const days = h("input", { type: "text", maxlength: 5, placeholder: "Review after days" });
+    const why = h("input", { type: "text", maxlength: 200, placeholder: "Why (saved with the old version)" });
+    const msg = h("span", { class: "sub" }, "Loading ...");
+    const save = h("button", { type: "button", class: "ok", disabled: true }, "Save");
+    const close = h("button", { type: "button", class: "ghost", on: { click: () => { armed = false; holder.replaceChildren(); } } }, "Cancel");
+    api("GET", "/memory/" + encodeURIComponent(it.id)).then((d) => {
+      text.value = d.item.text;
+      tags.value = (d.item.tags || []).filter((t) => !String(t).startsWith("source:")).join(", ");
+      imp.value = String(d.item.importance);
+      days.value = String(d.item.review_after_days);
+      msg.textContent = "Changing the text, tags or importance saves the old version first.";
+      save.disabled = false;
+    }).catch((e) => { if (String(e.message) !== "unauthorized") msg.textContent = "Could not load it: " + clip(e.message, 160); });
+    save.addEventListener("click", async () => {
+      const changes = { text: text.value, tags: tags.value.split(",").map((t) => t.trim()).filter(Boolean) };
+      const i = Number(imp.value);
+      const dd = Number(days.value);
+      if (imp.value.trim() === "" || !isFinite(i) || days.value.trim() === "" || !Number.isInteger(dd)) { msg.textContent = "Importance must be a number and review days a whole number."; return; }
+      changes.importance = i;
+      changes.review_after_days = dd;
+      save.disabled = true;
+      await memCall(kind, "PATCH", "/memory/" + encodeURIComponent(it.id), { changes, reason: why.value.trim() }, "Saved.");
+    });
+    armed = true;
+    return h("div", { class: "card" }, text, h("div", { class: "row" }, tags, imp, days), why, h("div", { class: "row" }, save, close, msg));
+  };
+  const memHistory = (kind, it, holder) => {
+    const box = h("div", { class: "card" }, h("p", { class: "sub" }, "Loading ..."));
+    holder.replaceChildren(box);
+    armed = true;
+    api("GET", "/memory/" + encodeURIComponent(it.id) + "/versions").then((d) => {
+      const vs = d.versions || [];
+      box.replaceChildren(vs.length ? h("div", { class: "list" }, vs.map((v) => h("article", { class: "item" },
+        h("div", { class: "row" }, h("strong", null, "Version " + v.version), h("span", { class: "sub" }, when(v.created_at) + (v.reason ? " | " + clip(v.reason, 80) : "")),
+          h("button", { type: "button", class: "ghost", on: { click: () => memCall(kind, "POST", "/memory/" + encodeURIComponent(it.id) + "/restore", { version: v.version }, "Restored version " + v.version + ".") } }, "Restore")),
+        h("pre", null, clip(v.text, 600))))) : h("p", { class: "empty" }, "No older versions."),
+      h("button", { type: "button", class: "ghost", on: { click: () => { armed = false; holder.replaceChildren(); } } }, "Close"));
+    }).catch((e) => { if (String(e.message) !== "unauthorized") box.replaceChildren(h("p", { class: "sub" }, "Could not load it: " + clip(e.message, 160))); });
+  };
+  const memCard = (kind, it) => {
+    const holder = h("div", null);
+    const path = "/memory/" + encodeURIComponent(it.id);
+    const tags = (it.tags || []).filter((t) => !String(t).startsWith("source:")).slice(0, 8);
+    const row = h("div", { class: "row" }, h("strong", null, clip(it.summary, 160)), h("span", { class: "tag" }, it.source),
+      it.disabled ? h("span", { class: "tag warn" }, "disabled") : null, it.permanent ? h("span", { class: "tag" }, "permanent") : null,
+      it.review_due ? h("span", { class: "tag warn" }, "review due") : null);
+    const acts = h("div", { class: "row" },
+      h("button", { type: "button", class: "ghost", on: { click: () => holder.replaceChildren(memEditPanel(kind, it, holder)) } }, "Edit"),
+      h("button", { type: "button", class: "ghost", on: { click: () => memCall(kind, "PATCH", path, { changes: { disabled: !it.disabled } }, it.disabled ? "Switched on." : "Switched off.") } }, it.disabled ? "Switch on" : "Switch off"),
+      h("button", { type: "button", class: "ghost", on: { click: () => memHistory(kind, it, holder) } }, "History"),
+      it.review_due ? h("button", { type: "button", class: "ghost", on: { click: () => memCall(kind, "POST", path + "/review", undefined, "Marked as reviewed.") } }, "Mark reviewed") : null,
+      memOwner() && it.review_due && !it.permanent ? h("button", { type: "button", class: "ghost", on: { click: () => { if (memSel.has(it.id)) memSel.delete(it.id); else memSel.add(it.id); refreshMem(kind); } } }, memSel.has(it.id) ? "Unselect" : "Select for prune") : null,
+      memOwner() ? memConfirm("Forget", "bad", () => memCall(kind, "DELETE", path, undefined, "Forgotten for good.")) : null);
+    return h("article", { class: "item" }, row,
+      h("div", { class: "sub" }, "importance " + it.importance + " | review every " + it.review_after_days + " d | last review " + (it.reviewed_at ? ago(it.reviewed_at) : "never") + " | added " + ago(it.created_at) + (tags.length ? " | " + tags.join(", ") : "")),
+      acts, holder);
+  };
+  const memExport = async (kind) => {
+    try {
+      const d = await api("GET", "/memory/export");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" }));
+      a.download = "ragleap-memory-export.json";
+      a.click();
+      memNote(kind, "Exported " + d.count + " entries. sha256 " + String(d.sha256).slice(0, 16) + " ...");
+    } catch (e) { if (String(e.message) !== "unauthorized") memNote(kind, "Could not export: " + clip(e.message, 160)); }
+  };
+  const buildMemShell = (kind) => {
+    const st = memState[kind];
+    const q = h("input", { type: "text", maxlength: 200, placeholder: "Search the text", value: st.q });
+    const go = () => { st.q = q.value; st.offset = 0; refreshMem(kind); };
+    q.addEventListener("keydown", (ev) => { if (ev.key === "Enter") go(); });
+    const modes = {};
+    const mode = (id, label) => { modes[id] = h("button", { type: "button", class: "tab", on: { click: () => { st.mode = id; st.offset = 0; refreshMem(kind); } } }, label); return modes[id]; };
+    const els = { msg: h("span", { class: "sub" }, ""), list: h("div", null), bar: h("div", { class: "row" }), head: h("div", null), modes };
+    els.head.appendChild(h("section", { class: "card" },
+      h("p", { class: "sub" }, kind === "skills"
+        ? "Skills the AI employees learned from work, and the ones you added. Switch one off to stop it being used without deleting it. Skills and memory are the same store."
+        : "Everything the AI employees remember. Edit keeps the old version. Forget deletes an entry and its history for good (owner only). Nothing is deleted by itself."),
+      h("div", { class: "row" }, q, h("button", { type: "button", class: "ghost", on: { click: go } }, "Search")),
+      h("div", { class: "row" }, mode("all", "All"), mode("due", "Due for review"), mode("disabled", "Switched off"),
+        memOwner() ? h("button", { type: "button", class: "ghost", on: { click: () => memExport(kind) } }, "Export") : null), els.msg));
+    els.wrap = h("div", { class: "list" }, els.head, els.bar, els.list);
+    memEls[kind] = els;
+    return els;
+  };
+  const refreshMem = async (kind) => {
+    const st = memState[kind];
+    let els = memEls[kind];
+    if (!els) els = buildMemShell(kind);
+    if (view.firstChild !== els.wrap) view.replaceChildren(els.wrap);
+    Object.keys(els.modes).forEach((id) => els.modes[id].classList.toggle("on", id === st.mode));
+    const base = st.mode === "due" ? "/memory/review-due?" : "/memory?";
+    const qs = "limit=" + MEM_PAGE + "&offset=" + st.offset + (st.mode === "due" ? "" : "&q=" + encodeURIComponent(st.q) + (st.mode === "disabled" ? "&disabled=true" : "") + (kind === "skills" ? "&source=" + encodeURIComponent(SKILL_SOURCES) : ""));
+    let d;
+    try { d = await api("GET", base + qs); } catch (e) {
+      if (String(e.message) === "unauthorized") return;
+      els.list.replaceChildren(h("p", { class: "empty" }, String(e.message) === "Not enabled."
+        ? "This screen is off. To turn it on, set MEMORY_ADMIN_ENABLED=true in .env and restart the app."
+        : "Could not load the list: " + clip(e.message, 160)));
+      els.bar.replaceChildren();
+      return;
+    }
+    let items = d.items || [];
+    if (st.mode === "due" && kind === "skills") items = items.filter((i) => SKILL_SOURCES.split(",").includes(i.source));
+    els.list.replaceChildren(items.length ? h("div", { class: "list" }, items.map((i) => memCard(kind, i))) : h("p", { class: "empty" }, "Nothing here."));
+    const total = d.total || 0;
+    const prune = memOwner() && memSel.size ? memConfirm("Delete " + memSel.size + " selected (due, not permanent)", "bad", async () => {
+      const ids = Array.from(memSel);
+      memSel.clear();
+      await memCall(kind, "POST", "/memory/prune", { ids }, "Pruned the selected entries that were due and not permanent.");
+    }) : null;
+    els.bar.replaceChildren();
+    add(els.bar, [
+      h("span", { class: "sub" }, total ? "Showing " + (st.offset + 1) + " to " + (st.offset + items.length) + " of " + total : ""),
+      st.offset > 0 ? h("button", { type: "button", class: "ghost", on: { click: () => { st.offset = Math.max(0, st.offset - MEM_PAGE); refreshMem(kind); } } }, "Previous") : null,
+      st.offset + MEM_PAGE < total ? h("button", { type: "button", class: "ghost", on: { click: () => { st.offset += MEM_PAGE; refreshMem(kind); } } }, "Next") : null, prune]);
+  };
+
   // ---- Connectors tab: data sources that bring business data in as context ----
   let srcFormEl = null;
   let srcListEl = null;
@@ -942,6 +1102,7 @@
       else if (tab === "documents") { await refreshDocuments(); content = null; }
       else if (tab === "files") content = renderFiles(await api("GET", "/file-grants"), (await api("GET", "/autonomy/log?limit=200")).log);
       else if (tab === "proactive") { await refreshProactive(); content = null; }
+      else if (tab === "skills" || tab === "memory") { await refreshMem(tab); content = null; }
       else if (tab === "sources") { await refreshSources(); content = null; }
       else if (tab === "settings") { await refreshSettings(); content = null; }
       else if (tab === "audit") content = renderAudit((await api("GET", "/audit?limit=200")).events);
