@@ -976,9 +976,20 @@ def _children_of(pid):
 
 
 def test_the_agent_loop_reaches_a_child_only_through_the_gate_function():
+    import ast
     import inspect
     src = inspect.getsource(agent_loop)
-    assert "autonomy.execute_delegation(" in src and "run_delegation" not in src and "delegate_step" not in src
+    assert "autonomy.execute_delegation(" in src
+    # Names in code, not words in comments: a comment that explains why the loop does not call run_delegation is fine.
+    names = set()
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            names.add(node.attr)
+        elif isinstance(node, (ast.ImportFrom, ast.Import)):
+            names.update(a.name for a in node.names)
+    assert "run_delegation" not in names and "delegate_step" not in names
     assert not hasattr(subagents, "delegate_step")
 
 
@@ -1319,7 +1330,7 @@ def test_no_reservation_is_placed_against_a_parent_that_is_itself_a_child(world,
     monkeypatch.setattr(subagents, "MAX_DEPTH", max_depth)
     monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not reserve")))
     parent = dict(_bare_parent(), depth=parent_depth)
-    out = subagents.run_delegation(parent, None, None, "support", TASK, {"allowed": True, "spawn_id": "s"})
+    out = subagents.run_delegation(parent, None, None, "support", TASK, _grant_auth(parent))
     assert out is not None and _children_of(parent["id"]) == 0
     assert any(e == "subagent_denied" and f["reason"] == "reservation_scope_unsupported" for e, f in events)
     assert "reservation_scope_unsupported" in (agent_loop.get_run(parent["id"]).get("summary") or "")
@@ -1331,12 +1342,11 @@ def test_the_scope_guard_does_not_stop_a_root_parent_and_a_tree_wide_counter_lif
     monkeypatch.setattr(subagents, "reconcile_children", lambda pid: {"changed": False})
     monkeypatch.setattr(subagents, "refusal_reason", lambda *a, **k: ("budget_reserved", {"reserved": 1, "limit": 1, "cap": 1}))
     root = _bare_parent()
-    auth = {"allowed": True, "spawn_id": "s", "force_approval": False}
-    subagents.run_delegation(root, None, None, "support", TASK, auth)
+    subagents.run_delegation(root, None, None, "support", TASK, _grant_auth(root))
     assert len(calls) == 1                                                         # depth 0: it reached the reservation
     monkeypatch.setattr(subagents, "RESERVATION_SCOPE", "tree")
     below = dict(_bare_parent(), depth=1)
-    subagents.run_delegation(below, None, None, "support", TASK, auth)
+    subagents.run_delegation(below, None, None, "support", TASK, _grant_auth(below))
     assert len(calls) == 2                                                         # a tree-wide counter would allow it
 
 
@@ -1385,3 +1395,82 @@ def test_save_child_writes_the_child_and_its_start_record_in_one_transaction(wor
     assert cur.fetchone()[0] == 0
     cur.close()
     conn.close()
+
+
+# ---- P1-H: the decision handed to run_delegation is checked as evidence, not taken as a word (#1587 review) ----
+
+def _grant_auth(parent, target="support", force=False, spawn_id="s"):
+    """A decision as authorize_spawn makes it, for tests that call run_delegation below the gate."""
+    from core import autonomy
+    return {"allowed": True, "spawn_id": spawn_id, "force_approval": force, "grant": autonomy.spawn_grant(spawn_id, parent.get("id"), target, force)}
+
+
+def _reasons(events):
+    return [f.get("reason") for e, f in events if e == "subagent_denied"]
+
+
+def test_a_made_up_decision_dict_starts_no_child_and_names_the_reason(world, monkeypatch):
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not reserve")))
+    parent = _bare_parent()
+    for auth in ({"allowed": True, "spawn_id": "x"}, {"allowed": True, "spawn_id": "x", "force_approval": False, "grant": "k:00"}):
+        out = subagents.run_delegation(parent, None, None, "support", TASK, auth)
+        assert out is not None
+    assert _children_of(parent["id"]) == 0
+    assert _reasons(events) == ["no_grant", "unknown_key"]
+
+
+def test_a_real_decision_altered_afterwards_is_refused(world, monkeypatch):
+    from core import autonomy
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not reserve")))
+    parent = _bare_parent()
+    other = _bare_parent()
+    good = autonomy.authorize_spawn(parent, "support")
+    assert good["allowed"] is True and autonomy.check_spawn_grant(good, parent, "support") == (True, "ok")
+    tampered = [dict(good, force_approval=not good["force_approval"]), dict(good, spawn_id="other-spawn")]
+    for auth in tampered:
+        subagents.run_delegation(parent, None, None, "support", TASK, auth)
+    subagents.run_delegation(parent, None, None, "sales", TASK, good)          # the grant is for another target role
+    subagents.run_delegation(other, None, None, "support", TASK, good)         # and for another parent
+    assert _reasons(events) == ["bad_grant"] * 4 and _children_of(parent["id"]) == 0 and _children_of(other["id"]) == 0
+
+
+def test_a_grant_from_a_key_that_is_no_longer_configured_is_refused(world, monkeypatch):
+    from core import autonomy
+    parent = _bare_parent()
+    good = autonomy.authorize_spawn(parent, "support")
+    kid, _, mac = good["grant"].partition(":")
+    assert autonomy.check_spawn_grant(dict(good, grant=f"gone:{mac}"), parent, "support") == (False, "unknown_key")
+    assert autonomy.check_spawn_grant(None, parent, "support") == (False, "no_grant")
+    monkeypatch.setattr(autonomy, "_signing_keys", lambda: (_ for _ in ()).throw(RuntimeError("keys unreadable")))
+    assert autonomy.check_spawn_grant(good, parent, "support") == (False, "grant_check_failed")
+
+
+def test_a_failing_plan_check_finishes_the_parent_with_a_reason_and_starts_nothing(world, monkeypatch):
+    from core import autonomy
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    monkeypatch.setattr(subagents, "_active_roles", lambda: (_ for _ in ()).throw(RuntimeError("role table unreadable")))
+    monkeypatch.setattr(autonomy, "authorize_spawn", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not be asked")))
+    parent = _bare_parent()
+    out = autonomy.execute_delegation(parent, {"tool": "delegate", "target": "support", "content": TASK}, None, None)
+    assert out is not None and _children_of(parent["id"]) == 0
+    assert "plan_check_failed" in (agent_loop.get_run(parent["id"]).get("summary") or "")
+    assert agent_loop.get_run(parent["id"])["status"] == "failed" and _reasons(events) == ["plan_check_failed"]
+
+
+def test_both_child_limit_paths_use_the_same_text_and_reason_code(world, monkeypatch):
+    from core import autonomy
+    gate = _bare_parent()
+    monkeypatch.setattr(subagents, "_count_children", lambda pid: subagents.max_children())
+    autonomy.execute_delegation(gate, {"tool": "delegate", "target": "support", "content": TASK}, None, None)
+    gate_text = agent_loop.get_run(gate["id"]).get("summary")
+    budget = _bare_parent()
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: ("refused", None))
+    monkeypatch.setattr(subagents, "reconcile_children", lambda pid: {"changed": False})
+    monkeypatch.setattr(subagents, "refusal_reason", lambda *a, **k: ("child_limit", {"max_children": subagents.max_children()}))
+    subagents.run_delegation(budget, None, None, "support", TASK, _grant_auth(budget))
+    assert gate_text == agent_loop.get_run(budget["id"]).get("summary") and "(reason: child_limit)" in gate_text

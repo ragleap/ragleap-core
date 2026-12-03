@@ -856,6 +856,44 @@ def verify_spawn_record(run: Dict, tools=None) -> bool:
     return check_spawn_record(run, tools)[0]
 
 
+def _grant_mac(key: bytes, key_id, spawn_id, parent_id, target, forced) -> str:
+    import hashlib
+    import hmac
+    msg = "|".join(("grant1", str(key_id), str(spawn_id), str(parent_id or ""), str(target), "1" if forced else "0"))
+    return hmac.new(key, msg.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
+
+
+def spawn_grant(spawn_id, parent_id, target, forced) -> Optional[str]:
+    """The proof that authorize_spawn said yes: 'key_id:mac' over the spawn id, the parent, the target role and the forced-approval
+    flag. run_delegation checks it, so a made-up decision dict is a failed check and not a started child (a forged
+    {"allowed": True} has no valid grant). None when no signing key is configured. LIMIT: it is evidence against a forged or
+    altered decision, not against code that runs in this process and can call authorize_spawn itself or read the key; the
+    boundary scan and the tripwire tests remain the control for that."""
+    key_id, keys = _signing_keys()
+    if key_id is None or not spawn_id:
+        return None
+    return f"{key_id}:{_grant_mac(keys[key_id], key_id, spawn_id, parent_id, target, forced)}"
+
+
+def check_spawn_grant(auth, parent: Dict, target: str):
+    """(ok, reason) for the decision a caller hands to run_delegation. Reasons, one per cause: no_grant (missing or not a decision),
+    unknown_key (the key that signed it is no longer configured), bad_grant (the signature does not match this spawn, parent, target
+    and forced flag), grant_check_failed (the check itself raised)."""
+    try:
+        import hmac
+        if not isinstance(auth, dict) or auth.get("allowed") is not True or not auth.get("spawn_id") or not auth.get("grant"):
+            return False, "no_grant"
+        kid, _, mac = str(auth["grant"]).partition(":")
+        key = _signing_keys()[1].get(kid)
+        if key is None:
+            return False, "unknown_key"
+        want = _grant_mac(key, kid, auth["spawn_id"], (parent or {}).get("id"), target, bool(auth.get("force_approval")))
+        return (True, "ok") if hmac.compare_digest(want, mac) else (False, "bad_grant")
+    except Exception as e:
+        logger.warning("Spawn grant check failed, refusing: %s", e)
+        return False, "grant_check_failed"
+
+
 def authorize_spawn(parent: Dict, target_role: str) -> Dict:
     """THE decision to start a sub-agent (Phase 0, P0-H). execute_delegation (below) starts a child only after this said yes.
 
@@ -882,7 +920,15 @@ def authorize_spawn(parent: Dict, target_role: str) -> Dict:
         logger.warning("Sub-agent authorization failed, refusing: %s", e)
     _audit_event("subagent_authorized" if allowed else "subagent_denied", parent_run=str((parent or {}).get("id")),
                  role=str(target_role), reason=reason, force_approval=force, spawn_id=spawn_id)
-    return {"allowed": allowed, "reason": reason, "force_approval": force, "spawn_id": spawn_id}
+    grant = None
+    if allowed:
+        try:
+            grant = spawn_grant(spawn_id, (parent or {}).get("id"), str(target_role), force)
+        except Exception as e:
+            logger.warning("Sub-agent grant could not be made, refusing: %s", e)
+        if grant is None:
+            allowed, reason = False, "no_grant"
+    return {"allowed": allowed, "reason": reason, "force_approval": force, "spawn_id": spawn_id if allowed else None, "grant": grant}
 
 
 def execute_delegation(parent: Dict, plan: Dict, service, role: Optional[str]) -> Optional[Dict]:
@@ -897,12 +943,18 @@ def execute_delegation(parent: Dict, plan: Dict, service, role: Optional[str]) -
         return agent_loop._finish(parent, None, role, "cancelled", "Stopped: cancelled by the owner.")
     target = str((plan or {}).get("target", "")).strip()
     task = str((plan or {}).get("content", "")).strip()
-    if not task or len(task) > subagents.TASK_CAP or target not in subagents._active_roles():
+    try:
+        plan_ok = bool(task) and len(task) <= subagents.TASK_CAP and target in subagents._active_roles()
+    except Exception as e:                                    # fail closed WITH a reason: the parent finishes, it does not just raise
+        logger.warning("Sub-agent plan check failed, refusing: %s", e)
+        subagents._emit("subagent_denied", parent_run=str(parent.get("id")), role=target, reason="plan_check_failed")
+        return agent_loop._finish(parent, None, role, "failed", "Stopped: the sub-agent plan could not be checked (reason: plan_check_failed).")
+    if not plan_ok:
         return agent_loop._finish(parent, service, role, "done", "The proposed sub-agent task was not allowed.")
     auth = authorize_spawn(parent, target)                   # the decision; nothing below runs without its yes
     if not auth["allowed"]:
-        if auth["reason"] == "child_limit":
-            return agent_loop._finish(parent, service, role, "done", f"Stopped: the limit of {subagents.max_children()} sub-agents was reached.")
+        if auth["reason"] == "child_limit":                  # the same text and reason code as the budget path in run_delegation
+            return agent_loop._finish(parent, service, role, "done", subagents._refusal_text("child_limit", {"max_children": subagents.max_children()}))
         return agent_loop._finish(parent, service, role, "done", "The proposed sub-agent task was not allowed.")
     return subagents.run_delegation(parent, service, role, target, task, auth)
 
