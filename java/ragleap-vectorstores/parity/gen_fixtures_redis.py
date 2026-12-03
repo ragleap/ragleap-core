@@ -159,6 +159,9 @@ INIT = [mods("search"), INFO_OK]
 INFO_TENANT = A(B("index_name"), B("ragleap_idx"), B("attributes"),
                 A(A(B("identifier"), B("tenant_id"), B("attribute"), B("tenant_id"), B("type"), B("TAG"))))
 INIT_T = [mods("search"), INFO_TENANT]
+INFO_TENANT_CS = A(B("index_name"), B("ragleap_idx"), B("attributes"),
+                   A(A(B("identifier"), B("tenant_id"), B("attribute"), B("tenant_id"), B("type"), B("TAG"), B("CASESENSITIVE"))))
+INIT_T_CS = [mods("search"), INFO_TENANT_CS]
 P = "ragleap:ragleap_idx:chunk:"
 cases = []
 
@@ -263,10 +266,10 @@ case("delete_sequence", [
     op("delete_document", "ghost"),
     op("delete_document", "d:2"),
 ], INIT + [
-    FT(2, (P + "d1:0", [("text", "x")]), (P + "d1:1", [("text", "y")])), I(2),
+    FT(2, (P + "d1:0", [("document_id", "d1")]), (P + "d1:1", [("document_id", "d1")])), I(2),
     FT(0),
     FT(0),
-    FT(1, (P + "d:2:0", [("text", "z")])), I(1),
+    FT(1, (P + "d:2:0", [("document_id", "d:2")])), I(1),
 ])
 case("delete_search_error_keeps_registry", [
     op("init_schema", 8), op("insert_document", "d1", "a.txt", {}),
@@ -275,7 +278,7 @@ case("delete_search_error_keeps_registry", [
 case("delete_del_error", [
     op("init_schema", 8), op("insert_document", "d1", "a.txt", {}), op("delete_document", "d1"),
     op("get_document_filename", "d1"),
-], INIT + [FT(1, (P + "d1:0", [("text", "x")])), E("READONLY You can't write against a read only replica")])
+], INIT + [FT(1, (P + "d1:0", [("document_id", "d1")])), E("READONLY You can't write against a read only replica")])
 
 
 case("search_score_edge_values", [op("init_schema", 8), op("search_dense", [0.5, 0.5], 8, None)], INIT + [FT(
@@ -317,6 +320,40 @@ case("insert_chunk_tenant_id", [
     op("insert_chunk", "d1", "a.txt", 4, "t", 1, [0.5], {"tenant_id": True}),
     op("insert_chunk", "d1", "a.txt", 5, "t", 1, [0.5], {"tenant_id": 1.5}),
 ], INIT_T + [I(8)] * 6)
+
+
+def hit_t(key, text, score, did, dname, cidx, tid):
+    return (key, [("text", text), ("score", score), ("document_id", did), ("document_name", dname), ("chunk_index", cidx), ("tenant_id", tid)])
+
+
+case("search_tenant_exact_match", [
+    op("init_schema", 8),
+    op("search_dense", [1.0], 5, {"tenant_id": "acme"}),
+    op("search_dense", [1.0], 5, {"tenant_id": "acme", "document_id": "D1"}),
+    op("search_dense", [1.0], 5, {"document_id": "D1"}),
+    op("search_dense", [1.0], 5, {"tenant_id": 5}),
+], INIT_T_CS + [
+    FT(4, hit_t(P + "a:0", "t0", "0.1", "d1", "a", "0", "ACME"), hit_t(P + "a:1", "t1", "0.2", "d1", "a", "1", "acme"),
+       hit_t(P + "a:2", "t2", "0.3", "d2", "b", "2", "Acme"), hit(P + "a:3", "t3", "0.4", "d3", "c", "3")),
+    FT(3, hit_t(P + "b:0", "u0", "0.1", "d1", "a", "0", "acme"), hit_t(P + "b:1", "u1", "0.2", "D1", "a", "1", "acme"),
+       hit_t(P + "b:2", "u2", "0.3", "D1", "a", "2", "ACME")),
+    FT(2, hit_t(P + "c:0", "v0", "0.1", "d1", "a", "0", "x"), hit_t(P + "c:1", "v1", "0.2", "D1", "a", "1", "x")),
+    FT(3, hit_t(P + "e:0", "w0", "0.1", "d9", "z", "0", "5"), hit_t(P + "e:1", "w1", "0.2", "d9", "z", "1", "05"),
+       hit_t(P + "e:2", "w2", "0.3", "d9", "z", "2", "")),
+])
+case("delete_exact_document_id", [
+    op("init_schema", 8),
+    op("insert_document", "D1", "a.txt", {}),
+    op("insert_document", "d1", "b.txt", {}),
+    op("delete_document", "D1"),
+    op("get_document_filename", "D1"),
+    op("get_document_filename", "d1"),
+], INIT_T_CS + [
+    FT(3, (P + "D1:0", [("document_id", "D1")]), (P + "d1:0", [("document_id", "d1")]), (P + "D1:1", [("document_id", "D1")])), I(2),
+])
+case("init_old_index_without_casesensitive", [op("init_schema", 8)], INIT_T)
+case("init_index_with_casesensitive_tenant", [op("init_schema", 8)], INIT_T_CS)
+case("init_fresh_creates_case_sensitive_index", [op("init_schema", 8)], [mods("search"), E("Unknown Index name"), OKR])
 
 
 def classify(e):
@@ -366,8 +403,26 @@ def run_ops(be, ops, name):
     return out
 
 
+import logging
+
+
+class _Warnings(logging.Handler):
+    """Collects the WARNING messages the backend logs (Python 0.7.1 warns about an index without case-sensitive tags)."""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+_warned = _Warnings()
+logging.getLogger().addHandler(_warned)
+
 tmp = tempfile.mkdtemp(prefix="vs-redis-")
 for i, c in enumerate(cases):
+    _warned.messages = []
     fake.script = [list(x) for x in c["script"]]
     fake.log = []
     fake.unscripted = 0
@@ -379,6 +434,7 @@ for i, c in enumerate(cases):
     be = mod.RedisBackend(URL, registry_path=os.path.join(tmp, "reg%d.sqlite3" % i), **kw)
     c["results"] = run_ops(be, c["ops"], c["name"])
     c["log"] = fake.log
+    c["warnings"] = list(_warned.messages)
     be._conn.close()
     assert fake.unscripted == 0, (c["name"], "unscripted command", fake.log[-1:])
     assert not fake.script, (c["name"], "scripted replies left over", len(fake.script))

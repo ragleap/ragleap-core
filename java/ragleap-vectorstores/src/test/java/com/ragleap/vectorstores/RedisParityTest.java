@@ -4,6 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -316,6 +321,25 @@ class RedisParityTest {
                 JsonNode ctor = c.get("ctor");
                 String idx = ctor.hasNonNull("index_name") ? ctor.get("index_name").asText() : null;
                 String prefix = ctor.hasNonNull("key_prefix") ? ctor.get("key_prefix").asText() : null;
+                Logger redisLog = Logger.getLogger(RedisBackend.class.getName());
+                List<String> warned = new java.util.ArrayList<>();
+                Handler capture = new Handler() {
+                    @Override
+                    public void publish(LogRecord r) {
+                        if (r.getLevel().intValue() >= Level.WARNING.intValue()) {
+                            warned.add(r.getMessage());
+                        }
+                    }
+
+                    @Override
+                    public void flush() {
+                    }
+
+                    @Override
+                    public void close() {
+                    }
+                };
+                redisLog.addHandler(capture);
                 try (RedisBackend be = new RedisBackend(fake.url(), idx, prefix, tmp.resolve("reg" + i + ".sqlite3").toString())) {
                     ArrayNode actual = MAPPER.createArrayNode();
                     ArrayNode expected = MAPPER.createArrayNode();
@@ -326,6 +350,14 @@ class RedisParityTest {
                     }
                     assertEquals(norm(expected), norm(actual), name + ": results");
                 }
+                redisLog.removeHandler(capture);
+                List<String> wantWarnings = new java.util.ArrayList<>();
+                if (c.has("warnings")) {
+                    for (JsonNode w : c.get("warnings")) {
+                        wantWarnings.add(w.asText());
+                    }
+                }
+                assertEquals(wantWarnings, warned, name + ": warnings");
                 assertEquals(norm(c.get("log")), norm(fake.logArray()), name + ": commands");
                 assertEquals(0, fake.unscripted, name + ": unscripted command");
                 assertTrue(fake.script.isEmpty(), name + ": scripted replies left over");

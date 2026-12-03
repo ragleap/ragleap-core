@@ -103,4 +103,74 @@ class RedisLiveTest {
             }
         }
     }
+
+    private static void waitForTwoChunks(RedisBackend be) throws Exception {
+        for (int i = 0; i < 50; i++) {
+            if (be.searchDense(List.of(1.0, 0.1, 0.0), 10, null).size() >= 2) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+    }
+
+    private static void insertTwoTenants(RedisBackend be) throws Exception {
+        for (String tenant : List.of("acme", "ACME")) {
+            String doc = "doc-" + tenant;
+            be.insertDocument(doc, tenant + ".txt", Map.of("tenant_id", tenant));
+            be.insertChunk(doc, tenant + ".txt", 0, "secret of " + tenant, 3, List.of(1.0, 0.1, 0.0), Map.of("tenant_id", tenant));
+        }
+        waitForTwoChunks(be);
+    }
+
+    /** Mirrors Python's test_tenants_whose_ids_differ_only_in_case_do_not_see_each_other (0.7.0 leaked here). */
+    @Test
+    void tenantsWhoseIdsDifferOnlyInCaseDoNotSeeEachOther(@TempDir Path tmp) throws Exception {
+        String url = System.getenv("RAGLEAP_VS_LIVE_REDIS_URL");
+        String sfx = UUID.randomUUID().toString().substring(0, 8);
+        String index = "live_case_idx_" + sfx;
+        try (RedisBackend be = new RedisBackend(url, index, "livecase:" + sfx + ":", tmp.resolve("r.sqlite3").toString())) {
+            try {
+                be.initSchema(3);
+                insertTwoTenants(be);
+                for (String tenant : List.of("acme", "ACME")) {
+                    List<SearchResult> got = be.searchDense(List.of(1.0, 0.1, 0.0), 5, Map.of("tenant_id", tenant));
+                    assertEquals(List.of(tenant + ".txt"), got.stream().map(SearchResult::documentName).toList());
+                }
+            } finally {
+                try (RespClient c = new RespClient(url)) {
+                    c.command("FT.DROPINDEX", index, "DD");
+                } catch (Exception e) {
+                    System.out.println("LIVE redis cleanup warning: " + e.getMessage());
+                }
+            }
+        }
+    }
+
+    /** Mirrors Python's legacy-index test: an index built the 0.7.0 way (no CASESENSITIVE) still returns only the exact tenant. */
+    @Test
+    void indexMadeWithoutCaseSensitiveTagsStillReturnsOnlyTheExactTenant(@TempDir Path tmp) throws Exception {
+        String url = System.getenv("RAGLEAP_VS_LIVE_REDIS_URL");
+        String sfx = UUID.randomUUID().toString().substring(0, 8);
+        String index = "legacy_idx_" + sfx;
+        String prefix = "legacy:chunk:" + sfx + ":";
+        try (RespClient c = new RespClient(url)) {
+            c.command("FT.CREATE", index, "ON", "HASH", "PREFIX", "1", prefix, "SCHEMA", "document_id", "TAG", "tenant_id", "TAG",
+                    "document_name", "TEXT", "chunk_index", "NUMERIC", "token_count", "NUMERIC", "text", "TEXT",
+                    "vector", "VECTOR", "HNSW", "6", "TYPE", "FLOAT32", "DIM", "3", "DISTANCE_METRIC", "COSINE");
+        }
+        try (RedisBackend be = new RedisBackend(url, index, prefix, tmp.resolve("r.sqlite3").toString())) {
+            try {
+                be.initSchema(3);
+                insertTwoTenants(be);
+                List<SearchResult> got = be.searchDense(List.of(1.0, 0.1, 0.0), 5, Map.of("tenant_id", "ACME"));
+                assertEquals(List.of("ACME.txt"), got.stream().map(SearchResult::documentName).toList());
+            } finally {
+                try (RespClient c = new RespClient(url)) {
+                    c.command("FT.DROPINDEX", index, "DD");
+                } catch (Exception e) {
+                    System.out.println("LIVE redis cleanup warning: " + e.getMessage());
+                }
+            }
+        }
+    }
 }
