@@ -479,19 +479,27 @@ def action_hash(action_id, action_type, channel, target, content, subject, role)
     return hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+def _canonical_env_role_list(var: str) -> List[str]:
+    """Canonical sorted, lowercased, deduplicated role list from an env override."""
+    return sorted({x.strip().lower() for x in os.environ.get(var, "").split(",") if x.strip()})
+
+
 def policy_digest(settings: Optional[Dict] = None) -> str:
-    """SHA-256 of the autonomy settings an approval is given under: mode, allowed actions, allowed channels, the approval chat and
-    the approval expiry hours (an approval's window must not be widened after the fact). It is stored (and signed) with a pending
-    action and compared again right before the action runs, so an approval given under one policy cannot run under another.
-    NOT in it yet: the capability registry's generation (it joins when the gate uses the registry, Phase 1 proper) and the
-    sensitive-role rules (decided when the action is proposed, never re-checked at execution). The settings are read STRICTLY
-    (_settings_for_digest): if they cannot be read this raises SettingsUnreadable instead of using the safe default."""
+    """SHA-256 of the autonomy settings an approval is given under: mode, allowed actions, allowed channels, the approval chat,
+    the approval expiry hours (an approval's window must not be widened after the fact), and ONLY the two sensitive-role
+    environment overrides (SENSITIVE_ROLES_EXTRA and SENSITIVE_ROLES_REVIEWED_SAFE). The built-in SENSITIVE_DOMAIN_ROLES list
+    and custom roles stored in the database are NOT part of this digest, and neither is the capability registry's generation
+    (which joins when the gate uses the registry in Phase 1). Digest version 3 means approvals already pending at deploy time
+    are refused once (policy_changed). The settings are read STRICTLY (_settings_for_digest): if they cannot be read this
+    raises SettingsUnreadable instead of using the safe default."""
     import hashlib
     s = settings if settings is not None else _settings_for_digest()
-    body = json.dumps({"v": 2, "mode": s.get("mode"), "actions": sorted(str(a) for a in (s.get("actions") or [])),
+    body = json.dumps({"v": 3, "mode": s.get("mode"), "actions": sorted(str(a) for a in (s.get("actions") or [])),
                        "channels": sorted(str(c) for c in (s.get("channels") or [])),
                        "approval_channel": s.get("approval_channel"), "approval_target": s.get("approval_target"),
-                       "expiry_hours": _approval_expiry_hours()},
+                       "expiry_hours": _approval_expiry_hours(),
+                       "sensitive_roles_extra": _canonical_env_role_list("SENSITIVE_ROLES_EXTRA"),
+                       "sensitive_roles_reviewed_safe": _canonical_env_role_list("SENSITIVE_ROLES_REVIEWED_SAFE")},
                       sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()
 
