@@ -580,16 +580,25 @@ _REFUSAL_TEXT = {
     "unbound_policy_refused": "it was created before approvals were bound to your autonomy settings",
 }
 
+# Refusal reasons caused by a transient local failure (e.g. DB/settings read outage)
+# rather than a tampered, expired, or policy-drifted row. For these, the pending row
+# is rolled back and retained so the owner can retry once the outage clears.
+_TRANSIENT_REFUSAL_REASONS = frozenset({"settings_unreadable", "check_failed"})
 
-def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, stored_policy=None):
+
+def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, stored_policy=None, *, before_send=None):
     """THE last step before an approved action runs: recompute the hash of the exact fields about to be executed and compare
     it with the one the owner approved, and check that the autonomy settings are still the ones it was approved under.
+    Optional before_send hook runs only after verification passes and right before _send_via_channel (e.g. to DELETE/commit
+    the pending row and release its FOR UPDATE lock before outbound I/O).
     Returns (True, result) or (False, reason); on False nothing was sent."""
     ok, why = verify_approval(action_id, fields.get("action_type"), fields.get("channel"), fields.get("target"), fields.get("content"),
                               fields.get("subject"), fields.get("role"), stored_hash, stored_sig, stored_policy)
     if not ok:
         _audit_event("approval_mismatch", action_id=action_id, action_type=fields.get("action_type"), channel=fields.get("channel"), reason=why)
         return False, why
+    if before_send is not None:
+        before_send()
     return True, _send_via_channel(fields["channel"], fields["target"], fields["content"])
 
 
@@ -1136,60 +1145,132 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
     approved = m.group(1) == "YES"
     action_id = m.group(2)
 
-    conn = get_connection()
+    eh = (expected_hash or "").strip().lower() or None
+    conn = None
+    cur = None
+    closed = False
+    claimed = False
+
+    def _close_db():
+        nonlocal closed
+        if closed:
+            return
+        closed = True
+        try:
+            if cur is not None:
+                cur.close()
+        finally:
+            if conn is not None:
+                conn.close()
+
+    def _rollback_and_close():
+        if not closed:
+            try:
+                if conn is not None and hasattr(conn, "rollback"):
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+            finally:
+                _close_db()
+
+    def _claim_and_release():
+        nonlocal claimed
+        if not claimed:
+            cur.execute("DELETE FROM autonomy_pending WHERE action_id = %s", (action_id,))
+            conn.commit()
+            claimed = True
+        _close_db()
+
     try:
+        conn = get_connection()
+        if getattr(conn, "autocommit", False) is True:
+            conn.autocommit = False
         cur = conn.cursor()
-        # Claim the pending row atomically: only the caller whose DELETE removes the row may
-        # run the effect. A second, simultaneous answer (dashboard, API or chat) finds no row.
-        # expected_hash (the Ref the owner saw, 12 or more hex characters) must match the stored hash, else nothing is consumed.
-        eh = (expected_hash or "").strip().lower() or None
+        # Lock the pending row with SELECT ... FOR UPDATE without deleting yet. Verification runs
+        # while the lock is held; the row is only deleted (releasing the lock) right before sending,
+        # on reject/expiry, or on a permanent integrity refusal. Transient local failures roll back
+        # so the row stays pending for retry.
         cur.execute(
-            "DELETE FROM autonomy_pending WHERE action_id = %s AND (%s::text IS NULL OR left(coalesce(action_hash, ''), length(%s::text)) = %s::text) "
-            "RETURNING action_type, channel, target, content, subject, role, "
-            "(created_at < now() - make_interval(hours => %s)), action_hash, action_sig, policy_hash",
-            (action_id, eh, eh, eh, _approval_expiry_hours()),
+            "SELECT action_type, channel, target, content, subject, role, "
+            "(created_at < now() - make_interval(hours => %s)), action_hash, action_sig, policy_hash "
+            "FROM autonomy_pending WHERE action_id = %s FOR UPDATE",
+            (_approval_expiry_hours(), action_id),
         )
         row = cur.fetchone()
-        conn.commit()
         if not row:
-            cur.close()
+            _rollback_and_close()
             if eh:
                 return f"Action {action_id} was not run: not found, already processed, or the reference does not match."
             return f"Action {action_id} not found or already processed."
 
         action_type, channel, target, content, subject, role, expired, ahash, asig, apol = row
-        cur.close()
+        if eh is not None:
+            stored = (ahash or "").lower()
+            if not stored or len(stored) < len(eh) or not hmac.compare_digest(stored[:len(eh)].encode("utf-8"), eh.encode("utf-8")):
+                _rollback_and_close()
+                return f"Action {action_id} was not run: not found, already processed, or the reference does not match."
+
+        if not approved:
+            _claim_and_release()
+            log_autonomous_action(action_type, channel, target, content, "REJECTED by owner", approved=False, role=role,
+                                  decided_by=decided_by, action_id=action_id)
+            employee_learning.learn_from_owner_approval(
+                action_type, _log_content(channel, content), "REJECTED by owner", approved=False
+            )
+            _notify_agent_loop(action_id, False, "", action_type)
+            return f"Action {action_id} rejected and cancelled."
+
+        if expired:
+            _claim_and_release()
+            # An old request is not a current decision: the situation may have changed since it was asked.
+            log_autonomous_action(action_type, channel, target, content, "EXPIRED: not run", approved=False, role=role,
+                                  decided_by=decided_by, action_id=action_id)
+            _notify_agent_loop(action_id, False, "", action_type)
+            return (f"Action {action_id} expired (it waited longer than {_approval_expiry_hours()} hours) and was not run. "
+                    "Ask for it again if you still want it.")
+
+        fields = {
+            "action_type": action_type,
+            "channel": channel,
+            "target": target,
+            "content": content,
+            "subject": subject,
+            "role": role,
+        }
+        ran, result = _execute_approved(
+            action_id,
+            fields,
+            ahash,
+            asig,
+            apol,
+            before_send=_claim_and_release,
+        )
+        if not ran:
+            text = _REFUSAL_TEXT.get(result, "its integrity check failed")
+            if result in _TRANSIENT_REFUSAL_REASONS:
+                _rollback_and_close()
+                log_autonomous_action(action_type, channel, target, content, f"REFUSED: {text} ({result})",
+                                      approved=False, role=role, decided_by=decided_by, action_id=action_id)
+                # Intentionally do NOT call _notify_agent_loop here: the pending row was rolled back
+                # and kept active for owner retry once the transient outage clears, so notifying the
+                # agent loop as rejected would prematurely terminate/unblock the waiting run.
+                return f"Action {action_id} was NOT run: {text} ({result}). The request is still pending; retry once the issue is resolved."
+            _claim_and_release()
+            log_autonomous_action(action_type, channel, target, content, f"REFUSED: {text} ({result})",
+                                  approved=False, role=role, decided_by=decided_by, action_id=action_id)
+            _notify_agent_loop(action_id, False, "", action_type)
+            return f"Action {action_id} was NOT run: {text} ({result}). Ask for it again."
+
+        if not claimed:
+            _claim_and_release()
     except Exception as e:
         logger.error(f"process_approval_response lookup error: {e}", exc_info=True)
+        _rollback_and_close()
         return "Error processing approval; see server logs."
     finally:
-        conn.close()
+        _close_db()
 
-    if not approved:
-        log_autonomous_action(action_type, channel, target, content, "REJECTED by owner", approved=False, role=role,
-                              decided_by=decided_by, action_id=action_id)
-        employee_learning.learn_from_owner_approval(
-            action_type, _log_content(channel, content), "REJECTED by owner", approved=False
-        )
-        _notify_agent_loop(action_id, False, "", action_type)
-        return f"Action {action_id} rejected and cancelled."
-
-    if expired:
-        # An old request is not a current decision: the situation may have changed since it was asked.
-        log_autonomous_action(action_type, channel, target, content, "EXPIRED: not run", approved=False, role=role,
-                              decided_by=decided_by, action_id=action_id)
-        _notify_agent_loop(action_id, False, "", action_type)
-        return (f"Action {action_id} expired (it waited longer than {_approval_expiry_hours()} hours) and was not run. "
-                "Ask for it again if you still want it.")
-
-    ran, result = _execute_approved(action_id, {"action_type": action_type, "channel": channel, "target": target, "content": content,
-                                                "subject": subject, "role": role}, ahash, asig, apol)
-    if not ran:
-        text = _REFUSAL_TEXT.get(result, "its integrity check failed")
-        log_autonomous_action(action_type, channel, target, content, f"REFUSED: {text} ({result})",
-                              approved=False, role=role, decided_by=decided_by, action_id=action_id)
-        _notify_agent_loop(action_id, False, "", action_type)
-        return f"Action {action_id} was NOT run: {text} ({result}). Ask for it again."
     log_autonomous_action(action_type, channel, target, content, result, approved=True, role=role,
                           decided_by=decided_by, action_id=action_id)
     employee_learning.learn_from_owner_approval(
