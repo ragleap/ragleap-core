@@ -1211,6 +1211,9 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
         nonlocal claimed
         if not claimed:
             cur.execute("DELETE FROM autonomy_pending WHERE action_id = %s", (action_id,))
+            # The run that waits on this action is not abandoned while its approved effect runs: the claim is the moment its own clock
+            # restarts (same transaction), so "no pending row" together with "old save" cannot mean "being resolved" (P1-H, #1601 review).
+            cur.execute("UPDATE agent_runs SET updated_at = now() WHERE pending_action_id = %s AND status = 'waiting_approval'", (action_id,))
             conn.commit()
             claimed = True
         _close_db()

@@ -193,3 +193,81 @@ def test_abandoning_a_child_only_changes_a_run_that_is_still_stale_and_has_the_s
     assert subagents._abandon_child(old, "waiting_approval", agent_loop.CANCEL_STALE_SECONDS) is False and _state(old)[0] == "running"   # status moved on
     assert subagents._abandon_child(old, "running", agent_loop.CANCEL_STALE_SECONDS) is True and _state(old)[0] == "failed"
     assert subagents._abandon_child(old, "running", agent_loop.CANCEL_STALE_SECONDS) is False                                              # only once
+
+
+# ---- P1-H-b (Boardy's #1601 review) ----
+
+def _bound(aid):
+    sys.path.insert(0, os.path.dirname(__file__))
+    from _bound_rows import insert_bound
+    insert_bound(aid, "send_slack", "slack", "x", "waiting-child-test")
+
+
+def _quiet_approval(monkeypatch, send):
+    from core import autonomy
+    monkeypatch.setattr(autonomy, "_send_via_channel", send)
+    monkeypatch.setattr(autonomy, "log_autonomous_action", lambda *a, **k: None)
+    monkeypatch.setattr(autonomy.employee_learning, "learn_from_owner_approval", lambda *a, **k: None)
+    monkeypatch.setattr(autonomy, "_notify_agent_loop", lambda *a, **k: None)
+
+
+def test_a_child_whose_approval_is_being_executed_is_not_abandoned(events, monkeypatch):
+    # approved two hours after the child began to wait; at the moment the effect runs the pending row is already claimed
+    from core import autonomy
+    pid = _parent(CAP)
+    aid = uuid.uuid4().hex[:8].upper()
+    _bound(aid)
+    cid = _child(pid, status="waiting_approval", idle=7200, pending=aid)
+    seen = {}
+
+    def during(channel, target, content):
+        seen["recon"] = subagents.reconcile_children(pid)        # a sibling spawn is refused for budget at this very moment
+        seen["state"] = _state(cid)[0]
+        return "Slack 'x': sent"
+    _quiet_approval(monkeypatch, during)
+    assert "approved and executed" in autonomy.process_approval_response(f"YES {aid}")
+    assert seen["recon"]["released"] == 0 and seen["recon"]["kept"] == 1 and seen["state"] == "waiting_approval"
+
+
+def test_the_claim_restarts_only_the_clock_of_the_run_that_waits_on_that_action(events, monkeypatch):
+    from core import autonomy
+    pid = _parent(CAP * 3)
+    aid, other = uuid.uuid4().hex[:8].upper(), uuid.uuid4().hex[:8].upper()
+    _bound(aid)
+    mine = _child(pid, status="waiting_approval", idle=7200, pending=aid)
+    elsewhere = _child(pid, status="waiting_approval", idle=7200, pending=other)
+    running = _child(pid, status="running", idle=7200)
+    _quiet_approval(monkeypatch, lambda *a: "Slack 'x': sent")
+    autonomy.process_approval_response(f"YES {aid}")
+    idle = lambda rid: _one("SELECT EXTRACT(EPOCH FROM (now() - updated_at)) FROM agent_runs WHERE id = %s", (rid,))[0]
+    assert idle(mine) < 60 and idle(elsewhere) > 7000 and idle(running) > 7000
+
+
+def test_a_child_that_lost_its_approval_row_long_ago_is_still_abandoned(events):
+    pid = _parent(CAP)
+    cid = _child(pid, status="waiting_approval", idle=7200, pending="GONE0001")      # no pending row, nobody working on it
+    assert subagents.reconcile_children(pid)["released"] == 1 and _state(cid)[0] == "failed"
+
+
+def test_the_abandon_text_names_the_real_limit(events, monkeypatch):
+    pid = _parent(CAP)
+    cid = _child(pid, status="running", idle=7200)
+    subagents.reconcile_children(pid)
+    assert "over 15 minutes" in _state(cid)[2]
+    monkeypatch.setattr(agent_loop, "CANCEL_STALE_SECONDS", 300)
+    pid2 = _parent(CAP)
+    cid2 = _child(pid2, status="running", idle=7200)
+    subagents.reconcile_children(pid2)
+    assert "over 5 minutes" in _state(cid2)[2] and "15 minutes" not in _state(cid2)[2]
+    assert subagents._idle_text(90) == "90 seconds" and subagents._idle_text(900) == "15 minutes"
+
+
+def test_the_depth_invariant_is_checked_at_startup_not_only_in_tests(monkeypatch):
+    subagents.check_depth_invariant()                                   # the shipped values hold it
+    monkeypatch.setattr(subagents, "MAX_DEPTH", 2)
+    with pytest.raises(RuntimeError, match="tree-wide"):
+        subagents.check_depth_invariant()
+    monkeypatch.setattr(subagents, "RESERVATION_SCOPE", "tree")
+    subagents.check_depth_invariant()
+    import inspect
+    assert "\ncheck_depth_invariant()\n" in inspect.getsource(subagents)    # and it runs when the module is imported
