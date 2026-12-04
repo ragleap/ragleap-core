@@ -83,3 +83,14 @@ def test_scoped_names_cannot_collide_between_tenants():
             names.add(tenant.scoped_key("a:b"))
             names.add(tenant.folder_name("a"))
     assert len(names) == 6
+
+
+def test_strict_is_off_by_default_and_only_the_flag_turns_it_on(monkeypatch):
+    monkeypatch.delenv("MULTI_TENANT_STRICT", raising=False)
+    assert tenant.strict() is False
+    for v in ("1", "true", "YES", "on"):
+        monkeypatch.setenv("MULTI_TENANT_STRICT", v)
+        assert tenant.strict() is True
+    for v in ("", "0", "false", "no", "off", "maybe"):
+        monkeypatch.setenv("MULTI_TENANT_STRICT", v)
+        assert tenant.strict() is False

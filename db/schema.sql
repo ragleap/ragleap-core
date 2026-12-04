@@ -549,8 +549,19 @@ CREATE TABLE IF NOT EXISTS employee_memory_versions (
 -- ragleap_tenant() is the tenant of the current database connection. The app sets it with set_config('app.tenant', ...) only when
 -- MULTI_TENANT_ENABLED is on; otherwise it is "default". Every row is stamped with it by the column default, so existing INSERTs need no change.
 -- Adding a column with a stable default does not rewrite a table, and every existing row becomes "default".
-CREATE OR REPLACE FUNCTION ragleap_tenant() RETURNS text LANGUAGE sql STABLE AS $$
-    SELECT COALESCE(NULLIF(current_setting('app.tenant', true), ''), 'default')
+-- With app.tenant_strict = 'on' a connection that has no tenant is refused instead of falling back to "default" (fail closed).
+CREATE OR REPLACE FUNCTION ragleap_tenant() RETURNS text LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    t text := NULLIF(current_setting('app.tenant', true), '');
+BEGIN
+    IF t IS NULL THEN
+        IF current_setting('app.tenant_strict', true) = 'on' THEN
+            RAISE USING ERRCODE = 'invalid_parameter_value', MESSAGE = 'No tenant is set for this connection.';
+        END IF;
+        RETURN 'default';
+    END IF;
+    RETURN t;
+END
 $$;
 
 CREATE TABLE IF NOT EXISTS tenants (

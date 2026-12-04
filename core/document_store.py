@@ -12,8 +12,8 @@ MAX_LIMIT = 500
 
 
 def _connect():
-    import psycopg2
-    return psycopg2.connect(
+    from core import db
+    return db.connect(
         os.environ.get("DATABASE_URL", "postgresql://ragleap:ragleap@localhost:5433/ragleap_core"))
 
 

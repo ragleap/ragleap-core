@@ -36,8 +36,8 @@ class VectorRetrievalService:
         self.min_similarity = min_similarity
 
     def _get_connection(self):
-        import psycopg2
-        return psycopg2.connect(DATABASE_URL)
+        from core import db
+        return db.connect(DATABASE_URL)
 
     def search_similar_chunks(
         self,

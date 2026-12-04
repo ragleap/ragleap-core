@@ -23,6 +23,12 @@ def enabled() -> bool:
     return os.environ.get("MULTI_TENANT_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def strict() -> bool:
+    """MULTI_TENANT_STRICT. Off by default. When on, the database refuses to stamp or read a row on a connection that has no tenant
+    (instead of falling back to "default"), so a code path that forgot to set the tenant fails loudly. Use it together with MULTI_TENANT_ENABLED."""
+    return os.environ.get("MULTI_TENANT_STRICT", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def valid_id(value) -> bool:
     """A tenant id is 1 to 63 characters: lower-case letters, digits and dashes, starting with a letter or digit. Not a reserved word."""
     return isinstance(value, str) and bool(_ID.match(value)) and not value.endswith("-") and value not in _RESERVED

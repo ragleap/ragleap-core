@@ -18,8 +18,8 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://ragleap:ragleap@loca
 
 
 def _get_connection():
-    import psycopg2
-    return psycopg2.connect(DATABASE_URL)
+    from core import db
+    return db.connect(DATABASE_URL)
 
 
 def ingest_document(filename: str, text: str, source=None) -> dict:
