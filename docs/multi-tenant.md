@@ -16,6 +16,7 @@
 
 - `core/tenant.py`: the tenant context. `current_tenant()` is `default` until something sets it, so today's behaviour is unchanged. `use_tenant()` sets it for a block and always restores it. `scoped_key()` and `folder_name()` are the one place a shared name (a queue key, a folder) gets its tenant part later. Nothing calls it yet. The tenant must come from the login, never from a request body; wiring that belongs to the auth code.
 - `scripts/tenant_inventory.py`: every one of the tables in `db/schema.sql` classified as `tenant`, `mixed` (`app_settings`) or `transient` (`sso_logins`), with the keys that are unique today and would have to include the tenant. `tests/test_tenant_inventory.py` fails when a table is added without a line there. **If your change adds a table, add one line to the inventory.**
+- `scripts/tenant_stack.py` and `docs/tenant-stack.md`: model A. Prepares one deployment per tenant (its own checkout, project name, ports and secrets) and prints the commands. It runs nothing.
 - Also listed there: data outside the tables that needs a tenant part too (the job queue, the knowledge graph, office files, the environment flags and keys, the bot tokens and the approval channel).
 - `users.org_id` exists in the schema and nothing in the code uses it. Whether it becomes the tenant id is a decision for stage 2.
 
