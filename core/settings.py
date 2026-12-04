@@ -17,8 +17,8 @@ logger = logging.getLogger(__name__)
 def get_connection():
     # Own helper (no core.employees import): core.embedding imports this module, and the
     # employees package imports core.embedding, so importing it here would be circular.
-    import psycopg2
-    return psycopg2.connect(os.environ.get("DATABASE_URL", "postgresql://ragleap:ragleap@localhost:5432/ragleap_core"))
+    from core import db
+    return db.connect(os.environ.get("DATABASE_URL", "postgresql://ragleap:ragleap@localhost:5432/ragleap_core"))
 
 
 CACHE_SECONDS = 5.0

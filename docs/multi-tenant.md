@@ -44,6 +44,15 @@ The design keeps most existing SQL unchanged:
 
 Nothing in these steps is a claim that the product is multi-tenant. That wording waits for the isolation tests of stage 5.
 
+## Conditions before multi-tenant may be switched on (senior session review, 2026-12-04)
+
+1. **Fail closed.** With `MULTI_TENANT_ENABLED` on, `core/db.py` sets `app.tenant` on every connection, also for the default tenant. With `MULTI_TENANT_STRICT` on it also tells the database to refuse any row that has no tenant (`ragleap_tenant()` raises instead of answering `default`). Threads, the scheduler and the queue must carry the tenant over (a test for each is part of that step); until then a new thread works for `default`.
+2. **Row-level security needs the right role.** The table owner skips it unless the tables use `FORCE ROW LEVEL SECURITY`, and superusers and `BYPASSRLS` roles skip it always. The standard Postgres image makes the configured user a superuser, so the app must connect as a separate role that is not a superuser, does not own the tables and does not have `BYPASSRLS`. The isolation test runs as that role, against real PostgreSQL, with two tenants.
+3. **Backups.** `pg_dump` fails on tables with policies. The backup role and both backup commands (cron and the deploy scripts) change in the same pull request that adds the policies.
+4. **Login.** Tests that a tenant in the body, the query or a header is ignored, that a key of tenant A cannot read tenant B, and that single sign-on never takes the tenant from an unverified claim.
+5. **Other stores** need their own scoping before any claim: Neo4j, Redis, document folders, audit and metrics, the Telegram poller.
+6. Nothing is called multi-tenant, ready or secure before step 5 of stage 3 and the senior session's review.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.

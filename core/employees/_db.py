@@ -7,5 +7,5 @@ DATABASE_URL = os.environ.get(
 
 
 def get_connection():
-    import psycopg2
-    return psycopg2.connect(DATABASE_URL)
+    from core import db
+    return db.connect(DATABASE_URL)
