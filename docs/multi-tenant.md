@@ -31,6 +31,19 @@ Each stage is its own set of pull requests. A single `default` tenant keeps beha
 5. **Isolation tests and an outside review.** Cross-tenant attack tests for every route, channel, background job, file and cache. Antony decides the budget and the reviewer.
 6. **Tenant lifecycle.** Create, suspend, export and erase one tenant with proof; backups and restores per tenant.
 
+## Stage 2 and 3: how it is built (decision 2026-12-04: the core colleague builds it, in small steps; each step is off by default)
+
+The design keeps most existing SQL unchanged:
+
+1. **Schema (done in the first step).** A `tenants` table (with the `default` tenant), a SQL function `ragleap_tenant()` that returns the tenant of the current database connection (`default` when nothing is set), and a required `tenant_id` column on every table, whose default is `ragleap_tenant()`. Every new row is stamped by the database, so existing INSERTs need no change; every existing row becomes `default`; adding the column does not rewrite a table.
+2. **Connection.** One place opens an application database connection and sets the tenant for it (`SELECT set_config('app.tenant', ...)`), only when `MULTI_TENANT_ENABLED` is on. There are six such places today.
+3. **Row-level security (opt-in, a separate SQL file).** Policies that show a connection only the rows of its own tenant, with `FORCE ROW LEVEL SECURITY` because the app owns its tables. Kept out of `db/schema.sql` on purpose: `pg_dump` fails on a table with a policy unless row security is allowed, so the operator changes the backup command when switching it on.
+4. **Login sets the tenant.** The tenant comes from the user (a personal key or a single sign-on session), never from a request body. The shared key stays the `default` tenant.
+5. **Threads and jobs.** Background threads, the scheduler and the queue start with `default`, so each place that starts one must carry the tenant over. Until that is done, multi-tenant must not be switched on.
+6. **Unique keys** listed in the inventory become per tenant.
+
+Nothing in these steps is a claim that the product is multi-tenant. That wording waits for the isolation tests of stage 5.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.

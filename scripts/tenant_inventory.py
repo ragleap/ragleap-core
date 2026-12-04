@@ -3,12 +3,14 @@
 scope   "tenant"     every row belongs to one tenant and needs a tenant_id
         "mixed"      some rows are for the whole install and some for one tenant (the table must be split or keyed by tenant)
         "transient"  short-lived login state; it must record the tenant so the right identity provider is used
+        "global"     the same for the whole install (the list of tenants itself); it has no tenant_id
 widen   keys that are unique today and would have to include the tenant (otherwise two tenants could not use the same name, or could clash)
 This file lives in scripts/, not core/: it only names tables and builds no SQL (a guard test keeps some table names out of core/).
 tests/test_tenant_inventory.py fails when a table is added to db/schema.sql without a line here, or a line here no longer matches the schema.
 """
 
 TABLES = {
+    "tenants": {"scope": "global", "widen": []},
     "documents": {"scope": "tenant", "widen": []},
     "chunks": {"scope": "tenant", "widen": []},
     "data_sources": {"scope": "tenant", "widen": ["name"]},

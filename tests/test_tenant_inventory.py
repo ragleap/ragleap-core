@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import tenant_inventory as inv  # noqa: E402
 
 SCHEMA = (ROOT / "db" / "schema.sql").read_text()
-SCOPES = {"tenant", "mixed", "transient"}
+SCOPES = {"tenant", "mixed", "transient", "global"}
 
 
 def _tables():
@@ -53,3 +53,10 @@ def test_users_keep_their_tenant_hook_and_the_sensitive_tables_are_not_global():
 
 def test_the_places_outside_the_database_are_listed():
     assert len(inv.OUTSIDE_THE_DATABASE) >= 5 and all(isinstance(x, str) and x for x in inv.OUTSIDE_THE_DATABASE)
+
+
+def test_every_table_except_the_global_one_gets_a_stamped_tenant_column_in_the_schema():
+    for name, info in inv.TABLES.items():
+        stamped = "ALTER TABLE %s ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();" % name in SCHEMA
+        assert stamped == (info["scope"] != "global"), name
+    assert [n for n, i in inv.TABLES.items() if i["scope"] == "global"] == ["tenants"]
