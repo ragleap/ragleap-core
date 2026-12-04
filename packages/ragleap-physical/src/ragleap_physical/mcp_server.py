@@ -70,6 +70,7 @@ def make_server(tools: PhysicalTools, host: str = "127.0.0.1", port: int = 0, *,
     origins = frozenset(allowed_origins)
 
     class Handler(BaseHTTPRequestHandler):
+        server: Any  # for type checkers only: the HTTP server of this class also carries the counters; no effect at run time
         timeout = 10  # a slow client cannot hold the server for long
         server_version = "ragleap-physical"
         sys_version = ""

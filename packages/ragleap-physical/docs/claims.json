@@ -799,6 +799,27 @@
     }
    ],
    "note": "REAL, Python 3.10.12, Linux. The snapshot was generated from the code by the test file itself and was identical in three virtual environments. Deliberate changes each fail the test: a public name removed, a parameter removed, a parameter kind changed, a default flag flipped, a base class removed, an abstract method removed, an enum member or field removed, a member added to the snapshot that the code lacks, and (in the code) a name dropped from an __all__. Not compared: annotations, the values of defaults, behaviour, names outside the two __all__ lists, and the four tool names (a separate test). Not yet run by the driver on Python 3.11 to 3.14, Windows or macOS: the project's jobs do that."
+  },
+  {
+   "id": "C55",
+   "claim": "the package has a `[tool.mypy]` configuration and a CI job that runs mypy 2.4.1, pinned, in its default mode on `src/ragleap_physical` and fails on any error",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_mypy_config.py::test_the_mypy_configuration_and_the_pinned_ci_job_exist"
+    }
+   ],
+   "note": "REAL, Python 3.10.12, mypy 2.4.1 (uploaded to PyPI on 2026-10-28) with python_version 3.10 and ignore_missing_imports. Before the fixes mypy reported 16 errors in 5 of 21 source files; after them 0, and the full test suites, the red-team harness and the public API snapshot passed. The test guards the configuration and the pin; whether mypy reports an error is decided by the CI job. Two deliberate changes (the console handler's annotation removed; the signature of PhysicalTools.call narrowed again) each make mypy report an error."
+  },
+  {
+   "id": "C56",
+   "claim": "mypy 2.4.1 in --strict mode reports 128 errors in 17 of the 21 source files; the package is not claimed to be fully typed and has no py.typed marker",
+   "where": "CHANGELOG.md",
+   "status": "limitation",
+   "evidence": [],
+   "note": "REAL, mypy 2.4.1, Python 3.10 target, measured after the 16 fixes. Not a goal of this change; the package is not claimed to be fully typed."
   }
  ]
 }

@@ -71,7 +71,7 @@ class PhysicalTools:
         """Tools this bridge's capability level allows."""
         return [t.schema() for t in self._tools.values()]
 
-    def call(self, name: str, arguments: Any = None) -> dict:
+    def call(self, name: Any, arguments: Any = None) -> dict:
         """Run one tool. Always returns a JSON-safe dict; never raises for bad input."""
         try:
             tool = self._tools.get(name) if isinstance(name, str) else None

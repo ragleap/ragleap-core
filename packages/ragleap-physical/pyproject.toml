@@ -49,3 +49,8 @@ packages = ["src/ragleap_physical"]
 [tool.pytest.ini_options]
 testpaths = ["tests", "examples/robots", "benchmarks"]
 pythonpath = ["src", "tests"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["src/ragleap_physical"]
+ignore_missing_imports = true

@@ -157,6 +157,7 @@ def make_console(bridge: Bridge, tokens: Mapping[str, str], host: str = "127.0.0
     origins = frozenset(allowed_origins)
 
     class Handler(BaseHTTPRequestHandler):
+        server: "_ConsoleServer"  # for type checkers only: the type of self.server; no effect at run time
         timeout = READ_TIMEOUT_S
         server_version = "ragleap-physical-console"
         sys_version = ""
@@ -298,8 +299,8 @@ def make_console(bridge: Bridge, tokens: Mapping[str, str], host: str = "127.0.0
                 if obj:
                     return self._err(400, "keys", "unexpected fields")
                 if self.path == "/v1/stop":
-                    return self._domain(lambda: (bridge.stop(), self._send(200, {"stopped": True})))
-                return self._domain(lambda: (bridge.clear_stop(), self._send(200, {"stopped": False})))
+                    return self._domain(lambda: (bridge.stop(), self._send(200, {"stopped": True})))  # type: ignore[func-returns-value]  # a sequence of two calls
+                return self._domain(lambda: (bridge.clear_stop(), self._send(200, {"stopped": False})))  # type: ignore[func-returns-value]  # a sequence of two calls
 
             def approve() -> None:
                 p = self._proposal(obj, {"proposal_id", "digest"})
