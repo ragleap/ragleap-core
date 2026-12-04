@@ -182,6 +182,33 @@ def test_a_failing_child_does_not_stop_the_rest(rejected, monkeypatch):
     assert out["cancelled"] == [child] and agent_loop.get_run(child)["status"] == "cancelled"
 
 
+def test_cancel_still_works_and_warns_when_the_audit_emit_fails(rejected, monkeypatch, caplog):
+    import logging
+    from core import audit
+    rid = mk()
+
+    def boom(*a, **k):
+        raise RuntimeError("audit down with payload hunter2")
+
+    monkeypatch.setattr(audit, "emit", boom)
+    with caplog.at_level(logging.WARNING, logger="core.agent_loop"):
+        out = agent_loop.cancel_run(rid)
+    assert out["stopping"] == [rid]   # the cancellation itself still happens
+    warnings = [r.getMessage() for r in caplog.records if r.name == "core.agent_loop"]
+    assert any("agent_run_cancel" in w and rid in w and "RuntimeError" in w for w in warnings)
+    assert all("hunter2" not in w for w in warnings)   # no exception text in the warning
+
+
+def test_cancel_emits_its_audit_event_without_warning(rejected, caplog):
+    import logging
+    rid = mk()
+    with caplog.at_level(logging.WARNING, logger="core.agent_loop"):
+        out = agent_loop.cancel_run(rid)
+    assert out["stopping"] == [rid]
+    assert not any("agent_run_cancel" in r.getMessage() for r in caplog.records
+                   if r.name == "core.agent_loop")
+
+
 # ---------------- a live loop stops ----------------
 
 @pytest.fixture
