@@ -112,7 +112,7 @@ class FakeArmAdapter(Adapter):
                  amax: float = 4.0, inertia: float = 1.0) -> None:
         self.seed, self.dt, self.kp, self.kd, self.amax, self.inertia = seed, dt, kp, kd, amax, inertia
         self.pos, self.vel, self.target = list(pos), [0.0, 0.0], list(pos)
-        self.step, self.t, self.stopped, self.applied = 0, 0.0, False, []
+        self.step, self.t, self.stopped = 0, 0.0, False; self.applied: list = []
 
     @property
     def simulated(self) -> bool:
@@ -201,7 +201,7 @@ class FakeArm3Adapter(FakeArmAdapter):
     """
 
     LENGTHS = (0.4, 0.3, 0.2)
-    NAMES = ("joint_1", "joint_2", "joint_3")
+    NAMES = ("joint_1", "joint_2", "joint_3")  # type: ignore[assignment]  # three joints; the base class declares two names
 
     def __init__(self, *, seed: int = 0, pos=(0.0, 0.0, 0.0), dt: float = 0.01,
                  kp: float = 4.0, kd: float = 3.0, amax: float = 4.0,

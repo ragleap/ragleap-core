@@ -41,7 +41,7 @@ class FakeMachineToolAdapter(Adapter):
         self.base, self.accel, self.burst_prob, self.tol = base, accel, burst_prob, tol
         self.parts, self.t, self.wear, self.offset, self.tool_age, self.scrap = 0, 0.0, 0.0, 0.0, 0, 0
         self.last_measurement, self.measurement_age, self.since_change = 0.0, 0, 1.0e6
-        self.stopped, self.applied = False, []
+        self.stopped = False; self.applied: list = []
 
     @property
     def simulated(self) -> bool:

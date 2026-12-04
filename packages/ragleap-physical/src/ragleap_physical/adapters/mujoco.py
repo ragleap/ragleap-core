@@ -185,7 +185,7 @@ class MujocoServoAdapter(MujocoAdapter):
         mj.mj_copyData(copy, m, self._d)  # the real state is never touched
         copy.ctrl[a] = value
         per = {name: [0.0, 0.0] for name in self._act}
-        box = {"lo": None, "hi": None}
+        box: "dict[str, list[float] | None]" = {"lo": None, "hi": None}
 
         def track() -> None:
             mj.mj_kinematics(m, copy)
