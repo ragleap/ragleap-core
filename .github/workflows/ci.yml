@@ -647,6 +647,40 @@ jobs:
         run: |
           python -m pytest -v
 
+  ragleap-phone-wheel-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Build the wheel
+        working-directory: packages/ragleap-phone
+        run: |
+          python -m pip install --upgrade pip
+          pip install "build==1.2.2"
+          python -m build --wheel
+      - name: Check wheel contents (modules, no runtime dependencies)
+        working-directory: packages/ragleap-phone
+        run: |
+          [ "$(ls dist/*.whl | wc -l)" = "1" ]
+          WHEEL=$(ls dist/*.whl)
+          python -m zipfile -l "$WHEEL" | grep -F "ragleap_phone/__init__.py"
+          python -m zipfile -l "$WHEEL" | grep -F "ragleap_phone/udp.py"
+          if unzip -p "$WHEEL" '*.dist-info/METADATA' | grep '^Requires-Dist:' | grep -v 'extra =='; then
+            echo "wheel declares runtime dependencies"
+            exit 1
+          fi
+      - name: Install the wheel in a clean environment and import it
+        run: |
+          WHEEL=$(ls packages/ragleap-phone/dist/*.whl)
+          python -m venv /tmp/smoke-venv
+          /tmp/smoke-venv/bin/pip install "$WHEEL"
+          EXTRA=$(/tmp/smoke-venv/bin/pip list --format=freeze | grep -v -E '^(pip|setuptools|wheel|ragleap-phone)==' || true)
+          [ -z "$EXTRA" ] || { echo "unexpected packages installed: $EXTRA"; exit 1; }
+          cd /tmp
+          /tmp/smoke-venv/bin/python -c "import ragleap_phone; print(ragleap_phone.__version__)"
+
   ragleap-phone-tests:
     runs-on: ubuntu-latest
     strategy:
