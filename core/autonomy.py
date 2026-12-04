@@ -974,16 +974,17 @@ def authorize_spawn(parent: Dict, target_role: str) -> Dict:
     except Exception as e:
         allowed, reason, force, spawn_id = False, "check_failed", True, None
         logger.warning("Sub-agent authorization failed, refusing: %s", e)
-    _audit_event("subagent_authorized" if allowed else "subagent_denied", parent_run=str((parent or {}).get("id")),
-                 role=str(target_role), reason=reason, force_approval=force, spawn_id=spawn_id)
     grant = None
-    if allowed:
+    if allowed:                                          # the grant is made BEFORE the audit, so the audit never says "authorized" for a refusal
         try:
             grant = spawn_grant(spawn_id, (parent or {}).get("id"), str(target_role), force)
         except Exception as e:
             logger.warning("Sub-agent grant could not be made, refusing: %s", e)
         if grant is None:
-            allowed, reason = False, "no_grant"
+            allowed, reason, spawn_id = False, "grant_unavailable", None
+    from core import subagents as _sub
+    _audit_event("subagent_authorized" if allowed else "subagent_denied", parent_run=str((parent or {}).get("id")),
+                 role=str(target_role), reason=reason, force_approval=force, spawn_id=spawn_id, decided=reason not in _sub.UNDECIDED)
     return {"allowed": allowed, "reason": reason, "force_approval": force, "spawn_id": spawn_id if allowed else None, "grant": grant}
 
 
@@ -1003,12 +1004,14 @@ def execute_delegation(parent: Dict, plan: Dict, service, role: Optional[str]) -
         plan_ok = bool(task) and len(task) <= subagents.TASK_CAP and target in subagents._active_roles()
     except Exception as e:                                    # fail closed WITH a reason: the parent finishes, it does not just raise
         logger.warning("Sub-agent plan check failed, refusing: %s", e)
-        subagents._emit("subagent_denied", parent_run=str(parent.get("id")), role=target, reason="plan_check_failed")
+        subagents._emit("subagent_denied", parent_run=str(parent.get("id")), role=target, reason="plan_check_failed", decided=False)
         return agent_loop._finish(parent, None, role, "failed", "Stopped: the sub-agent plan could not be checked (reason: plan_check_failed).")
     if not plan_ok:
         return agent_loop._finish(parent, service, role, "done", "The proposed sub-agent task was not allowed.")
     auth = authorize_spawn(parent, target)                   # the decision; nothing below runs without its yes
     if not auth["allowed"]:
+        if auth["reason"] in subagents.UNDECIDED:            # the gate could not decide: a FAILED parent, never one that reads like a refusal
+            return agent_loop._finish(parent, None, role, "failed", f"Stopped: the gate could not decide whether the sub-agent may start (reason: {auth['reason']}).")
         if auth["reason"] == "child_limit":                  # the same text and reason code as the budget path in run_delegation
             return agent_loop._finish(parent, service, role, "done", subagents._refusal_text("child_limit", {"max_children": subagents.max_children()}))
         return agent_loop._finish(parent, service, role, "done", "The proposed sub-agent task was not allowed.")

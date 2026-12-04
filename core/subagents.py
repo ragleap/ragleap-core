@@ -24,6 +24,11 @@ from core import budget
 logger = logging.getLogger(__name__)
 
 MAX_DEPTH = 1
+
+# Reasons that mean "the gate could NOT decide or something broke", as opposed to "the gate decided no". They end the parent as FAILED
+# (not done, not budget) and their audit events carry decided=False, so a failure never reads like a refusal (Boardy, P1-H review).
+UNDECIDED = frozenset({"check_failed", "plan_check_failed", "grant_unavailable", "no_grant", "unknown_key", "bad_grant", "grant_used",
+                       "grant_check_failed", "reservation_unavailable", "child_not_started"})
 TASK_CAP = 600
 CAPACITY_WAIT_SECONDS = 30
 _sem = None
@@ -498,9 +503,16 @@ def run_delegation(parent: Dict, service, role: Optional[str], target: str, task
     waiting because the child needs an approval)."""
     from core import agent_loop, autonomy
     ok, why = autonomy.check_spawn_grant(auth, parent, target)     # evidence that the gate said yes, not an assertion (defence in depth)
+    if ok:
+        try:
+            if agent_loop.start_record_exists(auth["spawn_id"]):         # single use: a spawn id that already started a child is spent
+                ok, why = False, "grant_used"
+        except Exception as e:
+            logger.warning("Spawn id check failed, refusing: %s", e)
+            ok, why = False, "grant_check_failed"
     if not ok:
-        _emit("subagent_denied", parent_run=str((parent or {}).get("id")), role=target, reason=why)
-        return agent_loop._finish(parent, None, role, "done", f"Stopped: the sub-agent was not started because there is no valid decision from the gate (reason: {why}).")
+        _emit("subagent_denied", parent_run=str((parent or {}).get("id")), role=target, reason=why, decided=False)
+        return agent_loop._finish(parent, None, role, "failed", f"Stopped: the sub-agent was not started because there is no valid decision from the gate (reason: {why}).")
     if int(parent.get("depth") or 0) > 0 and RESERVATION_SCOPE != "tree":                # see RESERVATION_SCOPE
         _emit("subagent_denied", parent_run=parent.get("id"), role=target, reason="reservation_scope_unsupported", depth=int(parent.get("depth") or 0))
         return agent_loop._finish(parent, None, role, "budget", "Stopped: a sub-agent below the first level needs a budget counter for the whole "
@@ -561,18 +573,21 @@ def run_delegation(parent: Dict, service, role: Optional[str], target: str, task
                 code, facts = info["code"], {k: v for k, v in info.items() if k != "code"}
             else:
                 code, facts = "reservation_unavailable", {}
-            _emit("subagent_denied", parent_run=parent["id"], role=target, reason=code, **facts)
+            _emit("subagent_denied", parent_run=parent["id"], role=target, reason=code, decided=code not in UNDECIDED, **facts)
             return agent_loop._finish(parent, service if code == "child_limit" else None, role,
-                                      "done" if code == "child_limit" else "budget", _refusal_text(code, facts))
+                                      "done" if code == "child_limit" else ("budget" if code == "budget_reserved" else "failed"),
+                                      _refusal_text(code, facts))
         child = {"id": None, "role": target, "query": child_query, "context_answer": "", "status": "running",
                  "steps": [], "tainted": child_tainted, "pending_action_id": None, "summary": "",
                  "parent_id": parent["id"], "depth": int(parent.get("depth") or 0) + 1, "tokens_used": 0,
                  "deadline": time.time() + child_seconds()}
         try:
             agent_loop._save_child(child, record, reserved=cap)
-        except Exception:
+        except Exception as e:                           # for example a spent spawn id (the primary key of the start record): no child exists
+            logger.warning("Sub-agent child could not be saved, refusing: %s", e)
             refund_child(parent["id"], cap)
-            raise
+            _emit("subagent_denied", parent_run=parent["id"], role=target, reason="child_not_started", decided=False)
+            return agent_loop._finish(parent, None, role, "failed", "Stopped: the sub-agent could not be started (reason: child_not_started).")
         step["child_run_id"] = child["id"]
         parent["steps"].append(step)
         agent_loop._save(parent)

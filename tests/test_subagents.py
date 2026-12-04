@@ -964,6 +964,17 @@ def _bare_parent():
     return run
 
 
+def _one_reserved(pid):
+    from core.employees._db import get_connection
+    conn = get_connection()
+    try:
+        cur = conn.cursor(); cur.execute("SELECT reserved_tokens FROM agent_runs WHERE id = %s", (pid,)); v = cur.fetchone()[0]
+        conn.commit(); cur.close()
+        return int(v)
+    finally:
+        conn.close()
+
+
 def _children_of(pid):
     from core.employees._db import get_connection
     conn = get_connection()
@@ -1610,3 +1621,96 @@ def test_a_handler_that_stops_resolving_is_named_as_such_at_verification_not_as_
     import inspect
     src = inspect.getsource(autonomy.check_spawn_record)
     assert src.index('"unknown_tool_handler"') < src.index('"undeclared_effect"') < src.index('"tools_changed"')
+
+
+# ---- P1-H-c: single use, "could not decide" is not "decided no", a failed start has a name (Boardy, grant questions) ----
+
+def test_a_spent_grant_cannot_start_a_second_child_and_cannot_reserve(world, monkeypatch):
+    from core import autonomy
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    parent = _bare_parent()
+    auth = autonomy.authorize_spawn(parent, "support")
+    first = subagents.run_delegation(parent, None, None, "support", TASK, auth)
+    assert first is None or first is not False                                       # the child started (or ran) once
+    assert agent_loop.start_record_exists(auth["spawn_id"]) is True
+    before = _children_of(parent["id"])
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not reserve")))
+    subagents.run_delegation(parent, None, None, "support", TASK, auth)               # the SAME signed grant again
+    assert _children_of(parent["id"]) == before
+    assert any(e == "subagent_denied" and f["reason"] == "grant_used" and f["decided"] is False for e, f in events)
+    assert agent_loop.get_run(parent["id"])["status"] == "failed"
+
+
+def test_the_primary_key_of_the_start_record_is_what_finally_refuses_a_second_start(world):
+    from core import autonomy
+    from core.employees._db import get_connection
+    parent = _bare_parent()
+    auth = autonomy.authorize_spawn(parent, "support")
+    subagents.run_delegation(parent, None, None, "support", TASK, auth)
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT count(*) FROM agent_run_starts WHERE spawn_id = %s", (auth["spawn_id"],))
+        assert cur.fetchone()[0] == 1
+        with pytest.raises(Exception):                                                # the table itself refuses a second row for it
+            cur.execute("INSERT INTO agent_run_starts (spawn_id, run_id, parent_id, role, depth, forced, key_id, sig) "
+                        "SELECT spawn_id, gen_random_uuid(), parent_id, role, depth, forced, key_id, sig FROM agent_run_starts WHERE spawn_id = %s",
+                        (auth["spawn_id"],))
+        conn.rollback()
+        cur.close()
+    finally:
+        conn.close()
+
+
+def test_a_child_that_cannot_be_saved_ends_the_parent_failed_with_a_name_and_gives_the_reservation_back(world, monkeypatch):
+    from core import autonomy
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    monkeypatch.setattr(agent_loop, "_save_child", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("insert refused")))
+    parent = _bare_parent()
+    out = subagents.run_delegation(parent, None, None, "support", TASK, autonomy.authorize_spawn(parent, "support"))
+    run = agent_loop.get_run(parent["id"])
+    assert out is not None and run["status"] == "failed" and "reason: child_not_started" in run["summary"]
+    assert any(e == "subagent_denied" and f["reason"] == "child_not_started" and f["decided"] is False for e, f in events)
+    assert _one_reserved(parent["id"]) == 0
+
+
+def test_could_not_decide_is_a_failed_parent_and_decided_no_is_not(world, monkeypatch):
+    from core import autonomy
+    events = []
+    monkeypatch.setattr(autonomy, "_audit_event", lambda event, **f: events.append((event, f)))
+    # decided no: the owner's switch is off
+    monkeypatch.setattr(subagents, "enabled", lambda: False)
+    p1 = _bare_parent()
+    autonomy.execute_delegation(p1, {"tool": "delegate", "target": "support", "content": TASK}, None, None)
+    assert agent_loop.get_run(p1["id"])["status"] == "done"
+    assert [f["decided"] for e, f in events if e == "subagent_denied"] == [True]
+    # could not decide: a key lookup breaks inside authorize_spawn
+    monkeypatch.setattr(subagents, "enabled", lambda: True)
+    monkeypatch.setattr(autonomy, "_signing_keys", lambda: (_ for _ in ()).throw(RuntimeError("keys unreadable")))
+    events.clear()
+    p2 = _bare_parent()
+    autonomy.execute_delegation(p2, {"tool": "delegate", "target": "support", "content": TASK}, None, None)
+    run = agent_loop.get_run(p2["id"])
+    assert run["status"] == "failed" and "could not decide" in run["summary"] and "check_failed" in run["summary"]
+    assert [(e, f["reason"], f["decided"]) for e, f in events if e == "subagent_denied"] == [("subagent_denied", "check_failed", False)]
+    assert not [e for e, f in events if e == "subagent_authorized"]
+
+
+def test_a_grant_that_cannot_be_made_is_never_audited_as_authorized(world, monkeypatch):
+    from core import autonomy
+    events = []
+    monkeypatch.setattr(autonomy, "_audit_event", lambda event, **f: events.append((event, f)))
+    monkeypatch.setattr(autonomy, "spawn_grant", lambda *a, **k: None)
+    res = autonomy.authorize_spawn(_bare_parent(), "support")
+    assert res["allowed"] is False and res["reason"] == "grant_unavailable" and res["spawn_id"] is None
+    assert [e for e, f in events] == ["subagent_denied"]
+
+
+def test_a_database_error_in_the_reservation_is_a_failed_parent_not_a_budget_stop(world, monkeypatch):
+    from core import autonomy
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: ("error", None))
+    parent = _bare_parent()
+    subagents.run_delegation(parent, None, None, "support", TASK, autonomy.authorize_spawn(parent, "support"))
+    assert agent_loop.get_run(parent["id"])["status"] == "failed"

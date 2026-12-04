@@ -151,20 +151,35 @@ def test_a_child_inherits_the_parent_taint_and_hands_its_own_back():
     assert 'if child and child.get("tainted"):' in src and 'parent["tainted"] = True' in src   # child -> parent
 
 
-def _call_sites(name):
-    # Every Python file of the repository except the tests (core, channels, scripts, sandbox, packages and anything added later), so
-    # a new directory cannot start a child unseen. Blind spot, written down on purpose: this finds calls by NAME (a bare call after
-    # `from core.subagents import run_delegation` counts), but not a call through getattr or a string; the boundary scan
-    # (scripts/ragleap_boundary_scan.py) covers attribute calls the other way round. Two mechanisms, different blind spots.
+def _call_sites(name, root=None):
+    # Every Python file of the repository except the ONE top-level tests/ directory (and hidden directories such as .git, node_modules,
+    # __pycache__, which are not source). The line is deliberate and short: a directory called build, dist, venv or tests ANYWHERE ELSE
+    # (core/tests, packages/x/build, ...) is scanned, so a name cannot hide a call. Blind spot, written down on purpose: this finds calls by
+    # NAME (a bare call after `from core.subagents import run_delegation` counts), but not a call through getattr or a string; the boundary
+    # scan (scripts/ragleap_boundary_scan.py) covers attribute calls the other way round. Two mechanisms, different blind spots.
+    root = root or ROOT
     calls = []
-    skip = {"tests", "node_modules", ".git", "__pycache__", "build", "dist", "venv", ".venv"}
-    for p in sorted(ROOT.rglob("*.py")):
-        if skip & set(p.relative_to(ROOT).parts):
+    for p in sorted(root.rglob("*.py")):
+        parts = p.relative_to(root).parts
+        if parts[0] == "tests" or any(x.startswith(".") or x in ("node_modules", "__pycache__") for x in parts):
             continue
         for node in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) == name:
-                calls.append(str(p.relative_to(ROOT)))
+                calls.append(str(p.relative_to(root)))
     return calls
+
+
+def test_the_call_site_pin_sees_a_call_in_a_new_package_and_in_dirs_named_like_build_output(tmp_path):
+    # The pin must fail for a synchronised call hidden in a NEW top-level package or in a directory with a build-like name.
+    for rel in ("newpkg/x.py", "core/build/y.py", "packages/p/dist/z.py", "core/tests/w.py", "scripts/s.py"):
+        f = tmp_path / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("from core.subagents import run_delegation\nrun_delegation(1)\n" if rel != "scripts/s.py" else "import core.subagents as m\nm.run_delegation(1)\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "t.py").write_text("run_delegation(1)\n")                 # the one allowed place
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "h.py").write_text("run_delegation(1)\n")                  # not source
+    assert sorted(_call_sites("run_delegation", tmp_path)) == ["core/build/y.py", "core/tests/w.py", "newpkg/x.py", "packages/p/dist/z.py", "scripts/s.py"]
 
 
 def test_delegate_is_started_from_exactly_one_place():

@@ -148,8 +148,15 @@ def _save_child(run: Dict, record: Dict, reserved: int = 0) -> None:
         conn.close()
 
 
-def get_start_record(run_id) -> Optional[Dict]:
-    """The start record of a child run (from the append-only table), or None when there is none."""
+def start_record_exists(spawn_id) -> bool:
+    """True when a start record for this spawn id exists. The spawn id is the primary key of the append-only start table, so the
+    database itself refuses a second child for one spawn id; this check only gives the refusal its own reason before anything is reserved.
+    It uses the one lookup of the start table (get_start_record), so the table is still read in exactly the places the tripwire pins."""
+    return get_start_record(spawn_id, by="spawn_id") is not None
+
+
+def get_start_record(run_id, by: str = "run_id") -> Optional[Dict]:
+    """The start record of a child run (from the append-only table), or None when there is none. `by` is "run_id" or "spawn_id"."""
     import uuid
     try:
         rid = str(uuid.UUID(str(run_id)))
@@ -158,7 +165,7 @@ def get_start_record(run_id) -> Optional[Dict]:
     conn = get_connection()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT spawn_id, run_id, parent_id, role, depth, forced, key_id, sig, tools_hash, task_hash, tainted FROM agent_run_starts WHERE run_id = %s", (rid,))
+        cur.execute("SELECT spawn_id, run_id, parent_id, role, depth, forced, key_id, sig, tools_hash, task_hash, tainted FROM agent_run_starts WHERE " + ("spawn_id" if by == "spawn_id" else "run_id") + " = %s", (rid,))
         r = cur.fetchone()
         cur.close()
         if r is None:

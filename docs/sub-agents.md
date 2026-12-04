@@ -88,3 +88,13 @@ A child's token budget and slot are reserved with ONE statement on the parent's 
 A tool with no declared effect class (or one the gate does not know) is never started (`undeclared_effect`), and a run whose handler no longer resolves is refused at verification as `unknown_tool_handler`, not as a changed tool list.
 
 Limits: the per-parent counter equals the per-tree bound only while the depth limit is 1 (a scope guard refuses reservations below the first level). The sweep of orphaned reservations still runs only when a spawn is refused.
+
+## One grant, one child
+
+A grant is single use. The spawn id inside it is the primary key of `agent_run_starts`, the append-only start table, so the database itself refuses a second start record for the same spawn id. This is load bearing: it is what stops a signed grant that is presented again from starting a second child. `run_delegation` also checks the table before it reserves anything, so a spent grant is refused with its own reason (`grant_used`) and reserves nothing. A grant that was refused for budget has no start record, so it can be presented again and start the child once, if the budget has been freed; the reservation itself is the only thing that was refused.
+
+## Could not decide is not decided no
+
+Reasons that mean the gate could not decide, or that something broke, are `check_failed`, `plan_check_failed`, `grant_unavailable`, `no_grant`, `unknown_key`, `bad_grant`, `grant_used`, `grant_check_failed`, `reservation_unavailable` and `child_not_started` (`subagents.UNDECIDED`). The parent ends as `failed` and the audit event carries `decided=false`. A real decision (the owner's switch is off, the depth or child limit, a full budget, an undeclared effect) ends the parent as `done` or `budget` with `decided=true`. A database error in the reservation is a failed parent, not a budget stop.
+
+The audit line is written before the parent's row is finished. The refusal itself does not depend on either write (no child exists without a start record). If one of the two writes fails the other still stands; if the audit line cannot be written, the failure is logged as a warning (it is not swallowed). Both failing at once leaves a refusal without a record, and that is stated here as a limit.
