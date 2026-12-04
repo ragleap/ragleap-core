@@ -38,11 +38,11 @@
   let ssoErrorLeft = !!ssoError;
   const tabButtons = {};
   const expanded = new Set();
-  const TABS = [["setup", "Setup"], ["overview", "Overview"], ["approvals", "Approvals"], ["employees", "Employees"], ["tasks", "Tasks"], ["documents", "Documents"], ["files", "Files"], ["skills", "Skills"], ["memory", "Memory"], ["proactive", "Proactive"], ["sources", "Connectors"], ["runs", "Agent runs"], ["log", "Activity"], ["settings", "Settings"], ["audit", "Audit"], ["users", "Users"]];
+  const TABS = [["setup", "Setup"], ["overview", "Overview"], ["approvals", "Approvals"], ["employees", "Employees"], ["tasks", "Tasks"], ["documents", "Documents"], ["files", "Files"], ["skills", "Skills"], ["memory", "Memory"], ["writing", "Writing"], ["sales", "Sales"], ["proactive", "Proactive"], ["sources", "Connectors"], ["runs", "Agent runs"], ["log", "Activity"], ["settings", "Settings"], ["audit", "Audit"], ["users", "Users"]];
   // The lowest role that can use each tab (the server enforces the same rules in core/permissions.py).
   const RANK = { viewer: 0, operator: 1, admin: 2, owner: 3 };
   const TAB_ROLE = { setup: "admin", overview: "viewer", approvals: "operator", employees: "viewer", tasks: "operator", documents: "viewer",
-    files: "viewer", skills: "admin", memory: "admin", proactive: "viewer", sources: "operator", runs: "operator", log: "operator", settings: "admin", audit: "admin", users: "owner" };
+    files: "viewer", skills: "admin", memory: "admin", writing: "operator", sales: "admin", proactive: "viewer", sources: "operator", runs: "operator", log: "operator", settings: "admin", audit: "admin", users: "owner" };
   // An older server without /me shows the tabs it always had, and no Audit or Users tab.
   const canSee = (id) => (me ? RANK[me.role] >= RANK[TAB_ROLE[id]] : id !== "audit" && id !== "users");
 
@@ -603,6 +603,185 @@
       : h("p", { class: "empty" }, "No proactive triggers yet. Add one above."));
   };
 
+  // ---- Writing and Sales tabs: spell check, report templates, ad drafts and sales analysis (each is switched on by its own setting) ----
+  const offText = (e, flag) => (String(e.message) === "Not enabled."
+    ? "This part is off. To turn it on, set " + flag + "=true in .env and restart the app."
+    : "Could not do it: " + clip(e.message, 160));
+  const field = (tag, props) => h(tag, Object.assign({ maxlength: 300 }, props));
+  const writingCard = (title, hint, ...kids) => h("section", { class: "card" }, h("h3", null, title), h("p", { class: "sub" }, hint), ...kids);
+
+  const spellSection = () => {
+    const text = h("textarea", { rows: 6, maxlength: 6000, placeholder: "Paste the text to check" });
+    const msg = h("p", { class: "sub" }, "");
+    const out = h("div", null);
+    let state = null;
+    const showResult = (d) => {
+      const res = h("textarea", { rows: 6 });
+      res.value = d.text;
+      res.readOnly = true;
+      out.replaceChildren(h("div", null, h("p", { class: "sub" }, "Applied " + d.applied + ", skipped " + d.skipped + ". Nothing is stored."), res));
+    };
+    const render = () => {
+      const list = h("div", { class: "list" }, state.changes.map((c) => {
+        const on = state.accept.has(c.id);
+        return h("article", { class: "item" },
+          h("div", { class: "row" }, h("strong", null, clip(c.find, 80) + "  ->  " + clip(c.replace, 80)),
+            h("button", { type: "button", class: on ? "ok" : "ghost", on: { click: () => { if (on) state.accept.delete(c.id); else state.accept.add(c.id); render(); } } }, on ? "Accepted" : "Accept")),
+          c.reason ? h("div", { class: "sub" }, clip(c.reason, 160)) : null);
+      }));
+      const all = h("button", { type: "button", class: "ghost", on: { click: () => { state.changes.forEach((c) => state.accept.add(c.id)); render(); } } }, "Accept all");
+      const apply = h("button", { type: "button", class: "ok", on: { click: async () => {
+        try { showResult(await api("POST", "/spellcheck/apply", { text: state.text, changes: state.changes, accept: Array.from(state.accept) })); } catch (e) { if (String(e.message) !== "unauthorized") msg.textContent = offText(e, "SPELLCHECK_ENABLED"); }
+      } } }, "Apply accepted changes");
+      out.replaceChildren(h("div", null, list, h("div", { class: "row" }, all, apply)));
+    };
+    const go = h("button", { type: "button", class: "ok", on: { click: async () => {
+      msg.textContent = "Checking ...";
+      out.replaceChildren();
+      try {
+        const d = await api("POST", "/spellcheck", { text: text.value });
+        state = { text: text.value, changes: d.changes || [], accept: new Set() };
+        msg.textContent = state.changes.length ? "Review each change, then apply the ones you accept." : "No changes proposed.";
+        if (state.changes.length) render();
+      } catch (e) { if (String(e.message) !== "unauthorized") msg.textContent = offText(e, "SPELLCHECK_ENABLED"); }
+    } } }, "Check");
+    return writingCard("Spell check", "The model only proposes changes. You accept the ones you want; nothing is changed or stored without you.", text, h("div", { class: "row" }, go, msg), out);
+  };
+
+  const templateSection = () => {
+    const picker = h("div", { class: "row" });
+    const form = h("div", null);
+    const out = h("div", null);
+    const msg = h("p", { class: "sub" }, "Loading ...");
+    const choose = (t) => {
+      const inputs = {};
+      const rows = t.fields.map((f) => {
+        inputs[f.name] = f.kind === "lines" ? h("textarea", { rows: 3, maxlength: 2000, placeholder: f.label }) : field("input", { type: "text", placeholder: f.label });
+        return h("label", { class: "sub" }, f.label + (f.required ? " (required)" : ""), inputs[f.name]);
+      });
+      const run = h("button", { type: "button", class: "ok", on: { click: async () => {
+        const values = {};
+        t.fields.forEach((f) => { if (inputs[f.name].value.trim()) values[f.name] = inputs[f.name].value; });
+        try {
+          const d = await api("POST", "/report-templates/" + encodeURIComponent(t.id) + "/render", { values });
+          const pre = h("pre", null, clip(JSON.stringify(d.spec, null, 2), 4000));
+          out.replaceChildren(h("div", null, h("p", { class: "sub" }, "The outline for a " + d.kind + " file. No file was made. An AI employee can build the file from it when the office file tool is on."), pre));
+        } catch (e) { if (String(e.message) !== "unauthorized") out.replaceChildren(h("p", { class: "sub" }, clip(e.message, 200))); }
+      } } }, "Fill the template");
+      form.replaceChildren(h("div", { class: "list" }, h("strong", null, t.title), ...rows, run));
+      out.replaceChildren();
+    };
+    api("GET", "/report-templates").then((d) => {
+      msg.textContent = "Pick a template, fill the fields and get the outline.";
+      picker.replaceChildren(h("div", { class: "row" }, (d.templates || []).map((t) => h("button", { type: "button", class: "ghost", on: { click: () => choose(t) } }, t.title))));
+    }).catch((e) => { if (String(e.message) !== "unauthorized") msg.textContent = offText(e, "REPORT_TEMPLATES_ENABLED"); });
+    return writingCard("Report templates", "Ready-made outlines for Word, Excel and PowerPoint files.", msg, picker, form, out);
+  };
+
+  const AD_PLATFORMS = [["x", "X"], ["linkedin", "LinkedIn"], ["instagram", "Instagram"], ["facebook", "Facebook"], ["google_search", "Google search ad"]];
+  const AD_TONES = ["friendly", "professional", "playful", "urgent", "calm"];
+  const adSection = () => {
+    const st = { platform: "linkedin", tone: "friendly" };
+    const pick = (key, ids, label) => {
+      const row = h("div", { class: "row" });
+      const paint = () => row.replaceChildren(h("div", { class: "row" }, ids.map((id) => h("button", { type: "button", class: st[key] === id ? "tab on" : "tab", on: { click: () => { st[key] = id; paint(); } } }, label(id)))));
+      paint();
+      return row;
+    };
+    const offer = field("input", { type: "text", placeholder: "What you offer (required)" });
+    const audience = field("input", { type: "text", placeholder: "Who it is for" });
+    const goal = field("input", { type: "text", placeholder: "Goal, for example: book a demo" });
+    const language = field("input", { type: "text", maxlength: 40, placeholder: "Language (default English)" });
+    const facts = h("textarea", { rows: 4, maxlength: 2000, placeholder: "Facts the draft may use, one per line (up to 10). Prices, dates and numbers must be here." });
+    const variants = field("input", { type: "text", maxlength: 1, placeholder: "How many drafts, 1 to 3" });
+    const msg = h("p", { class: "sub" }, "");
+    const out = h("div", null);
+    const go = h("button", { type: "button", class: "ok", on: { click: async () => {
+      const n = Number(variants.value || 2);
+      const brief = { platform: st.platform, offer: offer.value, audience: audience.value, goal: goal.value, tone: st.tone,
+        facts: facts.value.split("\n").map((x) => x.trim()).filter(Boolean), variants: Number.isInteger(n) ? n : 2 };
+      if (language.value.trim()) brief.language = language.value.trim();
+      msg.textContent = "Writing ...";
+      out.replaceChildren();
+      try {
+        const d = await api("POST", "/ad-drafts", { brief });
+        msg.textContent = "Nothing was posted, stored or sent. Read every draft and fix what is flagged.";
+        out.replaceChildren(h("div", { class: "list" }, (d.drafts || []).map((x) => h("article", { class: "item" },
+          h("pre", null, clip(x.text, 3000)),
+          h("div", { class: "row" }, h("span", { class: "sub" }, x.length + " of " + d.limit + " characters"),
+            (x.flags || []).length ? (x.flags || []).map((f) => h("span", { class: "tag warn" }, clip(f, 100))) : h("span", { class: "tag" }, "no flags"))))),
+          (d.notes || []).length ? h("p", { class: "sub" }, (d.notes || []).map((n) => clip(n, 160)).join(" ")) : null);
+      } catch (e) { if (String(e.message) !== "unauthorized") msg.textContent = offText(e, "AD_DRAFTS_ENABLED"); }
+    } } }, "Write drafts");
+    return writingCard("Ad and social drafts", "Drafts for you to read. Code checks length, hashtags, numbers that are not in your facts and claim words that need proof. Nothing is posted.",
+      pick("platform", AD_PLATFORMS.map((p) => p[0]), (id) => AD_PLATFORMS.find((p) => p[0] === id)[1]), offer, audience, goal, pick("tone", AD_TONES, (t) => t), language, facts, variants, h("div", { class: "row" }, go, msg), out);
+  };
+
+  let writingWrap = null;
+  const refreshWriting = async () => {
+    if (!writingWrap) writingWrap = h("div", { class: "list" }, spellSection(), templateSection(), adSection());
+    if (view.firstChild !== writingWrap) view.replaceChildren(writingWrap);
+  };
+
+  const salesState = { source: "", period: "month", mask: true };
+  let salesWrap = null;
+  let salesSrcBox = null;
+  const salesBars = (chart) => {
+    const vals = (chart && chart.values) || [];
+    const top = Math.max(1, ...vals.map((v) => Math.abs(v)));
+    return h("pre", null, (chart.labels || []).map((l, i) => l + "  " + "#".repeat(Math.round(Math.abs(vals[i]) / top * 30)) + "  " + vals[i]).join("\n"));
+  };
+  const salesList = (title, rows, unit) => h("div", null, h("strong", null, title), h("div", { class: "list" }, rows.map((r) =>
+    h("div", { class: "sub" }, clip(r.name, 60) + "  " + r.total + "  (" + r.orders + " orders" + (r.share_percent != null ? ", " + r.share_percent + "%" : "") + ", rows " + (r.rows || []).slice(0, 5).join(", ") + ")"))));
+  const salesShow = (box, r) => {
+    box.replaceChildren(h("div", { class: "list" },
+      h("div", { class: "row" }, h("strong", null, "Total " + r.total + (r.currency ? " " + r.currency : "")), h("span", { class: "sub" }, r.orders + " orders, average " + r.average + ", refunds " + r.refunds.count + " (" + r.refunds.total + ")")),
+      h("div", { class: "sub" }, "Rows: " + r.rows_total + " read, " + r.rows_used + " used, " + r.rows_skipped + " skipped. Columns used: " + Object.keys(r.columns).map((k) => k + "=" + r.columns[k]).join(", ")),
+      r.growth ? h("div", { class: "sub" }, "Latest " + r.growth.latest + " against " + r.growth.previous + ": " + r.growth.change + (r.growth.percent != null ? " (" + r.growth.percent + "%)" : "")) : null,
+      salesBars(r.chart),
+      (r.top_products || []).length ? salesList("Top products", r.top_products) : null,
+      (r.top_customers || []).length ? salesList("Top customers", r.top_customers) : null,
+      (r.notes || []).length ? h("p", { class: "sub" }, r.notes.map((n) => clip(n, 200)).join(" ")) : null));
+  };
+  const buildSales = () => {
+    const mapping = {};
+    const colInputs = ["date", "amount", "product", "customer"].map((k) => { const i = field("input", { type: "text", maxlength: 60, placeholder: "Column for " + k + " (optional)" }); mapping[k] = i; return i; });
+    const currency = field("input", { type: "text", maxlength: 8, placeholder: "Currency, for example USD (optional)" });
+    const msg = h("p", { class: "sub" }, "Pick a data source.");
+    const out = h("div", null);
+    salesSrcBox = h("div", null);
+    const pbtn = {};
+    const paintPeriods = () => Object.keys(pbtn).forEach((k) => pbtn[k].classList.toggle("on", k === salesState.period));
+    ["day", "week", "month", "quarter", "year"].forEach((p) => { pbtn[p] = h("button", { type: "button", class: "tab", on: { click: () => { salesState.period = p; paintPeriods(); } } }, p); });
+    const periods = h("div", { class: "row" }, Object.keys(pbtn).map((k) => pbtn[k]));
+    paintPeriods();
+    const maskBtn = h("button", { type: "button", class: "ghost", on: { click: () => { salesState.mask = !salesState.mask; maskBtn.textContent = salesState.mask ? "Customers are masked" : "Customers are shown"; } } }, "Customers are masked");
+    const go = h("button", { type: "button", class: "ok", on: { click: async () => {
+      if (!salesState.source) { msg.textContent = "Pick a data source first."; return; }
+      const map = {};
+      Object.keys(mapping).forEach((k) => { if (mapping[k].value.trim()) map[k] = mapping[k].value.trim(); });
+      msg.textContent = "Working ...";
+      out.replaceChildren();
+      try {
+        const r = await api("POST", "/integrations/" + encodeURIComponent(salesState.source) + "/sales-analysis", { mapping: map, period: salesState.period, currency: currency.value.trim(), mask_customers: salesState.mask });
+        msg.textContent = "Numbers are worked out by code from the source rows. Nothing is changed.";
+        salesShow(out, r);
+      } catch (e) { if (String(e.message) !== "unauthorized") msg.textContent = offText(e, "SALES_ANALYSIS_ENABLED"); }
+    } } }, "Analyse");
+    return h("div", { class: "list" }, writingCard("Sales analysis", "Totals, periods, growth, top products and customers from a connected data source. Read only.",
+      salesSrcBox, periods, h("div", { class: "row" }, colInputs), currency, h("div", { class: "row" }, maskBtn, go), msg, out));
+  };
+  const refreshSales = async () => {
+    if (!salesWrap) salesWrap = buildSales();
+    if (view.firstChild !== salesWrap) view.replaceChildren(salesWrap);
+    try {
+      const sources = (await api("GET", "/integrations")).data_sources || [];
+      salesSrcBox.replaceChildren(sources.length
+        ? h("div", { class: "row" }, sources.map((s) => h("button", { type: "button", class: salesState.source === s.id ? "tab on" : "tab", on: { click: () => { salesState.source = s.id; refreshSales(); } } }, clip(s.name || s.id, 40))))
+        : h("p", { class: "empty" }, "No data sources yet. Add one on the Connectors tab."));
+    } catch (e) { if (String(e.message) !== "unauthorized") salesSrcBox.replaceChildren(h("p", { class: "empty" }, "Could not load the data sources.")); }
+  };
+
   // ---- Skills and Memory tabs: what the AI employees learned. Same table; Skills shows the learned sources only ----
   const SKILL_SOURCES = "interaction,auto_learn,owner_approval,owner,import";
   const memState = { skills: { q: "", mode: "all", offset: 0 }, memory: { q: "", mode: "all", offset: 0 } };
@@ -1125,6 +1304,8 @@
       else if (tab === "files") content = renderFiles(await api("GET", "/file-grants"), (await api("GET", "/autonomy/log?limit=200")).log);
       else if (tab === "proactive") { await refreshProactive(); content = null; }
       else if (tab === "skills" || tab === "memory") { await refreshMem(tab); content = null; }
+      else if (tab === "writing") { await refreshWriting(); content = null; }
+      else if (tab === "sales") { await refreshSales(); content = null; }
       else if (tab === "sources") { await refreshSources(); content = null; }
       else if (tab === "settings") { await refreshSettings(); content = null; }
       else if (tab === "audit") content = renderAudit((await api("GET", "/audit?limit=200")).events);
