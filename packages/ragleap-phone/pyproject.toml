@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ragleap-phone"
-version = "0.0.0"
-description = "Planned: phone calls for RagLeap without a single provider. Package skeleton only (a frame type); no backends, no calls."
+version = "0.1.0"
+description = "Media layer for phone calls over RTP (G.711): frames, resampling, RTP packets and a one-call UDP endpoint. Pre-alpha: no SIP signalling, never tried against a real PBX or trunk."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
