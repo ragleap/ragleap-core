@@ -544,3 +544,48 @@ CREATE TABLE IF NOT EXISTS employee_memory_versions (
     edited_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (memory_id, version)
 );
+
+-- Multi-tenant groundwork, stage 2 (docs/multi-tenant.md). Additive and idempotent; a single-tenant install behaves exactly as before.
+-- ragleap_tenant() is the tenant of the current database connection. The app sets it with set_config('app.tenant', ...) only when
+-- MULTI_TENANT_ENABLED is on; otherwise it is "default". Every row is stamped with it by the column default, so existing INSERTs need no change.
+-- Adding a column with a stable default does not rewrite a table, and every existing row becomes "default".
+CREATE OR REPLACE FUNCTION ragleap_tenant() RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(NULLIF(current_setting('app.tenant', true), ''), 'default')
+$$;
+
+CREATE TABLE IF NOT EXISTS tenants (
+    id         TEXT PRIMARY KEY CHECK (id ~ '^[a-z0-9][a-z0-9-]{0,62}$' AND id !~ '-$'),
+    name       TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO tenants (id, name) VALUES ('default', 'Default') ON CONFLICT (id) DO NOTHING;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE data_sources ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE synced_context_data ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE business_profile ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE employee_roles ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE employee_memory ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE employee_memory_versions ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE n8n_workflows ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE autonomy_settings ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE autonomy_pending ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE autonomy_log ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE role_reply_log ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE channel_role_config ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE agent_run_starts ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE llm_usage ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE proactive_triggers ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE folder_ingest_approvals ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE users ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE user_keys ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE user_channels ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE sso_logins ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
