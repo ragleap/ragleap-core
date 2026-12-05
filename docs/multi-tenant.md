@@ -53,6 +53,15 @@ Nothing in these steps is a claim that the product is multi-tenant. That wording
 5. **Other stores** need their own scoping before any claim: Neo4j, Redis, document folders, audit and metrics, the Telegram poller.
 6. Nothing is called multi-tenant, ready or secure before step 5 of stage 3 and the senior session's review.
 
+## Unique keys (step 4)
+
+A key that is unique today must include the tenant, or two tenants cannot use the same name, and a clash with an invisible row of another tenant is also a small leak (a silently skipped insert tells a tenant that another tenant has that text). `scripts/tenant_inventory.py` lists them:
+
+- **Per tenant (9):** the data source name, the role name, the memory text hash, the approval code, the last reply per chat, the channel to role setting, the setting name, the folder approval name, and the person's name (lower case).
+- **Global on purpose:** keys that find the tenant before it is known, or that are random. A channel sender and a single sign-on identity find the user, and so the tenant, of an incoming message; a login state, a key hash and a session hash are random secrets; run and spawn ids are random UUIDs. One identity belongs to one tenant.
+
+**Two steps, so a release never breaks.** Step 4a (now): `db/schema.sql` gets the new per-tenant unique indexes next to the old global keys, and the eight `ON CONFLICT` statements name the new keys. The schema block is applied before the deploy, and the old code keeps working with it because the old keys are still there. Step 4b (later, after the release that uses the new keys is live): the old keys are dropped and the strict expected-failure test in `tests/test_tenant_rls.py` is removed. `tests/test_tenant_keys.py` already runs the state of 4b in a scratch database, through the real modules, as the restricted role with row-level security on.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.

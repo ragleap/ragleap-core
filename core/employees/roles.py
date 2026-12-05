@@ -23,7 +23,7 @@ def seed_default_roles() -> int:
                 """
                 INSERT INTO employee_roles (role, display_name, channels, skill_tags, personality)
                 VALUES (%s, %s, %s::jsonb, %s::jsonb, %s)
-                ON CONFLICT (role) DO NOTHING
+                ON CONFLICT (tenant_id, role) DO NOTHING
                 """,
                 (r["role"], r["display_name"], json.dumps(r["channels"]),
                  json.dumps(r["skill_tags"]), r["personality"]),

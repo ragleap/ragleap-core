@@ -62,7 +62,7 @@ def set_channel_role(channel: str, role: str) -> bool:
             """
             INSERT INTO channel_role_config (channel, role, updated_at)
             VALUES (%s, %s, now())
-            ON CONFLICT (channel) DO UPDATE SET role = EXCLUDED.role, updated_at = now()
+            ON CONFLICT (tenant_id, channel) DO UPDATE SET role = EXCLUDED.role, updated_at = now()
             """,
             (channel, role),
         )

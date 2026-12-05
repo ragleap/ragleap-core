@@ -38,7 +38,7 @@ def record_last_reply(channel: str, chat_id: str, role_memory_ids: List[str]) ->
             """
             INSERT INTO role_reply_log (channel, chat_id, role_memory_ids, created_at)
             VALUES (%s, %s, %s::jsonb, now())
-            ON CONFLICT (channel, chat_id)
+            ON CONFLICT (tenant_id, channel, chat_id)
             DO UPDATE SET role_memory_ids = EXCLUDED.role_memory_ids, created_at = now()
             """,
             (channel, chat_id, json.dumps(role_memory_ids)),

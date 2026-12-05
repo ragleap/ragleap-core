@@ -476,7 +476,7 @@ def import_entries(bundle):
         for text, tags, imp, days in rows:
             cur.execute("INSERT INTO employee_memory (text_content, summary, tags, importance, source, permanent, review_after_days, content_hash, "
                         "token_count, disabled) VALUES (%s, %s, %s::jsonb, %s, 'import', false, %s, %s, %s, true) "
-                        "ON CONFLICT (content_hash, source) DO NOTHING RETURNING id",
+                        "ON CONFLICT (tenant_id, content_hash, source) DO NOTHING RETURNING id",
                         (text, text[:300], json.dumps(tags), imp, days, hashlib.md5(text[:200].encode()).hexdigest()[:8], len(text.split())))
             imported += 1 if cur.fetchone() else 0
         conn.commit()

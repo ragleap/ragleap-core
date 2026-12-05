@@ -176,7 +176,7 @@ def set_many(updates: Dict[str, Optional[object]]) -> List[str]:
                 stored = f.encrypt(value.encode()).decode() if secret else value
                 cur.execute(
                     "INSERT INTO app_settings (key, value, is_secret, updated_at) VALUES (%s, %s, %s, now()) "
-                    "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, "
+                    "ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value, "
                     "is_secret = EXCLUDED.is_secret, updated_at = now()",
                     (name, stored, secret))
         conn.commit()

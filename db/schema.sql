@@ -600,3 +600,18 @@ ALTER TABLE user_channels ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAU
 ALTER TABLE user_identities ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
 ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
 ALTER TABLE sso_logins ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+
+-- Multi-tenant stage 3, step 4a: unique keys that belong to one tenant (docs/multi-tenant.md). Additive and idempotent.
+-- The new per-tenant keys are created NEXT TO the old global ones, so the code that is running keeps working while this block is applied
+-- before a deploy. The old keys are dropped in a later step, after the release that uses the new ones is live (until then a second tenant
+-- still clashes with the first; tests/test_tenant_rls.py keeps a strict expected failure for that).
+-- Keys that stay global on purpose (they find the tenant, or are random secrets or UUIDs) are listed in scripts/tenant_inventory.py.
+CREATE UNIQUE INDEX IF NOT EXISTS data_sources_tenant_name_uidx ON data_sources (tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS employee_roles_tenant_role_uidx ON employee_roles (tenant_id, role);
+CREATE UNIQUE INDEX IF NOT EXISTS employee_memory_tenant_hash_source_uidx ON employee_memory (tenant_id, content_hash, source);
+CREATE UNIQUE INDEX IF NOT EXISTS autonomy_pending_tenant_action_uidx ON autonomy_pending (tenant_id, action_id);
+CREATE UNIQUE INDEX IF NOT EXISTS role_reply_log_tenant_chat_uidx ON role_reply_log (tenant_id, channel, chat_id);
+CREATE UNIQUE INDEX IF NOT EXISTS channel_role_config_tenant_channel_uidx ON channel_role_config (tenant_id, channel);
+CREATE UNIQUE INDEX IF NOT EXISTS app_settings_tenant_key_uidx ON app_settings (tenant_id, key);
+CREATE UNIQUE INDEX IF NOT EXISTS folder_ingest_approvals_tenant_grant_uidx ON folder_ingest_approvals (tenant_id, grant_name);
+CREATE UNIQUE INDEX IF NOT EXISTS users_tenant_name_lower_uidx ON users (tenant_id, lower(name));
