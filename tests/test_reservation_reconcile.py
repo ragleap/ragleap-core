@@ -271,3 +271,54 @@ def test_the_depth_invariant_is_checked_at_startup_not_only_in_tests(monkeypatch
     subagents.check_depth_invariant()
     import inspect
     assert "\ncheck_depth_invariant()\n" in inspect.getsource(subagents)    # and it runs when the module is imported
+
+
+# ---- P1-H-d (Boardy: a parent left mid-run after a crash is a stuck row) ----
+
+def _aged(rid, idle, status=None, pending=None):
+    _exec("UPDATE agent_runs SET updated_at = now() - make_interval(secs => %s), status = COALESCE(%s, status), pending_action_id = COALESCE(%s, pending_action_id) WHERE id = %s",
+          (idle, status, pending, rid))
+
+
+def test_a_stale_top_level_run_is_failed_and_a_live_one_is_not(events):
+    stale_running = _run(); _aged(stale_running, 7200)
+    fresh_running = _run(); _aged(fresh_running, 10)
+    old_done = _run(status="done"); _aged(old_done, 7200)
+    aid = "RECONSW1"
+    _bound(aid)
+    waiting_with_row = _run(status="waiting_approval"); _aged(waiting_with_row, 7200, pending=aid)       # really waiting for its owner
+    waiting_no_row = _run(status="waiting_approval"); _aged(waiting_no_row, 7200, pending="RECONGON")    # its row is gone: nobody resolves it
+    assert agent_loop.sweep_stale_runs() >= 2
+    assert _state(stale_running)[0] == "failed" and "abandoned" in _state(stale_running)[2] and "over 15 minutes" in _state(stale_running)[2]
+    assert _state(waiting_no_row)[0] == "failed"
+    assert _state(fresh_running)[0] == "running" and _state(old_done)[0] == "done" and _state(waiting_with_row)[0] == "waiting_approval"
+    swept = {f["run_id"]: f for e, f in events if e == "agent_run_swept"}
+    assert swept[stale_running]["was"] == "running" and swept[waiting_no_row]["was"] == "waiting_approval"
+    assert fresh_running not in swept and waiting_with_row not in swept
+    assert agent_loop.sweep_stale_runs() == 0                                              # nothing left to do: a second pass changes nothing
+
+
+def test_the_sweep_gives_a_dead_childs_reservation_back_and_leaves_a_live_parent_alone(events):
+    pid = _parent(CAP)
+    cid = _child(pid, status="running", reserved=CAP, idle=7200)
+    assert agent_loop.sweep_stale_runs() >= 1
+    assert _state(cid)[0] == "failed" and _state(cid)[1] == 0
+    assert _state(pid)[0] == "running" and _state(pid)[1] == 0                             # the parent's reservation is free again
+
+
+def test_a_run_that_was_saved_in_the_meantime_is_not_swept(events):
+    rid = _run()
+    assert agent_loop._sweep_one(rid, "running") is False and _state(rid)[0] == "running"
+    _aged(rid, 7200)
+    assert agent_loop._sweep_one(rid, "running") is True and agent_loop._sweep_one(rid, "running") is False
+
+
+def test_the_sweep_never_raises_and_the_leader_runs_it(monkeypatch):
+    import asyncio
+    from core import api
+    monkeypatch.setattr(agent_loop, "get_connection", lambda: (_ for _ in ()).throw(RuntimeError("db down")))
+    assert agent_loop.sweep_stale_runs() == 0
+    monkeypatch.setattr(agent_loop, "sweep_stale_runs", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    asyncio.run(api._sweep_stale_runs_job())                                               # the job swallows it
+    import inspect
+    assert "leader_only(_sweep_stale_runs_job)" in inspect.getsource(api.lifespan)       # and only the scheduler leader runs it
