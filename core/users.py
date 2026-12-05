@@ -87,7 +87,35 @@ def _user_dict(row) -> dict:
 
 # ---------------- sign-in ----------------
 
+def _lookup_with_tenant(key_hash: str):
+    """MULTI_TENANT_ENABLED: find the person AND the tenant from the key hash with one function that works before any tenant is known
+    (ragleap_auth_key, db/schema.sql), then work as that tenant. The tenant comes from the stored user, never from the request."""
+    from core import tenant
+    conn = _connect()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT user_id, user_name, user_role, key_id, user_tenant FROM ragleap_auth_key(%s)", (key_hash,))
+        row = cur.fetchone()
+    finally:
+        conn.close()
+    if row is None or not tenant.valid_id(row[4]):          # no such key, or a tenant that cannot be used: refuse
+        return None
+    with tenant.use_tenant(row[4]):
+        conn = _connect()
+        try:
+            cur = conn.cursor()
+            cur.execute("UPDATE user_keys SET last_used_at = now() WHERE id = %s AND "
+                        "(last_used_at IS NULL OR last_used_at < now() - make_interval(mins => %s))", (row[3], LAST_USED_EVERY_MINUTES))
+            conn.commit()
+        finally:
+            conn.close()
+    return {"kind": "user", "user_id": str(row[0]), "name": row[1], "role": row[2], "key_id": str(row[3]), "tenant": row[4]}
+
+
 def _lookup(key_hash: str):
+    from core import tenant
+    if tenant.enabled():
+        return _lookup_with_tenant(key_hash)
     conn = _connect()
     try:
         cur = conn.cursor()

@@ -2,6 +2,7 @@
 RagLeap Core — FastAPI web layer
 Minimal HTTP interface over the existing CLI pipeline (core.ingest / core.chat).
 """
+import contextlib
 import os
 import shutil
 import logging
@@ -49,6 +50,7 @@ from core import audit
 from core import permissions
 from core import users as core_users
 from core import sso as core_sso
+from core import tenant as tenant_context
 from core import oidc as core_oidc
 from core import metrics as core_metrics
 from urllib.parse import quote as _urlquote
@@ -244,15 +246,22 @@ async def require_api_key(request: Request, call_next):
         return JSONResponse(status_code=401, content={"detail": "Missing or invalid API key."})
     if throttle:
         auth_throttle.record_success(client)
-    need = permissions.required_role(request.method, path)
-    if not permissions.allows(actor["role"], need):
-        audit.schedule(actor, request.method, path, 403)
-        return JSONResponse(status_code=403, content={
-            "detail": f"Your role ({actor['role']}) cannot do this. It needs {need} or higher."})
-    request.state.actor = actor
-    response = await call_next(request)
-    audit.schedule(actor, request.method, path, response.status_code)
-    return response
+    # MULTI_TENANT_ENABLED: the rest of the request, and its audit record (also a refusal), run for the tenant of the person who logged in.
+    # The tenant is only ever taken from the stored user (core/users.py); nothing in the request (header, query, body, cookie) can set it.
+    # The shared key and an open API are the default tenant.
+    actor_tenant = actor.get("tenant", tenant_context.DEFAULT_TENANT)
+    if tenant_context.enabled() and not tenant_context.valid_id(actor_tenant):
+        return JSONResponse(status_code=401, content={"detail": "Missing or invalid API key."})
+    with (tenant_context.use_tenant(actor_tenant) if tenant_context.enabled() else contextlib.nullcontext()):
+        need = permissions.required_role(request.method, path)
+        if not permissions.allows(actor["role"], need):
+            audit.schedule(actor, request.method, path, 403)
+            return JSONResponse(status_code=403, content={
+                "detail": f"Your role ({actor['role']}) cannot do this. It needs {need} or higher."})
+        request.state.actor = actor
+        response = await call_next(request)
+        audit.schedule(actor, request.method, path, response.status_code)
+        return response
 
 
 ALLOWED_EXTENSIONS = set(PARSER_EXTENSIONS)

@@ -62,6 +62,18 @@ A key that is unique today must include the tenant, or two tenants cannot use th
 
 **Two steps, so a release never breaks.** Step 4a (now): `db/schema.sql` gets the new per-tenant unique indexes next to the old global keys, and the eight `ON CONFLICT` statements name the new keys. The schema block is applied before the deploy, and the old code keeps working with it because the old keys are still there. Step 4b (later, after the release that uses the new keys is live): the old keys are dropped and the strict expected-failure test in `tests/test_tenant_rls.py` is removed. `tests/test_tenant_keys.py` already runs the state of 4b in a scratch database, through the real modules, as the restricted role with row-level security on.
 
+## Login sets the tenant (step 5)
+
+With `MULTI_TENANT_ENABLED` on:
+
+- A personal key is looked up by one function, `ragleap_auth_key()` (`db/schema.sql`), because at that moment no tenant is known and row-level security would hide the user. It returns only what login needs (the person, the role, the key id and the tenant). With `db/tenant_rls.sql` applied, a role that skips row-level security (`ragleap_auth`, no login, read only on `users` and `user_keys`) owns it, and the application role may only execute it. The tenant is the tenant stored on the user row. With the flag off, the old query runs unchanged.
+- The middleware runs the whole request, and its audit record (also a refusal), inside that tenant. Nothing in the request can set it: a header, the query, the body and a cookie are ignored (tested).
+- The shared key and an open API (no key set) are the **default** tenant: the shared key is the operator's key, not a tenant's.
+- **Single sign-on is switched off** while the flag is on: it has no identity provider per tenant yet, and a tenant must never be guessed from a login. Sessions are refused too. It comes back with per-tenant identity provider settings (stage 4).
+- A tenant that cannot be used is refused (401), never replaced by the default.
+
+Still pre-tenant, and not done here: a message that arrives in a channel (the sender finds the user and so the tenant), background threads, the scheduler and the queue.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.

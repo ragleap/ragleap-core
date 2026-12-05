@@ -154,6 +154,7 @@ def later():
         _admin("DROP DATABASE IF EXISTS %s WITH (FORCE)" % DBNAME)
         _admin("DROP ROLE IF EXISTS ragleap_app")
         _admin("DROP ROLE IF EXISTS ragleap_backup")
+        _admin("DROP ROLE IF EXISTS ragleap_auth")
 
 
 @pytest.fixture()

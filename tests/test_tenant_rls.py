@@ -79,6 +79,7 @@ def world():
         _admin("DROP DATABASE IF EXISTS %s WITH (FORCE)" % DBNAME)
         _admin("DROP ROLE IF EXISTS ragleap_app")
         _admin("DROP ROLE IF EXISTS ragleap_backup")
+        _admin("DROP ROLE IF EXISTS ragleap_auth")
 
 
 @pytest.fixture(autouse=True)
@@ -346,6 +347,11 @@ def test_the_off_script_removes_the_policies_and_the_strict_setting_and_both_scr
     assert _super(world, "SELECT count(*) FROM pg_class WHERE relrowsecurity AND relname = ANY(%s)", (TENANT_TABLES,)) == [(0,)]
     assert _super(world, "SELECT count(*) FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = 'ragleap_app' "
                          "AND s.setconfig::text LIKE '%app.tenant_strict%'") == [(0,)]              # the strict setting of the role is gone too
+    assert _super(world, "SELECT r.rolname, has_function_privilege('ragleap_app', 'ragleap_auth_key(text)', 'EXECUTE') "
+                         "FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner WHERE p.proname = 'ragleap_auth_key'") != [("ragleap_auth", True)]
+    assert _super(world, "SELECT r.rolname <> 'ragleap_auth' FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner "
+                         "WHERE p.proname = 'ragleap_auth_key'") == [(True,)]                      # the login function is back with the owner
+    assert _super(world, "SELECT has_function_privilege('ragleap_app', 'ragleap_auth_key(text)', 'EXECUTE')") == [(False,)]
     conn = psycopg2.connect(world["app"])
     try:
         cur = conn.cursor()
@@ -355,5 +361,6 @@ def test_the_off_script_removes_the_policies_and_the_strict_setting_and_both_scr
         conn.close()
     _run_file("tenant_rls.sql", DBNAME)                           # and back on
     assert _super(world, "SELECT count(*) FROM pg_policies WHERE policyname = 'ragleap_tenant_isolation'") == [(len(TENANT_TABLES),)]
+    assert _super(world, "SELECT r.rolname FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner WHERE p.proname = 'ragleap_auth_key'") == [("ragleap_auth",)]
     assert _super(world, "SELECT count(*) FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = 'ragleap_app' "
                          "AND s.setconfig::text LIKE '%app.tenant_strict=on%'") == [(1,)]

@@ -1,8 +1,10 @@
 -- Undoes db/tenant_rls.sql: turns row-level security off on every tenant table and removes the policies and the strict setting.
--- The roles ragleap_app and ragleap_backup and their grants stay (drop them by hand if you no longer want them). Safe to run twice.
+-- The roles ragleap_app, ragleap_backup and ragleap_auth and their grants stay (drop them by hand if you no longer want them). Safe to run twice.
 -- Run it as the table owner.
 
 ALTER ROLE ragleap_app RESET app.tenant_strict;
+ALTER FUNCTION ragleap_auth_key(text) OWNER TO CURRENT_USER;
+REVOKE ALL ON FUNCTION ragleap_auth_key(text) FROM ragleap_app;
 
 DROP POLICY IF EXISTS ragleap_tenant_isolation ON documents;
 ALTER TABLE documents NO FORCE ROW LEVEL SECURITY;
