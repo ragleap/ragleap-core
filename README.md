@@ -17,6 +17,7 @@
 [![npm @ragleap/rag](https://img.shields.io/npm/v/@ragleap/rag?label=@ragleap/rag%20(npm))](https://www.npmjs.com/package/@ragleap/rag)
 [![PyPI ragleap-graph](https://img.shields.io/pypi/v/ragleap-graph?label=ragleap-graph)](https://pypi.org/project/ragleap-graph/) [![Downloads](https://img.shields.io/pepy/dt/ragleap-graph?label=downloads)](https://pypi.org/project/ragleap-graph/)
 [![Maven Central ragleap-graph (Java)](https://img.shields.io/maven-central/v/io.github.antonyrag/ragleap-graph?label=ragleap-graph%20(Java))](https://central.sonatype.com/artifact/io.github.antonyrag/ragleap-graph)
+[![npm @ragleap/graph](https://img.shields.io/npm/v/@ragleap/graph?label=@ragleap/graph%20(npm))](https://www.npmjs.com/package/@ragleap/graph)
 [![PyPI ragleap-vectorstores](https://img.shields.io/pypi/v/ragleap-vectorstores?label=ragleap-vectorstores)](https://pypi.org/project/ragleap-vectorstores/) [![Downloads](https://img.shields.io/pepy/dt/ragleap-vectorstores?label=downloads)](https://pypi.org/project/ragleap-vectorstores/)
 [![Maven Central ragleap-vectorstores (Java)](https://img.shields.io/maven-central/v/io.github.antonyrag/ragleap-vectorstores?label=ragleap-vectorstores%20(Java))](https://central.sonatype.com/artifact/io.github.antonyrag/ragleap-vectorstores)
 
@@ -117,7 +118,7 @@ Prefer Java? `ragleap-rag` is also on Maven Central:
 <dependency>
     <groupId>io.github.antonyrag</groupId>
     <artifactId>ragleap-rag</artifactId>
-    <version>0.14.0</version>
+    <version>0.15.0</version>
 </dependency>
 ```
 Independently versioned from the Python package above — see [`java/ragleap-rag`](java/ragleap-rag) for current scope.
@@ -127,7 +128,7 @@ The Neo4j graph index has a Java port too, over the HTTP Query API (regex or, op
 <dependency>
     <groupId>io.github.antonyrag</groupId>
     <artifactId>ragleap-graph</artifactId>
-    <version>0.4.0</version>
+    <version>0.5.0</version>
 </dependency>
 ```
 See [`java/ragleap-graph`](java/ragleap-graph) for current scope.
