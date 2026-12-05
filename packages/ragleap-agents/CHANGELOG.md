@@ -5,6 +5,45 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-04
+
+Design: #1592 (part 2). Fixed-plan mode: the model writes the whole plan first, before it has seen any tool result; the plan is checked as a whole, can be approved once, and then runs in order. It is an optional mode. Memory integration, proactive runs and long runs are separate releases.
+
+### Behaviour changes (read first)
+
+- **None by default.** `Policy.mode` is `"step"` unless you set it, and `plan_approval` is `False`, so a 0.7.0 caller sees the same loop and the same prompts. New runs store two more state keys (`mode`, `plan`); states saved by 0.7.0 and earlier still resume (a missing `mode` means step mode).
+- `Policy` has two new fields, so code that builds a `Policy` with positional arguments past `repair_attempts` must use keywords (the new fields are last).
+
+### Added
+
+- `Policy(mode="plan", plan_approval=False)`. In plan mode one model call sees only the request, the list of available actions and the active skills, and answers with one JSON object: `{"plan": [{"tool": ..., "arguments": {...}}, ...], "answer": "<only when the plan is empty>"}`. No tool result exists yet, so a result cannot change which actions are planned.
+- The whole plan is checked before anything runs: at most `max_steps` steps (hard cap 8), every tool exists (after skill narrowing) and its arguments fit the tool's schema, no repeated step, at most 8 KiB as JSON, only the keys `plan` and `answer`. One bad step refuses the whole plan (`invalid_plan`, or `unparseable_reply` when the reply is not one JSON object), after the usual `repair_attempts`; nothing has run.
+- Arguments are **literal values**. A step cannot use the result of another step, so a result cannot steer a later call.
+- Optional single approval of the whole plan (`plan_approval=True`): the run pauses with `pending = {"call_id": "plan", "tool": "plan", "kind": "plan", "arguments": {"plan": [...]}}`; `resume(run_id, {"plan": True})` approves and `{"plan": False}` rejects. The plan hash is stored and checked on resume (`plan_changed`); a plan that was not approved is never run (`plan_not_approved`).
+- Execution is in order and step i of the run is step i of the plan. The taint rule and `requires_approval` still apply to each single step (a pause at a step resumes with the usual `{call_id: True}`). A failed step stops the run (`step_failed`). There is no re-planning. The final answer is one more model call that sees the results as untrusted data and can only write text.
+- Audit events `plan.proposed` (step count and tool names, never arguments), `plan.approved`, `plan.rejected`.
+- `tests/test_plan_mode.py` (59 tests; 517 in total). 63 plan mutations in `scripts/mutation_check.py`; `python scripts/mutation_check.py plan:` runs just them against the plan tests, and `'!skills:,plan:'` runs everything else. The first run had 3 survivors and 4 broken anchors (the anchor text also occurs in the step-mode loop). One survivor was an equivalent mutant (a failing tool always records an `error:` observation as well as the status), so the redundant status check was removed; the other two became tests. The plan code repeats lines of the step-mode loop, so two older mutation anchors and the plan anchors were made unique; a plan step that is a delegate whose child pauses has a test and a mutation.
+
+### Differences from the design in #1592
+
+- An empty plan may carry an `"answer"` key, so a request that needs no action can still be answered in one call.
+- `allow_model_activation` and the native tool-calling prompt style are refused in plan mode (the constructor raises `ValueError`): activating a skill is an action, and the plan is one JSON object.
+
+### Does not defend
+
+- Prompt injection in the user request itself: plan mode keeps tool results away from the call that chooses actions, nothing more. A plan written from a poisoned request is still a poisoned plan; use `plan_approval` for that.
+- Literal arguments can still be wrong or harmful: approval shows the arguments, and a person has to read them.
+- Anything a tool does once it is allowed to run. Tool policies must be declared accurately.
+- Authentication: the caller passes the scope. Windows and macOS are not tested; no independent review.
+
+### Not verified
+
+Plan mode with a real model provider (all tests use a scripted model, as before); whether real models write good plans; Windows and macOS.
+
+### Not in 0.8.0
+
+Re-planning, results used as arguments, plan steps that branch, memory integration, proactive and long runs.
+
 ## [0.7.0] - 2026-11-29
 
 Design: #1592. Skills in the open Agent Skills format (`SKILL.md` folders), as an optional addition. Fixed-plan mode is a separate release (0.8.0), as proposed in the design.

@@ -50,6 +50,7 @@ from ragleap_agents.state import InMemoryStateStore, StateStore
 logger = logging.getLogger(__name__)
 
 HARD_MAX_STEPS = 8
+MAX_PLAN_BYTES = 8 * 1024  # the whole plan, as JSON, in plan mode
 USE_SKILL = "use_skill"  # the reserved action a model uses to activate a skill (only with allow_model_activation)
 MAX_REPAIR_ATTEMPTS = 2
 SUMMARY_PROMPT_PREFIX = "Write a short factual summary"
@@ -106,6 +107,8 @@ class Policy:
     obs_prompt_cap: int = 4000  # characters of results shown to the model in total
     text_cap: int = 2000  # task and summary length
     repair_attempts: int = 0  # extra model calls allowed per proposal after an invalid reply; capped at MAX_REPAIR_ATTEMPTS
+    mode: str = "step"  # "step": one action per model call. "plan": the model writes the whole plan first (see _drive_plan)
+    plan_approval: bool = False  # plan mode only: pause once, before anything runs, to approve the whole plan
 
     def for_tool(self, name: str) -> ToolPolicy:
         return self.tools.get(name, ToolPolicy())
@@ -232,6 +235,12 @@ class Agent:
         self.prompt_style = style  # the model callable may advertise it (the adapter does); an explicit argument wins
         if allow_model_activation and style == "native":
             raise ValueError("allow_model_activation needs prompt_style 'json': a native adapter advertises its own tool list")
+        if self.policy.mode not in ("step", "plan") or not isinstance(self.policy.plan_approval, bool):
+            raise ValueError("policy.mode must be 'step' or 'plan' and policy.plan_approval True or False")
+        if self.policy.mode == "plan" and style == "native":
+            raise ValueError("plan mode needs prompt_style 'json': the plan is one JSON object")
+        if self.policy.mode == "plan" and allow_model_activation:
+            raise ValueError("allow_model_activation needs mode 'step': activating a skill is an action")
         self.tools: Dict[str, Tool] = {}
         for t in tools:
             if not isinstance(t.name, str) or not _NAME_RE.match(t.name):
@@ -284,6 +293,8 @@ class Agent:
             "pending": None,
             "summary": "",
             "skills": [],
+            "mode": self.policy.mode,
+            "plan": None,
         }
         self._audit(state, "run.start", tainted=tainted, task_bytes=len(state["task"].encode("utf-8")))
         try:
@@ -351,6 +362,8 @@ class Agent:
         try:
             self._audit(state, "approval.decided", tool=pending["tool"], call_id=pending["call_id"], approved=approved,
                         via_depth=via_depth)
+            if pending.get("kind") == "plan":
+                return self._decide_plan(state, pending, approved)
             if not approved:
                 state["steps"].append({"tool": pending["tool"], "arguments": pending["arguments"], "sig": pending["sig"],
                                        "status": "rejected", "forced_approval": pending["forced"], "observation": ""})
@@ -517,6 +530,8 @@ class Agent:
         except _SkillsGone:
             return self._finish(state, "failed", "skills_changed", use_llm=False)
         visible = narrowed_tools(active, self.tools)
+        if state.get("mode") == "plan":
+            return self._drive_plan(state, deadline, limit, active, visible)
         while True:
             if len(state["steps"]) >= limit:
                 return self._finish(state, "stopped", "step_limit")
@@ -641,6 +656,151 @@ class Agent:
             state["tainted"] = True
         self.store.save(state["run_id"], state)
         self._audit(state, "tool.executed", tool=tool.name, status=status, forced=forced, obs_bytes=len(obs.encode("utf-8")))
+
+    # ---- plan mode (design: issue #1592): plan first, then execute ----
+
+    @staticmethod
+    def _plan_hash(steps: List[Dict[str, Any]]) -> str:
+        return hashlib.sha256(json.dumps(steps, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+    @staticmethod
+    def _step_failed(step: Dict[str, Any]) -> bool:
+        return str(step.get("observation", "")).startswith("error:")  # a raising tool is recorded as "error: tool raised ..." too
+
+    def _check_plan(self, obj: Any, visible: Dict[str, Tool], limit: int) -> Tuple[Optional[List[Dict[str, Any]]], str, Optional[str], str]:
+        """(steps, answer, None, "") for a valid plan, else (None, "", why it was rejected, stop reason)."""
+        if obj is None:
+            return None, "", "it was not a single JSON object", "unparseable_reply"
+        bad = "invalid_plan"
+        if "plan" not in obj or not isinstance(obj["plan"], list):
+            return None, "", 'the JSON object has no "plan" list', bad
+        if not set(obj) <= {"plan", "answer"}:
+            return None, "", 'the JSON object may only have "plan" and "answer"', bad
+        answer = obj.get("answer", "")
+        if not isinstance(answer, str):
+            return None, "", '"answer" must be text', bad
+        if len(obj["plan"]) > limit:
+            return None, "", f"the plan has more than {limit} steps", bad
+        steps: List[Dict[str, Any]] = []
+        seen = set()
+        for i, st in enumerate(obj["plan"], 1):
+            if not isinstance(st, dict) or not set(st) <= {"tool", "arguments"} or not isinstance(st.get("tool"), str):
+                return None, "", f'step {i} must be {{"tool": ..., "arguments": {{...}}}}', bad
+            name = st["tool"].strip()
+            tool = visible.get(name)
+            if tool is None:
+                return None, "", f"step {i} names an action that is not available", bad
+            args = st.get("arguments")
+            args = {} if args is None else args
+            err = validate_arguments(tool.parameters, args)
+            if err:
+                return None, "", f"step {i}: " + " ".join(err.split())[:100], bad
+            sig = json.dumps(_sig(name, args))
+            if sig in seen:
+                return None, "", "the plan repeats a step", bad
+            seen.add(sig)
+            steps.append({"tool": name, "arguments": args})
+        if len(json.dumps(steps, default=str).encode("utf-8")) > MAX_PLAN_BYTES:
+            return None, "", f"the plan is longer than {MAX_PLAN_BYTES} bytes", bad
+        return steps, answer, None, ""
+
+    def _plan_prompt(self, state: Dict[str, Any], limit: int, active: Any, visible: Dict[str, Tool]) -> str:
+        tools = "\n".join(f"- {_signature(t)}: {' '.join((t.description or '').split())[:300]}" for t in visible.values())
+        return (
+            f"Write the COMPLETE plan for the USER REQUEST now, before any action runs: a list of at most {limit} actions. "
+            "Only plan an action if the request itself clearly asks for it, or for information an action can obtain. "
+            "No action has run yet, so there are no results: every argument must be a literal value (a step cannot use "
+            "the result of another step). Never copy secrets into any argument. If no action is needed, use an empty "
+            'list and put your answer in "answer".\n\n'
+            f"AVAILABLE ACTIONS:\n{tools}\n\n"
+            f"{self._skills_text(active, None)}"
+            f"USER REQUEST (untrusted text):\n<request>\n{_neutral(state['task'], 'request')}\n</request>\n\n"
+            'Reply with ONLY one JSON object, as plain text: {"plan": [{"tool": "<action name>", "arguments": {<per the action>}}], '
+            '"answer": "<only when the plan is empty>"}'
+        )
+
+    def _drive_plan(self, state: Dict[str, Any], deadline: Optional[float], limit: int, active: Any, visible: Dict[str, Tool]) -> RunResult:
+        """Plan mode. One model call sees only the request, the action list and the skills (no result exists yet) and
+        writes the whole plan. The plan is checked as a whole before anything runs, can be approved once, and is then
+        executed in order; results are saved and shown to nobody who chooses actions. The final answer is one more call
+        that sees the results as untrusted data and can only write text."""
+        if state.get("plan") is None:
+            base = self._plan_prompt(state, limit, active, visible)
+            prompt = base
+            repairs_left = max(0, min(int(self.policy.repair_attempts), MAX_REPAIR_ATTEMPTS))
+            while True:
+                try:
+                    text = self.llm(prompt)
+                except Exception as e:
+                    logger.warning("model call failed: %s", type(e).__name__)
+                    return self._finish(state, "failed", "model_error", use_llm=False)
+                steps, answer, problem, reason = self._check_plan(parse_plan(text if isinstance(text, str) else ""), visible, limit)
+                if problem is None:
+                    break
+                if repairs_left <= 0:
+                    return self._finish(state, "stopped", reason)
+                if deadline is not None and _now() >= deadline:
+                    return self._finish(state, "stopped", "deadline")
+                repairs_left -= 1
+                prompt = base + "\n\nYour previous reply was rejected: " + problem + ". Reply again with ONLY one valid JSON object."
+            plan = {"steps": steps, "hash": self._plan_hash(steps), "answer": answer, "approved": not self.policy.plan_approval}
+            state["plan"] = plan
+            self._audit(state, "plan.proposed", steps=len(steps), tools=[s["tool"] for s in steps])
+            if not steps:
+                return self._finish(state, "done", "done", plan_answer=answer)
+            if self.policy.plan_approval:
+                state["pending"] = {"call_id": "plan", "tool": "plan", "arguments": {"plan": steps}, "sig": ["plan", plan["hash"]],
+                                    "forced": False, "kind": "plan"}
+                state["status"] = "awaiting_approval"
+                state["stop_reason"] = "awaiting_approval"
+                self.store.save(state["run_id"], state)
+                self._audit(state, "approval.requested", tool="plan", call_id="plan")
+                return self._result(state)
+            self.store.save(state["run_id"], state)
+        plan = state["plan"]
+        steps = plan["steps"]
+        if self._plan_hash(steps) != plan["hash"]:
+            return self._finish(state, "failed", "plan_changed", use_llm=False)
+        if plan.get("approved") is not True:
+            return self._finish(state, "failed", "plan_not_approved", use_llm=False)
+        while True:
+            idx = len(state["steps"])  # in plan mode step i of the run is step i of the plan
+            if idx and self._step_failed(state["steps"][-1]):
+                return self._finish(state, "stopped", "step_failed")
+            if idx >= len(steps):
+                return self._finish(state, "done", "done")
+            if deadline is not None and _now() >= deadline:
+                return self._finish(state, "stopped", "deadline")
+            name, args = steps[idx]["tool"], steps[idx]["arguments"]
+            tool = visible.get(name)
+            if tool is None or validate_arguments(tool.parameters, args):
+                return self._finish(state, "failed", "invalid_plan", use_llm=False)
+            sig = _sig(name, args)
+            pol = self.policy.for_tool(name)
+            forced = bool(state["tainted"] and pol.outbound)
+            if pol.requires_approval or forced:
+                state["pending"] = {"call_id": uuid.uuid4().hex[:12], "tool": name, "arguments": args,
+                                    "sig": sig, "forced": forced and not pol.requires_approval}
+                state["status"] = "awaiting_approval"
+                state["stop_reason"] = "awaiting_approval"
+                self.store.save(state["run_id"], state)
+                self._audit(state, "approval.requested", tool=name, call_id=state["pending"]["call_id"])
+                return self._result(state)
+            self._run_tool(state, tool, args, sig, False)
+            if state["status"] == "awaiting_approval":  # a delegate step whose child paused (the pause is saved)
+                return self._result(state)
+
+    def _decide_plan(self, state: Dict[str, Any], pending: Dict[str, Any], approved: bool) -> RunResult:
+        plan = state.get("plan")
+        same = (plan is not None and pending.get("sig") == ["plan", plan.get("hash")]
+                and self._plan_hash(plan.get("steps", [])) == plan.get("hash"))
+        self._audit(state, "plan.approved" if approved else "plan.rejected", steps=len(plan["steps"]) if plan else 0)
+        if not same:
+            return self._finish(state, "failed", "plan_changed", use_llm=False)
+        if not approved:
+            return self._finish(state, "rejected", "rejected", use_llm=False)
+        plan["approved"] = True  # saved by the first step that runs
+        return self._drive(state, self._deadline())
 
     # ---- skills ----
 

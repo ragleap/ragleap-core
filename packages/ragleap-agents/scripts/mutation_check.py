@@ -7,7 +7,8 @@ passes (meaning that protection is not really tested). The real source is never 
 
   python scripts/mutation_check.py            # all mutations
   python scripts/mutation_check.py skills:    # only the skills mutations, against the skills tests
-  python scripts/mutation_check.py '!skills:'  # everything except the skills mutations
+  python scripts/mutation_check.py 'plan:'    # only the plan mode mutations, against the plan tests
+  python scripts/mutation_check.py '!skills:,plan:'  # everything except the skills and plan mutations
 
 Needs ragleap-tools and ragleap-security importable (installed, or on PYTHONPATH). Exit code 0 only if the
 unmodified suite passes and every mutation is killed. Run from the package directory. These mutations cover
@@ -49,7 +50,7 @@ MUTATIONS = [
     ('run ids are 64 bits', [(A, '"run_id": secrets.token_urlsafe(16),', '"run_id": secrets.token_urlsafe(8),')]),
     ('the scope is not saved with the run', [(A, '"scope": None if scope is None else scope.key,', '"scope": None,')]),
     ('run.start is not audited', [(A, '        self._audit(state, "run.start", tainted=tainted, task_bytes=len(state["task"].encode("utf-8")))\n', '        pass\n')]),
-    ('approval.requested is not audited', [(A, '                self._audit(state, "approval.requested", tool=name, call_id=state["pending"]["call_id"])\n', '                pass\n')]),
+    ('approval.requested is not audited', [(A, '                self._audit(state, "approval.requested", tool=name, call_id=state["pending"]["call_id"])\n                return self._result(state)\n            if deadline is not None', '                pass\n                return self._result(state)\n            if deadline is not None')]),
     ('approval.decided is not audited', [(A, '            self._audit(state, "approval.decided", tool=pending["tool"], call_id=pending["call_id"], approved=approved,\n                        via_depth=via_depth)\n', '            pass\n')]),
     ('tool.executed is not audited', [(A, '        self._audit(state, "tool.executed", tool=tool.name, status=status, forced=forced, obs_bytes=len(obs.encode("utf-8")))\n', '        pass\n')]),
     ('run.end is not audited', [(A, '        self._audit(state, "run.end", status=status, stop_reason=reason, steps=len(state["steps"]))\n', '        pass\n')]),
@@ -223,6 +224,70 @@ MUTATIONS = [
     ("skills: a model activation is not saved", [(A, "                self.store.save(state[\"run_id\"], state)\n                catalog, active = self._skills_of(state)", "                catalog, active = self._skills_of(state)")]),
     ("skills: resume ignores changed skills", [(A, "        if state.get(\"skills\"):\n            try:\n                self._skills_of(state)", "        if False:\n            try:\n                self._skills_of(state)")]),
     ("skills: resume gives another error for changed skills", [(A, "            except _SkillsGone:\n                raise ResumeError(\"unknown run\") from None", "            except _SkillsGone:\n                raise ResumeError(\"the skills changed\") from None")]),
+    # ---- plan mode (0.8.0, design #1592)
+    ("plan: the size limit is doubled", [(A, "MAX_PLAN_BYTES = 8 * 1024", "MAX_PLAN_BYTES = 16 * 1024")]),
+    ("plan: the size limit is off by one", [(A, "if len(json.dumps(steps, default=str).encode(\"utf-8\")) > MAX_PLAN_BYTES:", "if len(json.dumps(steps, default=str).encode(\"utf-8\")) >= MAX_PLAN_BYTES:")]),
+    ("plan: the mode is not checked", [(A, 'if self.policy.mode not in ("step", "plan") or not isinstance(self.policy.plan_approval, bool):', "if not isinstance(self.policy.plan_approval, bool):")]),
+    ("plan: plan_approval is not checked", [(A, 'if self.policy.mode not in ("step", "plan") or not isinstance(self.policy.plan_approval, bool):', 'if self.policy.mode not in ("step", "plan"):')]),
+    ("plan: the native prompt style can be used", [(A, 'if self.policy.mode == "plan" and style == "native":', "if False:")]),
+    ("plan: model activation can be combined", [(A, 'if self.policy.mode == "plan" and allow_model_activation:', "if False:")]),
+    ("plan: the run does not remember its mode", [(A, '            "mode": self.policy.mode,\n', '            "mode": "step",\n')]),
+    ("plan: plan mode is not used", [(A, 'if state.get("mode") == "plan":', "if False:")]),
+    ("plan: the plan hash ignores the steps", [(A, 'return hashlib.sha256(json.dumps(steps, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()', 'return hashlib.sha256(b"x").hexdigest()')]),
+    ("plan: an error observation is not a failure", [(A, 'return str(step.get("observation", "")).startswith("error:")', "return False")]),
+    ("plan: an unreadable reply is accepted", [(A, "        if obj is None:\n            return None, \"\", \"it was not a single JSON object\", \"unparseable_reply\"", "        if False:\n            return None, \"\", \"it was not a single JSON object\", \"unparseable_reply\"")]),
+    ("plan: the plan list is not checked", [(A, 'if "plan" not in obj or not isinstance(obj["plan"], list):', 'if "plan" not in obj:')]),
+    ("plan: extra keys are accepted", [(A, 'if not set(obj) <= {"plan", "answer"}:', "if False:")]),
+    ("plan: a non-text answer is accepted", [(A, "        if not isinstance(answer, str):\n            return None, \"\", '\"answer\" must be text', bad", "        if False:\n            return None, \"\", '\"answer\" must be text', bad")]),
+    ("plan: the step limit is off by one", [(A, 'if len(obj["plan"]) > limit:', 'if len(obj["plan"]) >= limit:')]),
+    ("plan: the step limit is not enforced", [(A, 'if len(obj["plan"]) > limit:', "if False:")]),
+    ("plan: a step may be any value", [(A, 'if not isinstance(st, dict) or not set(st) <= {"tool", "arguments"} or not isinstance(st.get("tool"), str):', 'if not set(st) <= {"tool", "arguments"} or not isinstance(st.get("tool"), str):')]),
+    ("plan: a step may have extra keys", [(A, 'if not isinstance(st, dict) or not set(st) <= {"tool", "arguments"} or not isinstance(st.get("tool"), str):', 'if not isinstance(st, dict) or not isinstance(st.get("tool"), str):')]),
+    ("plan: a tool name may be any value", [(A, 'if not isinstance(st, dict) or not set(st) <= {"tool", "arguments"} or not isinstance(st.get("tool"), str):', 'if not isinstance(st, dict) or not set(st) <= {"tool", "arguments"}:')]),
+    ("plan: tool names are not trimmed", [(A, 'name = st["tool"].strip()', 'name = st["tool"]')]),
+    ("plan: an unknown tool is accepted", [(A, "            if tool is None:\n                return None, \"\", f\"step {i} names an action that is not available\", bad", "            if False:\n                return None, \"\", f\"step {i} names an action that is not available\", bad")]),
+    ("plan: missing arguments are an error", [(A, "            args = {} if args is None else args\n            err = validate_arguments", "            err = validate_arguments")]),
+    ("plan: argument errors are ignored", [(A, "            if err:\n                return None, \"\", f\"step {i}: \"", "            if False:\n                return None, \"\", f\"step {i}: \"")]),
+    ("plan: repeated steps are accepted", [(A, "            if sig in seen:\n                return None, \"\", \"the plan repeats a step\", bad", "            if False:\n                return None, \"\", \"the plan repeats a step\", bad")]),
+    ("plan: steps are not remembered for the repeat check", [(A, "            seen.add(sig)\n", "")]),
+    ("plan: the size is not checked", [(A, "        if len(json.dumps(steps, default=str).encode(\"utf-8\")) > MAX_PLAN_BYTES:", "        if False:")]),
+    ("plan: the request can close its own fence", [(A, "{_neutral(state['task'], 'request')}\\n</request>\\n\\n\"\n            'Reply with ONLY one JSON object, as plain text: {\"plan\"", "{state['task']}\\n</request>\\n\\n\"\n            'Reply with ONLY one JSON object, as plain text: {\"plan\"")]),
+    ("plan: skills are not shown when planning", [(A, '            f"{self._skills_text(active, None)}"\n            f"USER REQUEST (untrusted text):\\n<request>', '            f"USER REQUEST (untrusted text):\\n<request>')]),
+    ("plan: the plan is asked for again after approval", [(A, '        if state.get("plan") is None:\n            base = self._plan_prompt', '        if True:\n            base = self._plan_prompt')]),
+    ("plan: a model error while planning is not handled", [(A, "                except Exception as e:\n                    logger.warning(\"model call failed: %s\", type(e).__name__)\n                    return self._finish(state, \"failed\", \"model_error\", use_llm=False)\n                steps, answer", "                except ZeroDivisionError as e:\n                    logger.warning(\"model call failed: %s\", type(e).__name__)\n                    return self._finish(state, \"failed\", \"model_error\", use_llm=False)\n                steps, answer")]),
+    ("plan: a bad plan is repaired forever", [(A, "                steps, answer, problem, reason = self._check_plan(parse_plan(text if isinstance(text, str) else \"\"), visible, limit)\n                if problem is None:\n                    break\n                if repairs_left <= 0:\n                    return self._finish(state, \"stopped\", reason)", "                steps, answer, problem, reason = self._check_plan(parse_plan(text if isinstance(text, str) else \"\"), visible, limit)\n                if problem is None:\n                    break\n                if False:\n                    return self._finish(state, \"stopped\", reason)")]),
+    ("plan: repairs are not counted", [(A, "                repairs_left -= 1\n                prompt = base", "                prompt = base")]),
+    ("plan: the model is not told why", [(A, '"\\n\\nYour previous reply was rejected: " + problem + ". Reply again with ONLY one valid JSON object."', '"\\n\\nReply again with ONLY one valid JSON object."')]),
+    ("plan: a plan starts out approved", [(A, '"approved": not self.policy.plan_approval}', '"approved": True}')]),
+    ("plan: the plan is not audited", [(A, '            self._audit(state, "plan.proposed", steps=len(steps), tools=[s["tool"] for s in steps])', "            pass")]),
+    ("plan: an empty plan loses its answer", [(A, "                return self._finish(state, \"done\", \"done\", plan_answer=answer)", "                return self._finish(state, \"done\", \"done\")")]),
+    ("plan: an empty plan is not finished", [(A, "            if not steps:\n                return self._finish(state, \"done\", \"done\", plan_answer=answer)\n            if self.policy.plan_approval:", "            if self.policy.plan_approval:")]),
+    ("plan: plan approval is ignored", [(A, "            if self.policy.plan_approval:\n                state[\"pending\"] = {\"call_id\": \"plan\"", "            if False:\n                state[\"pending\"] = {\"call_id\": \"plan\"")]),
+    ("plan: the plan pause has another call id", [(A, 'state["pending"] = {"call_id": "plan", "tool": "plan", "arguments": {"plan": steps}', 'state["pending"] = {"call_id": "plan-1", "tool": "plan", "arguments": {"plan": steps}')]),
+    ("plan: the plan pause has no kind", [(A, '"forced": False, "kind": "plan"}', '"forced": False}')]),
+    ("plan: the plan pause is not saved", [(A, "                state[\"stop_reason\"] = \"awaiting_approval\"\n                self.store.save(state[\"run_id\"], state)\n                self._audit(state, \"approval.requested\", tool=\"plan\", call_id=\"plan\")", "                state[\"stop_reason\"] = \"awaiting_approval\"\n                self._audit(state, \"approval.requested\", tool=\"plan\", call_id=\"plan\")")]),
+    ("plan: the plan is not saved before it runs", [(A, "                return self._result(state)\n            self.store.save(state[\"run_id\"], state)\n        plan = state[\"plan\"]", "                return self._result(state)\n        plan = state[\"plan\"]")]),
+    ("plan: a changed stored plan is run", [(A, '        if self._plan_hash(steps) != plan["hash"]:\n            return self._finish(state, "failed", "plan_changed", use_llm=False)\n        if plan.get("approved")', '        if False:\n            return self._finish(state, "failed", "plan_changed", use_llm=False)\n        if plan.get("approved")')]),
+    ("plan: an unapproved plan is run", [(A, '        if plan.get("approved") is not True:', "        if False:")]),
+    ("plan: a failure before the first step is looked for", [(A, '            if idx and self._step_failed(state["steps"][-1]):', '            if self._step_failed(state["steps"][-1]):')]),
+    ("plan: a failed step does not stop the run", [(A, '            if idx and self._step_failed(state["steps"][-1]):\n                return self._finish(state, "stopped", "step_failed")', '            if False:\n                return self._finish(state, "stopped", "step_failed")')]),
+    ("plan: the plan end is off by one", [(A, "            if idx >= len(steps):\n                return self._finish(state, \"done\", \"done\")", "            if idx > len(steps):\n                return self._finish(state, \"done\", \"done\")")]),
+    ("plan: the deadline is not checked between steps", [(A, "            if deadline is not None and _now() >= deadline:\n                return self._finish(state, \"stopped\", \"deadline\")\n            name, args = steps[idx]", "            name, args = steps[idx]")]),
+    ("plan: a step is not checked again before it runs", [(A, "            if tool is None or validate_arguments(tool.parameters, args):\n                return self._finish(state, \"failed\", \"invalid_plan\", use_llm=False)", "            if False:\n                return self._finish(state, \"failed\", \"invalid_plan\", use_llm=False)")]),
+    ("plan: the taint rule does not apply in a plan", [(A, '            sig = _sig(name, args)\n            pol = self.policy.for_tool(name)\n            forced = bool(state["tainted"] and pol.outbound)\n            if pol.requires_approval or forced:\n                state["pending"] = {"call_id": uuid.uuid4().hex[:12], "tool": name, "arguments": args,', '            sig = _sig(name, args)\n            pol = self.policy.for_tool(name)\n            forced = False\n            if pol.requires_approval or forced:\n                state["pending"] = {"call_id": uuid.uuid4().hex[:12], "tool": name, "arguments": args,')]),
+    ("plan: only taint forces approval in a plan", [(A, "            sig = _sig(name, args)\n            pol = self.policy.for_tool(name)\n            forced = bool(state[\"tainted\"] and pol.outbound)\n            if pol.requires_approval or forced:\n                state[\"pending\"] = {\"call_id\": uuid.uuid4().hex[:12], \"tool\": name, \"arguments\": args,", "            sig = _sig(name, args)\n            pol = self.policy.for_tool(name)\n            forced = bool(state[\"tainted\"] and pol.outbound)\n            if forced:\n                state[\"pending\"] = {\"call_id\": uuid.uuid4().hex[:12], \"tool\": name, \"arguments\": args,")]),
+    ("plan: a plan step that needs approval runs without it", [(A, "            sig = _sig(name, args)\n            pol = self.policy.for_tool(name)\n            forced = bool(state[\"tainted\"] and pol.outbound)\n            if pol.requires_approval or forced:\n                state[\"pending\"] = {\"call_id\": uuid.uuid4().hex[:12], \"tool\": name, \"arguments\": args,", "            sig = _sig(name, args)\n            pol = self.policy.for_tool(name)\n            forced = bool(state[\"tainted\"] and pol.outbound)\n            if False:\n                state[\"pending\"] = {\"call_id\": uuid.uuid4().hex[:12], \"tool\": name, \"arguments\": args,")]),
+    ("plan: the forced flag is wrong", [(A, '"sig": sig, "forced": forced and not pol.requires_approval}\n                state["status"] = "awaiting_approval"\n                state["stop_reason"] = "awaiting_approval"\n                self.store.save(state["run_id"], state)\n                self._audit(state, "approval.requested", tool=name, call_id=state["pending"]["call_id"])\n                return self._result(state)\n            self._run_tool', '"sig": sig, "forced": False}\n                state["status"] = "awaiting_approval"\n                state["stop_reason"] = "awaiting_approval"\n                self.store.save(state["run_id"], state)\n                self._audit(state, "approval.requested", tool=name, call_id=state["pending"]["call_id"])\n                return self._result(state)\n            self._run_tool')]),
+    ("plan: a step pause is not saved", [(A, "                state[\"stop_reason\"] = \"awaiting_approval\"\n                self.store.save(state[\"run_id\"], state)\n                self._audit(state, \"approval.requested\", tool=name, call_id=state[\"pending\"][\"call_id\"])\n                return self._result(state)\n            self._run_tool", "                state[\"stop_reason\"] = \"awaiting_approval\"\n                self._audit(state, \"approval.requested\", tool=name, call_id=state[\"pending\"][\"call_id\"])\n                return self._result(state)\n            self._run_tool")]),
+    ("plan: a plan decision is not recognised", [(A, '            if pending.get("kind") == "plan":\n                return self._decide_plan(state, pending, approved)', '            if False:\n                return self._decide_plan(state, pending, approved)')]),
+    ("plan: the plan signature is not compared", [(A, '        same = (plan is not None and pending.get("sig") == ["plan", plan.get("hash")]\n                and self._plan_hash', '        same = (plan is not None\n                and self._plan_hash')]),
+    ("plan: the stored steps are not compared with the hash", [(A, '                and self._plan_hash(plan.get("steps", [])) == plan.get("hash"))', '                and True)')]),
+    ("plan: a missing plan can be approved", [(A, "        same = (plan is not None and pending.get(\"sig\")", "        same = (True and pending.get(\"sig\")")]),
+    ("plan: the decision is not audited", [(A, '        self._audit(state, "plan.approved" if approved else "plan.rejected", steps=len(plan["steps"]) if plan else 0)', "        pass")]),
+    ("plan: a changed plan is approved anyway", [(A, "        if not same:\n            return self._finish(state, \"failed\", \"plan_changed\", use_llm=False)\n        if not approved:", "        if False:\n            return self._finish(state, \"failed\", \"plan_changed\", use_llm=False)\n        if not approved:")]),
+    ("plan: a rejected plan is run", [(A, "        if not approved:\n            return self._finish(state, \"rejected\", \"rejected\", use_llm=False)\n        plan[\"approved\"] = True", "        if False:\n            return self._finish(state, \"rejected\", \"rejected\", use_llm=False)\n        plan[\"approved\"] = True")]),
+    ("plan: the loop goes on after a nested pause", [(A, 'if state["status"] == "awaiting_approval":  # a delegate step whose child paused (the pause is saved)', 'if False:  # a delegate step whose child paused (the pause is saved)')]),
+    ("plan: approval is not recorded", [(A, '        plan["approved"] = True  # saved by the first step that runs\n', "        pass\n")]),
 ]
 
 TEST_TIMEOUT_SECONDS = 180
@@ -231,6 +296,7 @@ WORKERS = 4
 
 PREFIX = sys.argv[1] if len(sys.argv) > 1 else ""
 SKILLS_TESTS = ("tests/test_skills.py", "tests/test_skills_agent.py")
+PLAN_TESTS = ("tests/test_plan_mode.py",)
 
 
 def run_tests(root: Path) -> bool:
@@ -238,7 +304,8 @@ def run_tests(root: Path) -> bool:
                PYTHONPATH=os.pathsep.join(p for p in (str(root / "src"), os.environ.get("PYTHONPATH", "")) if p))
     try:
         r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
-                            *([str(root / f) for f in SKILLS_TESTS] if PREFIX.startswith("skills:") else [str(root / "tests")])],
+                            *([str(root / f) for f in SKILLS_TESTS] if PREFIX.startswith("skills:")
+                              else [str(root / f) for f in PLAN_TESTS] if PREFIX.startswith("plan:") else [str(root / "tests")])],
                            cwd=root, env=env, capture_output=True, text=True, timeout=TEST_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         return False  # a mutation that hangs the suite is detected, so it counts as killed
@@ -247,7 +314,11 @@ def run_tests(root: Path) -> bool:
 
 def main() -> int:
     global MUTATIONS
-    MUTATIONS = [m for m in MUTATIONS if (not m[0].startswith(PREFIX[1:]) if PREFIX.startswith("!") else m[0].startswith(PREFIX))]
+    if PREFIX.startswith("!"):
+        skip = tuple(PREFIX[1:].split(","))
+        MUTATIONS = [m for m in MUTATIONS if not m[0].startswith(skip)]
+    else:
+        MUTATIONS = [m for m in MUTATIONS if m[0].startswith(PREFIX)]
     if not MUTATIONS:
         print("no mutation name starts with", repr(PREFIX))
         return 2
