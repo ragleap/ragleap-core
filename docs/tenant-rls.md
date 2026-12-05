@@ -12,6 +12,7 @@ This is step 3 of `multi-tenant.md`. It is **off**: nothing applies it by itself
 ## What it does
 
 1. Creates two roles with no login: `ragleap_app` (no superuser, no `BYPASSRLS`, cannot create anything; read and write on the tables, read only on `tenants`) and `ragleap_backup` (`BYPASSRLS`, read only). Give them a login yourself: `ALTER ROLE ragleap_app LOGIN PASSWORD '...'` (type the password into the terminal; it is not in any file).
+1b. Creates a third role, `ragleap_auth` (no login, `BYPASSRLS`, read only on `users` and `user_keys`) that owns the login lookup function `ragleap_auth_key()`; `ragleap_app` may only execute it (see `multi-tenant.md`, login).
 2. `ALTER ROLE ragleap_app SET app.tenant_strict = 'on'`: every session of that role refuses rows that have no tenant, even a connection that skips `core/db.py`.
 3. On each of the 29 tenant tables: row-level security on and **forced**, with one policy: a row is visible and writable only when its `tenant_id` is the tenant of the connection (`ragleap_tenant()`).
 

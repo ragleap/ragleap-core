@@ -62,7 +62,10 @@ def _config():
 
 
 def enabled() -> bool:
-    return _config() is not None
+    """Single sign-on is not available while MULTI_TENANT_ENABLED is on: it has no identity provider per tenant yet, and a tenant must never
+    be guessed from a login. (Sessions are refused too, see resolve_session.)"""
+    from core import tenant
+    return _config() is not None and not tenant.enabled()
 
 
 # ---- the owner registers who may sign in ----
@@ -258,6 +261,9 @@ def resolve_session(token):
     """The person behind a live session as an actor dict, or None. Never raises. Not cached: a revoked or disabled
     session stops working on the next request."""
     if not isinstance(token, str) or not token.startswith(SESSION_PREFIX) or len(token) > 128:
+        return None
+    from core import tenant
+    if tenant.enabled():
         return None
     try:
         conn = _connect()

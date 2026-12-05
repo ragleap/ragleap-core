@@ -615,3 +615,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS channel_role_config_tenant_channel_uidx ON cha
 CREATE UNIQUE INDEX IF NOT EXISTS app_settings_tenant_key_uidx ON app_settings (tenant_id, key);
 CREATE UNIQUE INDEX IF NOT EXISTS folder_ingest_approvals_tenant_grant_uidx ON folder_ingest_approvals (tenant_id, grant_name);
 CREATE UNIQUE INDEX IF NOT EXISTS users_tenant_name_lower_uidx ON users (tenant_id, lower(name));
+
+-- Multi-tenant login, step 5 (docs/multi-tenant.md). A personal key is looked up BEFORE the tenant is known, so this one function finds the
+-- person and the tenant from the key hash. It returns only what login needs. With db/tenant_rls.sql applied it is owned by ragleap_auth (a
+-- role that skips row-level security) and ragleap_app may only execute it; without it, it simply runs as its creator. The application calls
+-- it only when MULTI_TENANT_ENABLED is on.
+CREATE OR REPLACE FUNCTION ragleap_auth_key(p_hash text)
+RETURNS TABLE (user_id uuid, user_name text, user_role text, key_id uuid, user_tenant text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    SELECT u.id, u.name, u.role, k.id, u.tenant_id
+      FROM user_keys k JOIN users u ON u.id = k.user_id
+     WHERE k.key_hash = p_hash AND k.revoked_at IS NULL AND u.status = 'active'
+$$;
+REVOKE ALL ON FUNCTION ragleap_auth_key(text) FROM PUBLIC;
