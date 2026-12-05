@@ -155,6 +155,27 @@ A skill is a folder with a `SKILL.md` file in the open [Agent Skills](https://ag
 
 A signature shows the files were not changed since you signed them. It does not show that their instructions are wise, and a model may ignore a skill. With a native tool-calling adapter the adapter still advertises all tools to the provider; a call outside the narrowed set is refused by the loop.
 
+## Plan mode (0.8.0)
+
+By default the loop is **step mode**: the model proposes one action, sees the result, then proposes the next. In **plan mode** the model writes the whole plan first, before it has seen any tool result, and the plan then runs in order. A tool result can no longer change which actions are chosen.
+
+    from ragleap_agents import Agent, Policy
+
+    policy = Policy(mode="plan", plan_approval=True, max_steps=4, tools={...})
+    agent = Agent(llm, tools, policy)            # needs prompt_style "json" (the default for a plain callable)
+    r = agent.run(task, scope=acme)              # r.status == "awaiting_approval", r.pending["kind"] == "plan"
+    agent.resume(r.run_id, {"plan": True}, scope=acme)    # approve the whole plan once (False rejects it)
+
+- **One call writes the plan.** It sees the request, the list of actions and any active skills. It answers `{"plan": [{"tool": ..., "arguments": {...}}], "answer": "<only when the plan is empty>"}`.
+- **The whole plan is checked before anything runs.** At most `max_steps` steps (hard cap 8), every tool exists and its arguments fit the schema, no repeated step, at most 8 KiB. One bad step refuses the whole plan (`invalid_plan` or `unparseable_reply`) and nothing runs; `repair_attempts` lets the model try again.
+- **Arguments are literal.** A step cannot use the result of another step.
+- **Approval.** `plan_approval=True` pauses once, before any step, with the plan in `pending["arguments"]["plan"]`. The plan hash is stored and checked on resume (`plan_changed`). Single steps still obey `requires_approval` and the taint rule.
+- **Failures.** A failed step stops the run (`step_failed`). There is no re-planning.
+- **The answer.** The last model call sees the results as untrusted data and can only write text.
+- **Audit.** `plan.proposed` (step count and tool names, never arguments), `plan.approved`, `plan.rejected`.
+
+Plan mode does not stop prompt injection in the request itself, and it does not make the arguments right: it keeps results away from the call that chooses actions. Not combined with `allow_model_activation` or the native prompt style.
+
 ## The safety model
 
 - **Every proposal is checked.** The tool must exist and the arguments must fit
@@ -182,7 +203,7 @@ through them. Approval prompts are only as good as the human reading them.
 
 ## Status
 
-v0.7.0, alpha. 458 tests on Python 3.10, 3.11 and 3.12 (see `tests/`), most with a scripted
+v0.8.0, alpha. 517 tests on Python 3.10, 3.11 and 3.12 (see `tests/`), most with a scripted
 model or a local fake server; each safety property above has a test that fails if the property
 is broken.
 
@@ -190,7 +211,7 @@ is broken.
 since 0.1.0 a model reply that is not a single JSON object stops the run
 (`stop_reason="unparseable_reply"`) instead of reporting `done`. See the CHANGELOG.
 
-**Not verified:** skills with a real model (a skill may be ignored or misread), Windows and macOS, the taint rule against a real model (none ever tried the injected action), any
+**Not verified:** plan mode and skills with a real model (a skill may be ignored or misread; real models may write poor plans), Windows and macOS, the taint rule against a real model (none ever tried the injected action), any
 provider other than Groq (Gemini has not been tried), long runs, concurrent resumes across
 processes (your store must make resume atomic), and equivalence with RagLeap Core's own agent
 loop, which this mirrors as of core commit `59fd555` (see `docs/design/agent-loop.md`).

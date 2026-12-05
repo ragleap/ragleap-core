@@ -24,7 +24,7 @@ from ragleap_agents.skills import SkillCatalog, SkillError, load_skills, sign_sk
 from ragleap_agents.delegate import MAX_DEPTH_CEILING, Budget, delegate_policy, make_delegate_tool
 from ragleap_agents.state import AtomicStateStore, InMemoryStateStore, SQLiteStateStore, StateStore
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 __all__ = [
     "Agent",
