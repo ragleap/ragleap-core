@@ -22,6 +22,7 @@ on:
       - 'ragleap-trace-v*'
       - 'ragleap-physical-v*'
       - 'ragleap-phone-v*'
+      - 'ragleap-video-v*'
   workflow_dispatch:
     inputs:
       package:
@@ -48,6 +49,7 @@ on:
           - ragleap-trace
           - ragleap-physical
           - ragleap-phone
+          - ragleap-video
       target:
         description: 'Publish target'
         required: true
@@ -696,6 +698,66 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: packages/ragleap-voice/dist/
+
+  publish-ragleap-video:
+    if: |
+      startsWith(github.ref, 'refs/tags/ragleap-video-v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.package == 'ragleap-video')
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'pypi' }}
+    permissions:
+      id-token: write
+    defaults:
+      run:
+        working-directory: packages/ragleap-video
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+      - name: Check that the tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -1)
+          echo "pyproject version: $VERSION, tag: $GITHUB_REF_NAME"
+          [ -n "$VERSION" ] || { echo "no version found in pyproject.toml"; exit 1; }
+          [ "$GITHUB_REF_NAME" = "ragleap-video-v$VERSION" ] || { echo "tag does not match the pyproject version"; exit 1; }
+          grep -F "__version__ = \"$VERSION\"" src/ragleap_video/__init__.py || { echo "__init__ version differs from pyproject"; exit 1; }
+      - name: Install build tooling
+        run: pip install "build==1.2.2"
+      - name: Build sdist and wheel
+        run: |
+          rm -rf dist/
+          python -m build
+      - name: Check the built wheel (module, licence; no runtime dependencies)
+        run: |
+          [ "$(ls dist/*.whl | wc -l)" = "1" ]
+          [ "$(ls dist/*.tar.gz | wc -l)" = "1" ]
+          WHEEL=$(ls dist/*.whl)
+          python -m zipfile -l "$WHEEL" | grep -F "ragleap_video/__init__.py"
+          python -m zipfile -l "$WHEEL" | grep -E "dist-info/(licenses/)?LICENSE"
+          if unzip -p "$WHEEL" '*.dist-info/METADATA' | grep '^Requires-Dist:' | grep -v 'extra =='; then
+            echo "wheel declares runtime dependencies"
+            exit 1
+          fi
+      - name: Smoke test the wheel in a clean environment
+        run: |
+          python -m venv /tmp/rvid-venv
+          /tmp/rvid-venv/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/rvid-venv/bin/python -c "import ragleap_video; print(ragleap_video.__version__)"
+      - name: Publish to TestPyPI
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: packages/ragleap-video/dist/
+          repository-url: https://test.pypi.org/legacy/
+      - name: Publish to PyPI (tag pushes only)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ragleap-video-v')
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: packages/ragleap-video/dist/
 
   publish-ragleap-phone:
     if: |
