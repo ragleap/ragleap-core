@@ -110,7 +110,7 @@ def write_learned_skill(text, tags, importance=0.7, source="interaction",
                 (text_content, summary, tags, importance, source, permanent,
                  review_after_days, content_hash, embedding, token_count)
             VALUES (%s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (content_hash, source) DO NOTHING
+            ON CONFLICT (tenant_id, content_hash, source) DO NOTHING
             RETURNING id, text_content, summary, tags, importance, created_at
             """,
             (text, text[:300], json.dumps(list(tags) + [f"source:{source}"]),

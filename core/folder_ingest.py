@@ -203,7 +203,7 @@ def _approve(grant, files) -> None:
     try:
         cur = conn.cursor()
         cur.execute("INSERT INTO folder_ingest_approvals (grant_name, approved_files) VALUES (%s, %s) "
-                    "ON CONFLICT (grant_name) DO UPDATE SET approved_at = now(), approved_files = EXCLUDED.approved_files",
+                    "ON CONFLICT (tenant_id, grant_name) DO UPDATE SET approved_at = now(), approved_files = EXCLUDED.approved_files",
                     (grant, int(files)))
         conn.commit()
     finally:

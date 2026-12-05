@@ -1137,7 +1137,7 @@ def execute_or_request(action_type: str, channel: str, target: str,
                 h, sig = approval_binding(candidate, action_type, channel, target, content, subject, role, policy=pdigest)
                 cur.execute(
                     "INSERT INTO autonomy_pending (action_id, action_type, channel, target, content, subject, role, action_hash, action_sig, "
-                    "policy_hash) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (action_id) DO NOTHING RETURNING action_id",
+                    "policy_hash) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (tenant_id, action_id) DO NOTHING RETURNING action_id",
                     (candidate, action_type, channel, target, content, subject, role, h, sig, pdigest),
                 )
                 if cur.fetchone():

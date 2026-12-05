@@ -27,7 +27,7 @@ TABLES = {
     "channel_role_config": {"scope": "tenant", "widen": ["channel"]},
     "agent_traces": {"scope": "tenant", "widen": []},
     "agent_runs": {"scope": "tenant", "widen": []},
-    "agent_run_starts": {"scope": "tenant", "widen": ["run_id"]},
+    "agent_run_starts": {"scope": "tenant", "widen": []},
     "llm_usage": {"scope": "tenant", "widen": []},
     "tasks": {"scope": "tenant", "widen": []},
     "proactive_triggers": {"scope": "tenant", "widen": []},
@@ -36,10 +36,10 @@ TABLES = {
     "users": {"scope": "tenant", "widen": ["users_name_lower_idx"]},
     "user_keys": {"scope": "tenant", "widen": []},
     "user_sessions": {"scope": "tenant", "widen": []},
-    "user_channels": {"scope": "tenant", "widen": ["user_channels_sender_idx"]},
-    "user_identities": {"scope": "tenant", "widen": ["user_identities_email_idx", "user_identities_subject_idx"]},
+    "user_channels": {"scope": "tenant", "widen": []},
+    "user_identities": {"scope": "tenant", "widen": []},
     "audit_events": {"scope": "tenant", "widen": []},
-    "sso_logins": {"scope": "transient", "widen": ["state_hash"]},
+    "sso_logins": {"scope": "transient", "widen": []},
 }
 
 # Data that is not in these tables. Each needs a tenant part too (see core/tenant.py scoped_key and folder_name).
@@ -50,3 +50,31 @@ OUTSIDE_THE_DATABASE = (
     "feature flags and keys in the environment (one set for the install)",
     "bot tokens and the approval channel (one set for the install)",
 )
+
+# The per-tenant key that replaces each old global key (step 4a adds them next to the old ones; a later step drops the old ones).
+# Each is a unique index whose first column is tenant_id. tests/test_tenant_keys.py checks them against the schema and the database.
+WIDENED = {
+    "data_sources": "data_sources_tenant_name_uidx",
+    "employee_roles": "employee_roles_tenant_role_uidx",
+    "employee_memory": "employee_memory_tenant_hash_source_uidx",
+    "autonomy_pending": "autonomy_pending_tenant_action_uidx",
+    "role_reply_log": "role_reply_log_tenant_chat_uidx",
+    "channel_role_config": "channel_role_config_tenant_channel_uidx",
+    "app_settings": "app_settings_tenant_key_uidx",
+    "folder_ingest_approvals": "folder_ingest_approvals_tenant_grant_uidx",
+    "users": "users_tenant_name_lower_uidx",
+}
+
+# Unique keys that stay global ON PURPOSE, and why. A key that is used to find the tenant before it is known cannot include the tenant;
+# a random secret or UUID cannot clash between tenants.
+STAYS_GLOBAL = {
+    "user_keys": ("key_hash", "a hash of a random key; login finds the user, and so the tenant, from it"),
+    "user_sessions": ("token_hash", "a hash of a random token; it finds the session and the tenant"),
+    "sso_logins": ("state_hash", "a hash of a random login state; the callback arrives without a tenant and finds it from this"),
+    "user_channels": ("user_channels_sender_idx", "(channel, sender) finds the user, and so the tenant, of an incoming message"),
+    "user_identities": ("user_identities_email_idx", "(issuer, email) and (issuer, subject) find the user, and so the tenant, at single sign-on"),
+    "agent_run_starts": ("spawn_id", "random UUIDs; they cannot clash between tenants"),
+    "synced_context_data": ("data_source_id", "(data_source_id, user_identifier): a data source belongs to one tenant"),
+    "employee_memory_versions": ("memory_id", "(memory_id, version): a memory entry belongs to one tenant"),
+    "tenants": ("id", "the list of tenants itself; it has no tenant column"),
+}
