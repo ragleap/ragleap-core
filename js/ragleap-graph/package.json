@@ -1,6 +1,6 @@
 {
   "name": "@ragleap/graph",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TypeScript port of ragleap-graph: a Neo4j graph index (entities, relations, communities, temporal edges) over the HTTP Query API",
   "license": "MIT",
   "type": "module",
