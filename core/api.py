@@ -112,6 +112,16 @@ async def _retention_job():
     except Exception as e:
         logger.error("Error in retention job: %s", e)
 
+async def _sweep_stale_runs_job():
+    """Fail runs that have no live thread any more (core/agent_loop.py sweep_stale_runs, never raises)."""
+    try:
+        from core import agent_loop
+        n = await asyncio.to_thread(agent_loop.sweep_stale_runs)
+        if n:
+            logger.info("Sweep of stale runs: %s changed", n)
+    except Exception as e:
+        logger.error("Error in sweep of stale runs: %s", e)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
@@ -125,6 +135,7 @@ async def lifespan(app: FastAPI):
     scheduler.add_job(scheduler_leader.leader_only(_sync_job), "interval", minutes=5)
     scheduler.add_job(scheduler_leader.leader_only(_run_due_triggers_job), "interval", minutes=1,
                       max_instances=1, coalesce=True)
+    scheduler.add_job(scheduler_leader.leader_only(_sweep_stale_runs_job), "interval", minutes=5, max_instances=1, coalesce=True)
     if folder_ingest.enabled():
         scheduler.add_job(scheduler_leader.leader_only(_folder_ingest_job), "interval",
                           minutes=folder_ingest.interval_minutes(), max_instances=1, coalesce=True)

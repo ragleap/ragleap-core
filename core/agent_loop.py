@@ -332,6 +332,71 @@ def _flag_cancel(run_id: str) -> None:
         conn.close()
 
 
+_STALE_SQL = ("((status = 'running') OR (status = 'waiting_approval' AND NOT EXISTS "
+              "(SELECT 1 FROM autonomy_pending p WHERE p.action_id = agent_runs.pending_action_id))) "
+              "AND updated_at < now() - make_interval(secs => %s)")
+
+
+def _sweep_one(run_id: str, status: str) -> bool:
+    """Fail ONE stale run, in one conditional statement that repeats the whole test: a run that was saved in the meantime, or that
+    got its pending row back, is left alone. True when this call changed it."""
+    from core import subagents as _sub
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("UPDATE agent_runs SET status = 'failed', updated_at = now(), summary = %s "
+                    "WHERE id = %s AND status = %s AND " + _STALE_SQL + " RETURNING id",
+                    (f"Stopped: this run was abandoned (no activity for over {_sub._idle_text(CANCEL_STALE_SECONDS)}, for example after a restart).",
+                     str(run_id), status, int(CANCEL_STALE_SECONDS)))
+        changed = cur.fetchone() is not None
+        conn.commit()
+        cur.close()
+    finally:
+        conn.close()
+    return changed
+
+
+def sweep_stale_runs(limit: int = 50) -> int:
+    """Fail the runs that have no live thread any more, so none stays 'running' or 'waiting_approval' for ever after a crash or a
+    restart (nothing resumes a run; before this only the owner's cancel could clear one). A run counts as dead when it is 'running', or
+    'waiting_approval' with no pending row for its action, and has not been saved for CANCEL_STALE_SECONDS (a claim of its approval
+    and every step restart that clock). Top-level runs are failed here; children go through subagents.reconcile_children of their
+    parent, which also gives their budget reservation back. Runs only on the scheduler leader. Returns how many runs it changed.
+    NOT covered: a run that is slower than the limit without saving (no tool call here is). Never raises."""
+    from core import subagents as _sub
+    swept, parents = 0, set()
+    try:
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT id, parent_id, role, status FROM agent_runs WHERE " + _STALE_SQL + " ORDER BY updated_at LIMIT %s",
+                        (int(CANCEL_STALE_SECONDS), int(limit)))
+            rows = cur.fetchall()
+            conn.commit()
+            cur.close()
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.warning("Sweep of stale runs could not read the runs: %s", e)
+        return 0
+    for rid, parent_id, role, status in rows:
+        try:
+            if parent_id:
+                parents.add(str(parent_id))
+            elif _sweep_one(str(rid), status):
+                swept += 1
+                _sub._emit("agent_run_swept", run_id=str(rid), role=role, was=status)
+        except Exception as e:
+            logger.warning("Sweep of stale run %s failed: %s", rid, e)
+    for pid in parents:
+        try:
+            out = _sub.reconcile_children(pid)
+            swept += int(out.get("released", 0))
+        except Exception as e:
+            logger.warning("Sweep of the children of %s failed: %s", pid, e)
+    return swept
+
+
 def _is_stale(r: Dict) -> bool:
     try:
         when = datetime.fromisoformat(r["updated_at"])
