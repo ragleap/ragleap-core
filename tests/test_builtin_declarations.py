@@ -187,3 +187,11 @@ def test_delegate_is_started_from_exactly_one_place():
     assert _call_sites("execute_delegation") == ["core/agent_loop.py"]
     assert _call_sites("run_delegation") == ["core/autonomy.py"]
     assert _call_sites("delegate_step") == []
+
+
+def test_every_tool_that_only_reads_is_declared_tainting():
+    # The inverse gap, written down: a tool that reads is added to the read set but not declared tainting, and the taint rule then
+    # quietly does not apply to what it returned. Every declared read-effect tool must be tainting; there is no exemption list.
+    from core.connector_host.policy import BUILTIN_EFFECT, TAINTING_BUILTINS
+    assert not sorted(t for t, e in BUILTIN_EFFECT.items() if e == "read" and t not in TAINTING_BUILTINS)
+    assert {"fetch_page", "read_file", "list_files", "preview_change"} <= {t for t, e in BUILTIN_EFFECT.items() if e == "read"}

@@ -25,6 +25,10 @@ logger = logging.getLogger(__name__)
 
 MAX_DEPTH = 1
 
+# The checks a child has passed when `subagent_started` is written, in order; the audit event carries them, so it says which checks
+# admitted the child and not only that the code has them.
+ADMISSION_CHECKS = "grant,single_use,tools_resolved,effects_declared,role_active,reservation,start_record"
+
 # Reasons that mean "the gate could NOT decide or something broke", as opposed to "the gate decided no". They end the parent as FAILED
 # (not done, not budget) and their audit events carry decided=False, so a failure never reads like a refusal (Boardy, P1-H review).
 UNDECIDED = frozenset({"check_failed", "plan_check_failed", "grant_unavailable", "no_grant", "unknown_key", "bad_grant", "grant_used",
@@ -539,6 +543,15 @@ def run_delegation(parent: Dict, service, role: Optional[str], target: str, task
     if undeclared:                                       # a tool with no declared effect class is never started (P1-H); not a handler problem
         _emit("subagent_denied", parent_run=parent["id"], role=target, reason="undeclared_effect", tools=",".join(undeclared))
         return agent_loop._finish(parent, service, role, "done", "Stopped: a tool of this sub-agent has no declared effect class, so it was not started (reason: undeclared_effect).")
+    try:                                                  # the role was checked at the gate; check it again NOW, so a revoked role cannot start one more child
+        role_active = target in _active_roles()
+    except Exception as e:
+        logger.warning("Sub-agent role re-check failed, refusing: %s", e)
+        _emit("subagent_denied", parent_run=parent["id"], role=target, reason="plan_check_failed", decided=False)
+        return agent_loop._finish(parent, None, role, "failed", "Stopped: the sub-agent plan could not be checked (reason: plan_check_failed).")
+    if not role_active:
+        _emit("subagent_denied", parent_run=parent["id"], role=target, reason="role_not_active", decided=True)
+        return agent_loop._finish(parent, service, role, "done", "Stopped: the role of this sub-agent is no longer active, so it was not started (reason: role_not_active).")
     child_query = task[:agent_loop.TEXT_CAP]
     child_tainted = bool(parent["tainted"])
     record = autonomy.spawn_record(auth.get("spawn_id"), child_id, parent["id"], target, child_depth, auth["force_approval"],
@@ -591,7 +604,8 @@ def run_delegation(parent: Dict, service, role: Optional[str], target: str, task
         step["child_run_id"] = child["id"]
         parent["steps"].append(step)
         agent_loop._save(parent)
-        _emit("subagent_started", parent_run=parent["id"], child_run=child["id"], role=target, depth=child["depth"], spawn_id=record["spawn_id"])
+        _emit("subagent_started", parent_run=parent["id"], child_run=child["id"], role=target, depth=child["depth"], spawn_id=record["spawn_id"],
+              admitted_by=ADMISSION_CHECKS)
         previous = budget.get_role()
         try:
             budget.set_role(None if target in ("auto", "team") else target)

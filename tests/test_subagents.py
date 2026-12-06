@@ -1714,3 +1714,43 @@ def test_a_database_error_in_the_reservation_is_a_failed_parent_not_a_budget_sto
     parent = _bare_parent()
     subagents.run_delegation(parent, None, None, "support", TASK, autonomy.authorize_spawn(parent, "support"))
     assert agent_loop.get_run(parent["id"])["status"] == "failed"
+
+
+# ---- P1-H-e: revocation is a boundary (Boardy): the role is checked again at the start, and the audit says which checks admitted the child ----
+
+def test_a_role_deactivated_after_the_gate_checked_it_starts_no_child(world, monkeypatch):
+    from core import autonomy
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    parent = _bare_parent()
+    auth = autonomy.authorize_spawn(parent, "support")
+    monkeypatch.setattr(subagents, "_active_roles", lambda: [])                       # revoked between the gate and the start
+    monkeypatch.setattr(subagents, "reserve_child_result", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not reserve")))
+    out = subagents.run_delegation(parent, None, None, "support", TASK, auth)
+    assert out is not None and _children_of(parent["id"]) == 0
+    run = agent_loop.get_run(parent["id"])
+    assert run["status"] == "done" and "reason: role_not_active" in run["summary"]
+    assert any(e == "subagent_denied" and f["reason"] == "role_not_active" and f["decided"] is True for e, f in events)
+
+
+def test_a_failing_role_recheck_is_a_failed_parent_with_a_name(world, monkeypatch):
+    from core import autonomy
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    parent = _bare_parent()
+    auth = autonomy.authorize_spawn(parent, "support")
+    monkeypatch.setattr(subagents, "_active_roles", lambda: (_ for _ in ()).throw(RuntimeError("roles unreadable")))
+    subagents.run_delegation(parent, None, None, "support", TASK, auth)
+    assert agent_loop.get_run(parent["id"])["status"] == "failed"
+    assert any(e == "subagent_denied" and f["reason"] == "plan_check_failed" and f["decided"] is False for e, f in events)
+
+
+def test_the_started_event_says_which_checks_admitted_the_child(world, monkeypatch):
+    from core import autonomy
+    events = []
+    monkeypatch.setattr(subagents, "_emit", lambda event, **f: events.append((event, f)))
+    parent = _bare_parent()
+    subagents.run_delegation(parent, None, None, "support", TASK, autonomy.authorize_spawn(parent, "support"))
+    started = [f for e, f in events if e == "subagent_started"]
+    assert len(started) == 1 and started[0]["admitted_by"] == subagents.ADMISSION_CHECKS
+    assert "role_active" in subagents.ADMISSION_CHECKS.split(",") and "grant" in subagents.ADMISSION_CHECKS.split(",")
