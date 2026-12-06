@@ -76,6 +76,11 @@ def enabled() -> bool:
 def out_dir() -> str:
     """The fixed output folder (inside the container's temp area). OFFICE_FILES_DIR is owner configuration."""
     d = os.environ.get("OFFICE_FILES_DIR", "").strip() or os.path.join(tempfile.gettempdir(), "ragleap-office-files")
+    from core import tenant
+    if tenant.enabled() and tenant.current_tenant() != tenant.DEFAULT_TENANT:
+        # Multi-tenant: one sub-folder per tenant. The id is checked (a-z, 0-9, dash), so it is a safe folder name.
+        # The save, the size cap, the cleanup and the download all use this folder, so one tenant never sees another's files.
+        d = os.path.join(d, tenant.current_tenant())
     os.makedirs(d, mode=0o700, exist_ok=True)
     return d
 

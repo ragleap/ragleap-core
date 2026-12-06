@@ -85,6 +85,10 @@ A new thread, a `ThreadPoolExecutor` and `loop.run_in_executor` start with the `
 
 Still open: the Telegram bot is the instance's default tenant's (per-tenant bots and the sender-to-tenant lookup belong to stage 4), the voice socket has no login, and the stores outside the database (Neo4j, Redis keys, folders).
 
+## Office files (outside store 1)
+
+With `MULTI_TENANT_ENABLED` on, a tenant other than `default` keeps its office files in its own sub-folder of the office files folder. The save, the size cap, the 7-day cleanup and the download all use that folder, so another tenant asking for the same file name gets 404. The `default` tenant keeps the old folder, and with the flag off nothing changes. The size cap now counts per tenant. `tests/test_office_files_tenant.py` covers it.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.
