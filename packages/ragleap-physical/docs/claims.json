@@ -845,6 +845,48 @@
     }
    ],
    "note": "REAL, Python 3.10.12; found by a fuzzing run with plain values; before the fix the new tests fail with AttributeError (a raw observation that is not a mapping; expected_outcome None) and TypeError (dry_run a set), after it they pass; the digests of 40 varied valid proposals, computed before and after, are identical, and the pinned digest was computed from the code before the change; a dry_run of 0 or 1 is now refused; not covered: a hostile object whose methods raise, and the other ExpectedOutcome fields, which were already checked."
+  },
+  {
+   "id": "C58",
+   "claim": "A workflow writes a CycloneDX software bill of materials for the wheel of ragleap-physical with pinned tools and fails if the wheel declares a requirement outside the optional extras; it has read-only permissions and uses no secret",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_supply_chain_workflows.py::test_every_action_in_the_new_workflows_is_pinned_to_a_commit"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_supply_chain_workflows.py::test_the_new_workflows_are_read_only_and_use_no_secret"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_supply_chain_workflows.py::test_the_sbom_workflow_pins_its_tools_and_checks_the_requirements"
+    }
+   ],
+   "note": "REAL, Python 3.10.12, cyclonedx-bom 9.0.0, build 1.6.1: the shell text of the workflow was run locally; the bill of materials names the package as its root and lists no other component; two runs gave the same bytes; with a dependency added to a copy of pyproject.toml the check fails. The test checks the text of the workflow file, not a hosted run: the hosted run is shown by the checks of the pull request. Not covered: the optional extras (mujoco, test, interop), which are not part of this bill of materials; attaching the file to a release."
+  },
+  {
+   "id": "C59",
+   "claim": "A workflow builds the sdist and the wheel of ragleap-physical twice, from two copies with different file times, and fails if the SHA-256 of a file differs; it has read-only permissions and uses no secret",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_supply_chain_workflows.py::test_every_action_in_the_new_workflows_is_pinned_to_a_commit"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_supply_chain_workflows.py::test_the_new_workflows_are_read_only_and_use_no_secret"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_supply_chain_workflows.py::test_the_reproducible_build_workflow_compares_two_builds"
+    }
+   ],
+   "note": "REAL, Python 3.10.12, build 1.6.1, hatchling 1.33.0: the shell text of the workflow was run locally and passed; with SOURCE_DATE_EPOCH changed for the second build the comparison fails, so it can fail. The test checks the text of the workflow file, not a hosted run. hatchling is not pinned in pyproject.toml; the result holds for one commit, one machine and these tool versions only."
   }
  ]
 }
