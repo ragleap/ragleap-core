@@ -20,6 +20,8 @@ import re
 import threading
 import time
 
+from core import tenant
+
 logger = logging.getLogger(__name__)
 
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
@@ -34,6 +36,17 @@ _lock = threading.Lock()
 _failures = {}
 _warned = set()
 _status = {"last_run": None, "runner": None, "schema_ready": None, "grants": []}
+_by_tenant = {}                   # multi-tenant: the last result list of each tenant (a tenant never sees another's)
+
+
+def _set_grants(results) -> None:
+    _status["grants"] = results
+    _by_tenant[tenant.current_tenant()] = results
+
+
+def _my_grants() -> list:
+    """The grant results of the current tenant. Flag off: the one list, as before."""
+    return list(_by_tenant.get(tenant.current_tenant(), [])) if tenant.enabled() else list(_status["grants"])
 
 
 def enabled() -> bool:
@@ -97,7 +110,7 @@ def _valid_rel(rel) -> bool:
 
 def load_manifest(grant):
     """The validated manifest of one grant, or None. Entries that fail validation are counted as invalid."""
-    if not isinstance(grant, str) or not NAME_RE.fullmatch(grant):
+    if not isinstance(grant, str) or not NAME_RE.fullmatch(grant) or not tenant.owns_grant(grant):
         return None
     path = os.path.join(staging_dir(), ".manifests", grant + ".json")
     try:
@@ -131,13 +144,13 @@ def list_manifest_grants() -> list:
         names = os.listdir(os.path.join(staging_dir(), ".manifests"))
     except OSError:
         return []
-    return sorted(n[:-5] for n in names if n.endswith(".json") and NAME_RE.fullmatch(n[:-5]))
+    return sorted(n[:-5] for n in names if n.endswith(".json") and NAME_RE.fullmatch(n[:-5]) and tenant.owns_grant(n[:-5]))
 
 
 def read_staged(grant, rel, entry):
     """The bytes of one staged file, only if it is a plain file inside the grant's staging folder and its size and
     sha256 match the manifest. Otherwise None."""
-    if not (NAME_RE.fullmatch(grant) and _valid_rel(rel)):
+    if not (NAME_RE.fullmatch(grant) and _valid_rel(rel) and tenant.owns_grant(grant)):
         return None
     base = os.path.realpath(os.path.join(staging_dir(), grant))
     path = os.path.join(base, *rel.split("/"))
@@ -327,7 +340,8 @@ def run_cycle(stage=True) -> dict:
     try:
         if not _schema_ready():
             _warn_once("schema", "folder ingest is on but db/schema.sql has not been applied to this database")
-            _status.update(schema_ready=False, grants=[])
+            _status.update(schema_ready=False)
+            _set_grants([])
             return {"enabled": True, "schema_ready": False}
         _status["schema_ready"] = True
         runner = None
@@ -341,8 +355,10 @@ def run_cycle(stage=True) -> dict:
             except Exception as e:
                 logger.warning("folder ingest: grant %s failed: %s", grant, type(e).__name__)
                 results.append({"grant": grant, "state": "error"})
-        _status.update(last_run=int(time.time()), grants=results, **({"runner": runner} if stage else {}))
-        return dict(_status, enabled=True)
+        _status.update(last_run=int(time.time()), **({"runner": runner} if stage else {}))
+        _set_grants(results)
+        # Equivalent today (the lock means _status["grants"] was just set by this call); kept so the reply can never carry another tenant's list.
+        return dict(_status, grants=_my_grants(), enabled=True)
     except Exception as e:
         logger.warning("folder ingest cycle failed: %s", type(e).__name__)
         return {"enabled": True, "error": "cycle failed"}
@@ -354,7 +370,7 @@ def status() -> dict:
     """What the dashboard shows. Names, counts and sizes only, never a host path."""
     return {"enabled": enabled(), "interval_minutes": interval_minutes(), "max_files_per_cycle": max_files(),
             "delete_removed": delete_removed(), "auto_approve": auto_approve(), "last_run": _status["last_run"],
-            "runner": _status["runner"], "schema_ready": _status["schema_ready"], "grants": list(_status["grants"])}
+            "runner": _status["runner"], "schema_ready": _status["schema_ready"], "grants": _my_grants()}
 
 
 def approve_grant(grant):
