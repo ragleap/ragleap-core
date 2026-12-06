@@ -108,6 +108,8 @@ class Observation:
     @classmethod
     def from_raw(cls, raw: Mapping[str, Any], *, org_id: str, observation_id: str) -> "Observation":
         """Build from adapter output. Unknown keys are ignored. Bad items are dropped and counted."""
+        if not isinstance(raw, Mapping):
+            raise ValidationError("raw observation must be a mapping")
         ident(org_id, "org_id")
         ident(observation_id, "observation_id")
         src_raw = raw.get("source")

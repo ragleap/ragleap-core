@@ -76,6 +76,10 @@ class Proposal:
             raise ValidationError("expires_at must be after created_at")
         if self.capability != "control":
             raise ValidationError("a proposal always has capability 'control'")
+        if not isinstance(self.expected_outcome, ExpectedOutcome):
+            raise ValidationError("expected_outcome must be an ExpectedOutcome")
+        if not isinstance(self.dry_run, bool):
+            raise ValidationError("dry_run must be true or false")
 
     def to_dict(self) -> dict:
         """JSON-ready dict following the v0 schema."""
