@@ -65,7 +65,8 @@ def max_steps() -> int:
 
 
 def _spawn(fn) -> None:
-    threading.Thread(target=fn, daemon=True).start()
+    from core import tenant
+    threading.Thread(target=tenant.bind(fn), daemon=True).start()        # the run works for the tenant that started it
 
 
 def _service():

@@ -311,7 +311,8 @@ def create_office_file(content: str) -> str:
             return "Office file: failed"
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
-            fut = pool.submit(_BUILDERS[spec["kind"]], spec, path)
+            from core import tenant
+            fut = pool.submit(tenant.bind(_BUILDERS[spec["kind"]]), spec, path)
             fut.result(timeout=TIME_CAP_SECONDS)
         except concurrent.futures.TimeoutError:
             _remove(path)

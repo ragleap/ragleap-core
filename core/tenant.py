@@ -9,8 +9,12 @@ new thread starts with "default" and one asyncio task never sees another task's 
 """
 import contextlib
 import contextvars
+import functools
+import logging
 import os
 import re
+
+logger = logging.getLogger("ragleap-core.tenant")
 
 DEFAULT_TENANT = "default"
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
@@ -59,3 +63,53 @@ def folder_name(name) -> str:
     """The same for a folder or file name ("__" instead of ":" so it is safe on every file system)."""
     t = current_tenant()
     return str(name) if t == DEFAULT_TENANT else t + "__" + str(name)
+
+
+def bind(fn):
+    """`fn` made to run in a copy of the CURRENT context (the tenant included), for work that is handed to another thread.
+
+    A new thread, a ThreadPoolExecutor and loop.run_in_executor do NOT inherit the tenant (they start with "default"); asyncio.to_thread and
+    asyncio tasks do. Without this a background call would work, and write its rows, for the default tenant. Use it as
+    `pool.submit(tenant.bind(fn), ...)` or `Thread(target=tenant.bind(fn))`. The context is captured when bind() is called, and the returned
+    function can be run once at a time (a context cannot be entered twice at once). tests/test_tenant_threads.py fails if code starts a
+    thread or a pool without it."""
+    ctx = contextvars.copy_context()
+
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        return ctx.run(fn, *args, **kwargs)
+    return run
+
+
+def active_tenants():
+    """The tenants a scheduled job must run for. Without MULTI_TENANT_ENABLED that is just ["default"] and no database is touched."""
+    if not enabled():
+        return [DEFAULT_TENANT]
+    from core.employees._db import get_connection
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT id FROM tenants WHERE status = 'active' ORDER BY id")
+        found = [r[0] for r in cur.fetchall()]
+        conn.rollback()
+    finally:
+        conn.close()
+    return [t for t in found if valid_id(t)]
+
+
+def each_tenant(fn, *args, **kwargs):
+    """Run a scheduled job once for every active tenant, each inside its own tenant, and return the list of results.
+
+    Without MULTI_TENANT_ENABLED it is exactly `[fn(*args, **kwargs)]`: one run, and an error is raised as before. With it, an error in
+    one tenant is logged (the type only, never the text) and does not stop the others; that tenant's result is None."""
+    if not enabled():
+        return [fn(*args, **kwargs)]
+    results = []
+    for t in active_tenants():
+        try:
+            with use_tenant(t):
+                results.append(fn(*args, **kwargs))
+        except Exception as e:
+            logger.error("A scheduled job failed for one tenant (%s)", type(e).__name__)
+            results.append(None)
+    return results
