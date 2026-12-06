@@ -33,3 +33,15 @@ def test_setuptools_is_pinned_to_a_release_with_fixed_bundled_copies():
     # 81.0.0 is the first release that bundles the fixed copies and still has pkg_resources (82 and later drop it).
     v = pinned("setuptools")
     assert v is not None and v >= (81, 0, 0), "setuptools in requirements.lock must be 81.0.0 or newer, found %s" % (v,)
+def test_the_packages_found_by_pip_audit_in_december_2026_are_at_fixed_versions():
+    # pip-audit on requirements.lock (2026-12-05) reported these. Dependabot does not watch the root lock file.
+    # The minimum is the first fixed version. Exposure was low (no zone-file parsing, the HTML cleaner and the
+    # trace-context propagator are not used by our code, setuptools is a build-time tool).
+    for name, minimum in (("dnspython", (2, 9, 2)), ("lxml_html_clean", (0, 4, 7)), ("opentelemetry-api", (1, 45, 2)), ("setuptools", (84, 1, 0))):
+        v = pinned(name)
+        assert v is not None and v >= minimum, "%s in requirements.lock must be %s or newer, found %s" % (name, minimum, v)
+
+
+def test_a_lock_audit_workflow_checks_the_app_image_lock_file():
+    wf = (ROOT / ".github" / "workflows" / "lock-audit.yml").read_text(encoding="utf-8")
+    assert "pip-audit" in wf and "requirements.lock" in wf and "schedule:" in wf
