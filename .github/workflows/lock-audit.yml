@@ -1,0 +1,27 @@
+name: Lock file audit
+# Dependabot does not watch the root requirements.lock (the app image). This job checks it against known advisories on every
+# change and once a week, because new advisories appear without any code change.
+on:
+  pull_request:
+    paths: [requirements.lock, requirements.txt, .github/workflows/lock-audit.yml]
+  push:
+    branches: [main]
+    paths: [requirements.lock, requirements.txt, .github/workflows/lock-audit.yml]
+  schedule:
+    - cron: "17 5 * * 1"
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.11"
+      - name: pip-audit on requirements.lock
+        run: |
+          pip install pip-audit==2.10.1
+          pip-audit -r requirements.lock --no-deps --disable-pip
