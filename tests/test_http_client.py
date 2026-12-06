@@ -46,9 +46,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(n) if n else b""
         self.server.seen.append({"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
                                  "body": body})
-        if self.path.startswith("/redir?"):
-            code, to = self.path[7:].split(",", 1)
-            return self._reply(int(code), b"", {"Location": to})
+        if self.path.startswith("/redir/"):
+            # the target comes from the server's own table, never from the request
+            code, to = self.server.redirects[self.path[7:]]
+            return self._reply(code, b"", {"Location": to})
         if self.path == "/big":
             return self._reply(200, b"x" * 200000)
         if self.path == "/slow":
@@ -64,6 +65,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 def _serve(tls_context=None):
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     srv.seen = []
+    srv.redirects = {}
     if tls_context is not None:
         srv.socket = tls_context.wrap_socket(srv.socket, server_side=True)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -93,6 +95,12 @@ def lab(monkeypatch):
     events = []
     monkeypatch.setattr(hc.audit, "emit", lambda event, content=None, **f: events.append((event, f)))
     return events
+
+
+def _redir(srv, code, to):
+    key = str(len(srv.redirects))
+    srv.redirects[key] = (code, to)
+    return "/redir/" + key
 
 
 def _url(srv, path="/"):
@@ -225,7 +233,7 @@ def test_each_redirect_hop_is_resolved_and_checked_again(monkeypatch, server):
     monkeypatch.setattr(hc, "_resolve", lambda host, port: [(2, 1, 6, "", (answers[host], port))])
     monkeypatch.setattr(hc, "_open", lambda ip, port, timeout: socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=timeout))
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", "http://first.example/redir?302,http://second.example/", allow_http=True, max_redirects=3)
+        hc.request("GET", "http://first.example" + _redir(server, 302, "http://second.example/"), allow_http=True, max_redirects=3)
     assert e.value.code == "blocked_metadata"
     assert len(server.seen) == 1  # only the first hop was sent
 
@@ -329,33 +337,33 @@ def test_a_public_destination_needs_no_list_in_enforce_mode(monkeypatch, server)
 # ---- redirects ----
 
 def test_redirects_are_not_followed_by_default(server):
-    r = hc.request("GET", _url(server, "/redir?302,/json"), allow_http=True)
+    r = hc.request("GET", _url(server, _redir(server, 302, "/json")), allow_http=True)
     assert r.status == 302 and r.headers["location"] == "/json" and len(server.seen) == 1
 
 
 def test_same_origin_redirects_are_followed_up_to_the_limit(server):
-    r = hc.request("GET", _url(server, "/redir?302,/json"), allow_http=True, max_redirects=1)
+    r = hc.request("GET", _url(server, _redir(server, 302, "/json")), allow_http=True, max_redirects=1)
     assert r.status == 200 and r.json() == {"a": 1}
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", _url(server, "/redir?302,/redir?302,/json"), allow_http=True, max_redirects=1)
+        hc.request("GET", _url(server, _redir(server, 302, _redir(server, 302, "/json"))), allow_http=True, max_redirects=1)
     assert e.value.code == "redirect_limit"
 
 
 def test_a_redirect_without_a_location_is_refused(server):
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", _url(server, "/redir?302,"), allow_http=True, max_redirects=2)
+        hc.request("GET", _url(server, _redir(server, 302, "")), allow_http=True, max_redirects=2)
     assert e.value.code == "redirect_missing"
 
 
 def test_a_redirect_to_metadata_is_refused_before_it_is_sent(server):
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", _url(server, "/redir?302,http://169.254.169.254/latest/"), allow_http=True, max_redirects=3)
+        hc.request("GET", _url(server, _redir(server, 302, "http://169.254.169.254/latest/")), allow_http=True, max_redirects=3)
     assert e.value.code == "blocked_metadata" and len(server.seen) == 1
 
 
 def test_a_cross_origin_redirect_drops_the_callers_headers(server, second_server):
     to = _url(second_server, "/echo")
-    hc.request("GET", _url(server, "/redir?302," + to), allow_http=True, max_redirects=2,
+    hc.request("GET", _url(server, _redir(server, 302, to)), allow_http=True, max_redirects=2,
                headers={"Authorization": "Bearer top-secret", "X-Api-Key": "k", "Cookie": "s=1", "Accept": "application/json"})
     got = second_server.seen[0]["headers"]
     assert "authorization" not in got and "x-api-key" not in got and "cookie" not in got and got["accept"] == "application/json"
@@ -363,19 +371,19 @@ def test_a_cross_origin_redirect_drops_the_callers_headers(server, second_server
 
 
 def test_a_same_origin_redirect_keeps_the_callers_headers(server):
-    hc.request("GET", _url(server, "/redir?302,/echo"), allow_http=True, max_redirects=2, headers={"Authorization": "Bearer t"})
+    hc.request("GET", _url(server, _redir(server, 302, "/echo")), allow_http=True, max_redirects=2, headers={"Authorization": "Bearer t"})
     assert server.seen[1]["headers"]["authorization"] == "Bearer t"
 
 
 def test_post_redirect_rules(server, second_server):
     # 303 (and 302 after POST) become GET without the body; 307 keeps the method and body on the same origin; a body never
     # travels to another origin.
-    hc.request("POST", _url(server, "/redir?303,/echo"), allow_http=True, max_redirects=2, json={"a": 1})
+    hc.request("POST", _url(server, _redir(server, 303, "/echo")), allow_http=True, max_redirects=2, json={"a": 1})
     assert server.seen[1]["method"] == "GET" and server.seen[1]["body"] == b""
-    hc.request("POST", _url(server, "/redir?307,/echo"), allow_http=True, max_redirects=2, json={"a": 1})
+    hc.request("POST", _url(server, _redir(server, 307, "/echo")), allow_http=True, max_redirects=2, json={"a": 1})
     assert server.seen[3]["method"] == "POST" and json.loads(server.seen[3]["body"]) == {"a": 1}
     with pytest.raises(hc.Refused) as e:
-        hc.request("POST", _url(server, "/redir?307," + _url(second_server, "/echo")), allow_http=True, max_redirects=2, json={"a": 1})
+        hc.request("POST", _url(server, _redir(server, 307, _url(second_server, "/echo"))), allow_http=True, max_redirects=2, json={"a": 1})
     assert e.value.code == "redirect_body" and second_server.seen == []
 
 
@@ -454,7 +462,8 @@ def _make_cert(tmp_path, names):
 
 def _tls_lab(monkeypatch, tmp_path, cert_names, host):
     cert, key = _make_cert(tmp_path, cert_names)
-    server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    server_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     server_ctx.load_cert_chain(cert, key)
     srv = _serve(server_ctx)
     client_ctx = ssl.create_default_context(cafile=cert)
@@ -494,7 +503,7 @@ def test_https_to_http_redirect_is_refused(monkeypatch, tmp_path):
     srv = _tls_lab(monkeypatch, tmp_path, ["good.test"], "good.test")
     try:
         with pytest.raises(hc.Refused) as e:
-            hc.request("GET", "https://good.test/redir?302,http://good.test/", allow_http=True, max_redirects=2)
+            hc.request("GET", "https://good.test" + _redir(srv, 302, "http://good.test/"), allow_http=True, max_redirects=2)
         assert e.value.code == "redirect_downgrade"
     finally:
         srv.shutdown()
