@@ -95,8 +95,9 @@ def test_the_lingering_helpers_stay_within_their_cap_and_are_all_given_back():
             assert 1 <= s.server.lingering_peak <= 2
             close_all(flood + held)
             assert wait_for(lambda: s.server.lingering_now == 0), "a helper is still lingering after every client has gone"
+            # The helper lowers lingering_now, closes the connection and only then gives its slot back, so wait for each slot: a slow runner looked in between.
             for _ in range(2):
-                assert s.server._helpers.acquire(blocking=False), "a helper slot was not given back"
+                assert wait_for(lambda: s.server._helpers.acquire(blocking=False)), "a helper slot was not given back"
             for _ in range(2):
                 s.server._helpers.release()
     finally:
