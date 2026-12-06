@@ -99,6 +99,12 @@ Limits: a grant name is at most 32 characters including the tenant part. The gra
 
 The only module that talks to Redis is `core/queue.py`; `tests/test_tenant_redis.py` fails if any other file in `core/` or `channels/` imports `redis` or `rq`, so a new use has to be reviewed for tenants first (a key goes through `tenant.scoped_key`). The sync queue stays **one shared queue** on purpose: the job carries its tenant (`run_sync(tenant, source)`), so the worker command and the autoscaler example do not change, and Redis holds only ids. New in this step: the worker refuses a job whose tenant is not active (suspended or removed since it was queued), with a fixed error text. Limit: one tenant can fill the shared queue and slow the others. Separate queues per tenant (fairness) belong to the tenant lifecycle stage, because every worker would have to list the queue names.
 
+## Knowledge graph (outside store 4)
+
+Neo4j Community has one database, so with `MULTI_TENANT_ENABLED` on a tenant other than `default` gets its own node labels: `Document__acme` and `Entity__acme` instead of `Document` and `Entity`. Every Cypher text in `core/graph.py` is written with the tokens `__DOC__` and `__ENT__`, and `GraphService._run` puts in the current tenant's labels, so a query of one tenant cannot match a node of another. Relationships are only made between nodes of one tenant. The `default` tenant, and a deployment with the flag off, keep the plain labels: existing graph data needs no migration and its queries are unchanged. The tenant id is checked (a-z, 0-9, dash) before it is put into a label, because a label cannot be a query parameter. `tests/test_tenant_graph.py` fails if a literal label is written into a query.
+
+Limits: tested with a stand-in driver that records the Cypher text, not against a real Neo4j. One Neo4j server is still shared (one password, one memory pool); a deleted tenant's labelled nodes are removed by the tenant erase step (stage 6), which does not exist yet.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.
