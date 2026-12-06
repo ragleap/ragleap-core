@@ -95,6 +95,10 @@ With `MULTI_TENANT_ENABLED` on, a folder grant belongs to the tenant named in fr
 
 Limits: a grant name is at most 32 characters including the tenant part. The grant is created on the host (`ragleap files add --name acme__reports`), so the operator must use the prefix. The agent file tools (`list_files`, `read_file`, `core/file_access.py`) and `GET /file-grants` still list every grant: that file belongs to the senior session and is **open** until it filters with `tenant.owns_grant`. `tests/test_folder_ingest_tenant.py` covers the rest.
 
+## Redis and the queue (outside store 3)
+
+The only module that talks to Redis is `core/queue.py`; `tests/test_tenant_redis.py` fails if any other file in `core/` or `channels/` imports `redis` or `rq`, so a new use has to be reviewed for tenants first (a key goes through `tenant.scoped_key`). The sync queue stays **one shared queue** on purpose: the job carries its tenant (`run_sync(tenant, source)`), so the worker command and the autoscaler example do not change, and Redis holds only ids. New in this step: the worker refuses a job whose tenant is not active (suspended or removed since it was queued), with a fixed error text. Limit: one tenant can fill the shared queue and slow the others. Separate queues per tenant (fairness) belong to the tenant lifecycle stage, because every worker would have to list the queue names.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.

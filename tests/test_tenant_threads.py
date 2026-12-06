@@ -202,6 +202,7 @@ def test_the_worker_runs_the_job_inside_its_tenant_and_refuses_a_bad_tenant(monk
     from core.integrations import service
     seen = []
     monkeypatch.setattr(service, "sync_data_source", lambda sid: seen.append((sid, tenant.current_tenant())) or {"ok": True})
+    monkeypatch.setattr(tenant, "active_tenants", lambda: ["acme", "default"])
     assert queue.run_sync("acme", "src-9") == {"ok": True} and seen == [("src-9", "acme")] and tenant.current_tenant() == "default"
     for bad in ("Bad Tenant", "", None, "all"):
         with pytest.raises(ValueError):
