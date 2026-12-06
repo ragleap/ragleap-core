@@ -2,8 +2,8 @@
 Knowledge Graph Service for RagLeap Core.
 
 Neo4j-backed entity extraction and graph traversal, layered on top of the
-existing pgvector retrieval. Single-tenant: no workspace scoping needed,
-all graph nodes belong to this one deployment.
+existing pgvector retrieval. With MULTI_TENANT_ENABLED each tenant other than
+`default` has its own node labels (see _labels); otherwise one deployment, one graph.
 
 Ported from RagLeap's production retrieval/graph_service.py — same entity
 extraction heuristics and Cypher queries, with Django/multi-tenancy removed.
@@ -45,6 +45,21 @@ DOMAIN_TERMS = [
 ]
 
 
+
+def _labels():
+    """The node labels of the current tenant's part of the graph. Neo4j Community has one database, so a tenant gets its own labels
+    (`Document__acme`, `Entity__acme`) and every query uses them: another tenant's nodes can never match. The default tenant, and a
+    deployment without MULTI_TENANT_ENABLED, keep the plain labels, so existing data and queries stay exactly as they were.
+    The id is checked (a-z, 0-9, dash) before it goes into a label; a label cannot be a query parameter."""
+    from core import tenant
+    t = tenant.current_tenant()
+    if not tenant.enabled() or t == tenant.DEFAULT_TENANT:
+        return "Document", "Entity"
+    if not tenant.valid_id(t):
+        raise ValueError("That is not a valid tenant id.")
+    return "`Document__" + t + "`", "`Entity__" + t + "`"
+
+
 class GraphService:
     """
     Neo4j knowledge graph service. Extracts entities from ingested document
@@ -70,6 +85,11 @@ class GraphService:
                 self.driver = None
         else:
             logger.info("Neo4j not configured (NEO4J_PASSWORD unset) — graph features disabled")
+
+    def _run(self, session, query, **params):
+        """session.run with the tenant's labels put in. Every Cypher text in this file uses __DOC__ and __ENT__ instead of a label."""
+        doc, ent = _labels()
+        return session.run(query.replace("__DOC__", doc).replace("__ENT__", ent), **params)
 
     def close(self):
         if self.driver:
@@ -204,9 +224,9 @@ class GraphService:
 
         try:
             with self.driver.session() as session:
-                session.run(
+                self._run(session,
                     """
-                    MERGE (d:Document {id: $document_id})
+                    MERGE (d:__DOC__ {id: $document_id})
                     ON CREATE SET d.created_at = datetime(), d.title = $document_title
                     SET d.updated_at = datetime(), d.title = coalesce($document_title, d.title)
                     """,
@@ -215,13 +235,13 @@ class GraphService:
                 )
 
                 for entity_name, weight in top_entities:
-                    session.run(
+                    self._run(session,
                         """
-                        MERGE (e:Entity {name: $entity_name})
+                        MERGE (e:__ENT__ {name: $entity_name})
                         ON CREATE SET e.id = $entity_uuid, e.created_at = datetime()
                         SET e.updated_at = datetime()
                         WITH e
-                        MATCH (d:Document {id: $document_id})
+                        MATCH (d:__DOC__ {id: $document_id})
                         MERGE (d)-[r:CONTAINS]->(e)
                         ON CREATE SET r.weight = $weight, r.created_at = datetime()
                         ON MATCH SET r.weight = coalesce(r.weight, 0) + $weight, r.updated_at = datetime()
@@ -233,10 +253,10 @@ class GraphService:
                     )
 
                 for (a_name, b_name), weight in top_pairs:
-                    session.run(
+                    self._run(session,
                         """
-                        MATCH (a:Entity {name: $a_name})
-                        MATCH (b:Entity {name: $b_name})
+                        MATCH (a:__ENT__ {name: $a_name})
+                        MATCH (b:__ENT__ {name: $b_name})
                         WHERE a.name <> b.name
                         MERGE (a)-[r:RELATED_TO]->(b)
                         ON CREATE SET r.weight = $weight, r.created_at = datetime()
@@ -270,15 +290,15 @@ class GraphService:
             return summary
         try:
             with self.driver.session() as session:
-                names = [r["name"] for r in session.run(
-                    "MATCH (:Document {id: $document_id})-[:CONTAINS]->(e:Entity) RETURN e.name AS name",
+                names = [r["name"] for r in self._run(session,
+                    "MATCH (:__DOC__ {id: $document_id})-[:CONTAINS]->(e:__ENT__) RETURN e.name AS name",
                     document_id=str(document_id))]
-                session.run("MATCH (d:Document {id: $document_id}) DETACH DELETE d",
+                self._run(session, "MATCH (d:__DOC__ {id: $document_id}) DETACH DELETE d",
                             document_id=str(document_id))
                 if names:
-                    rec = session.run(
-                        "UNWIND $names AS n MATCH (e:Entity {name: n}) "
-                        "WHERE NOT (e)<-[:CONTAINS]-(:Document) "
+                    rec = self._run(session,
+                        "UNWIND $names AS n MATCH (e:__ENT__ {name: n}) "
+                        "WHERE NOT (e)<-[:CONTAINS]-(:__DOC__) "
                         "WITH e DETACH DELETE e RETURN count(*) AS removed",
                         names=names).single()
                     summary["entities_removed"] = int(rec["removed"]) if rec else 0
@@ -310,9 +330,9 @@ class GraphService:
 
         try:
             with self.driver.session() as session:
-                result = session.run(
+                result = self._run(session,
                     """
-                    MATCH (e:Entity)<-[r:CONTAINS]-(d:Document)
+                    MATCH (e:__ENT__)<-[r:CONTAINS]-(d:__DOC__)
                     WHERE toLower(e.name) IN $entity_names
                     RETURN d.id AS document_id,
                            coalesce(d.title, '') AS document_name,
@@ -363,9 +383,9 @@ class GraphService:
 
             with self.driver.session() as session:
                 query = """
-                MATCH (start:Entity)
+                MATCH (start:__ENT__)
                 WHERE toLower(start.name) IN $entity_names
-                MATCH path = (start)-[*1..{max_depth}]-(related:Entity)
+                MATCH path = (start)-[*1..{max_depth}]-(related:__ENT__)
                 RETURN DISTINCT related.id AS entity_id,
                        related.name AS entity_name,
                        type(relationships(path)[0]) AS relationship,
@@ -375,7 +395,7 @@ class GraphService:
                 LIMIT $limit
                 """.format(max_depth=max_depth)
 
-                result = session.run(query, entity_names=normalized, limit=limit)
+                result = self._run(session, query, entity_names=normalized, limit=limit)
 
                 entities = []
                 for record in result:
@@ -397,7 +417,7 @@ class GraphService:
             return False
         try:
             with self.driver.session() as session:
-                result = session.run("RETURN 1 AS test")
+                result = self._run(session, "RETURN 1 AS test")
                 return result.single()["test"] == 1
         except Exception as e:
             logger.error(f"Neo4j health check failed: {e}")
