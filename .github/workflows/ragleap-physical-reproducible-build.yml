@@ -1,0 +1,57 @@
+name: ragleap-physical reproducible build
+
+# Builds the sdist and the wheel of ragleap-physical twice, from two copies of the package whose files have different times, and fails if the SHA-256 of a
+# file differs. The tool is build 1.6.1 (pinned); the build requirement hatchling is not pinned in pyproject.toml, so the two builds of one run use the same
+# version of it, and the check says nothing about other versions or other machines. Informative and additive: it does not change ci.yml, which the other teams
+# share, writes nothing to the repository and needs no secret.
+on:
+  pull_request:
+    paths:
+      - 'packages/ragleap-physical/**'
+      - '.github/workflows/ragleap-physical-reproducible-build.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/ragleap-physical/**'
+      - '.github/workflows/ragleap-physical-reproducible-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ragleap-physical-reproducible-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-twice:
+    name: ragleap-physical build twice
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/ragleap-physical
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+      - name: Install the pinned tool
+        run: |
+          python -m pip install --upgrade pip
+          pip install "build==1.6.1"
+      - name: Build twice and compare
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/rb
+          mkdir -p /tmp/rb
+          cp -r . /tmp/rb/one
+          cp -r . /tmp/rb/two
+          find /tmp/rb/two -exec touch -d '2001-01-01 00:00:00' {} +
+          python -m build --outdir /tmp/rb/out1 /tmp/rb/one
+          python -m build --outdir /tmp/rb/out2 /tmp/rb/two
+          ls -l /tmp/rb/out1 /tmp/rb/out2
+          (cd /tmp/rb/out1 && sha256sum * > /tmp/rb/hashes1)
+          (cd /tmp/rb/out2 && sha256sum * > /tmp/rb/hashes2)
+          cat /tmp/rb/hashes1
+          diff /tmp/rb/hashes1 /tmp/rb/hashes2
+          echo "the two builds are identical"

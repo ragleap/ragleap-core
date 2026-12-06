@@ -1,0 +1,75 @@
+name: ragleap-physical SBOM
+
+# A CycloneDX software bill of materials for the wheel of ragleap-physical, with pinned tools (build 1.6.1, cyclonedx-bom 9.0.0). It builds the wheel, fails if the
+# wheel declares a requirement outside the optional extras, unpacks it into an empty environment and writes the bill of materials of that environment. The file
+# has no timestamp and no serial number. Informative: it starts by hand and when this file or pyproject.toml changes, it keeps the result only as a workflow
+# artifact, writes nothing to the repository and needs no secret. Additive: it does not change ci.yml, which the other teams share.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/ragleap-physical-sbom.yml'
+      - 'packages/ragleap-physical/pyproject.toml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ragleap-physical-sbom-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sbom:
+    name: ragleap-physical SBOM
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/ragleap-physical
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.11'
+      - name: Install the pinned tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install "build==1.6.1" "cyclonedx-bom==9.0.0"
+      - name: Build the wheel, check its requirements and write the SBOM
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/sbom
+          mkdir -p /tmp/sbom
+          python -m build --wheel --outdir /tmp/sbom/dist .
+          python - <<'PY'
+          import email, glob, sys, zipfile
+          wheels = glob.glob("/tmp/sbom/dist/*.whl")
+          assert len(wheels) == 1, wheels
+          z = zipfile.ZipFile(wheels[0])
+          name = [n for n in z.namelist() if n.endswith(".dist-info/METADATA")][0]
+          msg = email.message_from_bytes(z.read(name))
+          core = [r for r in (msg.get_all("Requires-Dist") or []) if "extra ==" not in r]
+          print("optional extras:", sorted(msg.get_all("Provides-Extra") or []))
+          print("requirements outside the extras:", core)
+          sys.exit(1 if core else 0)
+          PY
+          python -m venv --without-pip /tmp/sbom/env
+          SITE=$(/tmp/sbom/env/bin/python -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
+          mkdir -p "$SITE"
+          python -m zipfile -e /tmp/sbom/dist/*.whl "$SITE"
+          cyclonedx-py environment /tmp/sbom/env --pyproject pyproject.toml --mc-type library --output-reproducible --of JSON -o /tmp/sbom/sbom.json
+          python - <<'PY'
+          import hashlib, json, sys
+          data = open("/tmp/sbom/sbom.json", "rb").read()
+          s = json.loads(data)
+          root = (s["metadata"].get("component") or {}).get("name")
+          comps = [(c.get("name"), c.get("version")) for c in s.get("components", [])]
+          print("format", s.get("bomFormat"), s.get("specVersion"), "| root:", root, "| other components:", comps)
+          print("sha256", hashlib.sha256(data).hexdigest())
+          sys.exit(0 if root == "ragleap-physical" and not comps and "timestamp" not in s["metadata"] else 1)
+          PY
+      - name: Keep the SBOM as a workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ragleap-physical-sbom
+          path: /tmp/sbom/sbom.json
+          retention-days: 90
