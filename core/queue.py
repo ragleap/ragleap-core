@@ -105,4 +105,8 @@ def run_sync(tenant_id: str, data_source_id: str) -> Dict[str, Any]:
     from core.integrations import service as integrations_service
 
     with tenant.use_tenant(tenant_id):
+        # The queue is shared on purpose (one Redis list, one worker command): the job carries the tenant, and the worker checks
+        # that the tenant is still active, so a job queued before a tenant was suspended or removed does not run for it.
+        if tenant_id not in tenant.active_tenants():
+            raise RuntimeError("That tenant is not active.")
         return integrations_service.sync_data_source(data_source_id)
