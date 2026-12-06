@@ -89,6 +89,12 @@ Still open: the Telegram bot is the instance's default tenant's (per-tenant bots
 
 With `MULTI_TENANT_ENABLED` on, a tenant other than `default` keeps its office files in its own sub-folder of the office files folder. The save, the size cap, the 7-day cleanup and the download all use that folder, so another tenant asking for the same file name gets 404. The `default` tenant keeps the old folder, and with the flag off nothing changes. The size cap now counts per tenant. `tests/test_office_files_tenant.py` covers it.
 
+## Folder grants and folder ingest (outside store 2)
+
+With `MULTI_TENANT_ENABLED` on, a folder grant belongs to the tenant named in front of the first `__` in its name: `acme__reports` is Acme's, and a grant with no `__` (such as `reports`) is the `default` tenant's. A tenant id never contains `_`, so the split is always clear. Folder ingest lists, reads, approves and shows the status of only the current tenant's grants; asking for another tenant's grant gives 404 (approve) or nothing (read). The last-result list shown by `GET /folder-ingest` is kept per tenant. With the flag off nothing changes.
+
+Limits: a grant name is at most 32 characters including the tenant part. The grant is created on the host (`ragleap files add --name acme__reports`), so the operator must use the prefix. The agent file tools (`list_files`, `read_file`, `core/file_access.py`) and `GET /file-grants` still list every grant: that file belongs to the senior session and is **open** until it filters with `tenant.owns_grant`. `tests/test_folder_ingest_tenant.py` covers the rest.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.

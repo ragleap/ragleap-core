@@ -65,6 +65,18 @@ def folder_name(name) -> str:
     return str(name) if t == DEFAULT_TENANT else t + "__" + str(name)
 
 
+def grant_owner(name) -> str:
+    """The tenant a folder grant belongs to. A grant named "<tenant>__<name>" belongs to that tenant; a grant with no
+    "__" belongs to the default tenant. (A tenant id never contains "_", so the first "__" is always the split.)"""
+    name = str(name)
+    return name.split("__", 1)[0] if "__" in name else DEFAULT_TENANT
+
+
+def owns_grant(name) -> bool:
+    """Is this folder grant the current tenant's? Flag off: every grant is (nothing changes for a single-tenant install)."""
+    return (not enabled()) or grant_owner(name) == current_tenant()
+
+
 def bind(fn):
     """`fn` made to run in a copy of the CURRENT context (the tenant included), for work that is handed to another thread.
 
