@@ -74,6 +74,17 @@ With `MULTI_TENANT_ENABLED` on:
 
 Still pre-tenant, and not done here: a message that arrives in a channel (the sender finds the user and so the tenant), background threads, the scheduler and the queue.
 
+## Threads, jobs and the queue (step 6)
+
+A new thread, a `ThreadPoolExecutor` and `loop.run_in_executor` start with the `default` tenant; `asyncio.to_thread` and asyncio tasks keep the tenant. With `MULTI_TENANT_ENABLED` on:
+
+- `tenant.bind(fn)` runs `fn` in a copy of the caller's context, tenant included. It is used where the code hands work to another thread: a background agent run (`core/agent_loop.py`), the time-limited model call (`core/employees/actions.py`; it writes the usage row, so without it the cost was booked to the default tenant) and the office file builder (`core/office_files.py`). `tests/test_tenant_threads.py` fails if any other module in `core/` or `channels/` starts a thread or a pool without it, unless it is listed with a reason (the Telegram poller and the voice socket belong to the default tenant).
+- Scheduled jobs (background sync, proactive triggers, folder ingest, audit retention, sweep of stale runs) run once for every **active** tenant, each inside its own tenant (`tenant.each_tenant`, `tenant.active_tenants`); a failure in one tenant is logged by type only and does not stop the others. Without the flag they run once, as before. One process per database still runs them (the leader lock).
+- A queued sync carries its tenant: the job is `core.queue.run_sync(tenant, data_source_id)` and the worker runs it inside that tenant; an invalid tenant fails the job. With the flag off the old job is queued unchanged.
+- Without this, under row-level security a scheduled job would see only the default tenant's rows (shown in `tests/test_tenant_jobs_rls.py`).
+
+Still open: the Telegram bot is the instance's default tenant's (per-tenant bots and the sender-to-tenant lookup belong to stage 4), the voice socket has no login, and the stores outside the database (Neo4j, Redis keys, folders).
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.

@@ -90,5 +90,19 @@ def enqueue_sync(data_source_id: str) -> Dict[str, Any]:
         result = integrations_service.sync_data_source(data_source_id)
         return {"status": "ran_inline", "result": result}
 
-    job = queue.enqueue(integrations_service.sync_data_source, data_source_id)
+    from core import tenant
+    if tenant.enabled():
+        # The worker is another process: the job carries the tenant it was queued for and runs inside it.
+        job = queue.enqueue(run_sync, tenant.current_tenant(), data_source_id)
+    else:
+        job = queue.enqueue(integrations_service.sync_data_source, data_source_id)
     return {"status": "enqueued", "job_id": job.id}
+
+
+def run_sync(tenant_id: str, data_source_id: str) -> Dict[str, Any]:
+    """What the worker runs when MULTI_TENANT_ENABLED is on: one sync, for the tenant the job was queued for. An invalid tenant id fails the job."""
+    from core import tenant
+    from core.integrations import service as integrations_service
+
+    with tenant.use_tenant(tenant_id):
+        return integrations_service.sync_data_source(data_source_id)

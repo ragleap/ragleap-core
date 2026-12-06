@@ -80,7 +80,8 @@ def _call_limited(service, config, prompt: str, max_tokens: int):
     if not limit:
         return service._call_provider(config, prompt, 0.0, max_tokens)
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    future = pool.submit(service._call_provider, config, prompt, 0.0, max_tokens)
+    from core import tenant
+    future = pool.submit(tenant.bind(service._call_provider), config, prompt, 0.0, max_tokens)     # the usage row is written for this tenant
     try:
         return future.result(timeout=limit)
     except concurrent.futures.TimeoutError:

@@ -60,7 +60,7 @@ from core.employees.sensitivity import is_sensitive_role
 logging.basicConfig(level=logging.INFO, **request_context.log_config())
 logger = logging.getLogger("ragleap-core.api")
 
-async def _sync_job():
+async def _sync_one_tenant():
     try:
         sources = integrations_service.list_data_sources()
         for src in sources:
@@ -92,25 +92,36 @@ async def _sync_job():
     except Exception as e:
         logger.error("Error in background sync job: %s", e)
 
+async def _sync_job():
+    """Background sync for every tenant. Without MULTI_TENANT_ENABLED this is one run for the default tenant, as before."""
+    try:
+        tenants = await asyncio.to_thread(tenant_context.active_tenants)
+    except Exception as e:
+        logger.error("Error in background sync job: the tenants could not be listed (%s)", type(e).__name__)
+        return
+    for t in tenants:
+        with (tenant_context.use_tenant(t) if tenant_context.enabled() else contextlib.nullcontext()):
+            await _sync_one_tenant()
+
 async def _run_due_triggers_job():
     """Fire any due proactive triggers. run_due_triggers never raises; it is
     blocking (LLM calls), so it runs in a worker thread."""
     try:
-        await asyncio.to_thread(core_triggers.run_due_triggers)
+        await asyncio.to_thread(tenant_context.each_tenant, core_triggers.run_due_triggers)
     except Exception as e:
         logger.error("Error in proactive triggers job: %s", e)
 
 async def _folder_ingest_job():
     """Stage and ingest the folders granted for knowledge. run_cycle never raises; it blocks (copies, embeddings)."""
     try:
-        await asyncio.to_thread(folder_ingest.run_cycle)
+        await asyncio.to_thread(tenant_context.each_tenant, folder_ingest.run_cycle)
     except Exception as e:
         logger.error("Error in folder ingest job: %s", e)
 
 async def _retention_job():
     """Delete audit rows older than the limits the operator set (core/retention.py). purge never raises."""
     try:
-        await asyncio.to_thread(retention.purge)
+        await asyncio.to_thread(tenant_context.each_tenant, retention.purge)
     except Exception as e:
         logger.error("Error in retention job: %s", e)
 
@@ -118,7 +129,7 @@ async def _sweep_stale_runs_job():
     """Fail runs that have no live thread any more (core/agent_loop.py sweep_stale_runs, never raises)."""
     try:
         from core import agent_loop
-        n = await asyncio.to_thread(agent_loop.sweep_stale_runs)
+        n = sum(x for x in await asyncio.to_thread(tenant_context.each_tenant, agent_loop.sweep_stale_runs) if isinstance(x, int))
         if n:
             logger.info("Sweep of stale runs: %s changed", n)
     except Exception as e:
