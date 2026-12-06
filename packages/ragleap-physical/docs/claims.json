@@ -820,6 +820,31 @@
    "status": "limitation",
    "evidence": [],
    "note": "REAL, mypy 2.4.1, Python 3.10 target, measured after the 16 fixes. Not a goal of this change; the package is not claimed to be fully typed."
+  },
+  {
+   "id": "C57",
+   "claim": "Observation.from_raw refuses a raw observation that is not a mapping, and Proposal refuses an expected_outcome that is not an ExpectedOutcome and a dry_run that is not a boolean, each with ValidationError; the digest of a valid proposal does not change",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_plain_data_validation.py::test_from_raw_refuses_anything_that_is_not_a_mapping"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_plain_data_validation.py::test_a_proposal_refuses_an_expected_outcome_that_is_not_an_expected_outcome"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_plain_data_validation.py::test_a_proposal_refuses_a_dry_run_that_is_not_a_boolean"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_plain_data_validation.py::test_the_digest_of_a_known_valid_proposal_does_not_change"
+    }
+   ],
+   "note": "REAL, Python 3.10.12; found by a fuzzing run with plain values; before the fix the new tests fail with AttributeError (a raw observation that is not a mapping; expected_outcome None) and TypeError (dry_run a set), after it they pass; the digests of 40 varied valid proposals, computed before and after, are identical, and the pinned digest was computed from the code before the change; a dry_run of 0 or 1 is now refused; not covered: a hostile object whose methods raise, and the other ExpectedOutcome fields, which were already checked."
   }
  ]
 }
