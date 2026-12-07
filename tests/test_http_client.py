@@ -107,6 +107,11 @@ def _url(srv, path="/"):
     return "http://127.0.0.1:%d%s" % (srv.server_address[1], path)
 
 
+def _req(*a, **k):
+    k.setdefault("purpose", "test")
+    return hc.request(*a, **k)
+
+
 def _no_network(monkeypatch):
     def boom(*a, **k):
         raise AssertionError("a connection was opened")
@@ -151,26 +156,26 @@ def test_bad_urls_are_refused_before_any_lookup(monkeypatch, url, code):
     monkeypatch.setattr(hc, "_resolve", lambda *a: (_ for _ in ()).throw(AssertionError("a lookup was made")))
     _no_network(monkeypatch)
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", url)
+        _req("GET", url)
     assert e.value.code == code and e.value.reason == hc.REASONS[code]
 
 
 def test_http_needs_the_caller_to_allow_it(monkeypatch):
     _no_network(monkeypatch)
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", "http://127.0.0.1:1/")
+        _req("GET", "http://127.0.0.1:1/")
     assert e.value.code == "scheme"
 
 
 def test_bad_method_and_bad_headers_are_refused(monkeypatch):
     _no_network(monkeypatch)
     with pytest.raises(hc.Refused) as e:
-        hc.request("TRACE", "https://example.com/")
+        _req("TRACE", "https://example.com/")
     assert e.value.code == "method"
     for bad in ({"X-A": "b\r\nX-Injected: 1"}, {"Bad Name": "1"}, {"Host": "evil.example"}, {"Accept-Encoding": "gzip"},
                 {"Content-Length": "5"}, {"Proxy-Authorization": "x"}, {"": "1"}):
         with pytest.raises(hc.Refused) as e:
-            hc.request("GET", "https://example.com/", headers=bad)
+            _req("GET", "https://example.com/", headers=bad)
         assert e.value.code == "header"
 
 
@@ -185,7 +190,7 @@ def test_metadata_is_always_blocked_and_nothing_is_sent(monkeypatch, lab, policy
     monkeypatch.setattr(hc, "_resolve", lambda host, port: [(2, 1, 6, "", ("169.254.169.254", port))])
     for url in ("http://169.254.169.254/latest/meta-data/", "https://metadata.example/", "http://[::ffff:169.254.169.254]/"):
         with pytest.raises(hc.Refused) as e:
-            hc.request("GET", url, allow_http=True, purpose="t")
+            _req("GET", url, allow_http=True, purpose="t")
         assert e.value.code == "blocked_metadata"
     assert all(ev == "http_destination_blocked" and f["reason"] == "blocked_metadata" for ev, f in lab) and len(lab) == 3
 
@@ -194,7 +199,7 @@ def test_link_local_and_unspecified_have_their_own_reasons(monkeypatch):
     _no_network(monkeypatch)
     for ip, code in (("169.254.7.7", "blocked_link_local"), ("0.0.0.0", "blocked_other"), ("224.0.0.1", "blocked_other")):
         with pytest.raises(hc.Refused) as e:
-            hc.request("GET", "http://%s/" % ip, allow_http=True)
+            _req("GET", "http://%s/" % ip, allow_http=True)
         assert e.value.code == code
 
 
@@ -202,7 +207,7 @@ def test_one_bad_address_among_good_ones_refuses_the_whole_name(monkeypatch):
     _no_network(monkeypatch)
     monkeypatch.setattr(hc, "_resolve", lambda host, port: [(2, 1, 6, "", (PUBLIC_IP, port)), (2, 1, 6, "", (METADATA_IP, port))])
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", "https://two-faced.example/")
+        _req("GET", "https://two-faced.example/")
     assert e.value.code == "blocked_metadata"
 
 
@@ -222,7 +227,7 @@ def test_the_name_is_resolved_once_and_the_connection_goes_to_the_checked_addres
 
     monkeypatch.setattr(hc, "_resolve", resolver)
     monkeypatch.setattr(hc, "_open", opener)
-    r = hc.request("GET", "http://rebind.example/x", allow_http=True)
+    r = _req("GET", "http://rebind.example/x", allow_http=True)
     assert r.status == 200 and r.body == b"hello"
     assert calls == ["rebind.example"] and opened == [PUBLIC_IP] and r.address == PUBLIC_IP
     assert server.seen[0]["headers"]["host"] == "rebind.example"
@@ -233,7 +238,7 @@ def test_each_redirect_hop_is_resolved_and_checked_again(monkeypatch, server):
     monkeypatch.setattr(hc, "_resolve", lambda host, port: [(2, 1, 6, "", (answers[host], port))])
     monkeypatch.setattr(hc, "_open", lambda ip, port, timeout: socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=timeout))
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", "http://first.example" + _redir(server, 302, "http://second.example/"), allow_http=True, max_redirects=3)
+        _req("GET", "http://first.example" + _redir(server, 302, "http://second.example/"), allow_http=True, max_redirects=3)
     assert e.value.code == "blocked_metadata"
     assert len(server.seen) == 1  # only the first hop was sent
 
@@ -249,7 +254,7 @@ def test_the_addresses_of_a_name_are_tried_in_order(monkeypatch, server):
 
     monkeypatch.setattr(hc, "_resolve", lambda host, port: [(2, 1, 6, "", ("93.184.216.35", port)), (2, 1, 6, "", (PUBLIC_IP, port))])
     monkeypatch.setattr(hc, "_open", opener)
-    assert hc.request("GET", "http://multi.example/", allow_http=True).address == PUBLIC_IP
+    assert _req("GET", "http://multi.example/", allow_http=True).address == PUBLIC_IP
     assert tried == ["93.184.216.35", PUBLIC_IP]
 
 
@@ -257,40 +262,44 @@ def test_no_address_reachable_is_a_connect_failure_not_a_refusal(monkeypatch):
     monkeypatch.setattr(hc, "_resolve", lambda host, port: [(2, 1, 6, "", (PUBLIC_IP, port))])
     monkeypatch.setattr(hc, "_open", lambda *a: (_ for _ in ()).throw(OSError("secret detail from the library")))
     with pytest.raises(hc.Failed) as e:
-        hc.request("GET", "https://down.example/")
+        _req("GET", "https://down.example/")
     assert e.value.code == "connect" and "secret" not in str(e.value)
 
 
 def test_an_unresolvable_name_is_a_failure(monkeypatch):
     monkeypatch.setattr(hc, "_resolve", lambda *a: (_ for _ in ()).throw(socket.gaierror("no")))
     with pytest.raises(hc.Failed) as e:
-        hc.request("GET", "https://nowhere.example/")
+        _req("GET", "https://nowhere.example/")
     assert e.value.code == "no_resolve"
 
 
 # ---- private destinations: warn first, then an allow list ----
 
-def test_warn_mode_is_the_default_and_allows_private_with_one_audit_line(server, lab):
+def test_warn_mode_is_the_default_and_allows_private_with_one_audit_line_and_every_call_counted(server, lab):
     assert hc.private_policy() == "warn"
     for _ in range(3):
-        assert hc.request("GET", _url(server), allow_http=True, purpose="erp").body == b"hello"
+        assert _req("GET", _url(server), allow_http=True, purpose="erp").body == b"hello"
     lines = [f for ev, f in lab if ev == "http_private_destination"]
-    assert len(lines) == 1 and lines[0]["host"] == "127.0.0.1" and lines[0]["purpose"] == "erp" and lines[0]["allowed"] == "yes"
+    assert len(lines) == 1 and lines[0]["host"] == "127.0.0.1" and lines[0]["purpose"] == "erp"
+    assert lines[0]["reason"] == "private_warn" and lines[0]["untrusted"] == "no"
     assert "path" not in lines[0] and "url" not in lines[0]
+    # the log line is rate limited, the counter is not
+    assert hc.counters() == [{"caller": "erp", "host": "127.0.0.1", "reason": "private_warn", "count": 3,
+                              "first": hc.counters()[0]["first"], "last": hc.counters()[0]["last"]}]
 
 
 def test_enforce_refuses_private_unless_listed(monkeypatch, server, lab):
     monkeypatch.setenv(hc.POLICY_ENV, "enforce")
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", _url(server), allow_http=True)
+        _req("GET", _url(server), allow_http=True)
     assert e.value.code == "private_refused" and server.seen == []
     assert [ev for ev, f in lab if ev == "http_destination_blocked" and f["reason"] == "private_refused"]
     for allow in ("127.0.0.1", "127.0.0.0/8", "10.0.0.0/8, 127.0.0.1", "127.0.0.1/32"):
         monkeypatch.setenv(hc.ALLOW_ENV, allow)
-        assert hc.request("GET", _url(server), allow_http=True).status == 200
+        assert _req("GET", _url(server), allow_http=True).status == 200
     monkeypatch.setenv(hc.ALLOW_ENV, "10.0.0.0/8,192.168.0.1")
     with pytest.raises(hc.Refused):
-        hc.request("GET", _url(server), allow_http=True)
+        _req("GET", _url(server), allow_http=True)
 
 
 def test_any_unrecognised_policy_value_means_enforce(monkeypatch, server):
@@ -298,7 +307,7 @@ def test_any_unrecognised_policy_value_means_enforce(monkeypatch, server):
         monkeypatch.setenv(hc.POLICY_ENV, value)
         assert hc.private_policy() == "enforce"
         with pytest.raises(hc.Refused):
-            hc.request("GET", _url(server), allow_http=True)
+            _req("GET", _url(server), allow_http=True)
     for value in ("", "warn", " WARN "):
         monkeypatch.setenv(hc.POLICY_ENV, value)
         assert hc.private_policy() == "warn"
@@ -309,10 +318,10 @@ def test_a_host_name_on_the_allow_list_matches_that_name_only(monkeypatch, serve
     monkeypatch.setenv(hc.ALLOW_ENV, "erp.internal")
     monkeypatch.setattr(hc, "_resolve", lambda host, port: [(2, 1, 6, "", ("10.0.0.5", port))])
     monkeypatch.setattr(hc, "_open", lambda ip, port, timeout: socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=timeout))
-    assert hc.request("GET", "http://erp.internal/", allow_http=True).status == 200
-    assert hc.request("GET", "http://ERP.INTERNAL./", allow_http=True).status == 200
+    assert _req("GET", "http://erp.internal/", allow_http=True).status == 200
+    assert _req("GET", "http://ERP.INTERNAL./", allow_http=True).status == 200
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", "http://other.internal/", allow_http=True)
+        _req("GET", "http://other.internal/", allow_http=True)
     assert e.value.code == "private_refused"
 
 
@@ -322,48 +331,48 @@ def test_an_ip_entry_must_cover_every_private_address_of_a_name(monkeypatch, ser
     monkeypatch.setattr(hc, "_open", lambda ip, port, timeout: socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=timeout))
     monkeypatch.setattr(hc, "_resolve", lambda host, port: [(2, 1, 6, "", ("10.0.0.5", port)), (2, 1, 6, "", ("10.0.0.6", port))])
     with pytest.raises(hc.Refused):
-        hc.request("GET", "http://mixed.example/", allow_http=True)
+        _req("GET", "http://mixed.example/", allow_http=True)
     monkeypatch.setattr(hc, "_resolve", lambda host, port: [(2, 1, 6, "", ("10.0.0.5", port))])
-    assert hc.request("GET", "http://mixed.example/", allow_http=True).status == 200
+    assert _req("GET", "http://mixed.example/", allow_http=True).status == 200
 
 
 def test_a_public_destination_needs_no_list_in_enforce_mode(monkeypatch, server):
     monkeypatch.setenv(hc.POLICY_ENV, "enforce")
     monkeypatch.setattr(hc, "_resolve", lambda host, port: [(2, 1, 6, "", (PUBLIC_IP, port))])
     monkeypatch.setattr(hc, "_open", lambda ip, port, timeout: socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=timeout))
-    assert hc.request("GET", "http://public.example/", allow_http=True).status == 200
+    assert _req("GET", "http://public.example/", allow_http=True).status == 200
 
 
 # ---- redirects ----
 
 def test_redirects_are_not_followed_by_default(server):
-    r = hc.request("GET", _url(server, _redir(server, 302, "/json")), allow_http=True)
+    r = _req("GET", _url(server, _redir(server, 302, "/json")), allow_http=True)
     assert r.status == 302 and r.headers["location"] == "/json" and len(server.seen) == 1
 
 
 def test_same_origin_redirects_are_followed_up_to_the_limit(server):
-    r = hc.request("GET", _url(server, _redir(server, 302, "/json")), allow_http=True, max_redirects=1)
+    r = _req("GET", _url(server, _redir(server, 302, "/json")), allow_http=True, max_redirects=1)
     assert r.status == 200 and r.json() == {"a": 1}
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", _url(server, _redir(server, 302, _redir(server, 302, "/json"))), allow_http=True, max_redirects=1)
+        _req("GET", _url(server, _redir(server, 302, _redir(server, 302, "/json"))), allow_http=True, max_redirects=1)
     assert e.value.code == "redirect_limit"
 
 
 def test_a_redirect_without_a_location_is_refused(server):
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", _url(server, _redir(server, 302, "")), allow_http=True, max_redirects=2)
+        _req("GET", _url(server, _redir(server, 302, "")), allow_http=True, max_redirects=2)
     assert e.value.code == "redirect_missing"
 
 
 def test_a_redirect_to_metadata_is_refused_before_it_is_sent(server):
     with pytest.raises(hc.Refused) as e:
-        hc.request("GET", _url(server, _redir(server, 302, "http://169.254.169.254/latest/")), allow_http=True, max_redirects=3)
+        _req("GET", _url(server, _redir(server, 302, "http://169.254.169.254/latest/")), allow_http=True, max_redirects=3)
     assert e.value.code == "blocked_metadata" and len(server.seen) == 1
 
 
 def test_a_cross_origin_redirect_drops_the_callers_headers(server, second_server):
     to = _url(second_server, "/echo")
-    hc.request("GET", _url(server, _redir(server, 302, to)), allow_http=True, max_redirects=2,
+    _req("GET", _url(server, _redir(server, 302, to)), allow_http=True, max_redirects=2,
                headers={"Authorization": "Bearer top-secret", "X-Api-Key": "k", "Cookie": "s=1", "Accept": "application/json"})
     got = second_server.seen[0]["headers"]
     assert "authorization" not in got and "x-api-key" not in got and "cookie" not in got and got["accept"] == "application/json"
@@ -371,46 +380,46 @@ def test_a_cross_origin_redirect_drops_the_callers_headers(server, second_server
 
 
 def test_a_same_origin_redirect_keeps_the_callers_headers(server):
-    hc.request("GET", _url(server, _redir(server, 302, "/echo")), allow_http=True, max_redirects=2, headers={"Authorization": "Bearer t"})
+    _req("GET", _url(server, _redir(server, 302, "/echo")), allow_http=True, max_redirects=2, headers={"Authorization": "Bearer t"})
     assert server.seen[1]["headers"]["authorization"] == "Bearer t"
 
 
 def test_post_redirect_rules(server, second_server):
     # 303 (and 302 after POST) become GET without the body; 307 keeps the method and body on the same origin; a body never
     # travels to another origin.
-    hc.request("POST", _url(server, _redir(server, 303, "/echo")), allow_http=True, max_redirects=2, json={"a": 1})
+    _req("POST", _url(server, _redir(server, 303, "/echo")), allow_http=True, max_redirects=2, json={"a": 1})
     assert server.seen[1]["method"] == "GET" and server.seen[1]["body"] == b""
-    hc.request("POST", _url(server, _redir(server, 307, "/echo")), allow_http=True, max_redirects=2, json={"a": 1})
+    _req("POST", _url(server, _redir(server, 307, "/echo")), allow_http=True, max_redirects=2, json={"a": 1})
     assert server.seen[3]["method"] == "POST" and json.loads(server.seen[3]["body"]) == {"a": 1}
     with pytest.raises(hc.Refused) as e:
-        hc.request("POST", _url(server, _redir(server, 307, _url(second_server, "/echo"))), allow_http=True, max_redirects=2, json={"a": 1})
+        _req("POST", _url(server, _redir(server, 307, _url(second_server, "/echo"))), allow_http=True, max_redirects=2, json={"a": 1})
     assert e.value.code == "redirect_body" and second_server.seen == []
 
 
 # ---- bodies, caps, time, environment ----
 
 def test_json_body_headers_and_response_helpers(server):
-    r = hc.request("POST", _url(server, "/json"), allow_http=True, json={"q": "x"}, headers={"X-Test": "1"})
+    r = _req("POST", _url(server, "/json"), allow_http=True, json={"q": "x"}, headers={"X-Test": "1"})
     seen = server.seen[0]
     assert json.loads(seen["body"]) == {"q": "x"} and seen["headers"]["content-type"] == "application/json"
     assert seen["headers"]["x-test"] == "1" and seen["headers"]["accept-encoding"] == "identity"
     assert seen["headers"]["user-agent"].startswith("RagLeap/") and r.ok and r.json() == {"a": 1} and r.text() == '{"a": 1}'
-    hc.request("PUT", _url(server), allow_http=True, data="plain")
+    _req("PUT", _url(server), allow_http=True, data="plain")
     assert server.seen[1]["body"] == b"plain"
-    assert hc.request("HEAD", _url(server), allow_http=True).body == b""
+    assert _req("HEAD", _url(server), allow_http=True).body == b""
 
 
 def test_a_response_over_the_cap_is_a_failure(server):
     with pytest.raises(hc.Failed) as e:
-        hc.request("GET", _url(server, "/big"), allow_http=True, max_bytes=1000)
+        _req("GET", _url(server, "/big"), allow_http=True, max_bytes=1000)
     assert e.value.code == "too_large"
-    assert len(hc.request("GET", _url(server, "/big"), allow_http=True, max_bytes=300000).body) == 200000
+    assert len(_req("GET", _url(server, "/big"), allow_http=True, max_bytes=300000).body) == 200000
 
 
 def test_a_slow_destination_times_out_with_its_own_reason(server):
     t = time.monotonic()
     with pytest.raises(hc.Failed) as e:
-        hc.request("GET", _url(server, "/slow"), allow_http=True, timeout=0.3)
+        _req("GET", _url(server, "/slow"), allow_http=True, timeout=0.3)
     assert e.value.code == "timeout" and time.monotonic() - t < 1.4
 
 
@@ -418,7 +427,7 @@ def test_proxy_settings_in_the_environment_are_ignored(monkeypatch, server):
     for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY"):
         monkeypatch.setenv(name, "http://127.0.0.1:9")
     monkeypatch.setenv("NO_PROXY", "")
-    assert hc.request("GET", _url(server), allow_http=True).status == 200
+    assert _req("GET", _url(server), allow_http=True).status == 200
 
 
 def test_a_garbage_answer_is_a_protocol_failure_without_library_text():
@@ -434,7 +443,7 @@ def test_a_garbage_answer_is_a_protocol_failure_without_library_text():
 
     threading.Thread(target=serve, daemon=True).start()
     with pytest.raises(hc.Failed) as e:
-        hc.request("GET", "http://127.0.0.1:%d/" % srv.getsockname()[1], allow_http=True)
+        _req("GET", "http://127.0.0.1:%d/" % srv.getsockname()[1], allow_http=True)
     srv.close()
     assert e.value.code == "protocol" and e.value.reason == hc.REASONS["protocol"]
 
@@ -476,11 +485,11 @@ def _tls_lab(monkeypatch, tmp_path, cert_names, host):
 def test_tls_is_verified_against_the_hostname_not_the_address(monkeypatch, tmp_path):
     srv = _tls_lab(monkeypatch, tmp_path, ["good.test"], "good.test")
     try:
-        r = hc.request("GET", "https://good.test/json")
+        r = _req("GET", "https://good.test/json")
         assert r.status == 200 and r.json() == {"a": 1} and r.address == PUBLIC_IP
         assert srv.seen[0]["headers"]["host"] == "good.test"
         with pytest.raises(hc.Failed) as e:  # same server, but the caller asks for a name the certificate does not cover
-            hc.request("GET", "https://other.test/")
+            _req("GET", "https://other.test/")
         assert e.value.code == "tls"
     finally:
         srv.shutdown()
@@ -492,7 +501,7 @@ def test_a_certificate_the_system_does_not_trust_is_a_tls_failure(monkeypatch, t
     monkeypatch.setattr(hc, "_tls_context", lambda: ssl.create_default_context())
     try:
         with pytest.raises(hc.Failed) as e:
-            hc.request("GET", "https://good.test/")
+            _req("GET", "https://good.test/")
         assert e.value.code == "tls" and srv.seen == []
     finally:
         srv.shutdown()
@@ -503,7 +512,7 @@ def test_https_to_http_redirect_is_refused(monkeypatch, tmp_path):
     srv = _tls_lab(monkeypatch, tmp_path, ["good.test"], "good.test")
     try:
         with pytest.raises(hc.Refused) as e:
-            hc.request("GET", "https://good.test" + _redir(srv, 302, "http://good.test/"), allow_http=True, max_redirects=2)
+            _req("GET", "https://good.test" + _redir(srv, 302, "http://good.test/"), allow_http=True, max_redirects=2)
         assert e.value.code == "redirect_downgrade"
     finally:
         srv.shutdown()
@@ -519,7 +528,7 @@ def test_the_module_uses_only_the_standard_library_for_the_connection():
     assert "getproxies" not in code and "trust_env" not in code and "HTTP_PROXY" not in code.split('"""', 2)[2]
 
 
-def test_nothing_else_in_the_product_uses_the_client_yet():
+def test_no_caller_uses_the_client_yet_apart_from_the_counters_route():
     root = os.path.dirname(os.path.dirname(hc.__file__))
     users = []
     for base in ("core", "channels", "scripts"):
@@ -528,5 +537,92 @@ def test_nothing_else_in_the_product_uses_the_client_yet():
                 if f.endswith(".py") and f != "http_client.py":
                     s = open(os.path.join(d, f), encoding="utf-8").read()
                     if re.search(r"(from core import http_client|import core\.http_client|from core\.http_client)", s):
-                        users.append(os.path.join(d, f))
-    assert users == [], "v1 has no callers; moving a caller over is a separate, reviewed change: %s" % users
+                        users.append(os.path.relpath(os.path.join(d, f), root))
+    assert users == ["core/api.py"], "moving a caller over is a separate, reviewed change: %s" % users
+    api_src = open(os.path.join(root, "core", "api.py"), encoding="utf-8").read()
+    # api.py reads the counters and the policy; it never sends a request through the client
+    assert not re.search(r"core_http_client\.(request|check_url|_open|_send)", api_src)
+
+
+# ---- untrusted callers, counters, the purpose ----
+
+def test_the_purpose_is_required(monkeypatch):
+    _no_network(monkeypatch)
+    for bad in ("", "  ", None):
+        with pytest.raises(hc.Refused) as e:
+            hc.request("GET", "https://example.com/", purpose=bad)
+        assert e.value.code == "purpose"
+    with pytest.raises(hc.Refused):
+        hc.request("GET", "https://example.com/")
+
+
+def test_an_untrusted_caller_gets_enforce_even_when_the_setting_is_warn(monkeypatch, server, lab):
+    assert hc.private_policy() == "warn"
+    with pytest.raises(hc.Refused) as e:
+        _req("GET", _url(server), allow_http=True, purpose="page", untrusted=True)
+    assert e.value.code == "private_refused" and server.seen == []
+    assert [c["reason"] for c in hc.counters()] == ["private_refused"]
+    monkeypatch.setenv(hc.ALLOW_ENV, "127.0.0.1")  # the owner's list still opens a named destination for it
+    r = _req("GET", _url(server), allow_http=True, purpose="page", untrusted=True)
+    assert r.status == 200 and {c["reason"] for c in hc.counters()} == {"private_refused", "private_allowed"}
+    assert [f for ev, f in lab if ev == "http_private_destination"][-1]["untrusted"] == "yes"
+
+
+def test_an_untrusted_caller_never_reaches_metadata_either(monkeypatch):
+    _no_network(monkeypatch)
+    with pytest.raises(hc.Refused) as e:
+        _req("GET", "http://169.254.169.254/", allow_http=True, untrusted=True)
+    assert e.value.code == "blocked_metadata"
+
+
+def test_counters_are_kept_per_caller_host_and_reason(monkeypatch, server):
+    _no_network(monkeypatch)
+    for _ in range(2):
+        with pytest.raises(hc.Refused):
+            _req("GET", "http://169.254.169.254/x?token=SECRET", allow_http=True, purpose="a")
+    with pytest.raises(hc.Refused):
+        _req("GET", "http://169.254.169.254/", allow_http=True, purpose="b")
+    rows = hc.counters()
+    assert [(r["caller"], r["host"], r["reason"], r["count"]) for r in rows] == [
+        ("a", "169.254.169.254", "blocked_metadata", 2), ("b", "169.254.169.254", "blocked_metadata", 1)]
+    assert "SECRET" not in json.dumps(rows) and "token" not in json.dumps(rows) and "/x" not in json.dumps(rows)
+
+
+def test_the_counters_are_bounded(monkeypatch):
+    _no_network(monkeypatch)
+    monkeypatch.setattr(hc, "COUNT_MAX_KEYS", 3)
+    for i in range(10):
+        with pytest.raises(hc.Refused):
+            _req("GET", "http://169.254.169.%d/" % (i + 1), allow_http=True)
+    rows = hc.counters()
+    assert len(rows) <= 4 and sum(r["count"] for r in rows) == 10 and any(r["host"] == "(other)" for r in rows)
+
+
+def test_a_failing_counter_never_stops_a_request(monkeypatch, server):
+    monkeypatch.setattr(hc, "_stamp", lambda: (_ for _ in ()).throw(RuntimeError("clock")))
+    assert _req("GET", _url(server), allow_http=True).status == 200
+
+
+def test_every_reason_the_client_can_report_is_in_the_enum():
+    # alerts and dashboards are built on the two event names and the reason field: a new reason must be added here on purpose
+    assert set(hc.COUNT_ONLY_REASONS).isdisjoint(hc.REASONS)
+    assert set(hc.COUNT_ONLY_REASONS) == {"private_warn", "private_allowed"}
+    src = open(hc.__file__, encoding="utf-8").read()
+    used = set(re.findall(r'(?:Refused|Failed)\("([a-z_]+)"\)', src))
+    assert used <= set(hc.REASONS), used - set(hc.REASONS)
+    assert set(re.findall(r'audit\.emit\("([a-z_]+)"', src)) == {"http_destination_blocked", "http_private_destination"}
+
+
+def test_the_counters_route_is_admin_only_and_read_only(monkeypatch):
+    from fastapi.testclient import TestClient
+    from core import api, permissions
+    assert [r for r in permissions.RULES if r[1] == "/http-client/counters"] == [("GET", "/http-client/counters", "admin")]
+    monkeypatch.setattr(api, "RAGLEAP_API_KEY", "boot-key")
+    client = TestClient(api.app)
+    hc._count("erp", "10.0.0.5", "private_warn")
+    assert client.get("/http-client/counters").status_code in (401, 403)
+    r = client.get("/http-client/counters", headers={"x-api-key": "boot-key"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["policy"] == "warn" and body["counters"][0]["caller"] == "erp" and body["counters"][0]["reason"] == "private_warn"
+    assert client.post("/http-client/counters", headers={"x-api-key": "boot-key"}).status_code in (404, 405)

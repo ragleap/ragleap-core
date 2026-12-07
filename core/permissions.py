@@ -88,6 +88,7 @@ RULES = (
     ("POST", "/memory/{memory_id}/review", "admin"),
     ("DELETE", "/memory/{memory_id}", "owner"),
     ("GET", "/metrics", "admin"),
+    ("GET", "/http-client/counters", "admin"),
     ("GET", "/settings", "admin"),
     ("PUT", "/settings", "admin"),
     ("POST", "/settings/test/embedding", "admin"),
