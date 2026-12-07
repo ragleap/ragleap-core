@@ -5,6 +5,8 @@
 ALTER ROLE ragleap_app RESET app.tenant_strict;
 ALTER FUNCTION ragleap_auth_key(text) OWNER TO CURRENT_USER;
 REVOKE ALL ON FUNCTION ragleap_auth_key(text) FROM ragleap_app;
+ALTER FUNCTION ragleap_channel_sender(text, text) OWNER TO CURRENT_USER;
+REVOKE ALL ON FUNCTION ragleap_channel_sender(text, text) FROM ragleap_app;
 
 DROP POLICY IF EXISTS ragleap_tenant_isolation ON documents;
 ALTER TABLE documents NO FORCE ROW LEVEL SECURITY;

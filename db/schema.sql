@@ -628,3 +628,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
      WHERE k.key_hash = p_hash AND k.revoked_at IS NULL AND u.status = 'active'
 $$;
 REVOKE ALL ON FUNCTION ragleap_auth_key(text) FROM PUBLIC;
+
+-- Multi-tenant stage 3, step 5b: a chat message arrives before the tenant is known. This finds the active person linked to the chat and
+-- the tenant of that person, the way ragleap_auth_key() does for a key. It returns only what the message needs. With db/tenant_rls.sql
+-- applied it is owned by ragleap_auth (which may also read user_channels) and ragleap_app may only execute it. The application calls it
+-- only when MULTI_TENANT_ENABLED is on.
+CREATE OR REPLACE FUNCTION ragleap_channel_sender(p_channel text, p_sender text)
+RETURNS TABLE (user_id uuid, user_name text, user_role text, user_tenant text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    SELECT u.id, u.name, u.role, u.tenant_id
+      FROM user_channels c JOIN users u ON u.id = c.user_id
+     WHERE c.channel = p_channel AND c.sender = p_sender AND u.status = 'active'
+$$;
+REVOKE ALL ON FUNCTION ragleap_channel_sender(text, text) FROM PUBLIC;

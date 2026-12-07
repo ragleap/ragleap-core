@@ -114,6 +114,14 @@ With `MULTI_TENANT_ENABLED` on:
 
 Limits: the counters live in the memory of each process, as before. If the default tenant is also an ordinary customer, it sees the other tenants' request counts (routes and statuses only, no content); give customers their own tenant and keep `default` for the operator. Per-tenant audit retention and per-tenant metric budgets are not done. `tests/test_tenant_audit_metrics.py` covers it.
 
+## Chat senders and Telegram (outside store 6)
+
+A chat message arrives before any tenant is known. With `MULTI_TENANT_ENABLED` on, `core/channel_tenant.py` finds it out: the tenant is the tenant of the **active person whose chat is linked** (`link_channel`, `user_channels`), found by the database function `ragleap_channel_sender()` (the same idea as `ragleap_auth_key()`: it works before a tenant is set, and with `db/tenant_rls.sql` applied it is owned by `ragleap_auth`, which may now also read `user_channels`). The tenant is never read from the message. A chat linked to nobody belongs to the `default` tenant, as before. If the lookup fails, the message is **ignored**, never given to the default tenant. The Telegram webhook and the poller both handle each update inside that tenant, so the owner check (`is_owner_sender`), approvals, documents through Telegram and the answer all use that tenant's settings and data. Flag off: nothing is looked up and nothing changes.
+
+Schema block needed before the flag is switched on: "step 5b" at the end of `db/schema.sql` (the function). If `db/tenant_rls.sql` is already applied, apply it again after the schema block (it is safe to run twice).
+
+Limits: **one shared bot** (one `TELEGRAM_BOT_TOKEN`, one webhook secret); a bot per tenant needs per-tenant secrets (the settings stage) and is not done. A tenant's owner must link their own Telegram chat to their user, or their messages go to the `default` tenant. A chat can be linked once, so it belongs to one tenant; if it is also the `default` owner's chat, the link wins. WhatsApp and Discord use the same helper in a later step; they are not changed here. `tests/test_channel_tenant.py` and `tests/test_channel_tenant_rls.py` cover it.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.
