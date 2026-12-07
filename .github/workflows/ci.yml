@@ -69,10 +69,24 @@ jobs:
           HAS_CI_KEY: ${{ secrets.GEMINI_API_KEY_CI }}
         if: ${{ env.HAS_CI_KEY != '' }}
         run: |
+          # Both calls go through the live Gemini API with the CI key. A slow or rate limited provider made the /chat call hang
+          # for the whole time limit on a change that touched nothing here (the bump PR for v0.13.14 failed twice, passed the third
+          # time). Each call gets up to three tries; every failed try prints the app log, so the cause is visible. If all three
+          # fail the job still fails: a broken endpoint is not hidden.
+          retry() {
+            n=1
+            until "$@"; do
+              rc=$?
+              echo "attempt $n of 3 failed (exit $rc)"
+              docker compose logs --tail 30 app 2>&1 | tail -30
+              [ "$n" -ge 3 ] && return "$rc"
+              n=$((n + 1)); sleep 15
+            done
+          }
           echo "RagLeap Core supports WhatsApp, Telegram, Discord, and voice calls." > /tmp/test_doc.txt
-          curl -v --connect-timeout 10 --max-time 120 -X POST -F "file=@/tmp/test_doc.txt" http://localhost:8000/upload
+          retry curl -v --connect-timeout 10 --max-time 90 -X POST -F "file=@/tmp/test_doc.txt" http://localhost:8000/upload
           echo ""
-          curl -v --connect-timeout 10 --max-time 120 -X POST "http://localhost:8000/chat?question=What+channels+are+supported"
+          retry curl -v --connect-timeout 10 --max-time 90 -X POST "http://localhost:8000/chat?question=What+channels+are+supported"
       - name: Smoke test - knowledge graph (skipped if no CI API key)
         env:
           HAS_CI_KEY: ${{ secrets.GEMINI_API_KEY_CI }}
