@@ -1,7 +1,7 @@
 {
   "components": [
     {
-      "bom-ref": "Authlib==1.9.10",
+      "bom-ref": "Authlib==1.9.11",
       "description": "The ultimate Python library in building OAuth and OpenID Connect servers and clients.",
       "externalReferences": [
         {
@@ -50,9 +50,9 @@
         }
       ],
       "name": "Authlib",
-      "purl": "pkg:pypi/authlib@1.9.10",
+      "purl": "pkg:pypi/authlib@1.9.11",
       "type": "library",
-      "version": "1.9.10"
+      "version": "1.9.11"
     },
     {
       "bom-ref": "EbookLib==0.21",
@@ -179,7 +179,7 @@
       "version": "0.8.0"
     },
     {
-      "bom-ref": "anthropic==2.14.0",
+      "bom-ref": "anthropic==2.17.0",
       "description": "The official Python library for the anthropic API",
       "externalReferences": [
         {
@@ -208,9 +208,9 @@
         }
       ],
       "name": "anthropic",
-      "purl": "pkg:pypi/anthropic@2.14.0",
+      "purl": "pkg:pypi/anthropic@2.17.0",
       "type": "library",
-      "version": "2.14.0"
+      "version": "2.17.0"
     },
     {
       "bom-ref": "anyio==4.16.0",
@@ -378,7 +378,7 @@
       "version": "5.0"
     },
     {
-      "bom-ref": "cachetools==8.0.4",
+      "bom-ref": "cachetools==8.0.5",
       "description": "Extensible memoizing collections and decorators",
       "externalReferences": [
         {
@@ -421,9 +421,9 @@
         }
       ],
       "name": "cachetools",
-      "purl": "pkg:pypi/cachetools@8.0.4",
+      "purl": "pkg:pypi/cachetools@8.0.5",
       "type": "library",
-      "version": "8.0.4"
+      "version": "8.0.5"
     },
     {
       "bom-ref": "certifi==2026.11.20",
@@ -670,7 +670,7 @@
       "version": "1.5.0"
     },
     {
-      "bom-ref": "cryptography==50.0.2",
+      "bom-ref": "cryptography==51.0.1",
       "description": "cryptography is a package which provides cryptographic recipes and primitives to Python developers.",
       "externalReferences": [
         {
@@ -706,12 +706,12 @@
         }
       ],
       "name": "cryptography",
-      "purl": "pkg:pypi/cryptography@50.0.2",
+      "purl": "pkg:pypi/cryptography@51.0.1",
       "type": "library",
-      "version": "50.0.2"
+      "version": "51.0.1"
     },
     {
-      "bom-ref": "cyclonedx-bom==9.0.1",
+      "bom-ref": "cyclonedx-bom==9.0.2",
       "description": "CycloneDX Software Bill of Materials (SBOM) generator for Python projects and environments",
       "externalReferences": [
         {
@@ -760,9 +760,9 @@
         }
       ],
       "name": "cyclonedx-bom",
-      "purl": "pkg:pypi/cyclonedx-bom@9.0.1",
+      "purl": "pkg:pypi/cyclonedx-bom@9.0.2",
       "type": "library",
-      "version": "9.0.1"
+      "version": "9.0.2"
     },
     {
       "bom-ref": "cyclonedx-python-lib==11.14.0",
@@ -1013,7 +1013,7 @@
       "version": "2.0.0"
     },
     {
-      "bom-ref": "faiss-cpu==1.16.0",
+      "bom-ref": "faiss-cpu==1.16.1",
       "description": "A library for efficient similarity search and clustering of dense vectors.",
       "externalReferences": [
         {
@@ -1046,12 +1046,12 @@
         }
       ],
       "name": "faiss-cpu",
-      "purl": "pkg:pypi/faiss-cpu@1.16.0",
+      "purl": "pkg:pypi/faiss-cpu@1.16.1",
       "type": "library",
-      "version": "1.16.0"
+      "version": "1.16.1"
     },
     {
-      "bom-ref": "filelock==4.3.2",
+      "bom-ref": "filelock==4.3.3",
       "description": "A platform independent file lock.",
       "externalReferences": [
         {
@@ -1089,9 +1089,9 @@
         }
       ],
       "name": "filelock",
-      "purl": "pkg:pypi/filelock@4.3.2",
+      "purl": "pkg:pypi/filelock@4.3.3",
       "type": "library",
-      "version": "4.3.2"
+      "version": "4.3.3"
     },
     {
       "bom-ref": "flatbuffers==25.12.19",
@@ -1198,7 +1198,7 @@
       "version": "2026.9.0"
     },
     {
-      "bom-ref": "google-auth==2.63.1",
+      "bom-ref": "google-auth==2.63.3",
       "description": "Google Authentication Library",
       "externalReferences": [
         {
@@ -1222,12 +1222,12 @@
           "value": "requests"
         }
       ],
-      "purl": "pkg:pypi/google-auth@2.63.1",
+      "purl": "pkg:pypi/google-auth@2.63.3",
       "type": "library",
-      "version": "2.63.1"
+      "version": "2.63.3"
     },
     {
-      "bom-ref": "google-genai==3.6.1",
+      "bom-ref": "google-genai==3.7.0",
       "description": "GenAI Python SDK",
       "externalReferences": [
         {
@@ -1245,9 +1245,9 @@
         }
       ],
       "name": "google-genai",
-      "purl": "pkg:pypi/google-genai@3.6.1",
+      "purl": "pkg:pypi/google-genai@3.7.0",
       "type": "library",
-      "version": "3.6.1"
+      "version": "3.7.0"
     },
     {
       "bom-ref": "grpcio==1.86.0",
@@ -1502,7 +1502,7 @@
       "version": "1.0.9"
     },
     {
-      "bom-ref": "httpcore2==2.17.0",
+      "bom-ref": "httpcore2==2.18.1",
       "description": "A minimal low-level HTTP client.",
       "externalReferences": [
         {
@@ -1530,9 +1530,9 @@
         }
       ],
       "name": "httpcore2",
-      "purl": "pkg:pypi/httpcore2@2.17.0",
+      "purl": "pkg:pypi/httpcore2@2.18.1",
       "type": "library",
-      "version": "2.17.0"
+      "version": "2.18.1"
     },
     {
       "bom-ref": "httpx==0.28.1",
@@ -1585,7 +1585,7 @@
       "version": "0.28.1"
     },
     {
-      "bom-ref": "httpx2==2.17.0",
+      "bom-ref": "httpx2==2.18.1",
       "description": "The next generation HTTP client.",
       "externalReferences": [
         {
@@ -1613,12 +1613,12 @@
         }
       ],
       "name": "httpx2",
-      "purl": "pkg:pypi/httpx2@2.17.0",
+      "purl": "pkg:pypi/httpx2@2.18.1",
       "type": "library",
-      "version": "2.17.0"
+      "version": "2.18.1"
     },
     {
-      "bom-ref": "huggingface_hub==2.5.0",
+      "bom-ref": "huggingface_hub==2.6.0",
       "description": "Client library to download and publish models, datasets and other repos on the huggingface.co hub",
       "externalReferences": [
         {
@@ -1642,9 +1642,9 @@
         }
       ],
       "name": "huggingface_hub",
-      "purl": "pkg:pypi/huggingface-hub@2.5.0",
+      "purl": "pkg:pypi/huggingface-hub@2.6.0",
       "type": "library",
-      "version": "2.5.0"
+      "version": "2.6.0"
     },
     {
       "bom-ref": "hyperframe==6.1.0",
@@ -1685,7 +1685,7 @@
       "version": "6.1.0"
     },
     {
-      "bom-ref": "idna==3.20",
+      "bom-ref": "idna==3.21",
       "description": "Internationalized Domain Names in Applications (IDNA)",
       "externalReferences": [
         {
@@ -1713,9 +1713,9 @@
         }
       ],
       "name": "idna",
-      "purl": "pkg:pypi/idna@3.20",
+      "purl": "pkg:pypi/idna@3.21",
       "type": "library",
-      "version": "3.20"
+      "version": "3.21"
     },
     {
       "bom-ref": "isoduration==20.11.0",
@@ -2207,7 +2207,7 @@
       "version": "1.32.0"
     },
     {
-      "bom-ref": "openai==3.60.0",
+      "bom-ref": "openai==3.65.0",
       "description": "The official Python library for the openai API",
       "externalReferences": [
         {
@@ -2230,9 +2230,9 @@
         }
       ],
       "name": "openai",
-      "purl": "pkg:pypi/openai@3.60.0",
+      "purl": "pkg:pypi/openai@3.65.0",
       "type": "library",
-      "version": "3.60.0"
+      "version": "3.65.0"
     },
     {
       "bom-ref": "openpyxl==3.1.5",
@@ -2273,7 +2273,7 @@
       "version": "3.1.5"
     },
     {
-      "bom-ref": "opentelemetry-api==1.45.2",
+      "bom-ref": "opentelemetry-api==1.46.1",
       "description": "OpenTelemetry Python API",
       "externalReferences": [
         {
@@ -2296,9 +2296,9 @@
         }
       ],
       "name": "opentelemetry-api",
-      "purl": "pkg:pypi/opentelemetry-api@1.45.2",
+      "purl": "pkg:pypi/opentelemetry-api@1.46.1",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.46.1"
     },
     {
       "bom-ref": "orjson==3.13.0",
@@ -2381,7 +2381,7 @@
       "version": "26.4"
     },
     {
-      "bom-ref": "pandas==3.1.1",
+      "bom-ref": "pandas==3.1.2",
       "description": "Powerful data structures for data analysis, time series, and statistics",
       "externalReferences": [
         {
@@ -2424,9 +2424,9 @@
         }
       ],
       "name": "pandas",
-      "purl": "pkg:pypi/pandas@3.1.1",
+      "purl": "pkg:pypi/pandas@3.1.2",
       "type": "library",
-      "version": "3.1.1"
+      "version": "3.1.2"
     },
     {
       "bom-ref": "pillow==13.0.0",
@@ -3034,7 +3034,7 @@
       "version": "3.3.3"
     },
     {
-      "bom-ref": "pypdf==7.2.0",
+      "bom-ref": "pypdf==7.3.0",
       "description": "A pure-python PDF library capable of splitting, merging, cropping, and transforming PDF files",
       "externalReferences": [
         {
@@ -3067,9 +3067,9 @@
         }
       ],
       "name": "pypdf",
-      "purl": "pkg:pypi/pypdf@7.2.0",
+      "purl": "pkg:pypi/pypdf@7.3.0",
       "type": "library",
-      "version": "7.2.0"
+      "version": "7.3.0"
     },
     {
       "bom-ref": "pytesseract==0.3.13",
@@ -3395,7 +3395,7 @@
       "version": "0.37.0"
     },
     {
-      "bom-ref": "regex==2026.11.30",
+      "bom-ref": "regex==2026.12.6",
       "description": "Alternative regular expression module, to replace re.",
       "externalReferences": [
         {
@@ -3411,9 +3411,9 @@
         }
       ],
       "name": "regex",
-      "purl": "pkg:pypi/regex@2026.11.30",
+      "purl": "pkg:pypi/regex@2026.12.6",
       "type": "library",
-      "version": "2026.11.30"
+      "version": "2026.12.6"
     },
     {
       "bom-ref": "requests==2.34.2",
@@ -3705,7 +3705,7 @@
       "version": "2.4.0"
     },
     {
-      "bom-ref": "soupsieve==4.1.3",
+      "bom-ref": "soupsieve==4.1.4",
       "description": "A modern CSS selector implementation for Beautiful Soup.",
       "externalReferences": [
         {
@@ -3723,9 +3723,9 @@
         }
       ],
       "name": "soupsieve",
-      "purl": "pkg:pypi/soupsieve@4.1.3",
+      "purl": "pkg:pypi/soupsieve@4.1.4",
       "type": "library",
-      "version": "4.1.3"
+      "version": "4.1.4"
     },
     {
       "bom-ref": "striprtf==0.0.35",
@@ -4385,10 +4385,10 @@
   "dependencies": [
     {
       "dependsOn": [
-        "cryptography==50.0.2",
+        "cryptography==51.0.1",
         "joserfc==1.8.0"
       ],
-      "ref": "Authlib==1.9.10"
+      "ref": "Authlib==1.9.11"
     },
     {
       "dependsOn": [
@@ -4406,19 +4406,19 @@
       "dependsOn": [
         "anyio==4.16.0",
         "docstring_parser==0.18.0",
-        "google-auth==2.63.1",
-        "httpx2==2.17.0",
+        "google-auth==2.63.3",
+        "httpx2==2.18.1",
         "jiter==0.19.0",
-        "opentelemetry-api==1.45.2",
+        "opentelemetry-api==1.46.1",
         "pydantic==2.14.4",
         "sniffio==1.3.1",
         "typing_extensions==4.16.0"
       ],
-      "ref": "anthropic==2.14.0"
+      "ref": "anthropic==2.17.0"
     },
     {
       "dependsOn": [
-        "idna==3.20",
+        "idna==3.21",
         "typing_extensions==4.16.0"
       ],
       "ref": "anyio==4.16.0"
@@ -4440,7 +4440,7 @@
         "chardet==7.7.0",
         "charset-normalizer==3.5.3",
         "lxml==6.2.1",
-        "soupsieve==4.1.3",
+        "soupsieve==4.1.4",
         "typing_extensions==4.16.0"
       ],
       "ref": "beautifulsoup4==4.15.0"
@@ -4449,7 +4449,7 @@
       "ref": "boolean.py==5.0"
     },
     {
-      "ref": "cachetools==8.0.4"
+      "ref": "cachetools==8.0.5"
     },
     {
       "ref": "certifi==2026.11.20"
@@ -4480,7 +4480,7 @@
         "cffi==2.1.1",
         "typing_extensions==4.16.0"
       ],
-      "ref": "cryptography==50.0.2"
+      "ref": "cryptography==51.0.1"
     },
     {
       "dependsOn": [
@@ -4490,7 +4490,7 @@
         "packaging==26.4",
         "pip-requirements-parser==32.0.1"
       ],
-      "ref": "cyclonedx-bom==9.0.1"
+      "ref": "cyclonedx-bom==9.0.2"
     },
     {
       "dependsOn": [
@@ -4509,7 +4509,7 @@
       "dependsOn": [
         "python-dateutil==4.0.0",
         "pytz==2026.6",
-        "regex==2026.11.30",
+        "regex==2026.12.6",
         "tzlocal==5.4.5"
       ],
       "ref": "dateparser==1.5.1"
@@ -4522,11 +4522,11 @@
     },
     {
       "dependsOn": [
-        "cryptography==50.0.2",
+        "cryptography==51.0.1",
         "h2==4.4.1",
-        "httpcore2==2.17.0",
-        "httpx2==2.17.0",
-        "idna==3.20"
+        "httpcore2==2.18.1",
+        "httpx2==2.18.1",
+        "idna==3.21"
       ],
       "ref": "dnspython==2.9.2"
     },
@@ -4541,10 +4541,10 @@
         "numpy==2.4.6",
         "packaging==26.4"
       ],
-      "ref": "faiss-cpu==1.16.0"
+      "ref": "faiss-cpu==1.16.1"
     },
     {
-      "ref": "filelock==4.3.2"
+      "ref": "filelock==4.3.3"
     },
     {
       "ref": "flatbuffers==25.12.19"
@@ -4555,7 +4555,7 @@
     {
       "dependsOn": [
         "numpy==2.4.6",
-        "pandas==3.1.1",
+        "pandas==3.1.2",
         "pyarrow==26.0.1",
         "requests==2.34.2",
         "tqdm==4.70.1",
@@ -4565,21 +4565,21 @@
     },
     {
       "dependsOn": [
-        "cryptography==50.0.2",
+        "cryptography==51.0.1",
         "grpcio==1.86.0",
         "packaging==26.4",
         "pyasn1_modules==0.4.2",
         "requests==2.34.2",
         "urllib3==2.8.0"
       ],
-      "ref": "google-auth==2.63.1"
+      "ref": "google-auth==2.63.3"
     },
     {
       "dependsOn": [
         "anyio==4.16.0",
         "distro==1.9.0",
-        "google-auth==2.63.1",
-        "httpx2==2.17.0",
+        "google-auth==2.63.3",
+        "httpx2==2.18.1",
         "httpx==0.28.1",
         "pillow==13.0.0",
         "protobuf==7.36.2",
@@ -4590,7 +4590,7 @@
         "typing_extensions==4.16.0",
         "websockets==17.4"
       ],
-      "ref": "google-genai==3.6.1"
+      "ref": "google-genai==3.7.0"
     },
     {
       "dependsOn": [
@@ -4631,7 +4631,7 @@
         "h2==4.4.1",
         "truststore==0.10.5"
       ],
-      "ref": "httpcore2==2.17.0"
+      "ref": "httpcore2==2.18.1"
     },
     {
       "dependsOn": [
@@ -4647,12 +4647,12 @@
         "anyio==4.16.0",
         "click==8.5.1",
         "h2==4.4.1",
-        "httpcore2==2.17.0",
-        "idna==3.20",
+        "httpcore2==2.18.1",
+        "idna==3.21",
         "truststore==0.10.5",
         "typing_extensions==4.16.0"
       ],
-      "ref": "httpx2==2.17.0"
+      "ref": "httpx2==2.18.1"
     },
     {
       "dependsOn": [
@@ -4661,19 +4661,19 @@
         "click==8.5.1",
         "h2==4.4.1",
         "httpcore==1.0.9",
-        "idna==3.20"
+        "idna==3.21"
       ],
       "ref": "httpx==0.28.1"
     },
     {
       "dependsOn": [
-        "Authlib==1.9.10",
+        "Authlib==1.9.11",
         "PyYAML==6.0.4",
         "click==8.5.1",
-        "filelock==4.3.2",
+        "filelock==4.3.3",
         "fsspec==2026.9.0",
         "hf-xet==1.8.0",
-        "httpx2==2.17.0",
+        "httpx2==2.18.1",
         "numpy==2.4.6",
         "packaging==26.4",
         "pillow==13.0.0",
@@ -4681,13 +4681,13 @@
         "tqdm==4.70.1",
         "typing_extensions==4.16.0"
       ],
-      "ref": "huggingface_hub==2.5.0"
+      "ref": "huggingface_hub==2.6.0"
     },
     {
       "ref": "hyperframe==6.1.0"
     },
     {
-      "ref": "idna==3.20"
+      "ref": "idna==3.21"
     },
     {
       "dependsOn": [
@@ -4700,7 +4700,7 @@
     },
     {
       "dependsOn": [
-        "cryptography==50.0.2"
+        "cryptography==51.0.1"
       ],
       "ref": "joserfc==1.8.0"
     },
@@ -4717,7 +4717,7 @@
       "dependsOn": [
         "attrs==26.1.0",
         "fqdn==1.6.0",
-        "idna==3.20",
+        "idna==3.21",
         "isoduration==20.11.0",
         "jsonpointer==3.12",
         "jsonschema-specifications==2025.9.1",
@@ -4733,7 +4733,7 @@
     },
     {
       "dependsOn": [
-        "regex==2026.11.30"
+        "regex==2026.12.6"
       ],
       "ref": "lark==1.3.1"
     },
@@ -4783,18 +4783,18 @@
     {
       "dependsOn": [
         "anyio==4.16.0",
-        "google-auth==2.63.1",
-        "httpx2==2.17.0",
+        "google-auth==2.63.3",
+        "httpx2==2.18.1",
         "jiter==0.19.0",
         "numpy==2.4.6",
-        "pandas==3.1.1",
+        "pandas==3.1.2",
         "pydantic==2.14.4",
         "sniffio==1.3.1",
         "typing_extensions==4.16.0",
         "urllib3==2.8.0",
         "websockets==17.4"
       ],
-      "ref": "openai==3.60.0"
+      "ref": "openai==3.65.0"
     },
     {
       "dependsOn": [
@@ -4806,7 +4806,7 @@
       "dependsOn": [
         "typing_extensions==4.16.0"
       ],
-      "ref": "opentelemetry-api==1.45.2"
+      "ref": "opentelemetry-api==1.46.1"
     },
     {
       "ref": "orjson==3.13.0"
@@ -4835,7 +4835,7 @@
         "xlrd==2.0.2",
         "xlsxwriter==3.3.5"
       ],
-      "ref": "pandas==3.1.1"
+      "ref": "pandas==3.1.2"
     },
     {
       "dependsOn": [
@@ -4917,11 +4917,11 @@
     },
     {
       "dependsOn": [
-        "cachetools==8.0.4",
+        "cachetools==8.0.5",
         "dnspython==2.9.2",
         "grpcio==1.86.0",
         "orjson==3.13.0",
-        "pandas==3.1.1",
+        "pandas==3.1.2",
         "protobuf==7.36.2",
         "pyarrow==26.0.1",
         "python-dotenv==1.2.4",
@@ -4936,11 +4936,11 @@
     },
     {
       "dependsOn": [
-        "cryptography==50.0.2",
+        "cryptography==51.0.1",
         "pillow==13.0.0",
         "typing_extensions==4.16.0"
       ],
-      "ref": "pypdf==7.2.0"
+      "ref": "pypdf==7.3.0"
     },
     {
       "dependsOn": [
@@ -4995,8 +4995,8 @@
     },
     {
       "dependsOn": [
-        "cryptography==50.0.2",
-        "opentelemetry-api==1.45.2",
+        "cryptography==51.0.1",
+        "opentelemetry-api==1.46.1",
         "requests==2.34.2"
       ],
       "ref": "redis==8.2.0"
@@ -5010,14 +5010,14 @@
       "ref": "referencing==0.37.0"
     },
     {
-      "ref": "regex==2026.11.30"
+      "ref": "regex==2026.12.6"
     },
     {
       "dependsOn": [
         "certifi==2026.11.20",
         "chardet==7.7.0",
         "charset-normalizer==3.5.3",
-        "idna==3.20",
+        "idna==3.21",
         "urllib3==2.8.0"
       ],
       "ref": "requests==2.34.2"
@@ -5041,24 +5041,24 @@
       "dependsOn": [
         "EbookLib==0.21",
         "PyYAML==6.0.4",
-        "anthropic==2.14.0",
+        "anthropic==2.17.0",
         "beautifulsoup4==4.15.0",
-        "faiss-cpu==1.16.0",
-        "google-genai==3.6.1",
-        "huggingface_hub==2.5.0",
+        "faiss-cpu==1.16.1",
+        "google-genai==3.7.0",
+        "huggingface_hub==2.6.0",
         "jsonschema==4.26.0",
         "lxml_html_clean==0.4.7",
         "odfpy==1.4.1",
         "onnxruntime==1.32.0",
-        "openai==3.60.0",
+        "openai==3.65.0",
         "openpyxl==3.1.5",
-        "pandas==3.1.1",
+        "pandas==3.1.2",
         "pillow==13.0.0",
         "pinecone==10.3.0",
         "psycopg2-binary==2.9.13",
         "pyarrow==26.0.1",
         "pymilvus==3.0.4",
-        "pypdf==7.2.0",
+        "pypdf==7.3.0",
         "pytesseract==0.3.13",
         "python-docx==1.2.0",
         "python-pptx==1.0.2",
@@ -5079,7 +5079,7 @@
     },
     {
       "dependsOn": [
-        "filelock==4.3.2",
+        "filelock==4.3.3",
         "packaging==26.4",
         "pip==26.3"
       ],
@@ -5095,7 +5095,7 @@
       "ref": "sortedcontainers==2.4.0"
     },
     {
-      "ref": "soupsieve==4.1.3"
+      "ref": "soupsieve==4.1.4"
     },
     {
       "ref": "striprtf==0.0.35"
@@ -5105,14 +5105,14 @@
     },
     {
       "dependsOn": [
-        "regex==2026.11.30",
+        "regex==2026.12.6",
         "requests==2.34.2"
       ],
       "ref": "tiktoken==0.14.0"
     },
     {
       "dependsOn": [
-        "huggingface_hub==2.5.0",
+        "huggingface_hub==2.6.0",
         "numpy==2.4.6",
         "requests==2.34.2"
       ],
@@ -5132,7 +5132,7 @@
         "courlan==1.5.0",
         "htmldate==1.11.0",
         "lxml==6.2.1",
-        "pandas==3.1.1",
+        "pandas==3.1.2",
         "tqdm==4.70.1",
         "urllib3==2.8.0"
       ],
@@ -5173,7 +5173,7 @@
     },
     {
       "dependsOn": [
-        "Authlib==1.9.10",
+        "Authlib==1.9.11",
         "certifi==2026.11.20",
         "grpcio==1.86.0",
         "httpx==0.28.1",
@@ -5235,7 +5235,7 @@
       "type": "library",
       "version": "0.16.0"
     },
-    "timestamp": "2026-11-30T16:26:30.829419+00:00",
+    "timestamp": "2026-12-07T16:32:30.399754+00:00",
     "tools": {
       "components": [
         {
@@ -5285,7 +5285,7 @@
           ],
           "name": "cyclonedx-py",
           "type": "application",
-          "version": "9.0.1"
+          "version": "9.0.2"
         },
         {
           "description": "Python library for CycloneDX",
@@ -5339,7 +5339,7 @@
       ]
     }
   },
-  "serialNumber": "urn:uuid:0bbae545-d7fd-4860-a4e7-e2f85a47ad1c",
+  "serialNumber": "urn:uuid:2d6bcd69-90fb-4026-82a4-4660fa81f79c",
   "version": 1,
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
