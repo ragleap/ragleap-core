@@ -432,6 +432,16 @@ def _route_label(request: Request) -> str:
     return getattr(route, "path", None) or "unmatched"
 
 
+def _metrics_tenant(request: Request):
+    """Multi-tenant mode only: the tenant the request was made as (the middleware sets request.state.actor), else "(none)" for a
+    request refused before a person was known. Flag off: None, so the counters stay exactly as they were."""
+    if not tenant_context.enabled():
+        return None
+    actor = getattr(request.state, "actor", None)
+    t = actor.get("tenant", tenant_context.DEFAULT_TENANT) if actor else core_metrics.NO_TENANT
+    return t if t == core_metrics.NO_TENANT or tenant_context.valid_id(t) else core_metrics.NO_TENANT
+
+
 @app.middleware("http")
 async def observe_requests(request: Request, call_next):
     """Added after require_api_key, so it wraps it: refused requests are counted too. Every response gets X-Request-ID."""
@@ -450,7 +460,8 @@ async def observe_requests(request: Request, call_next):
         request_context.unbind(token)
         if on:
             core_metrics.inflight(-1)
-            core_metrics.record(request.method, _route_label(request), status, core_metrics.since(t0))
+            core_metrics.record(request.method, _route_label(request), status, core_metrics.since(t0),
+                                tenant=_metrics_tenant(request))
 
 
 @app.get("/metrics", include_in_schema=False)
@@ -458,7 +469,9 @@ def metrics_endpoint():
     """Prometheus text. Off (404) unless METRICS_ENABLED is set; an admin key is needed."""
     if not core_metrics.enabled():
         raise HTTPException(status_code=404, detail="Not Found")
-    return Response(content=core_metrics.render(app.version), media_type="text/plain; version=0.0.4; charset=utf-8")
+    # Multi-tenant: the default tenant (the shared key, the operator) sees every tenant's series; any other tenant sees only its own.
+    scope = tenant_context.current_tenant() if tenant_context.enabled() and tenant_context.current_tenant() != tenant_context.DEFAULT_TENANT else None
+    return Response(content=core_metrics.render(app.version, scope), media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
 @app.get("/http-client/counters")
