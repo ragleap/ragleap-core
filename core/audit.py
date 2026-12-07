@@ -52,6 +52,9 @@ def emit(event: str, content=None, **fields) -> None:
         for k, v in fields.items():
             if v is not None and v != "":
                 line[k] = v if isinstance(v, (bool, int, float)) else str(v)[:200]
+        from core import tenant
+        if tenant.enabled():
+            line.setdefault("tenant", tenant.current_tenant())      # one shared log shipper: every line says whose it is
         if "request_id" not in line:
             try:
                 from core import request_context
@@ -129,6 +132,11 @@ def list_events(limit: int = 100, actor: str = None, method: str = None, path: s
     limit = max(1, min(int(limit), 500))
     sql = "SELECT id, at, actor_name, actor_role, actor_kind, actor_user, method, path, status FROM audit_events"
     where, params = [], []
+    from core import tenant
+    if tenant.enabled():
+        # Row-level security does this too when it is applied; the filter is kept so an audit export is one tenant's even without it.
+        where.append("tenant_id = %s")
+        params.append(tenant.current_tenant())
     if actor:
         where.append("actor_name = %s")
         params.append(actor)

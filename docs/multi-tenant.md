@@ -105,6 +105,15 @@ Neo4j Community has one database, so with `MULTI_TENANT_ENABLED` on a tenant oth
 
 Limits: tested with a stand-in driver that records the Cypher text, not against a real Neo4j. One Neo4j server is still shared (one password, one memory pool); a deleted tenant's labelled nodes are removed by the tenant erase step (stage 6), which does not exist yet.
 
+## Audit and metrics (outside store 5)
+
+With `MULTI_TENANT_ENABLED` on:
+- Every audit **log line** (`AUDIT {...}` on the `ragleap.audit` logger) has a `tenant` field, so one shared log shipper can tell whose line it is. Flag off: no field, lines unchanged.
+- `GET /audit` and `audit.list_events` show only the caller's tenant (a `tenant_id` filter in the query; row-level security does the same when it is applied, and the filter stays so an audit export is one tenant's even without it). The rows already carried `tenant_id`.
+- `/metrics` series carry a `tenant` label (`ragleap_http_requests_total`, the duration histogram). The **default tenant** (the shared key, so the operator) sees every tenant's series; any other tenant sees only its own, and not the instance-wide numbers (requests in flight, dropped). Requests refused before a person was known are counted under the label `(none)`, which is not a valid tenant id. The tenant series have their own cap (`MAX_TENANT_SERIES`, 5000, all tenants together). Flag off: the series are as before, with no label.
+
+Limits: the counters live in the memory of each process, as before. If the default tenant is also an ordinary customer, it sees the other tenants' request counts (routes and statuses only, no content); give customers their own tenant and keep `default` for the operator. Per-tenant audit retention and per-tenant metric budgets are not done. `tests/test_tenant_audit_metrics.py` covers it.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.
