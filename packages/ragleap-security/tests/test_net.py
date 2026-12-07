@@ -19,6 +19,12 @@ A, B = Scope("acme"), Scope("globex")
 PUBLIC = "93.184.216.34"
 
 
+def _header_safe(value):
+    """A request value may only go into a response header of this test server without control characters (no line
+    break can start a second header)."""
+    return "".join(ch for ch in value if ch >= " " and ch != "\x7f")
+
+
 class Server:
     def __init__(self):
         self.requests = []
@@ -41,9 +47,13 @@ class Server:
                 q = parse_qs(u.query)
                 outer.requests.append((self.command, self.path, {k.lower(): v for k, v in self.headers.items()}))
                 try:
-                    if u.path == "/redir":
+                    if u.path == "/redir" and _header_safe(q.get("to", [""])[0]) != q.get("to", [""])[0]:
+                        self.send_response(400)        # never copy a request value with a line break into a header
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                    elif u.path == "/redir":
                         self.send_response(int(q.get("code", ["302"])[0]))
-                        self.send_header("Location", q["to"][0])
+                        self.send_header("Location", _header_safe(q["to"][0]))
                         self.send_header("Content-Length", "0")
                         self.end_headers()
                     elif u.path == "/loop":
@@ -130,6 +140,28 @@ def srv():
     s = Server()
     yield s
     s.close()
+
+
+def _raw_get(port, target):
+    c = socket.create_connection(("127.0.0.1", port), timeout=5)
+    try:
+        c.sendall(b"GET " + target.encode("ascii") + b" HTTP/1.0\r\n\r\n")
+        data = b""
+        while True:
+            chunk = c.recv(4096)
+            if not chunk:
+                return data
+            data += chunk
+    finally:
+        c.close()
+
+
+def test_the_test_server_never_copies_a_control_character_from_the_request_into_a_response_header(srv):
+    for evil in ("%0d%0aSet-Cookie:%20injected=1", "%0aSet-Cookie:%20injected=1", "%0dX", "%00x", "%7fx", "%09x"):
+        raw = _raw_get(srv.port, "/redir?to=http://x/" + evil)
+        assert raw.startswith(b"HTTP/1.0 400") and b"injected" not in raw and b"Set-Cookie" not in raw and b"Location" not in raw, evil
+    ok = _raw_get(srv.port, "/redir?to=/ok")
+    assert ok.startswith(b"HTTP/1.0 302") and b"\r\nLocation: /ok\r\n" in ok
 
 
 class Rig:
