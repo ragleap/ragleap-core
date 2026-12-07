@@ -40,8 +40,10 @@ def ingest():
     try:
         result = rag.ingest(file.filename, file.read())
         return jsonify({"document_id": result.document_id, "chunks_stored": result.chunks_stored})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    except Exception:
+        # Log the real error on the server; never send exception text back to the caller.
+        app.logger.exception("ingest failed")
+        return jsonify({"error": "Ingest failed. See the server log."}), 500
 
 
 @app.route("/ask", methods=["POST"])
@@ -52,9 +54,12 @@ def ask():
     try:
         answer = rag.ask(question)
         return jsonify(answer)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    except Exception:
+        app.logger.exception("ask failed")
+        return jsonify({"error": "Question failed. See the server log."}), 500
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    # Do not turn on Flask's debug mode here: its debugger lets anyone who can reach the port run code.
+    # For production use a WSGI server such as gunicorn instead of app.run().
+    app.run(port=5000)
