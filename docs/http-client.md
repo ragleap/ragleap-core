@@ -20,10 +20,22 @@ An IPv4 address hidden in an IPv6 address (`::ffff:a.b.c.d`, `64:ff9b::/96`, 6to
 
 ## Settings (both optional)
 
-- `HTTP_PRIVATE_POLICY`: unset or `warn` (default) allows private destinations and writes one `http_private_destination` audit line per purpose and host every ten minutes. `enforce`, **or any other value**, refuses them (`private_refused`) unless listed. A typo never opens anything.
+- `HTTP_PRIVATE_POLICY`: unset or `warn` (default) allows private destinations, counts them and writes an `http_private_destination` audit line (rate limited). `enforce`, **or any other value**, refuses them (`private_refused`) unless listed. A typo never opens anything.
 - `HTTP_PRIVATE_ALLOW`: comma separated host names, IP addresses and CIDR ranges. A host name entry matches that name. An IP or CIDR entry must cover every private address the name resolves to. It never lifts the blocked class.
 
+**Warn is only safe for URLs an owner configured.** A caller whose URL can be shaped by model output, a fetched page or an inbound payload must pass `untrusted=True`: for that call the policy is enforce whatever the setting says (private destinations need the allow list; metadata and link-local stay blocked). The first caller PR decides this per call site and says which callers take untrusted URLs. Every call names its caller with `purpose` (required).
+
 Rollout: warn first (many small businesses run servers on a private network), read the audit lines, then enforce with an allow list.
+
+## Counters
+
+Every private destination and every refusal is counted per caller (`purpose`), host and reason, with first and last time. The counters are not rate limited (the log lines are). `GET /http-client/counters` (admin or owner, read only, no URLs, paths or headers) returns them; the deploy dumps them before the app restarts, because they live in one process and reset at a restart. At most 500 distinct keys; the rest is counted under the host `(other)`.
+
+Audit: two event names, `http_private_destination` and `http_destination_blocked`, each with a `reason` field. Reasons are one enum: the refusal codes in `REASONS`, plus `private_warn` (allowed because the policy is warn) and `private_allowed` (on the allow list). A new cause is a new reason value, never a new event name.
+
+## Redirects
+
+Off. A caller that really needs them opts in with `max_redirects`, and says why in its own PR. Every hop is checked again when on.
 
 ## Refusals and failures
 
@@ -34,6 +46,7 @@ Rollout: warn first (many small businesses run servers on a private network), re
 - Only calls through this module are covered. Code that calls `requests` or `urllib` directly is not, until it is moved.
 - A business proxy for outbound traffic is not supported.
 - A private certificate authority works only if the operating system trusts it.
+- The counters are per process and reset at a restart.
 - The body is returned as received (the request asks for identity encoding).
 - This does not decide whether a tool may be called: that stays with the approval gate and the connector host.
 

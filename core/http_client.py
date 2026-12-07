@@ -22,11 +22,18 @@ Address classes (see classify):
 - public: everything else.
 
 Private destinations follow HTTP_PRIVATE_POLICY:
-- unset or "warn" (the default): allowed, and one audit line (http_private_destination) is written, at most one per purpose and
-  host every ten minutes per process. This is the rollout mode: many small businesses run servers on a private network.
+- unset or "warn" (the default): allowed, counted (see counters) and logged (http_private_destination, rate limited). This is the
+  rollout mode: many small businesses run servers on a private network. WARN IS ONLY SAFE FOR URLS THAT AN OWNER CONFIGURED. A
+  caller whose URL can be shaped by model output, a fetched page or an inbound payload passes untrusted=True: for that call the
+  policy is enforce whatever the setting says, because warn would be a live SSRF window, not an observation.
 - "enforce", or ANY other value (a typo must not open anything): refused with the reason private_refused, unless the destination
   is on HTTP_PRIVATE_ALLOW (comma separated: host names, IP addresses, CIDR ranges). A host name entry matches that name; an IP or
   CIDR entry must cover every private address the name resolves to.
+
+Counters (not only log lines): every private destination and every refusal is counted per caller (the purpose), host and reason,
+with first and last time, in memory (counters()). The log lines are rate limited, the counters are not. An owner or admin reads
+them at GET /http-client/counters; the deploy dumps them before the app restarts, because they reset at a restart. Reasons are one
+enum: the REASONS codes plus private_warn (allowed because the policy is warn) and private_allowed (on the allow list).
 
 Limits, stated out loud:
 - Only calls made through this module are covered. Code that still calls requests or urllib directly is not (the boundary scan
@@ -36,6 +43,8 @@ Limits, stated out loud:
 - A response body is returned as received (no gzip handling); the request asks for identity encoding.
 - Only the first resolution of a hop is trusted. A name that resolves to several addresses is tried in the order returned; every
   one of them has already passed the checks.
+- The counters live in one process and reset at a restart; they hold at most COUNT_MAX_KEYS distinct keys (the rest is counted
+  under the host "(other)").
 - This does not decide whether a tool may be called at all: that stays with the approval gate and the connector host.
 
 request() raises Refused (a decision: nothing was sent) or Failed (the call could not complete). The message of both comes only
@@ -50,6 +59,7 @@ import socket
 import ssl
 import threading
 import time
+from datetime import datetime, timezone
 from collections import namedtuple
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlsplit
@@ -74,9 +84,16 @@ SAFE_ON_CROSS_ORIGIN = ("accept", "accept-language", "content-type", "user-agent
 RESERVED_HEADERS = ("host", "connection", "accept-encoding", "content-length", "transfer-encoding", "proxy-authorization")
 WARN_EVERY_SECONDS = 600
 WARN_MAX_KEYS = 256
+COUNT_MAX_KEYS = 500
+# Reasons that are counted but are not refusals.
+COUNT_ONLY_REASONS = {
+    "private_warn": "a private destination was allowed because the policy is warn",
+    "private_allowed": "a private destination was allowed because it is on the allow list",
+}
 
 # One short reason per cause. A reason is never reused for a second cause.
 REASONS = {
+    "purpose": "the caller did not say what the request is for",
     "url": "the address is not a valid web address",
     "scheme": "only https is allowed here (http only where the caller allows it)",
     "creds": "credentials inside the address are not allowed",
@@ -217,13 +234,53 @@ _warned: Dict[Tuple[str, str], float] = {}
 _warn_lock = threading.Lock()
 
 
+_counts: Dict[Tuple[str, str, str], list] = {}
+_count_lock = threading.Lock()
+
+
+def _stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _count(caller: str, host: str, reason: str) -> None:
+    """Never raises. Not rate limited."""
+    try:
+        with _count_lock:
+            key = (caller, host, reason)
+            if key not in _counts and len(_counts) >= COUNT_MAX_KEYS:
+                key = (caller, "(other)", reason)
+            row = _counts.get(key)
+            now = _stamp()
+            if row is None:
+                _counts[key] = [1, now, now]
+            else:
+                row[0] += 1
+                row[2] = now
+    except Exception:
+        logger.warning("http client counter failed", exc_info=True)
+
+
+def counters() -> List[Dict]:
+    """One row per caller, host and reason, most frequent first. No URLs, paths, queries or headers."""
+    with _count_lock:
+        rows = [{"caller": k[0], "host": k[1], "reason": k[2], "count": v[0], "first": v[1], "last": v[2]} for k, v in _counts.items()]
+    return sorted(rows, key=lambda r: (-r["count"], r["caller"], r["host"], r["reason"]))
+
+
+def reset_counters() -> None:
+    with _count_lock:
+        _counts.clear()
+
+
 def _audit_blocked(code: str, host: str, purpose: str) -> None:
+    _count(purpose, host, code)
     audit.emit("http_destination_blocked", reason=code, host=host, purpose=purpose)
 
 
-def _audit_private(host: str, purpose: str, policy: str, allowed: bool) -> None:
+def _audit_private(host: str, purpose: str, policy: str, reason: str, untrusted: bool) -> None:
+    _count(purpose, host, reason)
     now = time.monotonic()
-    key = (purpose, host)
+    key = (purpose, host, reason)
     with _warn_lock:
         last = _warned.get(key)
         if last is not None and now - last < WARN_EVERY_SECONDS:
@@ -231,12 +288,14 @@ def _audit_private(host: str, purpose: str, policy: str, allowed: bool) -> None:
         if len(_warned) >= WARN_MAX_KEYS:
             _warned.clear()
         _warned[key] = now
-    audit.emit("http_private_destination", host=host, purpose=purpose, policy=policy, allowed="yes" if allowed else "no")
+    audit.emit("http_private_destination", reason=reason, host=host, purpose=purpose, policy=policy,
+               untrusted="yes" if untrusted else "no")
 
 
 def _reset_warnings() -> None:
     with _warn_lock:
         _warned.clear()
+    reset_counters()
 
 
 # ---- seams for tests (the only places that touch the network) ----
@@ -257,8 +316,13 @@ def _tls_context() -> ssl.SSLContext:
 
 # ---- the destination check ----
 
-def check_url(url: str, purpose: str = "", allow_http: bool = False) -> Destination:
-    """Checks the URL and resolves it once. Raises Refused or Failed("no_resolve"). Sends nothing."""
+def check_url(url: str, purpose: str = "", allow_http: bool = False, untrusted: bool = False) -> Destination:
+    """Checks the URL and resolves it once. Raises Refused or Failed("no_resolve"). Sends nothing.
+
+    purpose names the caller (it is the key of the counters). untrusted=True means the URL can be shaped by model output, a
+    fetched page or an inbound payload: private destinations then need the allow list whatever HTTP_PRIVATE_POLICY says."""
+    if not (isinstance(purpose, str) and purpose.strip()):
+        raise Refused("purpose")
     if not isinstance(url, str) or not url or len(url) > MAX_URL_CHARS or any(ord(c) <= 32 or ord(c) == 127 for c in url):
         raise Refused("url")
     try:
@@ -297,7 +361,7 @@ def check_url(url: str, purpose: str = "", allow_http: bool = False) -> Destinat
                 ips.append(ip)
         if not ips:
             raise Failed("no_resolve")
-    policy = private_policy()
+    policy = "enforce" if untrusted else private_policy()
     private = []
     for ip in ips:
         klass, code = classify(ip)
@@ -308,9 +372,10 @@ def check_url(url: str, purpose: str = "", allow_http: bool = False) -> Destinat
             private.append(ip)
     klass = "private" if private else "public"
     if private:
-        allowed = policy == "warn" or _private_allowed(host, private)
-        _audit_private(host, purpose, policy, allowed)
-        if not allowed:
+        listed = _private_allowed(host, private)
+        if listed or policy == "warn":
+            _audit_private(host, purpose, policy, "private_allowed" if listed else "private_warn", untrusted)
+        else:
             _audit_blocked("private_refused", host, purpose)
             raise Refused("private_refused")
     path = p.path or "/"
@@ -400,8 +465,11 @@ def _send(dest: Destination, method: str, headers: Dict[str, str], body: Optiona
 
 def request(method: str, url: str, *, headers=None, json=None, data=None, timeout: float = DEFAULT_TIMEOUT,
             total_timeout: float = DEFAULT_TOTAL_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES,
-            max_redirects: int = 0, allow_http: bool = False, purpose: str = "") -> Response:
-    """One checked HTTP request. Raises Refused or Failed; nothing else."""
+            max_redirects: int = 0, allow_http: bool = False, purpose: str = "", untrusted: bool = False) -> Response:
+    """One checked HTTP request. Raises Refused or Failed; nothing else.
+
+    purpose is required: it names the caller in the counters and the audit lines. untrusted: see check_url. Redirects are
+    off; a caller that needs them opts in with max_redirects and says why in its own PR."""
     method = (method or "").upper()
     if method not in METHODS:
         raise Refused("method")
@@ -416,7 +484,7 @@ def request(method: str, url: str, *, headers=None, json=None, data=None, timeou
     deadline = time.monotonic() + total_timeout
     hops = 0
     while True:
-        dest = check_url(url, purpose=purpose, allow_http=allow_http)
+        dest = check_url(url, purpose=purpose, allow_http=allow_http, untrusted=untrusted)
         send = dict(hdrs)
         send.setdefault("User-Agent", USER_AGENT)
         send["Accept-Encoding"] = "identity"

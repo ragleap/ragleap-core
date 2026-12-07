@@ -53,6 +53,7 @@ from core import sso as core_sso
 from core import tenant as tenant_context
 from core import oidc as core_oidc
 from core import metrics as core_metrics
+from core import http_client as core_http_client
 from urllib.parse import quote as _urlquote
 from core import queue
 from core.employees.sensitivity import is_sensitive_role
@@ -458,6 +459,16 @@ def metrics_endpoint():
     if not core_metrics.enabled():
         raise HTTPException(status_code=404, detail="Not Found")
     return Response(content=core_metrics.render(app.version), media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
+@app.get("/http-client/counters")
+def http_client_counters():
+    """Private destinations and refusals counted by the shared HTTP client, per caller, host and reason, since the app started.
+
+    Admin and owner only. Read-only; no URLs, paths or headers. The counters live in one process and reset at a restart, so
+    the deploy dumps them first. See docs/http-client.md.
+    """
+    return {"policy": core_http_client.private_policy(), "counters": core_http_client.counters()}
 
 
 @app.get("/health")
