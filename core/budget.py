@@ -105,7 +105,12 @@ def _used(role: Optional[str], period: str) -> int:
     conn = get_connection()
     try:
         cur = conn.cursor()
-        cur.execute(_SQL_USED[(period, bool(role))], (role,) if role else ())
+        sql, params = _SQL_USED[(period, bool(role))], ((role,) if role else ())
+        from core import tenant
+        if tenant.enabled():
+            # A tenant's caps count the tenant's own usage (row-level security does this too when it is applied).
+            sql, params = sql + " AND tenant_id = %s", params + (tenant.current_tenant(),)
+        cur.execute(sql, params)
         value = int(cur.fetchone()[0] or 0)
         cur.close()
         return value
