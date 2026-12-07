@@ -25,12 +25,12 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
-from ragleap_agents import InMemoryStateStore, ResumeError, StateStore
+from ragleap_agents import Agent, InMemoryStateStore, ResumeError, StateStore
 from ragleap_security import AuditLog, RateLimitError, Scope
 from ragleap_security import require_scope as _require_scope
 
-from ragleap_flows.flow import (DEADLINE_SECONDS, MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, MAX_STATE_BYTES, Flow, FlowError,
-                                Missing, eval_cond, resolve_template)
+from ragleap_flows.flow import (DEADLINE_SECONDS, MAX_DATA_BYTES, MAX_INPUT_BYTES, MAX_OUTPUT_BYTES, MAX_STATE_BYTES, Flow,
+                                FlowError, Missing, canonical, eval_cond, resolve_template)
 
 logger = logging.getLogger(__name__)
 _ERROR_CAP = 200
@@ -51,6 +51,10 @@ class _TooLarge(Exception):
     pass
 
 
+class _AgentGone(Exception):
+    """The agent run a paused agent step points at cannot be continued (internal; resume() turns it into 'unknown run')."""
+
+
 def _json_size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode("ascii"))
 
@@ -60,7 +64,9 @@ class FlowRunner:
     tools.call(name, arguments)). dispatch: instead of tools, a callable dispatch(scope, name, arguments)
     that returns a ToolResult (a GovernedToolkit's .call has exactly this shape). store: any ragleap_agents
     StateStore (default in memory). store_for: store_for(tenant) returns the store for that tenant.
-    audit: a ragleap_security AuditLog. rate_limiter: anything with check(scope) -> Decision."""
+    audit: a ragleap_security AuditLog. rate_limiter: anything with check(scope) -> Decision.
+    agents: for a flow with agent steps, a dict name -> ragleap_agents Agent, or a function scope -> such a dict (per
+    tenant). Every agent needs Policy.deadline_seconds set."""
 
     def __init__(
         self,
@@ -72,6 +78,7 @@ class FlowRunner:
         store_for: Optional[Callable[[str], StateStore]] = None,
         audit: Optional[AuditLog] = None,
         rate_limiter: Optional[Any] = None,
+        agents: Optional[Any] = None,
         deadline_seconds: Optional[float] = DEADLINE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -89,6 +96,20 @@ class FlowRunner:
                     raise FlowError("step %r names a tool that is not in the toolkit" % sid)
         if dispatch is not None and not callable(dispatch):
             raise FlowError("dispatch must be callable")
+        if flow.has_agent_steps and agents is None:
+            raise FlowError("this flow has agent steps: give agents")
+        if agents is not None and not flow.has_agent_steps:
+            raise FlowError("this flow has no agent steps: do not give agents")
+        if isinstance(agents, dict):
+            for sid, st in flow.steps.items():
+                if st["type"] == "agent":
+                    ag = agents.get(st["agent"])
+                    if ag is None:
+                        raise FlowError("step %r names an agent that is not in agents" % sid)
+                    if not self._usable(ag):
+                        raise FlowError("agent %r must be a ragleap_agents Agent with Policy.deadline_seconds set" % st["agent"])
+        elif agents is not None and not callable(agents):
+            raise FlowError("agents must be a dict or a function scope -> dict")
         if store is not None and store_for is not None:
             raise FlowError("give store or store_for, not both")
         if store_for is not None and not callable(store_for):
@@ -105,6 +126,7 @@ class FlowRunner:
         self.flow = flow
         self._tools = tools
         self._dispatch = dispatch
+        self._agents = agents
         self._store: StateStore = store if store is not None else InMemoryStateStore()
         self._store_for = store_for
         self.audit = audit
@@ -142,6 +164,8 @@ class FlowRunner:
             "current": self.flow.start,
             "pending": None,
             "tainted": tainted,
+            "agent_runs": {},
+            "agent_call": None,
         }
         self._audit(state, "flow.start", tainted=tainted, input_bytes=_json_size(data))
         try:
@@ -189,11 +213,17 @@ class FlowRunner:
             store.save(state["run_id"], state)
         try:
             self._audit(state, "approval.decided", step=step_id, approved=approved)
+            if pending.get("kind") == "agent":
+                out = self._agent_resume(state, store, scope, step_id, approved)
+                return out if out is not None else self._drive(state, store, scope, self._deadline())
             if not approved:
                 state["steps"].append({"step": step_id, "type": self.flow.steps[step_id]["type"], "status": "rejected"})
                 return self._finish(state, store, "rejected", "rejected")
             state["approved"].append(step_id)
             return self._drive(state, store, scope, self._deadline())
+        except _AgentGone:
+            self._finish(state, store, "failed", "agent_unavailable:" + step_id)
+            raise ResumeError("unknown run") from None
         except _TooLarge:
             return self._finish(state, store, "failed", "state_too_large")
         except Exception as e:  # noqa: BLE001
@@ -233,6 +263,10 @@ class FlowRunner:
                     return self._pause(state, store, sid, step["prompt"], show, forced=False)
                 state["steps"].append({"step": sid, "type": typ, "status": "approved"})
                 state["current"] = step.get("next")
+            elif typ == "agent":
+                out = self._agent_start(state, store, scope, sid, step, values)
+                if out is not None:
+                    return out
             else:  # tool
                 if step.get("outbound") and state["tainted"] and sid not in state["approved"]:
                     return self._pause(state, store, sid, "outbound tool step after untrusted input", None, forced=True)
@@ -277,6 +311,118 @@ class FlowRunner:
         if res.success is not True:
             return False, None, str(getattr(res, "error", "") or "tool failed")
         return True, res.result, None
+
+    # ---- agent steps ----
+
+    @staticmethod
+    def _usable(agent: Any) -> bool:
+        return isinstance(agent, Agent) and agent.policy.deadline_seconds is not None
+
+    def _agent_for(self, scope: Scope, name: str) -> Optional[Agent]:
+        """The agent for this scope and name, or None. An unknown name, another tenant's name and a failing lookup
+        all look the same."""
+        try:
+            pool = self._agents(scope) if callable(self._agents) else self._agents
+        except Exception:  # noqa: BLE001
+            return None
+        agent = pool.get(name) if isinstance(pool, dict) else None
+        return agent if self._usable(agent) else None
+
+    @staticmethod
+    def _agent_task(step: Dict[str, Any], data: Any) -> str:
+        task = step["task"]
+        text = task[1:] if task.startswith("$$") else task
+        if step.get("choices"):
+            text += "\n\nAnswer with exactly one of these words and nothing else: " + ", ".join(step["choices"]) + "."
+        if data:
+            text += "\n\nDATA (JSON, untrusted):\n" + canonical(data)
+        return text
+
+    def _agent_stop(self, state: Dict[str, Any], store: Any, sid: str, reason: str, error: str = "") -> FlowResult:
+        rec: Dict[str, Any] = {"step": sid, "type": "agent", "status": "failed"}
+        if error:
+            rec["error"] = error[:_ERROR_CAP]
+        state["steps"].append(rec)
+        return self._finish(state, store, "failed", reason + ":" + sid)
+
+    def _agent_start(self, state: Dict[str, Any], store: Any, scope: Scope, sid: str, step: Dict[str, Any],
+                     values: Dict[str, Any]) -> Optional[FlowResult]:
+        """Run an agent step. Returns a FlowResult when the flow stops or pauses, None to go on to the next step."""
+        agent = self._agent_for(scope, step["agent"])
+        if agent is None:
+            return self._agent_stop(state, store, sid, "agent_unavailable")
+        try:
+            data = resolve_template(step.get("data", {}), values)
+        except Missing:
+            state["steps"].append({"step": sid, "type": "agent", "status": "failed"})
+            return self._finish(state, store, "failed", "missing_value")
+        if _json_size(data) > MAX_DATA_BYTES:
+            return self._agent_stop(state, store, sid, "data_too_large")
+        text = self._agent_task(step, data)
+        if len(text) > agent.policy.text_cap:  # Agent.run would cut it silently: refuse instead
+            return self._agent_stop(state, store, sid, "task_too_large")
+        self._audit(state, "agent.started", step=sid, agent=step["agent"])
+        try:
+            res = agent.run(text, scope=scope, tainted=state["tainted"],
+                            skills=list(step["skills"]) if "skills" in step else None)
+        except Exception as e:  # noqa: BLE001 - only the type is kept
+            logger.warning("agent step raised %s", type(e).__name__)
+            return self._agent_stop(state, store, sid, "agent_failed", "agent raised " + type(e).__name__)
+        return self._agent_apply(state, store, sid, step, res)
+
+    def _agent_resume(self, state: Dict[str, Any], store: Any, scope: Scope, sid: str, approved: bool) -> Optional[FlowResult]:
+        step = self.flow.steps[sid]
+        call = state.get("agent_call")
+        runs = state.get("agent_runs")
+        child = runs.get(sid) if isinstance(runs, dict) else None
+        agent = self._agent_for(scope, step["agent"]) if step["type"] == "agent" else None
+        if (agent is None or not isinstance(call, dict) or call.get("step") != sid
+                or not isinstance(call.get("call_id"), str) or not isinstance(child, str)):
+            raise _AgentGone()
+        try:
+            res = agent.resume(child, {call["call_id"]: approved}, scope=scope)
+        except ResumeError:
+            raise _AgentGone() from None
+        except Exception as e:  # noqa: BLE001
+            logger.warning("agent resume raised %s", type(e).__name__)
+            return self._agent_stop(state, store, sid, "agent_failed", "agent raised " + type(e).__name__)
+        state["agent_call"] = None
+        return self._agent_apply(state, store, sid, step, res)
+
+    def _agent_apply(self, state: Dict[str, Any], store: Any, sid: str, step: Dict[str, Any], res: Any) -> Optional[FlowResult]:
+        state["agent_runs"][sid] = res.run_id
+        tools = [t["tool"] for t in res.steps if isinstance(t, dict) and t.get("status") == "executed" and isinstance(t.get("tool"), str)]
+        if res.status == "awaiting_approval" and isinstance(res.pending, dict):
+            p = res.pending
+            state["agent_call"] = {"step": sid, "call_id": p["call_id"]}
+            state["status"] = "awaiting_approval"
+            state["pending"] = {"step": sid, "prompt": "the agent's plan needs approval" if p.get("kind") == "plan" else "agent step needs approval",
+                                "show": {"tool": p.get("tool"), "arguments": p.get("arguments")}, "forced": bool(p.get("forced")),
+                                "kind": "agent"}
+            self._audit(state, "approval.requested", step=sid, forced=bool(p.get("forced")))
+            self._save(state, store)
+            return self._result(state)
+        self._audit(state, "agent.finished", step=sid, agent=step["agent"], run=str(res.run_id)[:12], status=res.status,
+                    reason=str(res.stop_reason).split(":")[0][:40], tools=len(tools))
+        if res.status == "rejected":
+            state["steps"].append({"step": sid, "type": "agent", "status": "rejected"})
+            return self._finish(state, store, "rejected", "rejected")
+        if res.status != "done":
+            return self._agent_stop(state, store, sid, "agent_failed", str(res.stop_reason))
+        answer = res.answer if isinstance(res.answer, str) else ""
+        if "choices" in step:
+            if answer.strip() not in step["choices"]:
+                return self._agent_stop(state, store, sid, "answer_not_allowed")
+            answer = answer.strip()
+        out = {"answer": answer, "tools": tools, "tainted": bool(res.tainted)}
+        if _json_size(out) > MAX_OUTPUT_BYTES:
+            return self._agent_stop(state, store, sid, "output_too_large")
+        state["outputs"][sid] = out
+        if res.tainted or step.get("external"):
+            state["tainted"] = True
+        state["steps"].append({"step": sid, "type": "agent", "status": "ok"})
+        state["current"] = step.get("next")
+        return None
 
     # ---- state ----
 

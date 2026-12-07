@@ -1,6 +1,6 @@
 """ragleap_flows.flow - a flow is plain JSON data, checked once, strictly, before anything runs.
 
-A flow file holds no code: steps name a tool, an approval checkpoint or a branch, and values are moved
+A flow file holds no code: steps name a tool, an agent, an approval checkpoint or a branch, and values are moved
 between steps with a tiny path syntax ($input.x, $step_id.field.0). There is no eval, no attribute access
 and no string interpolation. Unknown keys, wrong types, unknown targets, cycles, unreachable steps and
 oversize files are all refused with FlowError, so a bad file never reaches a run.
@@ -22,11 +22,18 @@ MAX_STATE_BYTES = 1024 * 1024
 DEADLINE_SECONDS = 300.0
 MAX_PROMPT_CHARS = 500
 MAX_DEPTH = 8
+MAX_AGENT_STEPS = 10  # agent steps in one flow file
+MAX_TASK_CHARS = 1000  # the literal instruction of an agent step
+MAX_DATA_BYTES = 16 * 1024  # the resolved data an agent step passes on, as JSON
+MAX_SKILLS = 3  # skills one agent step may activate (the agents limit)
+MAX_CHOICES = 10
 
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
 _TOOL = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
 _SEGMENT = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+_AGENT = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
+_CHOICE = re.compile(r"[A-Za-z0-9_.-]{1,40}\Z")
 OPS = ("eq", "ne", "lt", "le", "gt", "ge", "in", "exists", "truthy")
 _NO_VALUE = ("exists", "truthy")
 _RESERVED = ("input",)
@@ -50,6 +57,7 @@ class Flow:
     output: Any
     digest: str
     has_tool_steps: bool
+    has_agent_steps: bool = False
 
 
 def _fail(msg: str) -> "FlowError":
@@ -227,6 +235,7 @@ def _validate(d: Any) -> Flow:
     refs: Dict[str, List[str]] = {}
     edges: Dict[str, List[str]] = {}
     has_tool = False
+    n_agents = 0
     for sid, s in steps.items():
         typ = s.get("type")
         r: List[str] = []
@@ -258,6 +267,38 @@ def _validate(d: Any) -> Flow:
             for p in r:
                 parse_path(p)
             nxt = [_target(s.get("next"), ids, "next")]
+        elif typ == "agent":
+            _only(s, ("id", "type", "agent", "task"), ("data", "skills", "choices", "external", "next"), "an agent step")
+            if not isinstance(s["agent"], str) or not _AGENT.match(s["agent"]):
+                raise _fail("invalid agent name")
+            task = s["task"]
+            if not isinstance(task, str) or not 1 <= len(task) <= MAX_TASK_CHARS:
+                raise _fail("an agent task is 1 to %d characters" % MAX_TASK_CHARS)
+            if task.startswith("$") and not task.startswith("$$"):
+                raise _fail("an agent task must be literal text (start it with $$ for a literal $): the instruction is never data")
+            data = s.get("data", {})
+            if not isinstance(data, dict):
+                raise _fail("agent data must be an object")
+            _check_json_value(data)
+            _paths_in(data, r)
+            for p in r:
+                parse_path(p)
+            if "skills" in s:
+                sk = s["skills"]
+                if (not isinstance(sk, list) or len(sk) > MAX_SKILLS or len(set(map(repr, sk))) != len(sk)
+                        or not all(isinstance(x, str) and _AGENT.match(x) for x in sk)):
+                    raise _fail("skills is a list of at most %d different skill names" % MAX_SKILLS)
+            if "choices" in s:
+                ch = s["choices"]
+                if (not isinstance(ch, list) or not 1 <= len(ch) <= MAX_CHOICES or len(set(map(repr, ch))) != len(ch)
+                        or not all(isinstance(x, str) and _CHOICE.match(x) for x in ch)):
+                    raise _fail("choices is a list of 1 to %d different words of 1 to 40 characters" % MAX_CHOICES)
+            if "external" in s and not isinstance(s["external"], bool):
+                raise _fail("external must be true or false")
+            nxt = [_target(s.get("next"), ids, "next")]
+            n_agents += 1
+            if n_agents > MAX_AGENT_STEPS:
+                raise _fail("a flow has at most %d agent steps" % MAX_AGENT_STEPS)
         elif typ == "branch":
             _only(s, ("id", "type", "cases"), ("else",), "a branch step")
             cases = s["cases"]
@@ -279,6 +320,13 @@ def _validate(d: Any) -> Flow:
                 raise _fail("a path names a step that does not exist")
         refs[sid] = r
         edges[sid] = [t for t in nxt if t is not None]
+    free_text = {i for i, s in steps.items() if s["type"] == "agent" and "choices" not in s}
+    for sid, s in steps.items():
+        if s["type"] == "branch":
+            for p in refs[sid]:
+                head, rest = parse_path(p)
+                if head in free_text and (not rest or rest[0] == "answer"):
+                    raise _fail("a branch must not read the free-text answer of an agent step (give that step choices)")
     start = d.get("start", raw[0]["id"])
     if not isinstance(start, str) or start not in ids:
         raise _fail("start names a step that does not exist")
@@ -329,7 +377,8 @@ def _validate(d: Any) -> Flow:
             if head != "input" and head not in ids:
                 raise _fail("the output names a step that does not exist")
     return Flow(name=name, start=start, steps=steps, output=out,
-                digest=hashlib.sha256(canonical(d).encode("ascii")).hexdigest(), has_tool_steps=has_tool)
+                digest=hashlib.sha256(canonical(d).encode("ascii")).hexdigest(), has_tool_steps=has_tool,
+                has_agent_steps=n_agents > 0)
 
 
 def from_dict(d: Any) -> Flow:
