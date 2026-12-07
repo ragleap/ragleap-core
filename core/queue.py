@@ -104,6 +104,8 @@ def run_sync(tenant_id: str, data_source_id: str) -> Dict[str, Any]:
     from core import tenant
     from core.integrations import service as integrations_service
 
+    from core import tenant_guard
+    tenant_guard.check(tenant_id)                       # refused (the job fails) while row-level security is not in force
     with tenant.use_tenant(tenant_id):
         # The queue is shared on purpose (one Redis list, one worker command): the job carries the tenant, and the worker checks
         # that the tenant is still active, so a job queued before a tenant was suspended or removed does not run for it.

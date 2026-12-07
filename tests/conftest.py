@@ -61,7 +61,7 @@ _FEATURE_FLAGS = (
     "FOLDER_INGEST_AUTO_APPROVE", "FOLDER_INGEST_STAGING_DIR", "SHARED_KEY_DISABLED", "METRICS_ENABLED",
     "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL", "OIDC_SCOPES", "OIDC_REQUIRE_MFA",
     "OIDC_MFA_ACR_VALUES", "OIDC_EMAIL_CLAIM", "OIDC_REQUIRE_EMAIL_VERIFIED", "OIDC_ALLOW_INSECURE_HTTP",
-    "SSO_SESSION_HOURS", "SSO_IDLE_MINUTES", "TAINT_RETRIEVED_DOCUMENTS", "OFFICE_FILES_ENABLED", "OFFICE_FILES_DIR", "SPELLCHECK_ENABLED", "REPORT_TEMPLATES_ENABLED", "RESEARCH_ENABLED", "SALES_ANALYSIS_ENABLED", "AD_DRAFTS_ENABLED", "MEMORY_ADMIN_ENABLED", "CHANNEL_DOCUMENTS_ENABLED", "MULTI_TENANT_ENABLED", "MULTI_TENANT_STRICT",
+    "SSO_SESSION_HOURS", "SSO_IDLE_MINUTES", "TAINT_RETRIEVED_DOCUMENTS", "OFFICE_FILES_ENABLED", "OFFICE_FILES_DIR", "SPELLCHECK_ENABLED", "REPORT_TEMPLATES_ENABLED", "RESEARCH_ENABLED", "SALES_ANALYSIS_ENABLED", "AD_DRAFTS_ENABLED", "MEMORY_ADMIN_ENABLED", "CHANNEL_DOCUMENTS_ENABLED", "MULTI_TENANT_ENABLED", "MULTI_TENANT_STRICT", "MULTI_TENANT_REQUIRE_RLS",
 )
 
 
@@ -69,6 +69,17 @@ _FEATURE_FLAGS = (
 def _feature_flags_off_by_default(monkeypatch):
     for name in _FEATURE_FLAGS:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _tenant_rls_check_off_in_tests(_feature_flags_off_by_default, monkeypatch):
+    """The test database runs as a superuser, where row-level security can never be in force, so the multi-tenant refusal
+    (core/tenant_guard.py) is switched off for every test; tests/test_tenant_guard.py switches it on where it tests it."""
+    monkeypatch.setenv("MULTI_TENANT_REQUIRE_RLS", "off")
+    from core import tenant_guard
+    tenant_guard.reset()
+    yield
+    tenant_guard.reset()
 
 
 @pytest.fixture(autouse=True)
