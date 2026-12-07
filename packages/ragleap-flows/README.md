@@ -1,9 +1,9 @@
 # ragleap-flows
 
-Multi-tenant flows as plain JSON data: **tool steps**, **approval checkpoints** and **branches**. Every run belongs
+Multi-tenant flows as plain JSON data: **tool steps**, **agent steps**, **approval checkpoints** and **branches**. Every run belongs
 to a `ragleap_security.Scope`; a paused run survives a restart and is resumed later, only by the tenant that owns it.
 
-Alpha (0.1.0). MIT. Python 3.10+. Not independently audited.
+Alpha (0.2.0). MIT. Python 3.10+. Not independently audited.
 
     pip install ragleap-flows
 
@@ -71,6 +71,25 @@ tool in `require_approval` is still refused when no hook says yes.
 A refused step ends the run as `failed` with the stop reason `tool_failed:<step id>`, and the tool does not run.
 Not covered: the owner's hook decides who may approve; the flow does not check who the approver is.
 
+## Agent steps (0.2.0)
+
+A step of type `agent` runs one `ragleap-agents` `Agent` for the run's scope. The agent keeps its own tools, policy, skills and store; the flow decides when it runs, what it is asked, and what happens with the answer.
+
+    {"id": "classify", "type": "agent", "agent": "classifier", "task": "Decide what to do with the ticket in DATA.",
+     "data": {"ticket": "$fetch"}, "choices": ["refund", "deny", "escalate"], "next": "route"}
+
+    runner = FlowRunner(flow, tools=toolkit, agents={"classifier": agent})     # or agents=lambda scope: {...}
+
+- **The instruction is never data.** `task` is literal text (a `$` path is refused; `$$` is a literal `$`). Values from earlier steps travel only in `data`, which the agent receives as `DATA (JSON, untrusted)`.
+- **Nothing is cut silently.** If the task plus data is longer than the agent's `Policy.text_cap` the step fails (`task_too_large`); `data` is at most 16 KiB. Raise `text_cap` for real data.
+- **Taint travels through the agent.** The agent starts tainted if the flow is; afterwards the flow is tainted if the agent run was, or the step is `"external": true`. Later `outbound` tool steps then need approval.
+- **Free model text never decides a branch.** A branch may read an agent step's `answer` only if the step declares `choices`; the answer must then be exactly one of them (else `answer_not_allowed`).
+- **Approvals.** If the agent needs approval, the flow pauses (`pending["kind"] == "agent"`, `show` holds the tool and its arguments) and `resume(scope, run_id, {step_id: True})` passes the decision on; plan approvals and nested approvals from a delegate work the same way.
+- **Only a finished agent lets the flow go on.** Output: `{"answer", "tools", "tainted"}`. Every agent needs `Policy.deadline_seconds`.
+- **Multi-tenant.** The agent run uses the flow run's exact `Scope`; a flow state that points at another tenant's agent run gets `ResumeError("unknown run")` and that run is not touched.
+
+It does not make a steered agent right: for untrusted data use an agent in plan mode (ragleap-agents 0.8.0). 0.2.0 does not enforce this.
+
 ## Multi-tenant rules
 
 1. Every call takes exactly a `Scope`. There is no unscoped run; single-tenant use is one fixed scope.
@@ -89,7 +108,7 @@ Not covered: the owner's hook decides who may approve; the flow does not check w
 ## Hard limits
 
 100 steps per flow, 256 KiB flow file, 64 KiB input, 64 KiB per step output, 1 MiB saved state, 300 s deadline per
-`run` or `resume` call (checked between steps), no cycles, every step reachable, a path may only read a step that
+`run` or `resume` call (checked between steps), 10 agent steps per flow (task 1,000 characters, data 16 KiB), no cycles, every step reachable, a path may only read a step that
 always runs before it. Each limit is refused or stopped with a named reason, never silently cut.
 
 ## What this does not defend
@@ -103,10 +122,11 @@ always runs before it. Each limit is refused or stopped with a named reason, nev
 - A run that crashes while `running` stays `running`; 0.1.0 does not recover it automatically.
 - One shared store file shows every tenant to whoever can read it; the state is not encrypted.
 - Not tested on Windows or macOS, network file systems, or several processes sharing one store beyond the atomic claim.
+- Agent steps: a steered agent can still write a wrong answer or choose a wrong choice (taint forces approval before an outbound action, it does not make an answer right); a tool result is only treated as untrusted if its step is marked `external`; swapping an agent's tools or policy while a run is paused is not detected; the worst-case run time is the flow deadline plus one agent deadline.
 - No independent security review.
 
 ## Tests
 
-153 tests; `scripts/mutation_check.py` breaks 68 protections one at a time and requires a test to fail. All 68 are caught.
+264 tests; `scripts/mutation_check.py` breaks 176 protections one at a time and requires a test to fail. All 176 are caught.
 One more candidate was dropped as an equivalent mutant (the `$$` check in `parse_path` is also enforced by the segment
 rule).
