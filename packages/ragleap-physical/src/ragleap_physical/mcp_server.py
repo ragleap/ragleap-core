@@ -4,8 +4,11 @@ It exposes only what PhysicalTools allows: three read tools and one propose tool
 loopback bind, Host and Origin checks (DNS rebinding), body size cap, optional bearer token, no logging of
 request bodies. A non-loopback bind needs a token. It does not terminate TLS by default: RagLeap's MCP
 client is HTTPS-only [verified: ragleap-core README], so use ``ssl_context`` or a TLS proxy in front.
-Protocol details below were written from memory of the MCP spec [unverified]; the interop test with the
-official SDK client is the check.
+The handshake versions (SUPPORTED_PROTOCOLS) are answered as before. A request whose ``params._meta`` carries
+``io.modelcontextprotocol/protocolVersion`` is a stateless request of MODERN_PROTOCOLS (MCP 2026-07-28): no handshake and no session, the version
+and ``Mcp-*`` headers are checked, results carry ``resultType``, and ``tools/list`` and ``server/discover`` carry cache hints. Written from the
+specification's changelog, transport and discovery pages and checked with the official Python SDK client (tests/test_mcp_interop_modern.py). This is
+not a conformance claim.
 """
 from __future__ import annotations
 
@@ -13,13 +16,18 @@ import hmac
 import json
 import ssl
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Iterable, Mapping, Optional, Tuple
 
 from .errors import ConfigError
 from .tools import PhysicalTools
 from ._linger import linger
 
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26")
+MODERN_PROTOCOLS = ("2026-07-28",)
+META_VERSION = "io.modelcontextprotocol/protocolVersion"
+META_SERVER_INFO = "io.modelcontextprotocol/serverInfo"
+HEADER_MISMATCH = -32020
+UNSUPPORTED_VERSION = -32022
 MAX_BODY = 64 * 1024
 SERVER_NAME = "ragleap-physical"
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -58,6 +66,63 @@ def handle_message(tools: PhysicalTools, msg: Any) -> Optional[dict]:
             "content": [{"type": "text", "text": json.dumps(result, sort_keys=True, allow_nan=False)}],
             "isError": not result["ok"]}}
     return _rpc_error(msg_id, -32601, "method not found")
+
+
+def _version() -> str:
+    from . import __version__  # imported late: the package imports this module
+
+    return __version__
+
+
+def _modern_error(msg_id: Any, code: int, message: str, status: int, data: Optional[dict] = None) -> Tuple[int, dict]:
+    err: dict = {"code": code, "message": message}
+    if data is not None:
+        err["data"] = data
+    return status, {"jsonrpc": "2.0", "id": msg_id, "error": err}
+
+
+def _handle_modern(tools: PhysicalTools, msg_id: Any, method: str, params: Any, version: Any, headers: Any) -> Tuple[int, dict]:
+    """A stateless request of MODERN_PROTOCOLS. ``headers`` are the HTTP request headers; their checks run only when they are given."""
+    if headers is not None and headers.get("MCP-Protocol-Version") != version:
+        return _modern_error(msg_id, HEADER_MISMATCH, "the MCP-Protocol-Version header is missing or differs from _meta", 400)
+    if version not in MODERN_PROTOCOLS:
+        return _modern_error(msg_id, UNSUPPORTED_VERSION, "unsupported protocol version", 400,
+                             {"supported": list(MODERN_PROTOCOLS + SUPPORTED_PROTOCOLS), "requested": version if isinstance(version, str) else ""})
+    if headers is not None:
+        if headers.get("Mcp-Method") != method:
+            return _modern_error(msg_id, HEADER_MISMATCH, "the Mcp-Method header is missing or differs from the method", 400)
+        if method == "tools/call" and not (isinstance(params.get("name"), str) and headers.get("Mcp-Name") == params.get("name")):
+            return _modern_error(msg_id, HEADER_MISMATCH, "the Mcp-Name header is missing or differs from the tool name", 400)
+    result: dict
+    if method == "server/discover":
+        result = {"resultType": "complete", "supportedVersions": list(MODERN_PROTOCOLS), "capabilities": {"tools": {}},
+                  "_meta": {META_SERVER_INFO: {"name": SERVER_NAME, "version": _version()}}, "ttlMs": 0, "cacheScope": "private"}
+    elif method == "tools/list":
+        result = {"resultType": "complete", "ttlMs": 0, "cacheScope": "private", "tools": tools.list_tools()}
+    elif method == "tools/call":
+        called = tools.call(params.get("name"), params.get("arguments"))
+        result = {"resultType": "complete", "content": [{"type": "text", "text": json.dumps(called, sort_keys=True, allow_nan=False)}],
+                  "isError": not called["ok"]}
+    else:
+        return _modern_error(msg_id, -32601, "method not found", 404)
+    return 200, {"jsonrpc": "2.0", "id": msg_id, "result": result}
+
+
+def dispatch_message(tools: PhysicalTools, msg: Any, headers: Any = None) -> Tuple[int, Optional[dict]]:
+    """Answer one JSON-RPC message with an HTTP status and the reply (None for a notification or a reply).
+
+    A request whose ``params._meta`` carries the protocol-version key is a stateless request (MCP 2026-07-28); everything else goes to
+    ``handle_message`` unchanged, with status 200. With ``headers`` the stateless request also needs matching MCP-Protocol-Version, Mcp-Method and (for
+    tools/call) Mcp-Name headers: a mismatch is HTTP 400 with -32020, an unsupported version HTTP 400 with -32022, an unknown or removed method
+    (initialize, ping) HTTP 404 with -32601.
+    """
+    if (isinstance(msg, dict) and msg.get("jsonrpc") == "2.0" and isinstance(msg.get("method"), str) and "id" in msg
+            and not isinstance(msg["id"], bool) and isinstance(msg["id"], (int, str))):
+        params = msg.get("params")
+        meta = params.get("_meta") if isinstance(params, dict) else None
+        if isinstance(meta, dict) and META_VERSION in meta:
+            return _handle_modern(tools, msg["id"], msg["method"], params, meta[META_VERSION], headers)
+    return 200, handle_message(tools, msg)
 
 
 def make_server(tools: PhysicalTools, host: str = "127.0.0.1", port: int = 0, *, auth_token: Optional[str] = None,
@@ -151,12 +216,12 @@ def make_server(tools: PhysicalTools, host: str = "127.0.0.1", port: int = 0, *,
             if isinstance(msg, list):
                 return self._send(400, _rpc_error(None, -32600, "batches are not supported"))
             try:
-                reply = handle_message(tools, msg)
+                status, reply = dispatch_message(tools, msg, self.headers)
             except Exception:  # never leak internals
                 return self._send(500, _rpc_error(None, -32603, "internal error"))
             if reply is None:
                 return self._send(202)
-            self._send(200, reply)
+            self._send(status, reply)
 
         def _no(self) -> None:
             self._send(405, _rpc_error(None, -32600, "method not allowed"), {"Allow": "POST"})
