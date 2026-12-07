@@ -119,6 +119,8 @@ def each_tenant(fn, *args, **kwargs):
     results = []
     for t in active_tenants():
         try:
+            from core import tenant_guard
+            tenant_guard.check(t)                       # a tenant other than the default is skipped while row-level security is not in force
             with use_tenant(t):
                 results.append(fn(*args, **kwargs))
         except Exception as e:

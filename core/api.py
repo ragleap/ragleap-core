@@ -51,6 +51,7 @@ from core import permissions
 from core import users as core_users
 from core import sso as core_sso
 from core import tenant as tenant_context
+from core import tenant_guard
 from core import oidc as core_oidc
 from core import metrics as core_metrics
 from core import http_client as core_http_client
@@ -264,6 +265,11 @@ async def require_api_key(request: Request, call_next):
     actor_tenant = actor.get("tenant", tenant_context.DEFAULT_TENANT)
     if tenant_context.enabled() and not tenant_context.valid_id(actor_tenant):
         return JSONResponse(status_code=401, content={"detail": "Missing or invalid API key."})
+    if tenant_context.enabled() and actor_tenant != tenant_context.DEFAULT_TENANT:
+        try:
+            await asyncio.to_thread(tenant_guard.check, actor_tenant)       # fail closed: row-level security must be in force
+        except tenant_guard.Unsafe:
+            return JSONResponse(status_code=503, content={"detail": "This server is not set up for more than one tenant yet."})
     with (tenant_context.use_tenant(actor_tenant) if tenant_context.enabled() else contextlib.nullcontext()):
         need = permissions.required_role(request.method, path)
         if not permissions.allows(actor["role"], need):
@@ -462,6 +468,14 @@ async def observe_requests(request: Request, call_next):
             core_metrics.inflight(-1)
             core_metrics.record(request.method, _route_label(request), status, core_metrics.since(t0),
                                 tenant=_metrics_tenant(request))
+
+
+@app.get("/tenant/rls", include_in_schema=False)
+def tenant_rls_status():
+    """Owner only. Is row-level security in force on this database, so that more than one tenant can be served? (core/tenant_guard.py)"""
+    if not tenant_context.enabled():
+        return {"enabled": False}
+    return dict(tenant_guard.status(force=True), enabled=True, required=tenant_guard.required())
 
 
 @app.get("/metrics", include_in_schema=False)

@@ -168,8 +168,15 @@ def has_live_owner() -> bool:
         conn = _connect()
         try:
             cur = conn.cursor()
-            cur.execute("SELECT 1 FROM user_keys k JOIN users u ON u.id = k.user_id WHERE u.role = 'owner' "
-                        "AND u.status = 'active' AND k.revoked_at IS NULL LIMIT 1")
+            # The shared key is the default tenant's key, so only the default tenant's owners count (multi-tenant mode): an owner of
+            # another tenant must not switch the shared key off for the operator.
+            from core import tenant
+            sql = ("SELECT 1 FROM user_keys k JOIN users u ON u.id = k.user_id WHERE u.role = 'owner' "
+                   "AND u.status = 'active' AND k.revoked_at IS NULL")
+            if tenant.enabled():
+                cur.execute(sql + " AND u.tenant_id = %s LIMIT 1", (tenant.DEFAULT_TENANT,))
+            else:
+                cur.execute(sql + " LIMIT 1")
             found = cur.fetchone() is not None
         finally:
             conn.close()

@@ -134,6 +134,17 @@ Limits, in plain words:
 - The dashboard overview counts (`core/office.py`) and the failed-login throttle (`core/auth_throttle.py`, per client address, in memory) are not scoped here.
 `tests/test_tenant_settings.py` and `tests/test_tenant_budget.py` cover it.
 
+## Fail closed: row-level security must be in force (stage 3, step 7)
+
+Most queries have no tenant filter of their own; they rely on row-level security (`db/tenant_rls.sql`) to show a connection only its tenant's rows. That holds only when the application connects as the restricted role `ragleap_app` (a superuser, or a role with `BYPASSRLS`, skips it completely, and the standard Postgres image makes the configured user a superuser) and every table that has a `tenant_id` column has the `ragleap_tenant_isolation` policy with `FORCE`. Before this step nothing checked it while the program ran. Now, with `MULTI_TENANT_ENABLED` on, `core/tenant_guard.py` checks it (an answer is kept for 30 seconds) and **a tenant other than `default` is refused until it passes**:
+- a request as that tenant gets HTTP 503 ("This server is not set up for more than one tenant yet.");
+- a scheduled job skips that tenant (logged), a queued sync for it fails, a chat message of its people is ignored;
+- the `default` tenant (the shared key, the single-tenant install) is never refused.
+
+`GET /tenant/rls` (owner) shows the answer: `ok`, the `problems` (`role_is_superuser`, `role_bypasses_rls`, `tables_without_policy`, `check_failed`) and the tables that lack the policy. `MULTI_TENANT_REQUIRE_RLS=off` switches the refusal off (for a trial on a database that is not set up yet; the operator must know that nothing then keeps one tenant out of another's rows except the filters already in the code). It does not check that the role has no other way round (for example that it cannot change its own `app.tenant` setting): see the limit in `docs/tenant-rls.md`.
+
+Also in this step: `has_live_owner` (the switch that refuses the shared key once an owner has a personal key) now counts only the **default** tenant's owners, because the shared key is the default tenant's key; an owner of another tenant used to switch the shared key off for the operator.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.
