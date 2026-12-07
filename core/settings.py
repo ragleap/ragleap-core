@@ -25,7 +25,7 @@ CACHE_SECONDS = 5.0
 MAX_VALUE_LENGTH = 512
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 _lock = threading.Lock()
-_cache = {"at": -1e9, "rows": {}}
+_cache = {}          # tenant -> {"at": when, "rows": that tenant's rows}; one entry per tenant, never shared between tenants
 
 
 def _spec() -> Dict[str, bool]:
@@ -62,20 +62,32 @@ def embedding_providers() -> List[str]:
 
 def invalidate() -> None:
     with _lock:
-        _cache["at"] = -1e9
+        _cache.clear()
+
+
+def _tenant_key():
+    """Multi-tenant mode: the tenant whose settings are meant (each tenant has its own values, secrets included). Flag off: None."""
+    from core import tenant
+    return tenant.current_tenant() if tenant.enabled() else None
 
 
 def _rows() -> Dict[str, Tuple[str, bool]]:
     now = time.monotonic()
+    who = _tenant_key()
     with _lock:
-        if now - _cache["at"] < CACHE_SECONDS:
-            return _cache["rows"]
+        hit = _cache.get(who)
+        if hit is not None and now - hit["at"] < CACHE_SECONDS:
+            return hit["rows"]
     rows: Dict[str, Tuple[str, bool]] = {}
     try:
         conn = get_connection()
         try:
             cur = conn.cursor()
-            cur.execute("SELECT key, value, is_secret FROM app_settings")
+            if who is None:
+                cur.execute("SELECT key, value, is_secret FROM app_settings")
+            else:
+                # Row-level security does this too when it is applied; the filter stays, because these rows hold API keys.
+                cur.execute("SELECT key, value, is_secret FROM app_settings WHERE tenant_id = %s", (who,))
             rows = {k: (v, bool(s)) for k, v, s in cur.fetchall()}
             cur.close()
         finally:
@@ -83,8 +95,7 @@ def _rows() -> Dict[str, Tuple[str, bool]]:
     except Exception as e:  # table missing or database down: fall back to the environment
         logger.debug("Dashboard settings unavailable: %s", type(e).__name__)
     with _lock:
-        _cache["rows"] = rows
-        _cache["at"] = now
+        _cache[who] = {"rows": rows, "at": now}
     return rows
 
 
@@ -165,12 +176,16 @@ def set_many(updates: Dict[str, Optional[object]]) -> List[str]:
         f = _fernet()
         if f is None:
             raise ValueError("ADDON_ENCRYPTION_KEY is not set, so secrets cannot be stored.")
+    who = _tenant_key()
     conn = get_connection()
     try:
         cur = conn.cursor()
         for name, value in clean.items():
             if value is None:
-                cur.execute("DELETE FROM app_settings WHERE key = %s", (name,))
+                if who is None:
+                    cur.execute("DELETE FROM app_settings WHERE key = %s", (name,))
+                else:
+                    cur.execute("DELETE FROM app_settings WHERE key = %s AND tenant_id = %s", (name, who))
             else:
                 secret = spec[name]
                 stored = f.encrypt(value.encode()).decode() if secret else value

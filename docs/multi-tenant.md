@@ -122,6 +122,18 @@ Schema block needed before the flag is switched on: "step 5b" at the end of `db/
 
 Limits: **one shared bot** (one `TELEGRAM_BOT_TOKEN`, one webhook secret); a bot per tenant needs per-tenant secrets (the settings stage) and is not done. A tenant's owner must link their own Telegram chat to their user, or their messages go to the `default` tenant. A chat can be linked once, so it belongs to one tenant; if it is also the `default` owner's chat, the link wins. WhatsApp and Discord use the same helper in a later step; they are not changed here. `tests/test_channel_tenant.py` and `tests/test_channel_tenant_rls.py` cover it.
 
+## Settings, secrets and budgets (outside store 7)
+
+Dashboard settings (`core/settings.py`, `PUT /settings`) are stored per tenant in `app_settings`, API keys included (encrypted, write-only). With `MULTI_TENANT_ENABLED` on, each tenant reads, writes and clears only its own rows, and has its own cache: before this step the 5-second cache was **one list for the whole process**, so a tenant could be handed another tenant's values and keys inside that window, and clearing a setting removed it for every tenant. Both are fixed, with explicit `tenant_id` filters (row-level security does the same when it is applied; the filter stays because these rows hold API keys). The token caps (`core/budget.py`) now count the tenant's own usage (`llm_usage` rows already carried `tenant_id`).
+
+Limits, in plain words:
+- **A tenant that sets nothing uses the operator's environment values**, including the operator's LLM keys from `.env`, and the usage is the tenant's but the bill is the operator's. A mode that forbids inheriting environment secrets is not built.
+- The cap numbers themselves (`BUDGET_*`) are still environment variables, so every tenant gets the same cap; per-tenant cap numbers are not built. Feature flags are environment variables too, so a flag is on for all tenants or none.
+- One encryption key (`ADDON_ENCRYPTION_KEY`) protects every tenant's secrets.
+- Until step 4b drops the old `app_settings` key, two tenants cannot hold the same setting name (a strict expected-failure test, `test_each_tenant_has_its_own_value_for_the_same_name`, says so; step 4b removes the marker).
+- The dashboard overview counts (`core/office.py`) and the failed-login throttle (`core/auth_throttle.py`, per client address, in memory) are not scoped here.
+`tests/test_tenant_settings.py` and `tests/test_tenant_budget.py` cover it.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.
