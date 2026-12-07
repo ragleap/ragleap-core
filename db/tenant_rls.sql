@@ -11,7 +11,7 @@
 --   * threads, the scheduler and the queue carry the tenant (a later step).
 --
 -- What it does:
---   0. ragleap_auth (no login, BYPASSRLS, can only read users and user_keys) owns ragleap_auth_key(), the function that finds a person and the
+--   0. ragleap_auth (no login, BYPASSRLS, can only read users, user_keys and user_channels) owns ragleap_auth_key(), the function that finds a person and the
 --      tenant from a key hash before any tenant is known; ragleap_app may only execute it;
 --   1. creates the roles ragleap_app (no superuser, no BYPASSRLS, cannot create anything, no login until the operator gives it a password:
 --      ALTER ROLE ragleap_app LOGIN PASSWORD '...') and ragleap_backup (BYPASSRLS, read only);
@@ -41,10 +41,14 @@ ALTER ROLE ragleap_backup NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE;
 ALTER ROLE ragleap_auth NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE;
 
 GRANT USAGE ON SCHEMA public TO ragleap_auth;
-GRANT SELECT ON users, user_keys TO ragleap_auth;
+GRANT SELECT ON users, user_keys, user_channels TO ragleap_auth;
 ALTER FUNCTION ragleap_auth_key(text) OWNER TO ragleap_auth;
 REVOKE ALL ON FUNCTION ragleap_auth_key(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION ragleap_auth_key(text) TO ragleap_app;
+-- The same for an incoming chat message (the tenant of the linked person); needs the schema block "step 5b" first.
+ALTER FUNCTION ragleap_channel_sender(text, text) OWNER TO ragleap_auth;
+REVOKE ALL ON FUNCTION ragleap_channel_sender(text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ragleap_channel_sender(text, text) TO ragleap_app;
 
 REVOKE CREATE ON SCHEMA public FROM ragleap_app;
 GRANT USAGE ON SCHEMA public TO ragleap_app, ragleap_backup;

@@ -129,10 +129,10 @@ def test_the_login_function_is_owned_by_the_auth_role_and_the_app_role_can_only_
     assert row == [("ragleap_auth", True, True, False)]
     assert _super(world, "SELECT has_function_privilege('ragleap_app', 'ragleap_auth_key(text)', 'EXECUTE'), "
                          "has_function_privilege('ragleap_backup', 'ragleap_auth_key(text)', 'EXECUTE')") == [(True, False)]
-    # the auth role can only read two tables
+    # the auth role can only read three tables
     grants = _super(world, "SELECT table_name, privilege_type FROM information_schema.role_table_grants WHERE grantee = 'ragleap_auth' "
                            "AND table_schema = 'public' ORDER BY 1, 2")
-    assert grants == [("user_keys", "SELECT"), ("users", "SELECT")]
+    assert grants == [("user_channels", "SELECT"), ("user_keys", "SELECT"), ("users", "SELECT")]
     assert _super(world, "SELECT count(*) FROM pg_roles WHERE rolname = 'ragleap_auth' AND rolcanlogin") == [(0,)]
     cols = _super(world, "SELECT pg_get_function_result('ragleap_auth_key(text)'::regprocedure)")[0][0]
     assert "key_hash" not in cols and "user_tenant" in cols

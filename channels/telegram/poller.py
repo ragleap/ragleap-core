@@ -207,15 +207,21 @@ def owner_only(handle: Callable[[dict], object]) -> Callable[[dict], object]:
         chat_id = chat.get("id")
         from_id = (message.get("from") or {}).get("id")
         private = chat.get("type") == "private" and (from_id is None or str(from_id) == str(chat_id))
+        from core import channel_tenant
         try:
-            from core import autonomy
-            is_owner = bool(chat_id) and private and autonomy.is_owner_sender("telegram", chat_id)
-        except Exception:
-            is_owner = False
-        if not is_owner:
-            logger.info("Telegram polling: a message that is not from the owner's private chat was ignored.")
+            # Multi-tenant mode: the owner is the owner of the tenant the chat belongs to (flag off: no change).
+            with channel_tenant.for_sender("telegram", chat_id):
+                try:
+                    from core import autonomy
+                    is_owner = bool(chat_id) and private and autonomy.is_owner_sender("telegram", chat_id)
+                except Exception:
+                    is_owner = False
+                if not is_owner:
+                    logger.info("Telegram polling: a message that is not from the owner's private chat was ignored.")
+                    return False
+                return handle(update)
+        except channel_tenant.LookupFailed:
             return False
-        return handle(update)
     return owner_only_handler
 
 

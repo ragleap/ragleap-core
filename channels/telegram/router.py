@@ -76,7 +76,21 @@ def send_typing_action(chat_id) -> None:
 
 
 def handle_update(update: dict) -> bool:
-    """One Telegram update, from the webhook or from the poller: the same rules for both. True when it had a chat to answer."""
+    """One Telegram update, from the webhook or from the poller: the same rules for both. True when it had a chat to answer.
+    Multi-tenant mode: the update is handled as the tenant of the linked person behind the chat (core/channel_tenant.py); if that
+    cannot be found out, the update is ignored."""
+    chat_id = (((update or {}).get("message", {}) or {}).get("chat", {}) or {}).get("id")
+    if not chat_id:
+        return False
+    from core import channel_tenant
+    try:
+        with channel_tenant.for_sender("telegram", chat_id):
+            return _handle_update(update)
+    except channel_tenant.LookupFailed:
+        return False
+
+
+def _handle_update(update: dict) -> bool:
     message = (update or {}).get("message", {}) or {}
     chat_id = message.get("chat", {}).get("id")
     text = message.get("text", "")

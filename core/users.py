@@ -373,6 +373,23 @@ def unlink_channel(user_id, link_id) -> dict:
     return {"unlinked": str(row[0])}
 
 
+def channel_tenant(channel, sender):
+    """Multi-tenant mode: the tenant of the active person linked to this chat, or None when nobody is linked. It asks the database
+    function ragleap_channel_sender(), which works before a tenant is known. Unlike resolve_channel it RAISES on any problem: the
+    caller must ignore the message then, never fall back to another tenant."""
+    value = _norm_sender(channel, sender)
+    if not value:
+        return None
+    conn = _connect()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT user_tenant FROM ragleap_channel_sender(%s, %s)", (channel, value))
+        row = cur.fetchone()
+    finally:
+        conn.close()
+    return None if row is None else row[0]
+
+
 def resolve_channel(channel, sender):
     """The active person linked to this chat, or None. Never raises: any problem means "unknown chat"."""
     try:
