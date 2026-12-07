@@ -887,6 +887,71 @@
     }
    ],
    "note": "REAL, Python 3.10.12, build 1.6.1, hatchling 1.33.0: the shell text of the workflow was run locally and passed; with SOURCE_DATE_EPOCH changed for the second build the comparison fails, so it can fail. The test checks the text of the workflow file, not a hosted run. hatchling is not pinned in pyproject.toml; the result holds for one commit, one machine and these tool versions only."
+  },
+  {
+   "id": "C60",
+   "claim": "The MCP server answers server/discover and stateless requests of protocol version 2026-07-28 (with resultType, cache hints and checks of the version and Mcp-* headers) next to the handshake versions, which it answers as before; both eras show the same four tools, and an official SDK client (mcp 2.3.0) lists the tools and sends a proposal in three connection modes without any command reaching the adapter",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_modern.py::test_legacy_requests_are_answered_exactly_as_before"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_modern.py::test_modern_tools_list_has_the_same_four_tools_and_cache_hints"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_modern.py::test_modern_discover_describes_the_server"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_modern.py::test_modern_tools_call_matches_the_legacy_result_and_applies_nothing"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_modern.py::test_modern_removed_and_unknown_methods_answer_404"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_modern.py::test_modern_unsupported_versions_answer_400_with_the_supported_list"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_modern.py::test_modern_http_header_rules"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_modern.py::test_modern_requests_need_no_handshake_and_no_session"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_modern.py::test_modern_requests_pass_the_same_door_checks"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_interop_modern.py::test_official_sdk_client_in_legacy_mode"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_interop_modern.py::test_official_sdk_client_in_auto_mode_uses_the_stateless_protocol"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_interop_modern.py::test_official_sdk_client_in_pinned_modern_mode"
+    }
+   ],
+   "note": "REAL, Python 3.10.12, mcp 2.3.0 (the interop tests skip when that SDK is not installed): before the change a client pinned to 2026-07-28 failed with a validation error for the missing resultType, ttlMs and cacheScope, and a client in auto mode fell back to the handshake because server/discover was answered with -32601; after it the three connection modes complete. The two old-style answers are pinned by their bytes (computed from the code before the change). Not a conformance claim: see the limitation row."
+  },
+  {
+   "id": "C61",
+   "claim": "The 2026-07-28 support of the MCP server is checked against the text of the specification and the official Python SDK client only; the official conformance suite has not been run, input_required and subscriptions/listen are not implemented, and the server still answers one request at a time",
+   "where": "CHANGELOG.md",
+   "status": "limitation",
+   "evidence": [],
+   "note": "The version of the specification was read from its changelog, transport and discovery pages; some of the pages read were labelled draft or latest and must be compared with the final pages before a release. Approval is never carried by input_required (S2, S10)."
   }
  ]
 }
