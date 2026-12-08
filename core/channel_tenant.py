@@ -30,6 +30,8 @@ def for_sender(channel: str, sender):
             raise ValueError("bad tenant")
         from core import tenant_guard
         tenant_guard.check(who)
+        if not tenant.is_active(who):
+            raise ValueError("tenant not active")
     except Exception as e:
         logger.warning("could not find the tenant of a %s sender (%s); the message is ignored", channel, type(e).__name__)
         raise LookupFailed() from None

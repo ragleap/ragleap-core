@@ -13,6 +13,7 @@ import functools
 import logging
 import os
 import re
+import time
 
 logger = logging.getLogger("ragleap-core.tenant")
 
@@ -107,6 +108,40 @@ def active_tenants():
     finally:
         conn.close()
     return [t for t in found if valid_id(t)]
+
+
+_status_cache = {}          # tenant -> (valid until, is active)
+STATUS_CACHE_SECONDS = 15.0
+
+
+def forget_status() -> None:
+    _status_cache.clear()
+
+
+def is_active(tenant_id) -> bool:
+    """Is this tenant in `tenants` with status active? The default tenant always is. Kept 15 seconds; a database error means no."""
+    if tenant_id == DEFAULT_TENANT or not enabled():
+        return True
+    now = time.monotonic()
+    hit = _status_cache.get(tenant_id)
+    if hit is not None and hit[0] > now:
+        return hit[1]
+    try:
+        from core.employees._db import get_connection
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT status FROM tenants WHERE id = %s", (str(tenant_id),))
+            row = cur.fetchone()
+            conn.rollback()
+        finally:
+            conn.close()
+        found = row is not None and row[0] == "active"
+    except Exception as e:
+        logger.warning("The tenant status check failed (%s); treating the tenant as not active.", type(e).__name__)
+        found = False
+    _status_cache[tenant_id] = (now + STATUS_CACHE_SECONDS, found)
+    return found
 
 
 def each_tenant(fn, *args, **kwargs):

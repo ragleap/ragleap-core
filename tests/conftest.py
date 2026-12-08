@@ -83,6 +83,17 @@ def _tenant_rls_check_off_in_tests(_feature_flags_off_by_default, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _every_tenant_is_active_in_tests(request, monkeypatch):
+    """Many tests log in or send messages as a tenant (acme, beta, ...) that has no row in `tenants`. A real server refuses such a tenant
+    (core/tenant.is_active), so the tests treat every tenant as active, except a test module that sets REAL_TENANT_STATUS = True
+    (tests/test_tenants_admin.py tests the real check)."""
+    if getattr(request.module, "REAL_TENANT_STATUS", False):
+        return
+    from core import tenant
+    monkeypatch.setattr(tenant, "is_active", lambda tenant_id: True)
+
+
+@pytest.fixture(autouse=True)
 def _reset_auth_throttle():
     from core import auth_throttle
     auth_throttle.reset()
