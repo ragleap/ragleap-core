@@ -185,7 +185,18 @@ def handle_incoming_message(from_phone: str, message_text: str) -> str:
     """
     Process an incoming WhatsApp message: ask the core RAG pipeline,
     send the answer back to the sender, and return the answer text.
+    Multi-tenant mode: the message is handled as the tenant of the person whose number is linked (core/channel_tenant.py);
+    if that cannot be found out it is ignored (no answer, empty text).
     """
+    from core import channel_tenant
+    try:
+        with channel_tenant.for_sender("whatsapp", from_phone):
+            return _handle_incoming_message(from_phone, message_text)
+    except channel_tenant.LookupFailed:
+        return ""
+
+
+def _handle_incoming_message(from_phone: str, message_text: str) -> str:
     if not message_text or not message_text.strip():
         reply = "Please send a question and I'll do my best to answer from the documents I have."
         send_whatsapp_message(from_phone, reply)

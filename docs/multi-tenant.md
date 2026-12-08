@@ -120,7 +120,7 @@ A chat message arrives before any tenant is known. With `MULTI_TENANT_ENABLED` o
 
 Schema block needed before the flag is switched on: "step 5b" at the end of `db/schema.sql` (the function). If `db/tenant_rls.sql` is already applied, apply it again after the schema block (it is safe to run twice).
 
-Limits: **one shared bot** (one `TELEGRAM_BOT_TOKEN`, one webhook secret); a bot per tenant needs per-tenant secrets (the settings stage) and is not done. A tenant's owner must link their own Telegram chat to their user, or their messages go to the `default` tenant. A chat can be linked once, so it belongs to one tenant; if it is also the `default` owner's chat, the link wins. WhatsApp and Discord use the same helper in a later step; they are not changed here. `tests/test_channel_tenant.py` and `tests/test_channel_tenant_rls.py` cover it.
+Limits: **one shared bot** (one `TELEGRAM_BOT_TOKEN`, one webhook secret); a bot per tenant needs per-tenant secrets (the settings stage) and is not done. A tenant's owner must link their own Telegram chat to their user, or their messages go to the `default` tenant. A chat can be linked once, so it belongs to one tenant; if it is also the `default` owner's chat, the link wins. WhatsApp and Discord now use the same helper (see below); the voice socket is not changed. `tests/test_channel_tenant.py` and `tests/test_channel_tenant_rls.py` cover it.
 
 ## Settings, secrets and budgets (outside store 7)
 
@@ -172,6 +172,10 @@ Operator only (the owner of the `default` tenant), like the other `/tenants` rou
 - **What the operator must still do:** remove the host folder grants named `<tenant>__*` and their staged files; backups taken earlier still hold the data until they expire; queued sync jobs for the tenant fail by themselves.
 
 Limits: not tested against a real Neo4j; one request erases everything, there is no dry run (export first, and the confirm phrase is the guard); the proof is returned once and the audit log gets one `tenant.erased` line with the number of rows (the request itself is in the operator's audit trail). `tests/test_tenant_data.py` and `tests/test_tenant_data_rls.py` (the restricted `ragleap_app` role) cover it.
+
+## WhatsApp and Discord (outside store 6, second part)
+
+WhatsApp and Discord messages go through the same `channel_tenant.for_sender` as Telegram. The tenant is the tenant of the active person whose number (WhatsApp, any spelling the provider sends: with or without the plus) or channel id (Discord) is linked with `POST /users/{id}/channels`; an unlinked sender stays with the `default` tenant; a failed lookup, a suspended tenant or an unsafe database means the message is **ignored** (no answer; the webhook still answers its provider normally). Flag off: nothing is looked up. Limits: still one WhatsApp account and one Discord bot for the install (per-tenant provider settings are not built), and a Discord link is per channel, not per person. `tests/test_channel_tenant_more.py` covers both.
 
 ## Rules for new code now
 
