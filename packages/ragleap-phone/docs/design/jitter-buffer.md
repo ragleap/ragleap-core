@@ -27,6 +27,7 @@ Status: planned. An opt-in reorder buffer (reorder.py, EndpointConfig.reorder_de
 - Counters only. No audio, payload, number or address is logged.
 
 ## Open questions
+- Start of the stream: the buffer and the Receiver take the first packet that arrives as the start of the stream, so an earlier packet that arrives later is dropped as late. Seen in a simulation (benchmarks/phone/README.md). Not fixed; a fix would hold the first packets briefly and add delay at the start of a call.
 - The buffer fixes its SSRC from the first datagram that looks like RTP, the Receiver from the first valid one. If an unreadable first datagram from the expected source has another SSRC, reordering is off for that call (it behaves as depth 0). A test pins this; whether to align the two is open.
 - The values MAX_DROPOUT and MAX_MISORDER were never measured on a real network.
 - Whether the buffer belongs in Receiver or in a separate class that is easier to test.
