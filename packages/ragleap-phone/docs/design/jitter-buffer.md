@@ -1,6 +1,6 @@
 # Design note: a jitter buffer for the receive path (planned)
 
-Status: planned. Nothing in this note is built. The section on today's behaviour was read from rtp.py and endpoint.py on 2026-12-08; it is a reading of the code, not yet pinned by tests and not a measurement. Details from RFC 3550 are from memory and unverified. This note replaces an earlier version that was written before the source was read and was partly wrong.
+Status: planned. A pure reorder class (reorder.py) exists with tests but is not wired into the endpoint and is not exported; nothing else in this note is built. The section on today's behaviour was read from rtp.py and endpoint.py on 2026-12-08; it is a reading of the code, not yet pinned by tests and not a measurement. Details from RFC 3550 are from memory and unverified. This note replaces an earlier version that was written before the source was read and was partly wrong.
 
 ## What the receive path does today (read from source)
 - Receiver.handle() fixes the SSRC of the call at the first valid datagram. A packet with a different SSRC is counted as ssrc_changed and dropped; there is no reset.
