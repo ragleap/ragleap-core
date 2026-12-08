@@ -658,3 +658,12 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 REVOKE ALL ON FUNCTION ragleap_tenant_create(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION ragleap_tenant_set_status(text, text) FROM PUBLIC;
+
+-- Multi-tenant stage 3, step 9: erasing a tenant ends by removing its row from `tenants`. ragleap_app may not delete that table, so this
+-- function does it, and only for a suspended tenant that is not `default` (core/tenant_data.py runs it after every other step succeeded).
+CREATE OR REPLACE FUNCTION ragleap_tenant_delete(p_id text) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    WITH del AS (DELETE FROM tenants WHERE id = p_id AND id <> 'default' AND status = 'suspended' RETURNING 1)
+    SELECT EXISTS (SELECT 1 FROM del)
+$$;
+REVOKE ALL ON FUNCTION ragleap_tenant_delete(text) FROM PUBLIC;
