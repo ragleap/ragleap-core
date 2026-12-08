@@ -114,9 +114,33 @@ def run_in_sandbox(code, mode="python"):
     return _run_spec(build_spec(code, mode))
 
 
+def _remove_container(cid):
+    """Remove a container. Returns "" when it is gone (removed, or already absent) and a short reason when it is not.
+
+    F-CORE-007 / ECO-004 (Aleksei Musienko): the answer to the delete used to be ignored, so a failed delete left a container
+    behind without a trace. Now: 204 and 404 count as gone; anything else (including a conflict that clears by itself) is tried
+    once more after a second; if it still fails, one line goes to the runner log (the container id start and the reason, never
+    the code or the output) and the reason is returned. The container then stays until the next orphan sweep (runner start)."""
+    reason = "unknown"
+    for attempt in (1, 2):
+        try:
+            st, _ = _docker("DELETE", f"/containers/{cid}?force=true&v=true")
+        except Exception as e:
+            reason = type(e).__name__
+        else:
+            if st in (204, 404):
+                return ""
+            reason = f"HTTP {st}"
+        if attempt == 1:
+            time.sleep(1)
+    print(f"sandbox cleanup failed for container {str(cid)[:12]} ({reason}); it stays until the next orphan sweep", flush=True)
+    return reason
+
+
 def _run_spec(spec, timeout=None):
     limit = timeout or TIMEOUT_SECONDS
     cid = None
+    result = None
     try:
         st, body = _docker("POST", "/containers/create", spec)
         if st != 201:
@@ -140,27 +164,29 @@ def _run_spec(spec, timeout=None):
             time.sleep(0.2)
         _, logs = _docker("GET", f"/containers/{cid}/logs?stdout=1&stderr=1")
         out, err = demux(logs)
-        return {
+        result = {
             "exit_code": state.get("ExitCode"),
             "stdout": out[:MAX_OUTPUT_BYTES].decode("utf-8", "replace"),
             "stderr": err[:MAX_OUTPUT_BYTES].decode("utf-8", "replace"),
             "timed_out": killed,
             "oom": bool(state.get("OOMKilled")),
         }
+        return result
     finally:
         if cid:
-            try:
-                _docker("DELETE", f"/containers/{cid}?force=true&v=true")
-            except Exception:
-                pass
+            failed = _remove_container(cid)
+            if failed and result is not None:
+                result["cleanup_failed"] = failed  # present only when the container could not be removed
 
 
 def cleanup_orphans():
     try:
         flt = urllib.parse.quote(json.dumps({"label": [LABEL + "=1"]}))
         _, body = _docker("GET", f"/containers/json?all=1&filters={flt}")
-        for c in json.loads(body):
-            _docker("DELETE", f"/containers/{c['Id']}?force=true&v=true")
+        found = json.loads(body)
+        failed = sum(1 for c in found if _remove_container(c["Id"]))
+        if found:
+            print(f"orphan cleanup: {len(found) - failed} removed, {failed} could not be removed", flush=True)
     except Exception as e:
         print(f"orphan cleanup skipped: {e}", flush=True)
 
