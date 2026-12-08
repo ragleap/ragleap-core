@@ -3,6 +3,11 @@
 All notable changes to ragleap-phone are recorded here, in the Keep a Changelog style.
 
 ## [Unreleased]
+### Added
+- Opt-in reorder buffer for the receive path: `EndpointConfig.reorder_depth` (0 to 10, default 0, which changes nothing), a `poll()` call from the 20 ms step, and `reorder_*` counters in `counts` when it is on. With depth 3 a stream that arrives as 1, 3, 2 keeps the audio of packet 2, which is lost today. Depth and wait are starting values; tested with hand-built packets only, not on a real network.
+- Characterization tests that pin today's receiver rules (loss, reordering, duplicates, wrap, other SSRC, long gap, large jump).
+- Design notes (planned, nothing built): a first backend adapter over Asterisk externalMedia, and the jitter buffer.
+- Record of the loopback check of the installed 0.1.0 wheel.
 
 ## [0.1.0] - 2026-12-04
 ### Status
