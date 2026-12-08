@@ -35,3 +35,17 @@ Written before the run. Hits: 0 ms and 20 ms; 40 ms and 60 ms at depth 0 and 3; 
 
 ## Limits of this simulation
 Uniform independent jitter on every packet is harsher than most real networks, where delay is correlated and comes in bursts; 100 ms is extreme. Three seeds, 500 packets each, one host. Packets kept is not recognition quality, and the added delay is only the design value. No real network, no carrier, no real audio. Self-consistency, not interoperability.
+
+## Real sockets on loopback (reorder_loopback.py, 2026-12-08)
+A UDP socket plays the remote and sends 500 hand-built packets with the same seeded delays to a real RtpMediaEndpoint on 127.0.0.1, which runs its own 20 ms step. Run: PYTHONPATH=packages/ragleap-phone/src python3 benchmarks/phone/reorder_loopback.py (about 45 s; the argument full adds cells and takes several minutes).
+
+Result of one run, seed 1, no loss, percent of sent packets accepted (real / simulated):
+- 40 ms jitter, depth 0: 88.6 / 88.6
+- 40 ms jitter, depth 3: 100.0 / 100.0
+- 100 ms jitter, depth 0: 58.6 / 58.6
+- 100 ms jitter, depth 3: 99.0 / 98.6
+rate_limited and socket errors were 0 in every cell.
+
+Prediction, written before the run: every cell within 2.0 points of the simulation, counters 0. It held; the largest difference was 0.4 points, at 100 ms and depth 3. Not explained: a guess is that the release timing of the real 20 ms step differs slightly from the simulated poll; not tested.
+
+Limits: four cells and one seed. The sender and the endpoint run in one process on one event loop, so a scheduling delay affects both and may hide a problem. Loopback has no real network path, no jitter from a router or carrier and no loss from a real link. This shows that the buffer, a real socket and the real step agree with the simulation; it is not a measurement on a network and not of recognition quality.

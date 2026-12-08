@@ -9,6 +9,7 @@ All notable changes to ragleap-phone are recorded here, in the Keep a Changelog 
 - Design notes (planned, nothing built): a first backend adapter over Asterisk externalMedia, and the jitter buffer.
 - Record of the loopback check of the installed 0.1.0 wheel.
 - A seeded simulation of the reorder buffer under synthetic jitter (benchmarks/phone): at 40 ms of jitter the receiver keeps 88.6 percent of arrived packets without the buffer and 99.9 percent with depth 3; limits stated in its README (synthetic, no real network).
+- A real-socket loopback check of the same buffer (benchmarks/phone/reorder_loopback.py): four cells, one seed, within 0.4 points of the simulation; limits stated in the README (one process, no real network path).
 
 ## [0.1.0] - 2026-12-04
 ### Status
