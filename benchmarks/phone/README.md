@@ -49,3 +49,33 @@ rate_limited and socket errors were 0 in every cell.
 Prediction, written before the run: every cell within 2.0 points of the simulation, counters 0. It held; the largest difference was 0.4 points, at 100 ms and depth 3. Not explained: a guess is that the release timing of the real 20 ms step differs slightly from the simulated poll; not tested.
 
 Limits: four cells and one seed. The sender and the endpoint run in one process on one event loop, so a scheduling delay affects both and may hide a problem. Loopback has no real network path, no jitter from a router or carrier and no loss from a real link. This shows that the buffer, a real socket and the real step agree with the simulation; it is not a measurement on a network and not of recognition quality.
+
+## Correlated delay and burst loss (reorder_sim_correlated.py, 2026-12-08)
+The first simulation draws an independent delay for every packet, which is harsher than most real links. This one makes the delay drift: an AR(1) process with correlation 0.9 and spread sigma, so neighbouring packets resemble each other and a packet is only overtaken when the delay drops by more than 20 ms between two packets. Burst loss is a two-state model (good to bad with probability 0.02 per packet, back with 0.3). Same method as above: hand-built packets, a fake clock, three seeds of 500 packets, one 1 vCPU host. Run: PYTHONPATH=packages/ragleap-phone/src python3 benchmarks/phone/reorder_sim_correlated.py (about 40 s).
+
+Percent of arrived packets that reached the audio path ("late" is the share of packets that arrived after a packet with a higher sequence number):
+
+| Case | late | d=0 | d=1 | d=3 | d=10 | lost |
+|---|---|---|---|---|---|---|
+| sigma 10 ms, no loss | 0.0 | 100.0 | 100.0 | 100.0 | 100.0 | 0.0 |
+| sigma 10 ms, bursts | 0.0 | 100.0 | 100.0 | 100.0 | 100.0 | 3.7 |
+| sigma 20 ms, no loss | 1.0 | 99.0 | 100.0 | 100.0 | 100.0 | 0.0 |
+| sigma 20 ms, bursts | 1.8 | 98.2 | 99.9 | 100.0 | 100.0 | 7.2 |
+| sigma 40 ms, no loss | 14.7 | 85.3 | 96.5 | 99.8 | 100.0 | 0.0 |
+| sigma 40 ms, bursts | 13.8 | 86.2 | 96.4 | 99.6 | 99.9 | 5.4 |
+
+Wait added by the buffer to each packet, from its arrival to its release, in milliseconds, all packets of three seeds, no loss (a packet that passes straight through waits 0):
+
+| Case | depth | mean | p95 | max |
+|---|---|---|---|---|
+| sigma 10 ms | 1, 3, 10 | 0.0 | 0.0 | 0.0 |
+| sigma 20 ms | 1, 3, 10 | 0.0 | 0.0 | 7.7 |
+| sigma 40 ms | 1 | 0.9 | 7.5 | 30.1 |
+| sigma 40 ms | 3 | 1.3 | 11.1 | 42.7 |
+| sigma 40 ms | 10 | 1.4 | 11.1 | 43.3 |
+
+Predictions, written before the runs. Kept table: all hit (late and kept within the stated ranges; the burst loss changed kept by 0.0, 0.8 and 0.9 points, under the predicted 1, two of them close to it). Wait table: sigma 10 ms, depth 10 mean and maximum, and the maxima at depth 1 and 3 hit; two misses, both on the favourable side: at sigma 40 ms and depth 3 the mean was predicted 3 to 8 ms and came out 1.3, and the 95th percentile was predicted 20 to 60 ms and came out 11.1. The model for the prediction overestimated how often a packet is held; a held packet waits only until the missing one arrives, which with drifting delay is usually a few milliseconds. Burst loss came out at 3.7 to 7.2 percent against 6.25 implied by the parameters; read as sampling noise (about 28 bursts per case), not tested.
+
+What it shows: with slowly drifting delay, the receiver without the buffer loses 1.0 percent of arrived packets at sigma 20 ms and 14.7 percent at sigma 40 ms; depth 1 (at most 20 ms of wait) recovers all of the first and most of the second (96.5), depth 3 reaches 99.8 at a mean added wait of 1.3 ms, a 95th percentile of 11 ms and a worst case of 43 ms. The start-of-stream loss seen in the uniform model does not appear here (depth 10 reaches 100.0); a guess, not tested, is that the first packets of this model rarely swap.
+
+Limits: the delay model is a simple AR(1), not a trace from a network. Synthetic, one host, three seeds of 500 packets. The wait is time in the buffer in the simulation's 20 ms poll steps, not the delay of a call end to end, and the real endpoint was not run for this table. Packets kept is not recognition quality. The default of the package stays reorder_depth 0; no recommendation of a depth is made.
