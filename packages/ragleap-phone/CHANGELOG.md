@@ -10,6 +10,7 @@ All notable changes to ragleap-phone are recorded here, in the Keep a Changelog 
 - Record of the loopback check of the installed 0.1.0 wheel.
 - A seeded simulation of the reorder buffer under synthetic jitter (benchmarks/phone): at 40 ms of jitter the receiver keeps 88.6 percent of arrived packets without the buffer and 99.9 percent with depth 3; limits stated in its README (synthetic, no real network).
 - A real-socket loopback check of the same buffer (benchmarks/phone/reorder_loopback.py): four cells, one seed, within 0.4 points of the simulation; limits stated in the README (one process, no real network path).
+- A second simulation of the reorder buffer with correlated delay and burst loss, and a measure of the wait it adds (benchmarks/phone/reorder_sim_correlated.py): at a delay spread of 40 ms depth 3 keeps 99.8 percent of arrived packets at a mean added wait of 1.3 ms and a worst case of 43 ms; synthetic delay model, limits stated in the README.
 
 ## [0.1.0] - 2026-12-04
 ### Status
