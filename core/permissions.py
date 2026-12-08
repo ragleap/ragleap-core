@@ -90,6 +90,8 @@ RULES = (
     ("GET", "/tenant/rls", "owner"),
     ("GET", "/tenants", "owner"),
     ("POST", "/tenants", "owner"),
+    ("GET", "/tenants/{tenant_id}/export", "owner"),
+    ("POST", "/tenants/{tenant_id}/erase", "owner"),
     ("POST", "/tenants/{tenant_id}/suspend", "owner"),
     ("POST", "/tenants/{tenant_id}/resume", "owner"),
     ("POST", "/tenants/{tenant_id}/owner", "owner"),

@@ -162,6 +162,17 @@ Order for a new tenant: `POST /tenants`, then `POST /tenants/{id}/owner`, hand t
 
 Limits: **export and erase of a tenant do not exist yet.** Until step 4b drops the old global name key, two tenants cannot have a person with the same name. A tenant is not yet given its own settings, bot or documents folder at creation (they appear when it uses them). `tests/test_tenants_admin.py` and `tests/test_tenants_admin_rls.py` cover it.
 
+## Tenant lifecycle: export and erase (stage 3, step 9)
+
+Operator only (the owner of the `default` tenant), like the other `/tenants` routes.
+- `GET /tenants/{id}/export` returns every row of the tenant as JSON, per table, with the row counts and a `sha256` of the data. Left out: secret hashes (key, session and login-state hashes), embeddings (derived data) and the value of secret settings. Over 25 MB the answer is 413: use `pg_dump` as `ragleap_backup` for a big tenant.
+- `POST /tenants/{id}/erase` `{"confirm": "erase <id>"}` erases a **suspended** tenant for good: all its database rows (children before parents), its office files folder, its Neo4j labels, and last its row in `tenants` (database function `ragleap_tenant_delete`, schema block "step 9": only a suspended tenant that is not `default`). The delete is one transaction; if any row is left behind it is rolled back. The answer is a **proof**: rows before and deleted per table, the status of each step, what was kept, and what is left for the operator. If a step other than the database fails, the tenant row stays and the same request can be sent again.
+- **The list of tables comes from the database** (every table with a `tenant_id` column), so a new table is covered without a code change. `tests/test_tenant_data.py` ties that list to `scripts/tenant_inventory.py`.
+- **What is kept, on purpose:** a table with an "append-only" delete trigger (the signed agent run starts) refuses every delete, so its rows stay and the proof says so (`retained`). They hold ids, a role name, a depth and signatures, no content.
+- **What the operator must still do:** remove the host folder grants named `<tenant>__*` and their staged files; backups taken earlier still hold the data until they expire; queued sync jobs for the tenant fail by themselves.
+
+Limits: not tested against a real Neo4j; one request erases everything, there is no dry run (export first, and the confirm phrase is the guard); the proof is returned once and the audit log gets one `tenant.erased` line with the number of rows (the request itself is in the operator's audit trail). `tests/test_tenant_data.py` and `tests/test_tenant_data_rls.py` (the restricted `ragleap_app` role) cover it.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.

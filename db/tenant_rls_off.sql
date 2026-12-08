@@ -5,7 +5,7 @@
 ALTER ROLE ragleap_app RESET app.tenant_strict;
 ALTER FUNCTION ragleap_auth_key(text) OWNER TO CURRENT_USER;
 REVOKE ALL ON FUNCTION ragleap_auth_key(text) FROM ragleap_app;
-REVOKE ALL ON FUNCTION ragleap_tenant_create(text, text), ragleap_tenant_set_status(text, text) FROM ragleap_app;
+REVOKE ALL ON FUNCTION ragleap_tenant_create(text, text), ragleap_tenant_set_status(text, text), ragleap_tenant_delete(text) FROM ragleap_app;
 ALTER FUNCTION ragleap_channel_sender(text, text) OWNER TO CURRENT_USER;
 REVOKE ALL ON FUNCTION ragleap_channel_sender(text, text) FROM ragleap_app;
 

@@ -277,6 +277,26 @@ class GraphService:
             summary["error"] = str(e)
             return summary
 
+    def delete_tenant_graph(self) -> Dict[str, Any]:
+        """Remove every node of the CURRENT tenant's labels (erasing a tenant). Refuses the default tenant, whose labels are the plain
+        ones of the whole install. Never raises: {"success": bool, "skipped": bool, "nodes_removed": int}."""
+        from core import tenant
+        summary = {"success": False, "skipped": False, "nodes_removed": 0}
+        if not self.driver:
+            summary["skipped"] = True
+            return summary
+        if not tenant.enabled() or tenant.current_tenant() == tenant.DEFAULT_TENANT:
+            return summary
+        try:
+            with self.driver.session() as session:
+                for token in ("__ENT__", "__DOC__"):
+                    row = self._run(session, "MATCH (n:%s) WITH n, count(n) AS c DETACH DELETE n RETURN count(c) AS removed" % token).single()
+                    summary["nodes_removed"] += int(row["removed"] or 0) if row else 0
+            summary["success"] = True
+        except Exception as e:
+            logger.error("Tenant graph delete error: %s", type(e).__name__)
+        return summary
+
     def delete_document_graph(self, document_id: str) -> Dict[str, Any]:
         """
         Remove one document from the graph: its Document node and links, then every Entity that no

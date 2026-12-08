@@ -1636,6 +1636,27 @@ def tenants_resume(tenant_id: str):
     return _tenants_call(lambda m: m.set_status(tenant_id, "active"))
 
 
+class TenantEraseRequest(BaseModel):
+    confirm: str
+
+
+def _tenant_data_call(fn):
+    from core import tenant_data
+    return _tenants_call(lambda _m: fn(tenant_data))
+
+
+@app.get("/tenants/{tenant_id}/export")
+def tenants_export(tenant_id: str):
+    """Operator only. All of one tenant's rows as JSON with a sha256 (secrets and embeddings left out)."""
+    return _tenant_data_call(lambda m: m.export_tenant(tenant_id))
+
+
+@app.post("/tenants/{tenant_id}/erase")
+def tenants_erase(tenant_id: str, req: TenantEraseRequest):
+    """Operator only. Erases a SUSPENDED tenant for good; the body must say {"confirm": "erase <id>"}. Returns a proof."""
+    return _tenant_data_call(lambda m: m.erase_tenant(tenant_id, req.confirm))
+
+
 @app.post("/tenants/{tenant_id}/owner")
 def tenants_owner(tenant_id: str, req: TenantOwnerRequest):
     """The first owner of a tenant and that owner's key (shown once)."""
