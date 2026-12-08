@@ -93,9 +93,9 @@ def _audit_warnings(caplog):
             if r.name == "core.audit" and r.levelno == logging.WARNING]
 
 
-def test_emit_warns_once_when_the_audit_sink_fails(caplog, monkeypatch):
+def test_emit_warns_once_per_interval_when_the_audit_sink_fails(caplog, monkeypatch):
     caplog.set_level(logging.WARNING, logger="core.audit")
-    monkeypatch.setattr(audit, "_warned", set())
+    monkeypatch.setattr(audit, "_warn_state", {})
     secret = "sink exploded while writing hunter2"
 
     def boom(*a, **k):
@@ -111,7 +111,7 @@ def test_emit_warns_once_when_the_audit_sink_fails(caplog, monkeypatch):
 
 def test_emit_writes_no_warning_when_the_sink_works(caplog, monkeypatch):
     caplog.set_level(logging.WARNING, logger="core.audit")
-    monkeypatch.setattr(audit, "_warned", set())
+    monkeypatch.setattr(audit, "_warn_state", {})
     audit.emit("action_executed", content=BODY, action_id="AB12CD34")
     assert _audit_warnings(caplog) == []
 
@@ -120,7 +120,7 @@ def test_emit_warns_and_still_writes_when_the_request_context_fails(caplog, monk
     from core import request_context
     caplog.set_level(logging.WARNING, logger="core.audit")
     caplog.set_level(logging.INFO, logger="ragleap.audit")
-    monkeypatch.setattr(audit, "_warned", set())
+    monkeypatch.setattr(audit, "_warn_state", {})
 
     def boom():
         raise RuntimeError("context gone")
@@ -131,3 +131,71 @@ def test_emit_warns_and_still_writes_when_the_request_context_fails(caplog, monk
     assert "request id" in warning and "context gone" not in warning
     (line,) = _lines(caplog)
     assert "request_id" not in line and line["action_id"] == "AB12CD34"
+
+
+def _fake_clock(monkeypatch, start=1000.0):
+    now = [start]
+    monkeypatch.setattr(audit.time, "monotonic", lambda: now[0])
+    return now
+
+
+def test_emit_rewarns_after_the_interval_with_the_failure_count(caplog, monkeypatch):
+    caplog.set_level(logging.WARNING, logger="core.audit")
+    monkeypatch.setattr(audit, "_warn_state", {})
+    monkeypatch.setattr(audit, "WARN_INTERVAL_SECONDS", 60.0)
+    now = _fake_clock(monkeypatch)
+    secret = "sink exploded while writing hunter2"
+
+    def boom(*a, **k):
+        raise RuntimeError(secret)
+
+    monkeypatch.setattr(audit.audit_logger, "info", boom)
+    audit.emit("action_executed", content=BODY)      # first failure: warns
+    now[0] += 10
+    audit.emit("action_executed", content=BODY)      # inside the interval: silent
+    now[0] += 10
+    audit.emit("action_executed", content=BODY)      # still silent
+    now[0] += 41                                     # 61s after the first warning
+    audit.emit("action_executed", content=BODY)      # re-warns with the count
+    first, second = _audit_warnings(caplog)
+    assert "since the last warning" not in first
+    assert "3 failures since the last warning" in second
+    assert secret not in second and BODY not in second   # still no exception text, no payload
+
+
+def test_a_recovered_sink_warns_at_once_on_the_next_failure(caplog, monkeypatch):
+    caplog.set_level(logging.WARNING, logger="core.audit")
+    monkeypatch.setattr(audit, "_warn_state", {})
+    real_info = audit.audit_logger.info
+
+    def boom(*a, **k):
+        raise RuntimeError("sink down")
+
+    monkeypatch.setattr(audit.audit_logger, "info", boom)
+    audit.emit("action_executed", content=BODY)      # warns
+    monkeypatch.setattr(audit.audit_logger, "info", real_info)
+    audit.emit("action_executed", content=BODY)      # succeeds: the episode ends
+    monkeypatch.setattr(audit.audit_logger, "info", boom)
+    audit.emit("action_executed", content=BODY)      # fails again: warns at once, as a first warning
+    first, second = _audit_warnings(caplog)
+    assert "since the last warning" not in second
+
+
+def test_record_rewarns_after_the_interval_and_never_raises(caplog, monkeypatch):
+    caplog.set_level(logging.WARNING, logger="core.audit")
+    monkeypatch.setattr(audit, "_warn_state", {})
+    monkeypatch.setattr(audit, "WARN_INTERVAL_SECONDS", 60.0)
+    now = _fake_clock(monkeypatch)
+
+    def boom():
+        raise RuntimeError("db down hunter2")
+
+    monkeypatch.setattr(audit, "_connect", boom)
+    who = {"name": "Asha", "role": "owner", "kind": "personal_key"}
+    audit.record(who, "POST", "/users", 200)         # warns, does not raise
+    audit.record(who, "POST", "/users", 200)         # silent inside the interval
+    now[0] += 61
+    audit.record(who, "POST", "/users", 200)         # re-warns with the count
+    first, second = _audit_warnings(caplog)
+    assert "RuntimeError" in first and "hunter2" not in first
+    assert "2 failures since the last warning" in second

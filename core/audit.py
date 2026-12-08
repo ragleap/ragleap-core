@@ -7,7 +7,8 @@ calling: the person (or "Owner (shared key)"), their role, the method, the path 
 change, and its text is private). Never recorded: bodies, query strings or keys, only the path.
 
 record() never raises, and schedule() never makes a request wait for the database. If the table is missing (db/schema.sql
-not applied yet) the event is dropped with one warning. A person's name is copied into each row, so the history stays
+not applied yet) the event is dropped with a warning, repeated every few minutes with a failure count while the write
+keeps failing, so a long outage stays visible instead of hiding behind one early line. A person's name is copied into each row, so the history stays
 readable after the person is removed. The table is not trimmed: delete old rows yourself if it grows too large.
 """
 import asyncio
@@ -15,6 +16,8 @@ import hashlib
 import json
 import logging
 import os
+import threading
+import time
 from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
@@ -22,7 +25,39 @@ logger = logging.getLogger(__name__)
 WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 NOT_RECORDED_PREFIXES = ("/chat",)
 _tasks = set()
-_warned = set()
+
+# A failing audit write warns once, then again every WARN_INTERVAL_SECONDS with the count of failures since
+# the last warning. Warnings carry only the event name and the exception type, never content or exception text.
+WARN_INTERVAL_SECONDS = 300.0
+_warn_state = {}          # failure point -> {"pending": failures since the last warning, "last_warned": monotonic time or None}
+_warn_lock = threading.Lock()
+
+
+def _failure_warning(key):
+    """Count one audit failure at `key`. Returns (warn, failures_since_last_warning, is_repeat)."""
+    now = time.monotonic()
+    with _warn_lock:
+        state = _warn_state.setdefault(key, {"pending": 0, "last_warned": None})
+        state["pending"] += 1
+        if state["last_warned"] is None or now - state["last_warned"] >= WARN_INTERVAL_SECONDS:
+            count = state["pending"]
+            is_repeat = state["last_warned"] is not None
+            state["pending"] = 0
+            state["last_warned"] = now
+            return True, count, is_repeat
+    return False, 0, False
+
+
+def _clear_failure(key):
+    """A success at `key` ends the episode: the next failure warns at once, as a first warning."""
+    with _warn_lock:
+        _warn_state.pop(key, None)
+
+
+def _repeat_note(count, is_repeat):
+    if not is_repeat:
+        return ""
+    return " (%d failure%s since the last warning)" % (count, "" if count == 1 else "s")
 
 
 def _connect():
@@ -43,7 +78,8 @@ def emit(event: str, content=None, **fields) -> None:
     The line starts with "AUDIT " and holds: ts (UTC), audit (the event name) and the fields given (empty ones are
     left out, each cut to 200 characters). If content is given, only its sha256 is written (content_sha256, of the
     full text); the text itself is never written. Turn the lines off with AUDIT_LOG_LINES=false. Never raises:
-    if the line cannot be written, one warning is logged instead, so the action is never silently unrecorded.
+    if the line cannot be written, a warning is logged instead (repeated at intervals with a failure count
+    while the sink keeps failing), so the action is never silently unrecorded.
     """
     if os.environ.get("AUDIT_LOG_LINES", "true").strip().lower() in ("false", "0", "no"):
         return
@@ -60,19 +96,21 @@ def emit(event: str, content=None, **fields) -> None:
                 from core import request_context
                 if request_context.current():
                     line["request_id"] = request_context.current()
+                _clear_failure("emit_request_id")
             except Exception as e:
-                if "emit_request_id" not in _warned:
-                    _warned.add("emit_request_id")
-                    logger.warning("could not attach the request id to audit event %r (%s); the line is written without it",
-                                   event, type(e).__name__)
+                warn, count, is_repeat = _failure_warning("emit_request_id")
+                if warn:
+                    logger.warning("could not attach the request id to audit event %r (%s)%s; the line is written without it",
+                                   event, type(e).__name__, _repeat_note(count, is_repeat))
         if content is not None:
             line["content_sha256"] = sha256_hex(content)
         audit_logger.info("AUDIT %s", json.dumps(line, sort_keys=True, ensure_ascii=False))
+        _clear_failure("emit")
     except Exception as e:
-        if "emit" not in _warned:
-            _warned.add("emit")
-            logger.warning("could not emit audit event %r (%s); the action it describes is not in the audit log",
-                           event, type(e).__name__)
+        warn, count, is_repeat = _failure_warning("emit")
+        if warn:
+            logger.warning("could not emit audit event %r (%s)%s; the action it describes is not in the audit log",
+                           event, type(e).__name__, _repeat_note(count, is_repeat))
 
 
 def should_record(method: str, path: str) -> bool:
@@ -94,10 +132,12 @@ def record(actor: dict, method: str, path: str, status: int) -> None:
             conn.commit()
         finally:
             conn.close()
+        _clear_failure("record")
     except Exception as e:
-        if "record" not in _warned:
-            _warned.add("record")
-            logger.warning("could not write an audit event (%s); is db/schema.sql applied?", type(e).__name__)
+        warn, count, is_repeat = _failure_warning("record")
+        if warn:
+            logger.warning("could not write an audit event (%s)%s; is db/schema.sql applied?",
+                           type(e).__name__, _repeat_note(count, is_repeat))
 
 
 def schedule(actor: dict, method: str, path: str, status: int) -> None:
