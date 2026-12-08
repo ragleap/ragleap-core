@@ -37,6 +37,17 @@ Audit: two event names, `http_private_destination` and `http_destination_blocked
 
 Off. A caller that really needs them opts in with `max_redirects`, and says why in its own PR. Every hop is checked again when on.
 
+## Callers
+
+Each caller PR decides per call site, and says who can shape the URL. A caller that takes a URL shaped by model output, a fetched page or an inbound payload passes `untrusted=True`.
+
+| Caller (`purpose`) | Who shapes the URL | `untrusted` | Other settings |
+|---|---|---|---|
+| `core/integrations/rest_api.py` `rest_api:test`, `rest_api:fetch` | the endpoint was configured by an owner or admin (the integrations routes need the admin role) | no (follows `HTTP_PRIVATE_POLICY`) | http allowed as before; redirects off; 20 MiB cap |
+| `core/integrations/rest_api.py` `rest_api:fetch_user` | the endpoint template is owner-configured, but a user identifier from outside is placed into it (encoded to one value) | **yes** (private destinations need `HTTP_PRIVATE_ALLOW`) | http allowed as before; redirects off; 20 MiB cap |
+
+Still on `requests` and not yet moved: the webhook sender and the MCP client in `core/action_senders.py` and `core/mcp_client.py` (they already refuse non-public destinations, with a second DNS lookup between the check and the connection), the Slack, Notion, Airtable, Razorpay and WooCommerce connectors, `core/workflows.py`. A header named `Host`, `Connection`, `Content-Length`, `Accept-Encoding`, `Transfer-Encoding` or `Proxy-Authorization` in a connector's configured headers is now refused.
+
 ## Refusals and failures
 
 `Refused` means a decision and nothing was sent. `Failed` means the call could not be completed. Both carry a short `code` and a fixed `reason` text; library exception text never reaches a result. A blocked destination also writes an `http_destination_blocked` audit line with the reason, the host and the purpose (never the path, query or headers).

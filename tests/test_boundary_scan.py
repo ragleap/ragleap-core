@@ -30,8 +30,9 @@ def test_the_baseline_only_lists_real_legacy_files_and_can_only_shrink():
         assert (ROOT / "core" / "integrations" / f).exists(), f"baseline names a missing file: {f}"
     # every baseline entry is still needed (check_connectors reports a stale one), shown here on a shrunk copy
     shrunk = json.loads(json.dumps(BASELINE))
-    shrunk["legacy_connectors"].pop("rest_api.py")
-    assert any("rest_api.py" in p for p in scan.check_connectors(ROOT, shrunk))
+    # (rest_api.py was the example here until it moved onto core/http_client.py; slack_connector.py still uses requests)
+    shrunk["legacy_connectors"].pop("slack_connector.py")
+    assert any("slack_connector.py" in p for p in scan.check_connectors(ROOT, shrunk))
     grown = json.loads(json.dumps(BASELINE))
     grown["legacy_connectors"]["csv_connector.py"] = ["requests"]
     assert any("no longer needed" in p and "csv_connector.py" in p for p in scan.check_connectors(ROOT, grown))

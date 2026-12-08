@@ -5,7 +5,6 @@
     "airtable_connector.py": ["requests"],
     "notion_connector.py": ["requests"],
     "razorpay_connector.py": ["requests"],
-    "rest_api.py": ["requests"],
     "slack_connector.py": ["requests"],
     "woocommerce_connector.py": ["requests"]
   },

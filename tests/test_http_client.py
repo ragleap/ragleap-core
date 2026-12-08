@@ -528,7 +528,10 @@ def test_the_module_uses_only_the_standard_library_for_the_connection():
     assert "getproxies" not in code and "trust_env" not in code and "HTTP_PROXY" not in code.split('"""', 2)[2]
 
 
-def test_no_caller_uses_the_client_yet_apart_from_the_counters_route():
+ALLOWED_USERS = ["core/api.py", "core/integrations/rest_api.py"]  # api.py: the counters route only; each caller PR adds its file here ON PURPOSE
+
+
+def test_only_the_listed_callers_use_the_client():
     root = os.path.dirname(os.path.dirname(hc.__file__))
     users = []
     for base in ("core", "channels", "scripts"):
@@ -538,7 +541,7 @@ def test_no_caller_uses_the_client_yet_apart_from_the_counters_route():
                     s = open(os.path.join(d, f), encoding="utf-8").read()
                     if re.search(r"(from core import http_client|import core\.http_client|from core\.http_client)", s):
                         users.append(os.path.relpath(os.path.join(d, f), root))
-    assert users == ["core/api.py"], "moving a caller over is a separate, reviewed change: %s" % users
+    assert sorted(users) == ALLOWED_USERS, "moving a caller over is a separate, reviewed change: %s" % users
     api_src = open(os.path.join(root, "core", "api.py"), encoding="utf-8").read()
     # api.py reads the counters and the policy; it never sends a request through the client
     assert not re.search(r"core_http_client\.(request|check_url|_open|_send)", api_src)
