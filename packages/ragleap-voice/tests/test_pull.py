@@ -55,7 +55,7 @@ class Hub:
             def reply(self, code, body=b"", short=False, headers=None):
                 self.send_response(code)
                 for k, v in (headers or {}).items():
-                    self.send_header(k, v)
+                    self.send_header(k.replace("\r", "").replace("\n", ""), str(v).replace("\r", "").replace("\n", ""))
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body[:-3] if (short and body) else body)
