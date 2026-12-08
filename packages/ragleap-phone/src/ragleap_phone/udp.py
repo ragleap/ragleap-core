@@ -76,6 +76,7 @@ class RtpMediaEndpoint(Adapter):
         if call is None or call.ended or self._transport is None:
             return
         self._steps += 1
+        call.poll()
         remote = call.remote
         datagram = call.pop_datagram() if remote is not None else None
         if datagram is not None:

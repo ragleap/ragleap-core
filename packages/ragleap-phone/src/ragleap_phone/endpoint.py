@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from . import g711, rtp
 from .adapter import DTMF_DIGITS, Call, Event
 from .audiopath import InboundAudio, OutboundAudio
+from .reorder import MAX_DEPTH, ReorderBuffer
 
 PACKET_BYTES = 160
 PACKET_TICKS = 160
@@ -54,6 +55,7 @@ class EndpointConfig:
     frame_queue_size: int = 500
     dtmf_payload_type: int = None
     max_dtmf_per_second: int = 10
+    reorder_depth: int = 0
 
     def __post_init__(self):
         if self.law not in rtp.PAYLOAD_TYPES:
@@ -73,6 +75,8 @@ class EndpointConfig:
                                                    or not 96 <= self.dtmf_payload_type <= 127):
             raise ValueError("dtmf_payload_type must be None or a dynamic payload type from 96 to 127")
         _pos_int("max_dtmf_per_second", self.max_dtmf_per_second)
+        if isinstance(self.reorder_depth, bool) or not isinstance(self.reorder_depth, int) or not 0 <= self.reorder_depth <= MAX_DEPTH:
+            raise ValueError("reorder_depth must be an integer from 0 to %d" % MAX_DEPTH)
 
 
 class RtpCall(Call):
@@ -84,6 +88,7 @@ class RtpCall(Call):
         self._clock = clock
         self._remote = None if config.remote_ip is None else _parse_remote(config.remote_ip, config.remote_port)
         self._rx = rtp.Receiver(rtp.PAYLOAD_TYPES[config.law], config.max_payload, config.max_gap, config.dtmf_payload_type)
+        self._reorder = ReorderBuffer(config.reorder_depth)
         self._in = InboundAudio(config.law)
         self._out = OutboundAudio(config.law)
         self._own = {"wrong_source": 0, "remote_not_set": 0, "rate_limited": 0, "queue_full": 0, "after_end": 0, "fill_limited": 0, "ahead_of_clock": 0,
@@ -110,7 +115,10 @@ class RtpCall(Call):
     @property
     def counts(self):
         """Integer counters only: accepted packets and drops by reason. Never any packet content."""
-        return {**self._rx.counts, **self._own}
+        counts = {**self._rx.counts, **self._own}
+        if self.config.reorder_depth:
+            counts.update({"reorder_" + k: v for k, v in self._reorder.counts.items()})
+        return counts
 
     @property
     def ended(self):
@@ -156,6 +164,8 @@ class RtpCall(Call):
         if self._ended:
             return
         self._ended = True
+        for d in self._reorder.flush():
+            self._process(d, self._clock())
         self._put_frame(self._in.finish())
         self._emit("call.ended", reason)
         self._close(self._frames)
@@ -185,6 +195,11 @@ class RtpCall(Call):
         if self._win_n > self.config.max_packets_per_second:
             self._own["rate_limited"] += 1
             return
+        for d in self._reorder.push(datagram, now):
+            self._process(d, now)
+
+    def _process(self, datagram, now):
+        """The packet rules and the audio for one datagram, in the order the buffer hands them on."""
         got = self._rx.handle(datagram)
         if got is None:
             return
@@ -246,6 +261,14 @@ class RtpCall(Call):
             return
         self._own["dtmf_digits"] += 1
         self._emit("dtmf", DTMF_DIGITS[event])
+
+    def poll(self):
+        """Release held datagrams whose wait is over. The transport calls it every 20 ms. Does nothing when reorder_depth is 0."""
+        if self._ended or not self._reorder.pending:
+            return
+        now = self._clock()
+        for d in self._reorder.release_due(now):
+            self._process(d, now)
 
     def tick(self):
         """Check the timeouts. Returns True when this call ended the call. The transport calls it about once a second."""

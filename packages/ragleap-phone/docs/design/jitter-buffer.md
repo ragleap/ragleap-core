@@ -1,6 +1,6 @@
 # Design note: a jitter buffer for the receive path (planned)
 
-Status: planned. A pure reorder class (reorder.py) exists with tests but is not wired into the endpoint and is not exported; nothing else in this note is built. The section on today's behaviour was read from rtp.py and endpoint.py on 2026-12-08; it is a reading of the code, not yet pinned by tests and not a measurement. Details from RFC 3550 are from memory and unverified. This note replaces an earlier version that was written before the source was read and was partly wrong.
+Status: planned. An opt-in reorder buffer (reorder.py, EndpointConfig.reorder_depth, default 0 which changes nothing) is wired into the endpoint and tested with hand-built packets; it is not exported and has not been tried on a real network; nothing else in this note is built. The section on today's behaviour was read from rtp.py and endpoint.py on 2026-12-08; it is a reading of the code, not yet pinned by tests and not a measurement. Details from RFC 3550 are from memory and unverified. This note replaces an earlier version that was written before the source was read and was partly wrong.
 
 ## What the receive path does today (read from source)
 - Receiver.handle() fixes the SSRC of the call at the first valid datagram. A packet with a different SSRC is counted as ssrc_changed and dropped; there is no reset.
@@ -27,6 +27,7 @@ Status: planned. A pure reorder class (reorder.py) exists with tests but is not 
 - Counters only. No audio, payload, number or address is logged.
 
 ## Open questions
+- The buffer fixes its SSRC from the first datagram that looks like RTP, the Receiver from the first valid one. If an unreadable first datagram from the expected source has another SSRC, reordering is off for that call (it behaves as depth 0). A test pins this; whether to align the two is open.
 - The values MAX_DROPOUT and MAX_MISORDER were never measured on a real network.
 - Whether the buffer belongs in Receiver or in a separate class that is easier to test.
 - Whether the send side needs pacing of its own; this note covers receive only.
