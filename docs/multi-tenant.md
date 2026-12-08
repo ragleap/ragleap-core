@@ -177,6 +177,16 @@ Limits: not tested against a real Neo4j; one request erases everything, there is
 
 WhatsApp and Discord messages go through the same `channel_tenant.for_sender` as Telegram. The tenant is the tenant of the active person whose number (WhatsApp, any spelling the provider sends: with or without the plus) or channel id (Discord) is linked with `POST /users/{id}/channels`; an unlinked sender stays with the `default` tenant; a failed lookup, a suspended tenant or an unsafe database means the message is **ignored** (no answer; the webhook still answers its provider normally). Flag off: nothing is looked up. Limits: still one WhatsApp account and one Discord bot for the install (per-tenant provider settings are not built), and a Discord link is per channel, not per person. `tests/test_channel_tenant_more.py` covers both.
 
+## Isolation sweep: evidence, not a claim (stage 3, step 10)
+
+`tests/test_tenant_route_isolation.py` attacks every route in the route table, generated from `app.routes`, so a new route is swept without anyone remembering to add it. It runs on a scratch database set up the way a multi-tenant deployment must be: `db/schema.sql` and `db/tenant_rls.sql` applied, the application connected as the restricted role `ragleap_app`, `MULTI_TENANT_STRICT` on, the row-level security guard on, all feature flags on, and no network (Python sockets refuse to connect).
+1. Tenant A gets **one row in every tenant table**, made by a generic seeder that reads the database catalog (columns, types, foreign keys, CHECK constraints), every text column holding a canary string `CANARY-iso-a|table|column`. A table the seeder cannot fill fails the test, so a new table cannot hide.
+2. A normal owner of tenant B calls **every route and method** (116 calls), each path parameter filled with A's real ids, `{}` as the body.
+3. No response may contain any of A's canaries or ids (a value the caller itself put in the URL is excluded: an error message repeating it is the caller's own input), and A's rows must be exactly as before (count and md5 of every table).
+4. Three controls keep the sweep honest: tenant B asking with its own ids sees its own canaries in 41 responses; the same attack with the application connected as a **superuser** (row-level security out of play) sees A's data in 41 responses and also changes and deletes A's rows (so the test reseeds before each sweep); and switching row-level security off on one table at a time (`users`, `employee_memory`, `data_sources`) is found by the sweep.
+
+What it does **not** prove: 31 of the calls were write routes sent an empty body, which most refuse with 422 before touching data, so deep write paths are not covered; the routes that need the network (chat, retrieval, webhooks, sending) are not exercised (`chunks` is reachable only through retrieval); background threads, the Telegram, WhatsApp and Discord handlers, Neo4j, files and Redis have their own tests; a leak that needs a particular state (an approved action, a running agent) is not seen. It says that with this data and these routes nothing leaked through this configuration. It is the input an outside review should start from, not a replacement for one.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.
