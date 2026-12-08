@@ -294,8 +294,18 @@ def ask_stream(
     Same as ask(), but yields the answer text incrementally as it's
     generated. Sources/chunks_used/detected_language aren't available
     until generation completes — callers needing those should use
-    ask() instead.
+    ask() instead. A sensitive-domain role is NOT streamed: its answer comes
+    from ask() as one piece, so it keeps the grounding check and its note.
     """
+    # F-CORE-011: a sensitive-domain role (legal, healthcare, tax and the like, including a runtime role whose name or tags say so)
+    # gets the longer reasoning mode, the grounding check with its "verify independently" note, and a trace in ask(). A stream cannot
+    # add a note after it has started, so the answer for such a role is produced by ask() and sent as ONE piece. That costs the
+    # incremental output for these roles only; every other role still streams.
+    if role and role not in ("auto", "team") and is_sensitive_role(role):
+        result = ask(query, top_k=top_k, temperature=temperature, system_prompt=system_prompt,
+                     max_tokens=max_tokens, hybrid=hybrid, role=role)
+        yield result["answer"]
+        return
     # Token budgets (core/budget.py): check before any embedding or model call is spent.
     budget.set_role(role)
     _blocked = budget.check_budget(role)
