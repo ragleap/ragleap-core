@@ -7,7 +7,8 @@ standard library only.
 Every property below is enforced in code, not just documented:
 - https only, no credentials in the URL, no IP-literal hosts.
 - DNS is resolved ONCE; every returned address must be globally routable
-  (IPv4-mapped IPv6 addresses are unwrapped first); the TCP connection is
+  (an IPv4 address embedded in an IPv6 one - mapped, 6to4, NAT64 - is judged
+  as the IPv4 address it stands for); the TCP connection is
   then made to that exact IP and TLS (minimum 1.2) is verified against the
   hostname, so DNS rebinding cannot swap in an internal address between the
   check and the connection.
@@ -119,6 +120,27 @@ def validate_url(url: str) -> Tuple[str, int, str]:
     return host, port, path
 
 
+_NAT64_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
+_IPV4_COMPATIBLE = ipaddress.IPv6Network("::/96")
+
+
+def _address_public(addr) -> bool:
+    """True only for a globally routable, non-multicast address. An IPv4 address embedded in
+    an IPv6 one (mapped, 6to4, NAT64) is judged as the IPv4 address it stands for; the
+    deprecated IPv4-compatible range ::/96 is refused outright, because its meaning depends on
+    the stack that receives it."""
+    if addr.version == 6:
+        if addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        elif addr.sixtofour is not None:
+            addr = addr.sixtofour
+        elif addr in _NAT64_PREFIX:
+            addr = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
+        elif addr in _IPV4_COMPATIBLE:
+            return False
+    return addr.is_global and not addr.is_multicast
+
+
 def resolve_public(host: str, port: int, resolver: Optional[Callable] = None) -> str:
     """Resolve once; every address must be public. Returns the IP to pin."""
     resolver = resolver or socket.getaddrinfo
@@ -133,10 +155,7 @@ def resolve_public(host: str, port: int, resolver: Optional[Callable] = None) ->
             addr = ipaddress.ip_address(ip)
         except ValueError:
             raise TransportError("non_public")
-        mapped = getattr(addr, "ipv4_mapped", None)
-        if mapped is not None:
-            addr = mapped
-        if not addr.is_global or addr.is_multicast:
+        if not _address_public(addr):
             raise TransportError("non_public")
         ips.append(ip)
     if not ips:

@@ -119,6 +119,22 @@ def test_resolve_public_accepts_ipv4_mapped_public():
     assert resolve_public("h", 443, _resolver("::ffff:93.184.216.34")) == "::ffff:93.184.216.34"
 
 
+@pytest.mark.parametrize(
+    "ip",
+    [
+        "64:ff9b::7f00:1",     # NAT64 wrapping 127.0.0.1
+        "64:ff9b::a9fe:a9fe",  # NAT64 wrapping 169.254.169.254
+        "64:ff9b::a00:1",      # NAT64 wrapping 10.0.0.1
+        "::127.0.0.1",         # IPv4-compatible loopback
+        "::a9fe:a9fe",         # IPv4-compatible 169.254.169.254
+    ],
+)
+def test_resolve_public_refuses_embedded_ipv4_forms(ip):
+    with pytest.raises(TransportError) as e:
+        resolve_public("h", 443, _resolver(ip))
+    assert e.value.code == "non_public"
+
+
 def test_resolve_public_dns_failure_and_empty_answer():
     def boom(host, port, type=0):
         raise socket.gaierror("nope")
