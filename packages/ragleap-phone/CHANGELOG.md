@@ -8,6 +8,7 @@ All notable changes to ragleap-phone are recorded here, in the Keep a Changelog 
 - Characterization tests that pin today's receiver rules (loss, reordering, duplicates, wrap, other SSRC, long gap, large jump).
 - Design notes (planned, nothing built): a first backend adapter over Asterisk externalMedia, and the jitter buffer.
 - Record of the loopback check of the installed 0.1.0 wheel.
+- A seeded simulation of the reorder buffer under synthetic jitter (benchmarks/phone): at 40 ms of jitter the receiver keeps 88.6 percent of arrived packets without the buffer and 99.9 percent with depth 3; limits stated in its README (synthetic, no real network).
 
 ## [0.1.0] - 2026-12-04
 ### Status
