@@ -270,6 +270,8 @@ async def require_api_key(request: Request, call_next):
             await asyncio.to_thread(tenant_guard.check, actor_tenant)       # fail closed: row-level security must be in force
         except tenant_guard.Unsafe:
             return JSONResponse(status_code=503, content={"detail": "This server is not set up for more than one tenant yet."})
+        if not await asyncio.to_thread(tenant_context.is_active, actor_tenant):          # suspended, or not in the tenants table
+            return JSONResponse(status_code=403, content={"detail": "This tenant is not active."})
     with (tenant_context.use_tenant(actor_tenant) if tenant_context.enabled() else contextlib.nullcontext()):
         need = permissions.required_role(request.method, path)
         if not permissions.allows(actor["role"], need):
@@ -1584,6 +1586,60 @@ def _users_call(fn, *args, **kwargs):
         if e.__class__.__name__ in ("UndefinedTable", "UndefinedColumn"):
             raise HTTPException(status_code=503, detail="The database has no users tables yet (apply db/schema.sql).")
         raise
+
+
+class TenantCreateRequest(BaseModel):
+    id: str
+    name: str
+
+
+class TenantOwnerRequest(BaseModel):
+    name: str
+
+
+def _tenants_call(fn, *args):
+    """Multi-tenant mode only, and only for the operator: the owner of the default tenant (the shared key counts as that)."""
+    from core import tenants as core_tenants
+    if not tenant_context.enabled():
+        raise HTTPException(status_code=404, detail="Not enabled.")
+    if tenant_context.current_tenant() != tenant_context.DEFAULT_TENANT:
+        raise HTTPException(status_code=403, detail="Only the operator can manage tenants.")
+    try:
+        return fn(core_tenants, *args)
+    except core_tenants.TenantError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+    except core_users.UserError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+    except Exception as e:
+        if e.__class__.__name__ in ("UndefinedTable", "UndefinedFunction", "UndefinedColumn"):
+            raise HTTPException(status_code=503, detail="The database needs the multi-tenant schema blocks (db/schema.sql).")
+        raise
+
+
+@app.get("/tenants")
+def tenants_list():
+    return {"tenants": _tenants_call(lambda m: m.list_tenants())}
+
+
+@app.post("/tenants")
+def tenants_create(req: TenantCreateRequest):
+    return _tenants_call(lambda m: m.create(req.id, req.name))
+
+
+@app.post("/tenants/{tenant_id}/suspend")
+def tenants_suspend(tenant_id: str):
+    return _tenants_call(lambda m: m.set_status(tenant_id, "suspended"))
+
+
+@app.post("/tenants/{tenant_id}/resume")
+def tenants_resume(tenant_id: str):
+    return _tenants_call(lambda m: m.set_status(tenant_id, "active"))
+
+
+@app.post("/tenants/{tenant_id}/owner")
+def tenants_owner(tenant_id: str, req: TenantOwnerRequest):
+    """The first owner of a tenant and that owner's key (shown once)."""
+    return _tenants_call(lambda m: m.create_owner(tenant_id, req.name))
 
 
 @app.get("/users")

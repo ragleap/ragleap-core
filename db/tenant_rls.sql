@@ -50,6 +50,9 @@ ALTER FUNCTION ragleap_channel_sender(text, text) OWNER TO ragleap_auth;
 REVOKE ALL ON FUNCTION ragleap_channel_sender(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION ragleap_channel_sender(text, text) TO ragleap_app;
 
+-- The operator creates and suspends tenants through two functions that write the tenants table and nothing else (schema block "step 8").
+GRANT EXECUTE ON FUNCTION ragleap_tenant_create(text, text), ragleap_tenant_set_status(text, text) TO ragleap_app;
+
 REVOKE CREATE ON SCHEMA public FROM ragleap_app;
 GRANT USAGE ON SCHEMA public TO ragleap_app, ragleap_backup;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ragleap_app;

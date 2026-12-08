@@ -641,3 +641,20 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
      WHERE c.channel = p_channel AND c.sender = p_sender AND u.status = 'active'
 $$;
 REVOKE ALL ON FUNCTION ragleap_channel_sender(text, text) FROM PUBLIC;
+
+-- Multi-tenant stage 3, step 8: the operator creates and suspends tenants through the application. The application role may not write the
+-- tenants table (db/tenant_rls.sql), so these two functions do exactly that and nothing else; ragleap_app may only execute them.
+-- They are used only when MULTI_TENANT_ENABLED is on, and only by the default tenant's owner (core/tenants.py).
+CREATE OR REPLACE FUNCTION ragleap_tenant_create(p_id text, p_name text) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    WITH ins AS (INSERT INTO tenants (id, name) VALUES (p_id, left(COALESCE(p_name, ''), 200)) ON CONFLICT (id) DO NOTHING RETURNING 1)
+    SELECT EXISTS (SELECT 1 FROM ins)
+$$;
+CREATE OR REPLACE FUNCTION ragleap_tenant_set_status(p_id text, p_status text) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    WITH upd AS (UPDATE tenants SET status = p_status
+                  WHERE id = p_id AND id <> 'default' AND p_status IN ('active', 'suspended') RETURNING 1)
+    SELECT EXISTS (SELECT 1 FROM upd)
+$$;
+REVOKE ALL ON FUNCTION ragleap_tenant_create(text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION ragleap_tenant_set_status(text, text) FROM PUBLIC;

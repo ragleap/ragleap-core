@@ -145,6 +145,23 @@ Most queries have no tenant filter of their own; they rely on row-level security
 
 Also in this step: `has_live_owner` (the switch that refuses the shared key once an owner has a personal key) now counts only the **default** tenant's owners, because the shared key is the default tenant's key; an owner of another tenant used to switch the shared key off for the operator.
 
+## Tenant lifecycle: create, suspend, first owner (stage 3, step 8)
+
+With `MULTI_TENANT_ENABLED` on, the **operator** (the owner of the `default` tenant; the shared key counts) manages tenants through the API. Everyone else gets 403 ("Only the operator can manage tenants."); with the flag off the routes answer 404 "Not enabled.".
+
+| Route | What it does |
+|---|---|
+| `GET /tenants` | every tenant: id, name, status, created |
+| `POST /tenants` `{id, name}` | makes a tenant (id: a-z, 0-9 and dashes, 1 to 63, not a reserved word, not `default`); 409 if it exists |
+| `POST /tenants/{id}/owner` `{name}` | makes the tenant's **first owner** and shows that owner's key once; 409 if the tenant already has an active owner. The owner makes more people and keys with the normal `/users` routes |
+| `POST /tenants/{id}/suspend` and `/resume` | a suspended tenant is refused at login (403 "This tenant is not active."), its scheduled jobs are skipped, its queued syncs fail and its chat messages are ignored; nothing is deleted. The answer is kept 15 seconds |
+
+The application role may not write the `tenants` table, so create and suspend go through two small database functions (`ragleap_tenant_create`, `ragleap_tenant_set_status`, schema block "step 8") that do that and nothing else; `ragleap_app` may only execute them (`db/tenant_rls.sql`). The `default` tenant cannot be suspended.
+
+Order for a new tenant: `POST /tenants`, then `POST /tenants/{id}/owner`, hand the key to the customer, and only then (once row-level security is in force, see above) are they served.
+
+Limits: **export and erase of a tenant do not exist yet.** Until step 4b drops the old global name key, two tenants cannot have a person with the same name. A tenant is not yet given its own settings, bot or documents folder at creation (they appear when it uses them). `tests/test_tenants_admin.py` and `tests/test_tenants_admin_rls.py` cover it.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.
