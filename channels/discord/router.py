@@ -88,7 +88,18 @@ def handle_incoming_message(channel_id, message_text: str, private: bool = True)
     """
     Process an incoming Discord message: ask the core RAG pipeline,
     send the answer back to the channel, and return the answer text.
+    Multi-tenant mode: the message is handled as the tenant of the person whose channel is linked (core/channel_tenant.py);
+    if that cannot be found out it is ignored (no answer, empty text).
     """
+    from core import channel_tenant
+    try:
+        with channel_tenant.for_sender("discord", channel_id):
+            return _handle_incoming_message(channel_id, message_text, private)
+    except channel_tenant.LookupFailed:
+        return ""
+
+
+def _handle_incoming_message(channel_id, message_text: str, private: bool = True) -> str:
     if not message_text or not message_text.strip():
         reply = "Please send a question and I'll do my best to answer from the documents I have."
         send_discord_message(channel_id, reply)
