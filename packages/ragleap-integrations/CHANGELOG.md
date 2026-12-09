@@ -23,6 +23,31 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   0.4.1 and 0.5.0 wheels (Python 3.10.12 and 3.12.3): both passed an argument
   named `self` to the handler.
 
+### Fixed
+
+- The public-address check (`resolve_public`) accepted some IPv6 forms that
+  carry an IPv4 address. Before this change it accepted NAT64 addresses
+  (`64:ff9b::/96`) that wrap a private, loopback or link-local IPv4 address
+  (for example `64:ff9b::7f00:1`) and the deprecated IPv4-compatible range
+  `::/96` (for example `::127.0.0.1`). A NAT64 address is now judged as the
+  IPv4 address it wraps, and `::/96` is refused. Observed with the check
+  itself on Python 3.10, 3.12 and 3.13. No attack was demonstrated, and the
+  change was not tested on a real NAT64 network; it matters only if a name an
+  attacker controls answers with such an address and the host network routes
+  NAT64. The fix was contributed by jay23606 (pull request 1734) for issue
+  1545.
+
+- Two behaviour changes that go with it. A 6to4 address (`2002::/16`) that
+  wraps a PUBLIC IPv4 address was refused before and is accepted now, because
+  it is judged as the IPv4 address it wraps (a 6to4 address that wraps a
+  private or loopback IPv4 address stays refused). The deprecated site-local
+  range `fec0::/10` was accepted before and is refused now, which matches the
+  address rule of ragleap-security.
+
+- Tests for the accepting directions of the same rule (NAT64 and 6to4
+  wrapping a public IPv4 address) and for the 6to4 and site-local refusals,
+  which the first change did not pin.
+
 ## [0.5.0] - 2026-11-11
 
 ### Added

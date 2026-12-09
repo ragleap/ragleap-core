@@ -135,6 +135,34 @@ def test_resolve_public_refuses_embedded_ipv4_forms(ip):
     assert e.value.code == "non_public"
 
 
+@pytest.mark.parametrize(
+    "ip",
+    [
+        "2002:a00:1::1",   # 6to4 wrapping 10.0.0.1
+        "2002:7f00:1::1",  # 6to4 wrapping 127.0.0.1
+        "fec0::1",         # deprecated site-local, first block
+        "fec0::",          # lowest address of fec0::/10
+        "feff::1",         # highest block of fec0::/10
+    ],
+)
+def test_resolve_public_refuses_6to4_private_and_site_local(ip):
+    with pytest.raises(TransportError) as e:
+        resolve_public("h", 443, _resolver(ip))
+    assert e.value.code == "non_public"
+
+
+@pytest.mark.parametrize(
+    "ip",
+    [
+        "64:ff9b::5db8:d822",   # NAT64 wrapping the public 93.184.216.34
+        "64:ff9b::808:808",     # NAT64 wrapping the public 8.8.8.8
+        "2002:5db8:d822::1",    # 6to4 wrapping the public 93.184.216.34
+    ],
+)
+def test_resolve_public_accepts_embedded_public_ipv4(ip):
+    assert resolve_public("h", 443, _resolver(ip)) == ip
+
+
 def test_resolve_public_dns_failure_and_empty_answer():
     def boom(host, port, type=0):
         raise socket.gaierror("nope")
