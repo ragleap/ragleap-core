@@ -1,6 +1,6 @@
 # Design note: a jitter buffer for the receive path (planned)
 
-Status: planned. An opt-in reorder buffer (reorder.py, EndpointConfig.reorder_depth, default 0 which changes nothing) is wired into the endpoint and tested with hand-built packets; it is not exported and has not been tried on a real network; nothing else in this note is built. The section on today's behaviour was read from rtp.py and endpoint.py on 2026-12-08; it is a reading of the code, not yet pinned by tests and not a measurement. Details from RFC 3550 are from memory and unverified. This note replaces an earlier version that was written before the source was read and was partly wrong.
+Status: planned. An opt-in reorder buffer (reorder.py, EndpointConfig.reorder_depth, default 0 which changes nothing) is wired into the endpoint and tested with hand-built packets; it is not exported and has not been tried on a real network; an arrival jitter estimate (RtpCall.jitter_ms) is also built; nothing else in this note is built. The section on today's behaviour was read from rtp.py and endpoint.py on 2026-12-08; it is a reading of the code, not yet pinned by tests and not a measurement. Details from RFC 3550 are from memory and unverified. This note replaces an earlier version that was written before the source was read and was partly wrong.
 
 ## What the receive path does today (read from source)
 - Receiver.handle() fixes the SSRC of the call at the first valid datagram. A packet with a different SSRC is counted as ssrc_changed and dropped; there is no reset.
@@ -17,7 +17,7 @@ Status: planned. An opt-in reorder buffer (reorder.py, EndpointConfig.reorder_de
 
 ## What a first step could be
 1. Pin today's behaviour with tests that fake the clock and use no sockets: in order, one loss, a burst of loss, reordered (1, 3, 2), duplicated, sequence wrap, a timestamp jump, an SSRC change. Write predictions first and record the misses.
-2. Add counters: reordered, and an arrival jitter estimate (RFC 3550 estimator; confirm against the RFC text).
+2. Counters: the reorder buffer counts reordered packets (done). The arrival jitter estimate (the RFC 3550 estimator, read in secondary sources, the RFC itself not read) is RtpCall.jitter_ms, measured in arrival order before the buffer (done). Both are unreleased.
 3. Only if the tests and a network-emulation run show a loss of audio: a small reorder buffer with a fixed depth of a few packets, an option with a stated default. The added delay is a cost for a voice agent and is stated as a trade-off.
 4. Decide separately, as a security question, whether and how a new SSRC may be accepted. The operator-supplied expected remote already limits who can send; a change must not widen it.
 
@@ -27,6 +27,7 @@ Status: planned. An opt-in reorder buffer (reorder.py, EndpointConfig.reorder_de
 - Counters only. No audio, payload, number or address is logged.
 
 ## Open questions
+- The jitter estimate takes its SSRC from the first audio packet it sees, not from the Receiver; if an unreadable first datagram has another SSRC, the estimate ignores the real packets. Same limit as in the buffer.
 - Start of the stream: the buffer and the Receiver take the first packet that arrives as the start of the stream, so an earlier packet that arrives later is dropped as late. Seen in a simulation (benchmarks/phone/README.md). Not fixed; a fix would hold the first packets briefly and add delay at the start of a call.
 - The buffer fixes its SSRC from the first datagram that looks like RTP, the Receiver from the first valid one. If an unreadable first datagram from the expected source has another SSRC, reordering is off for that call (it behaves as depth 0). A test pins this; whether to align the two is open.
 - The values MAX_DROPOUT and MAX_MISORDER were never measured on a real network.

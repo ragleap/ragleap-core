@@ -10,12 +10,14 @@ import asyncio
 import collections
 import ipaddress
 import secrets
+import struct
 import time
 from dataclasses import dataclass
 
 from . import g711, rtp
 from .adapter import DTMF_DIGITS, Call, Event
 from .audiopath import InboundAudio, OutboundAudio
+from .jitter import JitterEstimator
 from .reorder import MAX_DEPTH, ReorderBuffer
 
 PACKET_BYTES = 160
@@ -89,6 +91,8 @@ class RtpCall(Call):
         self._remote = None if config.remote_ip is None else _parse_remote(config.remote_ip, config.remote_port)
         self._rx = rtp.Receiver(rtp.PAYLOAD_TYPES[config.law], config.max_payload, config.max_gap, config.dtmf_payload_type)
         self._reorder = ReorderBuffer(config.reorder_depth)
+        self._jitter = JitterEstimator(rtp.CLOCK_RATE)
+        self._jitter_ssrc = None
         self._in = InboundAudio(config.law)
         self._out = OutboundAudio(config.law)
         self._own = {"wrong_source": 0, "remote_not_set": 0, "rate_limited": 0, "queue_full": 0, "after_end": 0, "fill_limited": 0, "ahead_of_clock": 0,
@@ -119,6 +123,12 @@ class RtpCall(Call):
         if self.config.reorder_depth:
             counts.update({"reorder_" + k: v for k, v in self._reorder.counts.items()})
         return counts
+
+    @property
+    def jitter_ms(self):
+        """Interarrival jitter in milliseconds (the RFC 3550 estimator, read in secondary sources), measured in arrival order before the
+        reorder buffer; 0.0 until two packets have arrived. A float, so it is not part of counts."""
+        return self._jitter.milliseconds
 
     @property
     def ended(self):
@@ -195,8 +205,21 @@ class RtpCall(Call):
         if self._win_n > self.config.max_packets_per_second:
             self._own["rate_limited"] += 1
             return
+        self._observe_arrival(datagram, now)
         for d in self._reorder.push(datagram, now):
             self._process(d, now)
+
+    def _observe_arrival(self, datagram, now):
+        """Feed the arrival-jitter estimate in arrival order, before the reorder buffer. A cheap look at the header: only audio packets of
+        the first SSRC seen count, and the Receiver still makes every real check."""
+        if not isinstance(datagram, (bytes, bytearray)) or len(datagram) < 12 or datagram[0] >> 6 != 2 or (datagram[1] & 0x7F) != self._pt:
+            return
+        timestamp, ssrc = struct.unpack("!II", bytes(datagram[4:12]))
+        if self._jitter_ssrc is None:
+            self._jitter_ssrc = ssrc
+        elif ssrc != self._jitter_ssrc:
+            return
+        self._jitter.observe(timestamp, now)
 
     def _process(self, datagram, now):
         """The packet rules and the audio for one datagram, in the order the buffer hands them on."""
