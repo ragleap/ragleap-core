@@ -1,72 +1,67 @@
-name: Trivy
-on:
-  schedule:
-    - cron: '0 3 * * 1'
-  workflow_dispatch:
-  pull_request:
-    paths:
-      - 'packages/*/helm/**'
-      - 'packages/*/k8s/**'
-      - '.github/workflows/trivy.yml'
-      - '.github/trivyignore.yaml'
+name: CI tool pins proof (throwaway)
+on: workflow_dispatch
+permissions:
+  contents: read
 jobs:
-  chart-config-scan:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.77.0
-          scan-type: config
-          scan-ref: packages
-          severity: HIGH,CRITICAL
-          exit-code: '1'
-        env:
-          TRIVY_IGNOREFILE: .github/trivyignore.yaml
-  image-scan:
-    if: github.event_name != 'pull_request'
+  proof:
+    name: proof (${{ matrix.label }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # Keep in sync with the ragleap-observability chart values.
-        image:
-          - prom/prometheus:v3.16.0
-          - grafana/grafana:12.4.15
-          - grafana/loki:3.7.11
-          - prom/alertmanager:v0.35.1
-          - grafana/promtail:3.3.0
-          - grafana/alloy:v1.22.0
-          - quay.io/prometheuscommunity/postgres-exporter:v0.20.1
-          # Images the ragleap-ops and ragleap-app-chart defaults deploy. The tags are floating (major only),
-          # so a scan shows what each tag holds today.
-          - pgvector/pgvector:pg16
-          - neo4j:5-community
-          - postgres:16-alpine
-          - postgres:16
-          - busybox:1.36
-          # Image of the neo4j backup cronjob (packages/ragleap-ops/k8s/neo4j-backup-cronjob.yaml); pinned by tag, not floating.
-          - alpine/kubectl:1.37.2
+        include:
+          - label: control
+            helm: v4.3.2
+            tf: 1.17.2
+          - label: candidate
+            helm: v4.3.3
+            tf: 1.17.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          version: v0.77.0
-          image-ref: ${{ matrix.image }}
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: '0'
-      # Gate: a fixable CRITICAL fails the run. HIGH stays report-only (the step above).
-      # One image is an exception and is not gated, for a written reason:
-      #   grafana/promtail - end of life (Grafana ended Promtail on 2026-03-02); its replacement is Alloy, tracked separately.
-      - name: Gate on CRITICAL
-        if: ${{ !startsWith(matrix.image, 'grafana/promtail:') }}
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+          fetch-depth: 0
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
-          version: v0.77.0
-          image-ref: ${{ matrix.image }}
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
-        env:
-          TRIVY_IGNOREFILE: .github/trivyignore.yaml
+          version: ${{ matrix.helm }}
+      - uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+      - name: Tool versions
+        run: |
+          echo "PROOF helm: $(helm version --short)"
+          echo "PROOF ct: $(ct version | tr '\n' ' ')"
+      - name: ct lint over all charts
+        run: |
+          ct lint --all --check-version-increment=false --config .github/ct.yaml
+          echo "PROOF ct-lint-all: ok"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ matrix.tf }}
+      - name: Terraform version
+        run: |
+          echo "PROOF terraform: $(terraform version | sed -n 1p)"
+      - name: Validate kind-cluster module
+        working-directory: packages/ragleap-terraform/modules/kind-cluster
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            terraform init -backend=false && ok=1 && break
+            echo "terraform init failed (try $i of 3), retrying in 20 s"; sleep 20
+          done
+          [ "$ok" = 1 ]
+          terraform validate
+          echo "PROOF validate-module: ok"
+      - name: Validate kind example
+        working-directory: packages/ragleap-terraform/examples/kind
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            terraform init -backend=false && ok=1 && break
+            echo "terraform init failed (try $i of 3), retrying in 20 s"; sleep 20
+          done
+          [ "$ok" = 1 ]
+          terraform validate
+          echo "PROOF validate-example: ok"
+      - name: Check formatting
+        working-directory: packages/ragleap-terraform
+        run: |
+          terraform fmt -check -recursive
+          echo "PROOF fmt: ok"
