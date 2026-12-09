@@ -5,6 +5,8 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-09
+
 ### Changed
 
 - Documentation correction (2026-11-14): the README "Known limitations" of
@@ -22,6 +24,10 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lists it under 0.4.1 (2026-10-10). Observed on 2026-11-15 with the published
   0.4.1 and 0.5.0 wheels (Python 3.10.12 and 3.12.3): both passed an argument
   named `self` to the handler.
+
+- Package metadata: the classifiers now list Python 3.13, 3.14 and 3.15. CI has
+  run this package on Python 3.10 to 3.15 since 2026-11-27, and every run on the
+  merge of pull request 1767 succeeded (observed 2026-12-09).
 
 ### Fixed
 
@@ -47,6 +53,21 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tests for the accepting directions of the same rule (NAT64 and 6to4
   wrapping a public IPv4 address) and for the 6to4 and site-local refusals,
   which the first change did not pin.
+
+### Verified
+
+- On 2026-12-09, on the merge of pull request 1767: all 67 check runs
+  succeeded, including this package's tests on Python 3.10, 3.11, 3.12, 3.13,
+  3.14 and 3.15. The full suite gave 635 passed and 4 skipped without
+  `ragleap-security` and 639 passed with ragleap-security 0.4.0 (Python
+  3.10.12). Deliberate breaks of the address rule: 9 of 11 caught; the other 2
+  are equivalent (details in the pull request).
+
+### Not verified
+
+- The address rule on a real NAT64 network.
+- Everything listed as not verified for 0.5.0 still applies: no tool call has
+  been verified against a real UTCP server.
 
 ## [0.5.0] - 2026-11-11
 

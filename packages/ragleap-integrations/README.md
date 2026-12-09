@@ -10,7 +10,7 @@ pip install ragleap-integrations
 
 ## What this is (and isn't)
 
-v0.5.0 is an MCP client over **Streamable HTTP only**, and (since 0.4.0) a UTCP
+v0.5.1 is an MCP client over **Streamable HTTP only**, and (since 0.4.0) a UTCP
 client for `http` manuals (`connect_utcp`, below). The *owner* configures
 servers and an exact `server.tool` allowlist; the model only supplies a tool's
 JSON arguments, never a URL, a token or a tool outside the allowlist. It does
@@ -260,6 +260,7 @@ handshake with protocol version 2025-06-18 only (an explicit allowlist, not
 
 ## Verification status
 
+- 0.5.1 (security patch of the public-address check): the full suite gave 635 passed and 4 skipped without `ragleap-security` and 639 passed with ragleap-security 0.4.0 (Python 3.10.12), and every CI run on the merge of pull request 1767 succeeded (67 check runs, this package on Python 3.10 to 3.15, observed 2026-12-09). Deliberate breaks of the address rule: 9 of 11 caught, the other 2 equivalent. Not verified: the behaviour on a real NAT64 network. What is listed as not verified for 0.5.0 below still applies.
 - 0.5.0: no tool call has been verified against a real UTCP server; discovery of a public manual was read on 2026-11-07, 08 and 09 (see the changelog). 626 tests in the development sandbox (545 earlier plus 81 new); 48 of 52 deliberate breaks of the new code caught, the other 4 equivalent. For 0.4.0 (kept for the record): 545 tests (the 331 earlier ones unchanged plus 184 for the UTCP client and 30 for the new request methods of the transport, which run against a real local TLS server; 541 passed and 4 skipped without `ragleap-security`); 127 of 127 deliberate breaks of the new code caught, plus one equivalent mutant.
 - 331 tests (the 275 earlier ones unchanged plus 56 new in 0.3.0: scope and
   token isolation, allowlists, policies, limits, events, audit, threads; 327
