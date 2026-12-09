@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ragleap-phone"
-version = "0.1.0"
+version = "0.2.0"
 description = "Media layer for phone calls over RTP (G.711): frames, resampling, RTP packets and a one-call UDP endpoint. Pre-alpha: no SIP signalling, never tried against a real PBX or trunk."
 readme = "README.md"
 license = "MIT"

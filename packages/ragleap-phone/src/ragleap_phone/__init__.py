@@ -7,6 +7,6 @@ from .frame import Frame
 from .resample import Resampler, SUPPORTED_RATE_PAIRS
 from .udp import RtpMediaEndpoint
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = ["Adapter", "Call", "Capabilities", "EndpointConfig", "Event", "EVENT_KINDS", "Frame", "InboundAudio", "LAWS",
            "OutboundAudio", "Resampler", "RtpCall", "RtpMediaEndpoint", "SUPPORTED_RATE_PAIRS", "new_call_id", "__version__"]
