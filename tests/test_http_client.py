@@ -89,8 +89,31 @@ def second_server():
     srv.server_close()
 
 
+class _MemoryStore:
+    """Stands in for the table http_destination_counters, so these tests need no database."""
+
+    def __init__(self):
+        self.rows = {}
+
+    def increment(self, caller, host, reason, trust):
+        key = (caller, host, reason, trust)
+        if key not in self.rows and len(self.rows) >= hc.COUNT_MAX_KEYS:
+            key = (caller, "(other)", reason, trust)
+        r = self.rows.setdefault(key, [0, "2026-12-08T00:00:00Z", "2026-12-08T00:00:00Z"])
+        r[0] += 1
+
+    def read(self):
+        rows = [{"caller": k[0], "host": k[1], "reason": k[2], "trust": k[3], "count": v[0], "first": v[1], "last": v[2]}
+                for k, v in self.rows.items()]
+        return sorted(rows, key=lambda r: (-r["count"], r["caller"], r["host"], r["reason"], r["trust"]))
+
+
 @pytest.fixture(autouse=True)
 def lab(monkeypatch):
+    store = _MemoryStore()
+    monkeypatch.setattr(hc, "_store_increment", store.increment)
+    monkeypatch.setattr(hc, "_store_rows", store.read)
+    monkeypatch.setattr(hc, "_store_clear", store.rows.clear)
     hc._reset_warnings()
     events = []
     monkeypatch.setattr(hc.audit, "emit", lambda event, content=None, **f: events.append((event, f)))
@@ -109,6 +132,7 @@ def _url(srv, path="/"):
 
 def _req(*a, **k):
     k.setdefault("purpose", "test")
+    k.setdefault("trust", "owner")  # the default of the module is "untrusted"; most tests are about owner-configured URLs
     return hc.request(*a, **k)
 
 
@@ -125,6 +149,10 @@ def _no_network(monkeypatch):
     ("10.0.0.1", ("private", "")), ("192.168.1.5", ("private", "")), ("172.16.0.9", ("private", "")),
     ("127.0.0.1", ("private", "")), ("::1", ("private", "")), ("100.64.0.1", ("private", "")), ("fd00::1", ("private", "")),
     ("::ffff:10.0.0.1", ("private", "")),
+    # the deprecated IPv4-compatible form ::a.b.c.d and NAT64 around a private address: is_global says True for these
+    ("::a9fe:a9fe", ("blocked", "blocked_metadata")), ("::7f00:1", ("private", "")), ("::a00:1", ("private", "")),
+    ("::808:808", ("public", "")), ("64:ff9b::7f00:1", ("private", "")), ("64:ff9b::808:808", ("public", "")),
+    ("2001::1", ("blocked", "blocked_other")),
     ("169.254.169.254", ("blocked", "blocked_metadata")), ("fd00:ec2::254", ("blocked", "blocked_metadata")),
     ("100.100.100.200", ("blocked", "blocked_metadata")), ("168.63.129.16", ("blocked", "blocked_metadata")),
     ("::ffff:169.254.169.254", ("blocked", "blocked_metadata")), ("64:ff9b::a9fe:a9fe", ("blocked", "blocked_metadata")),
@@ -281,10 +309,10 @@ def test_warn_mode_is_the_default_and_allows_private_with_one_audit_line_and_eve
         assert _req("GET", _url(server), allow_http=True, purpose="erp").body == b"hello"
     lines = [f for ev, f in lab if ev == "http_private_destination"]
     assert len(lines) == 1 and lines[0]["host"] == "127.0.0.1" and lines[0]["purpose"] == "erp"
-    assert lines[0]["reason"] == "private_warn" and lines[0]["untrusted"] == "no"
+    assert lines[0]["reason"] == "private_warn" and lines[0]["trust"] == "owner"
     assert "path" not in lines[0] and "url" not in lines[0]
     # the log line is rate limited, the counter is not
-    assert hc.counters() == [{"caller": "erp", "host": "127.0.0.1", "reason": "private_warn", "count": 3,
+    assert hc.counters() == [{"caller": "erp", "host": "127.0.0.1", "reason": "private_warn", "trust": "owner", "count": 3,
                               "first": hc.counters()[0]["first"], "last": hc.counters()[0]["last"]}]
 
 
@@ -346,8 +374,9 @@ def test_a_public_destination_needs_no_list_in_enforce_mode(monkeypatch, server)
 # ---- redirects ----
 
 def test_redirects_are_not_followed_by_default(server):
-    r = _req("GET", _url(server, _redir(server, 302, "/json")), allow_http=True)
-    assert r.status == 302 and r.headers["location"] == "/json" and len(server.seen) == 1
+    with pytest.raises(hc.Failed) as e:  # a named failure, never an empty body
+        _req("GET", _url(server, _redir(server, 302, "/json")), allow_http=True)
+    assert e.value.code == "redirect_not_followed" and "redirect" in e.value.reason and len(server.seen) == 1
 
 
 def test_same_origin_redirects_are_followed_up_to_the_limit(server):
@@ -525,7 +554,11 @@ def test_the_module_uses_only_the_standard_library_for_the_connection():
     src = open(os.path.join(os.path.dirname(hc.__file__), "http_client.py"), encoding="utf-8").read()
     code = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
     assert not re.search(r"^\s*(import|from)\s+(requests|urllib\.request|urllib3|httpx|aiohttp)\b", code, re.M)
-    assert "getproxies" not in code and "trust_env" not in code and "HTTP_PROXY" not in code.split('"""', 2)[2]
+    assert "getproxies" not in code and "trust_env" not in code
+    # the proxy variable names appear only to NOTE that one is set (never to use it)
+    start = code.index("def _note_proxy_variables")
+    note = code[start:code.index("\ndef ", start + 10)]
+    assert code.count("PROXY_VARIABLES") == 2 and "PROXY_VARIABLES" in note and "proxies=" not in code
 
 
 ALLOWED_USERS = ["core/api.py", "core/integrations/rest_api.py"]  # api.py: the counters route only; each caller PR adds its file here ON PURPOSE
@@ -559,23 +592,47 @@ def test_the_purpose_is_required(monkeypatch):
         hc.request("GET", "https://example.com/")
 
 
-def test_an_untrusted_caller_gets_enforce_even_when_the_setting_is_warn(monkeypatch, server, lab):
+@pytest.mark.parametrize("level", ["user_influenced", "untrusted"])
+def test_a_caller_that_is_not_owner_gets_enforce_even_when_the_setting_is_warn(monkeypatch, server, lab, level):
     assert hc.private_policy() == "warn"
     with pytest.raises(hc.Refused) as e:
-        _req("GET", _url(server), allow_http=True, purpose="page", untrusted=True)
+        _req("GET", _url(server), allow_http=True, purpose="page", trust=level)
     assert e.value.code == "private_refused" and server.seen == []
     assert [c["reason"] for c in hc.counters()] == ["private_refused"]
     monkeypatch.setenv(hc.ALLOW_ENV, "127.0.0.1")  # the owner's list still opens a named destination for it
-    r = _req("GET", _url(server), allow_http=True, purpose="page", untrusted=True)
-    assert r.status == 200 and {c["reason"] for c in hc.counters()} == {"private_refused", "private_allowed"}
-    assert [f for ev, f in lab if ev == "http_private_destination"][-1]["untrusted"] == "yes"
+    r = _req("GET", _url(server), allow_http=True, purpose="page", trust=level)
+    assert r.status == 200 and {(c["reason"], c["trust"]) for c in hc.counters()} == {("private_refused", level), ("private_allowed", level)}
+    assert [f for ev, f in lab if ev == "http_private_destination"][-1]["trust"] == level
 
 
-def test_an_untrusted_caller_never_reaches_metadata_either(monkeypatch):
+def test_a_caller_that_forgets_the_trust_level_fails_closed(server):
+    with pytest.raises(hc.Refused) as e:  # no trust= : the default is "untrusted", so the private test server is refused
+        hc.request("GET", _url(server), allow_http=True, purpose="forgot")
+    assert e.value.code == "private_refused" and server.seen == []
+    assert [(c["reason"], c["trust"]) for c in hc.counters()] == [("private_refused", "untrusted")]
+
+
+def test_check_url_has_the_same_closed_default(server):
+    with pytest.raises(hc.Refused) as e:  # called without trust=: "untrusted"
+        hc.check_url(_url(server), purpose="forgot", allow_http=True)
+    assert e.value.code == "private_refused"
+    assert hc.check_url(_url(server), purpose="ok", allow_http=True, trust="owner").klass == "private"
+
+
+@pytest.mark.parametrize("bad", ["", "trusted", "OWNER", None, True, "owner "])
+def test_an_unknown_trust_level_is_refused(monkeypatch, bad):
     _no_network(monkeypatch)
     with pytest.raises(hc.Refused) as e:
-        _req("GET", "http://169.254.169.254/", allow_http=True, untrusted=True)
-    assert e.value.code == "blocked_metadata"
+        hc.request("GET", "https://example.com/", purpose="t", trust=bad)
+    assert e.value.code == "trust"
+
+
+def test_every_caller_that_is_not_owner_never_reaches_metadata_either(monkeypatch):
+    _no_network(monkeypatch)
+    for level in hc.TRUST_LEVELS:
+        with pytest.raises(hc.Refused) as e:
+            _req("GET", "http://169.254.169.254/", allow_http=True, trust=level)
+        assert e.value.code == "blocked_metadata"
 
 
 def test_counters_are_kept_per_caller_host_and_reason(monkeypatch, server):
@@ -601,9 +658,21 @@ def test_the_counters_are_bounded(monkeypatch):
     assert len(rows) <= 4 and sum(r["count"] for r in rows) == 10 and any(r["host"] == "(other)" for r in rows)
 
 
-def test_a_failing_counter_never_stops_a_request(monkeypatch, server):
-    monkeypatch.setattr(hc, "_stamp", lambda: (_ for _ in ()).throw(RuntimeError("clock")))
-    assert _req("GET", _url(server), allow_http=True).status == 200
+def test_a_failing_counter_never_stops_a_request_and_warns_once(monkeypatch, server, caplog):
+    def boom(*a):
+        raise RuntimeError("the database is down: secret detail")
+    monkeypatch.setattr(hc, "_store_increment", boom)
+    hc._store_warned[0] = False
+    with caplog.at_level("WARNING", logger=hc.logger.name):
+        assert _req("GET", _url(server), allow_http=True).status == 200
+        assert _req("GET", _url(server), allow_http=True).status == 200
+    warnings = [r.getMessage() for r in caplog.records if "counter" in r.getMessage()]
+    assert len(warnings) == 1 and "RuntimeError" in warnings[0] and "secret" not in warnings[0]
+
+
+def test_counters_read_failure_is_an_empty_list_not_an_error(monkeypatch):
+    monkeypatch.setattr(hc, "_store_rows", lambda: (_ for _ in ()).throw(RuntimeError("no table")))
+    assert hc.counters() == []
 
 
 def test_every_reason_the_client_can_report_is_in_the_enum():
@@ -622,10 +691,83 @@ def test_the_counters_route_is_admin_only_and_read_only(monkeypatch):
     assert [r for r in permissions.RULES if r[1] == "/http-client/counters"] == [("GET", "/http-client/counters", "admin")]
     monkeypatch.setattr(api, "RAGLEAP_API_KEY", "boot-key")
     client = TestClient(api.app)
-    hc._count("erp", "10.0.0.5", "private_warn")
+    hc._count("erp", "10.0.0.5", "private_warn", "owner")
     assert client.get("/http-client/counters").status_code in (401, 403)
     r = client.get("/http-client/counters", headers={"x-api-key": "boot-key"})
     assert r.status_code == 200
     body = r.json()
     assert body["policy"] == "warn" and body["counters"][0]["caller"] == "erp" and body["counters"][0]["reason"] == "private_warn"
     assert client.post("/http-client/counters", headers={"x-api-key": "boot-key"}).status_code in (404, 405)
+
+
+# ---- review of #1711 / #1715 (Boardy): TLS floor, IP literal, proxy, redirects ----
+
+def test_tls_one_two_is_the_floor_of_the_client_context():
+    ctx = hc._tls_context()
+    assert ctx.minimum_version == ssl.TLSVersion.TLSv1_2
+    assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname is True
+
+
+def _tls_server_for(monkeypatch, tmp_path, names, ip_names=()):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, (list(names) + list(ip_names))[0])])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    alt = [x509.DNSName(n) for n in names] + [x509.IPAddress(ipaddress.ip_address(i)) for i in ip_names]
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=2))
+            .add_extension(x509.SubjectAlternativeName(alt), critical=False)
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True).sign(key, hashes.SHA256()))
+    cp, kp = tmp_path / "c.pem", tmp_path / "k.pem"
+    cp.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    kp.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    server_ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    server_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_ctx.load_cert_chain(str(cp), str(kp))
+    srv = _serve(server_ctx)
+    client_ctx = ssl.create_default_context(cafile=str(cp))
+    client_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    monkeypatch.setattr(hc, "_tls_context", lambda: client_ctx)
+    monkeypatch.setattr(hc, "_open", lambda ip, port, timeout: socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=timeout))
+    return srv
+
+
+def test_an_https_ip_literal_needs_a_certificate_that_names_the_ip(monkeypatch, tmp_path):
+    srv = _tls_server_for(monkeypatch, tmp_path, ["only-a-name.test"], ip_names=["93.184.216.34"])
+    try:
+        assert _req("GET", "https://93.184.216.34/json").status == 200  # an IP entry in the certificate: verified
+    finally:
+        srv.shutdown(); srv.server_close()
+    srv = _tls_server_for(monkeypatch, tmp_path / "x" if (tmp_path / "x").mkdir() is None else tmp_path, ["only-a-name.test"])
+    try:
+        with pytest.raises(hc.Failed) as e:  # a certificate that only names a DNS name does not cover an IP literal
+            _req("GET", "https://93.184.216.34/json")
+        assert e.value.code == "tls"
+    finally:
+        srv.shutdown(); srv.server_close()
+
+
+def test_a_proxy_variable_is_noted_once_and_never_used(monkeypatch, server, caplog):
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.corp.example:3128")
+    hc._proxy_noted[0] = False
+    with caplog.at_level("WARNING", logger=hc.logger.name):
+        assert _req("GET", _url(server), allow_http=True).status == 200  # the call still goes straight to the destination
+        assert _req("GET", _url(server), allow_http=True).status == 200
+    notes = [r.getMessage() for r in caplog.records if "proxy" in r.getMessage()]
+    assert len(notes) == 1 and "never uses a proxy" in notes[0] and "corp.example" not in notes[0]
+
+
+def test_no_proxy_variable_means_no_note(monkeypatch, server, caplog):
+    for v in hc.PROXY_VARIABLES:
+        monkeypatch.delenv(v, raising=False)
+    hc._proxy_noted[0] = False
+    with caplog.at_level("WARNING", logger=hc.logger.name):
+        _req("GET", _url(server), allow_http=True)
+    assert not [r for r in caplog.records if "proxy" in r.getMessage()]
+
+
+def test_a_redirect_that_is_followed_is_still_followed_when_the_caller_opts_in(server):
+    assert _req("GET", _url(server, _redir(server, 302, "/json")), allow_http=True, max_redirects=1).json() == {"a": 1}

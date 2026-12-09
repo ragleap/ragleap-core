@@ -96,3 +96,6 @@ ALTER TABLE audit_events DISABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS ragleap_tenant_isolation ON sso_logins;
 ALTER TABLE sso_logins NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE sso_logins DISABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS ragleap_tenant_isolation ON http_destination_counters;
+ALTER TABLE http_destination_counters NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE http_destination_counters DISABLE ROW LEVEL SECURITY;

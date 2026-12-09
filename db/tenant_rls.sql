@@ -183,3 +183,7 @@ ALTER TABLE sso_logins ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sso_logins FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS ragleap_tenant_isolation ON sso_logins;
 CREATE POLICY ragleap_tenant_isolation ON sso_logins FOR ALL USING (tenant_id = ragleap_tenant()) WITH CHECK (tenant_id = ragleap_tenant());
+ALTER TABLE http_destination_counters ENABLE ROW LEVEL SECURITY;
+ALTER TABLE http_destination_counters FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS ragleap_tenant_isolation ON http_destination_counters;
+CREATE POLICY ragleap_tenant_isolation ON http_destination_counters FOR ALL USING (tenant_id = ragleap_tenant()) WITH CHECK (tenant_id = ragleap_tenant());

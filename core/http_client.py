@@ -21,19 +21,29 @@ Address classes (see classify):
 - private: loopback, RFC 1918, carrier-grade NAT, unique-local IPv6 and other non-global addresses.
 - public: everything else.
 
-Private destinations follow HTTP_PRIVATE_POLICY:
+Every call names how far its URL can be trusted (trust=, Boardy's review of #1711/#1715). The DEFAULT is "untrusted": a new caller
+that forgets to say fails closed, not open.
+- "owner": the whole URL was configured by an owner or admin. Only this level follows HTTP_PRIVATE_POLICY.
+- "user_influenced": the host comes from the owner but a part of the URL (a path or query value) comes from a user or an inbound
+  payload. Private destinations need the allow list, whatever the policy says.
+- "untrusted": the host itself can be shaped by model output, a fetched page or an inbound payload. Same rule as user_influenced.
+  The two are enforced the same way today; the level is recorded in the counters and the audit lines so that they can be told
+  apart and so a later rule can differ. A value that is not one of the three is refused (reason "trust").
+
+Private destinations follow HTTP_PRIVATE_POLICY for trust="owner" only:
 - unset or "warn" (the default): allowed, counted (see counters) and logged (http_private_destination, rate limited). This is the
-  rollout mode: many small businesses run servers on a private network. WARN IS ONLY SAFE FOR URLS THAT AN OWNER CONFIGURED. A
-  caller whose URL can be shaped by model output, a fetched page or an inbound payload passes untrusted=True: for that call the
-  policy is enforce whatever the setting says, because warn would be a live SSRF window, not an observation.
+  rollout mode: many small businesses run servers on a private network. WARN IS ONLY SAFE FOR URLS THAT AN OWNER CONFIGURED: for a
+  URL a user can shape, warn would be a live SSRF window, not an observation.
 - "enforce", or ANY other value (a typo must not open anything): refused with the reason private_refused, unless the destination
   is on HTTP_PRIVATE_ALLOW (comma separated: host names, IP addresses, CIDR ranges). A host name entry matches that name; an IP or
   CIDR entry must cover every private address the name resolves to.
 
-Counters (not only log lines): every private destination and every refusal is counted per caller (the purpose), host and reason,
-with first and last time, in memory (counters()). The log lines are rate limited, the counters are not. An owner or admin reads
-them at GET /http-client/counters; the deploy dumps them before the app restarts, because they reset at a restart. Reasons are one
-enum: the REASONS codes plus private_warn (allowed because the policy is warn) and private_allowed (on the allow list).
+Counters (not only log lines): every private destination and every refusal is counted per tenant, caller (the purpose), host,
+reason and trust level, with first and last time, in the table http_destination_counters (counters()). The counters are durable
+(they survive a restart and a crash) and tenant-keyed (an owner reads only its own tenant's rows at GET /http-client/counters).
+The log lines are rate limited, the counters are not. A counter write that fails never stops a request (one warning per process);
+if the table is missing the counters stay empty. Reasons are one enum: the REASONS codes plus private_warn (allowed because the
+policy is warn) and private_allowed (on the allow list).
 
 Limits, stated out loud:
 - Only calls made through this module are covered. Code that still calls requests or urllib directly is not (the boundary scan
@@ -43,8 +53,15 @@ Limits, stated out loud:
 - A response body is returned as received (no gzip handling); the request asks for identity encoding.
 - Only the first resolution of a hop is trusted. A name that resolves to several addresses is tried in the order returned; every
   one of them has already passed the checks.
-- The counters live in one process and reset at a restart; they hold at most COUNT_MAX_KEYS distinct keys (the rest is counted
-  under the host "(other)").
+- Each tenant holds at most COUNT_MAX_KEYS distinct counter rows (the rest is counted under the host "(other)"), so a host name
+  shaped by an attacker cannot grow the table without limit.
+- A proxy is never used. If a proxy variable (HTTP_PROXY, HTTPS_PROXY, ALL_PROXY) is set in the process, ONE warning says so at the
+  first request, because a deployment that must go through a proxy will see "could not connect" and nothing else.
+- TLS 1.2 is the floor (_tls_context). For an https address that is an IP literal the certificate must name that IP (an IP entry in
+  its subject alternative names); a certificate that only names a DNS name fails with the reason "tls".
+- Embedded IPv4 is detected for the standard forms only (::ffff:a.b.c.d, 64:ff9b::/96, 6to4, the old ::a.b.c.d). A NAT64 prefix that
+  is not the standard 64:ff9b::/96 cannot be detected in general and is NOT covered.
+- A 3xx answer that is not followed ends in the failure "redirect_not_followed", never in an empty body.
 - This does not decide whether a tool may be called at all: that stays with the approval gate and the connector host.
 
 request() raises Refused (a decision: nothing was sent) or Failed (the call could not complete). The message of both comes only
@@ -85,6 +102,8 @@ RESERVED_HEADERS = ("host", "connection", "accept-encoding", "content-length", "
 WARN_EVERY_SECONDS = 600
 WARN_MAX_KEYS = 256
 COUNT_MAX_KEYS = 500
+TRUST_LEVELS = ("owner", "user_influenced", "untrusted")
+PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
 # Reasons that are counted but are not refusals.
 COUNT_ONLY_REASONS = {
     "private_warn": "a private destination was allowed because the policy is warn",
@@ -94,6 +113,7 @@ COUNT_ONLY_REASONS = {
 # One short reason per cause. A reason is never reused for a second cause.
 REASONS = {
     "purpose": "the caller did not say what the request is for",
+    "trust": "the caller did not give a valid trust level",
     "url": "the address is not a valid web address",
     "scheme": "only https is allowed here (http only where the caller allows it)",
     "creds": "credentials inside the address are not allowed",
@@ -114,6 +134,7 @@ REASONS = {
     "timeout": "the destination was too slow",
     "too_large": "the response is too large",
     "protocol": "the destination did not answer correctly",
+    "redirect_not_followed": "the destination answered with a redirect, which is not followed (use the final address)",
 }
 
 
@@ -230,57 +251,109 @@ def _private_allowed(host: str, private_ips: List[str]) -> bool:
 
 # ---- audit (never raises; one line per cause) ----
 
-_warned: Dict[Tuple[str, str], float] = {}
+_warned: Dict[Tuple[str, str, str, str], float] = {}
 _warn_lock = threading.Lock()
 
 
-_counts: Dict[Tuple[str, str, str], list] = {}
-_count_lock = threading.Lock()
+_store_warned = [False]
+_store_lock = threading.Lock()
 
 
-def _stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def _store_connect():
+    from core import document_store
+    return document_store._connect()
 
 
-def _count(caller: str, host: str, reason: str) -> None:
-    """Never raises. Not rate limited."""
+def _store_increment(caller: str, host: str, reason: str, trust: str) -> None:
+    """One more occurrence in the table http_destination_counters (per tenant, caller, host, reason, trust). Raises on a database
+    problem; _count() catches that. At most COUNT_MAX_KEYS distinct rows per tenant: beyond that the host becomes "(other)"."""
+    conn = _store_connect()
     try:
-        with _count_lock:
-            key = (caller, host, reason)
-            if key not in _counts and len(_counts) >= COUNT_MAX_KEYS:
-                key = (caller, "(other)", reason)
-            row = _counts.get(key)
-            now = _stamp()
-            if row is None:
-                _counts[key] = [1, now, now]
-            else:
-                row[0] += 1
-                row[2] = now
-    except Exception:
-        logger.warning("http client counter failed", exc_info=True)
+        with conn.cursor() as cur:
+            cur.execute("SELECT EXISTS (SELECT 1 FROM http_destination_counters WHERE tenant_id = ragleap_tenant() AND caller = %s "
+                        "AND host = %s AND reason = %s AND trust = %s), "
+                        "(SELECT count(*) FROM http_destination_counters WHERE tenant_id = ragleap_tenant())",
+                        (caller, host, reason, trust))
+            exists, rows = cur.fetchone()
+            if not exists and rows >= COUNT_MAX_KEYS:
+                host = "(other)"
+            cur.execute("INSERT INTO http_destination_counters (caller, host, reason, trust) VALUES (%s, %s, %s, %s) "
+                        "ON CONFLICT (tenant_id, caller, host, reason, trust) "
+                        "DO UPDATE SET count = http_destination_counters.count + 1, last_at = now()",
+                        (caller, host, reason, trust))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _store_rows() -> List[Dict]:
+    conn = _store_connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT caller, host, reason, trust, count, first_at, last_at FROM http_destination_counters "
+                        "WHERE tenant_id = ragleap_tenant() ORDER BY count DESC, caller, host, reason, trust LIMIT %s",
+                        (COUNT_MAX_KEYS + 50,))
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    fmt = lambda t: t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return [{"caller": r[0], "host": r[1], "reason": r[2], "trust": r[3], "count": int(r[4]), "first": fmt(r[5]), "last": fmt(r[6])}
+            for r in rows]
+
+
+def _store_clear() -> None:
+    conn = _store_connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM http_destination_counters WHERE tenant_id = ragleap_tenant()")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _count(caller: str, host: str, reason: str, trust: str) -> None:
+    """Never raises, never waits for more than the database call. Not rate limited. A failure is one warning per process."""
+    try:
+        _store_increment(caller, host, reason, trust)
+    except Exception as e:
+        with _store_lock:
+            first = not _store_warned[0]
+            _store_warned[0] = True
+        if first:
+            logger.warning("http client counter could not be written (%s); counters may be incomplete", type(e).__name__)
 
 
 def counters() -> List[Dict]:
-    """One row per caller, host and reason, most frequent first. No URLs, paths, queries or headers."""
-    with _count_lock:
-        rows = [{"caller": k[0], "host": k[1], "reason": k[2], "count": v[0], "first": v[1], "last": v[2]} for k, v in _counts.items()]
-    return sorted(rows, key=lambda r: (-r["count"], r["caller"], r["host"], r["reason"]))
+    """One row per caller, host, reason and trust level of the CURRENT tenant, most frequent first. No URLs, paths, queries or
+    headers. If the table is missing or the database is unreachable the answer is an empty list (one warning per process)."""
+    try:
+        return _store_rows()
+    except Exception as e:
+        with _store_lock:
+            first = not _store_warned[0]
+            _store_warned[0] = True
+        if first:
+            logger.warning("http client counters could not be read (%s)", type(e).__name__)
+        return []
 
 
 def reset_counters() -> None:
-    with _count_lock:
-        _counts.clear()
+    """Test helper: clears the current tenant's counters."""
+    try:
+        _store_clear()
+    except Exception:
+        pass
 
 
-def _audit_blocked(code: str, host: str, purpose: str) -> None:
-    _count(purpose, host, code)
-    audit.emit("http_destination_blocked", reason=code, host=host, purpose=purpose)
+def _audit_blocked(code: str, host: str, purpose: str, trust: str) -> None:
+    _count(purpose, host, code, trust)
+    audit.emit("http_destination_blocked", reason=code, host=host, purpose=purpose, trust=trust)
 
 
-def _audit_private(host: str, purpose: str, policy: str, reason: str, untrusted: bool) -> None:
-    _count(purpose, host, reason)
+def _audit_private(host: str, purpose: str, policy: str, reason: str, trust: str) -> None:
+    _count(purpose, host, reason, trust)
     now = time.monotonic()
-    key = (purpose, host, reason)
+    key = (purpose, host, reason, trust)
     with _warn_lock:
         last = _warned.get(key)
         if last is not None and now - last < WARN_EVERY_SECONDS:
@@ -288,14 +361,26 @@ def _audit_private(host: str, purpose: str, policy: str, reason: str, untrusted:
         if len(_warned) >= WARN_MAX_KEYS:
             _warned.clear()
         _warned[key] = now
-    audit.emit("http_private_destination", reason=reason, host=host, purpose=purpose, policy=policy,
-               untrusted="yes" if untrusted else "no")
+    audit.emit("http_private_destination", reason=reason, host=host, purpose=purpose, policy=policy, trust=trust)
 
 
 def _reset_warnings() -> None:
     with _warn_lock:
         _warned.clear()
     reset_counters()
+
+
+_proxy_noted = [False]
+
+
+def _note_proxy_variables() -> None:
+    """The client never uses a proxy. Say so once if one is configured, so a deployment behind a mandatory proxy can read why."""
+    if _proxy_noted[0]:
+        return
+    _proxy_noted[0] = True
+    if any(os.environ.get(v) for v in PROXY_VARIABLES):
+        logger.warning("a proxy variable is set, but the shared HTTP client never uses a proxy: outbound calls through it will "
+                       "fail with 'could not connect' unless the destination is reachable directly")
 
 
 # ---- seams for tests (the only places that touch the network) ----
@@ -316,13 +401,15 @@ def _tls_context() -> ssl.SSLContext:
 
 # ---- the destination check ----
 
-def check_url(url: str, purpose: str = "", allow_http: bool = False, untrusted: bool = False) -> Destination:
+def check_url(url: str, purpose: str = "", allow_http: bool = False, trust: str = "untrusted") -> Destination:
     """Checks the URL and resolves it once. Raises Refused or Failed("no_resolve"). Sends nothing.
 
-    purpose names the caller (it is the key of the counters). untrusted=True means the URL can be shaped by model output, a
-    fetched page or an inbound payload: private destinations then need the allow list whatever HTTP_PRIVATE_POLICY says."""
+    purpose names the caller (it is the key of the counters). trust says how far the URL can be trusted (see the top of this
+    file); the default is "untrusted", so a caller that forgets fails closed. Only "owner" follows HTTP_PRIVATE_POLICY."""
     if not (isinstance(purpose, str) and purpose.strip()):
         raise Refused("purpose")
+    if trust not in TRUST_LEVELS:
+        raise Refused("trust")
     if not isinstance(url, str) or not url or len(url) > MAX_URL_CHARS or any(ord(c) <= 32 or ord(c) == 127 for c in url):
         raise Refused("url")
     try:
@@ -361,12 +448,12 @@ def check_url(url: str, purpose: str = "", allow_http: bool = False, untrusted: 
                 ips.append(ip)
         if not ips:
             raise Failed("no_resolve")
-    policy = "enforce" if untrusted else private_policy()
+    policy = private_policy() if trust == "owner" else "enforce"
     private = []
     for ip in ips:
         klass, code = classify(ip)
         if klass == "blocked":
-            _audit_blocked(code, host, purpose)
+            _audit_blocked(code, host, purpose, trust)
             raise Refused(code)
         if klass == "private":
             private.append(ip)
@@ -374,9 +461,9 @@ def check_url(url: str, purpose: str = "", allow_http: bool = False, untrusted: 
     if private:
         listed = _private_allowed(host, private)
         if listed or policy == "warn":
-            _audit_private(host, purpose, policy, "private_allowed" if listed else "private_warn", untrusted)
+            _audit_private(host, purpose, policy, "private_allowed" if listed else "private_warn", trust)
         else:
-            _audit_blocked("private_refused", host, purpose)
+            _audit_blocked("private_refused", host, purpose, trust)
             raise Refused("private_refused")
     path = p.path or "/"
     if p.query:
@@ -465,10 +552,10 @@ def _send(dest: Destination, method: str, headers: Dict[str, str], body: Optiona
 
 def request(method: str, url: str, *, headers=None, json=None, data=None, timeout: float = DEFAULT_TIMEOUT,
             total_timeout: float = DEFAULT_TOTAL_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES,
-            max_redirects: int = 0, allow_http: bool = False, purpose: str = "", untrusted: bool = False) -> Response:
+            max_redirects: int = 0, allow_http: bool = False, purpose: str = "", trust: str = "untrusted") -> Response:
     """One checked HTTP request. Raises Refused or Failed; nothing else.
 
-    purpose is required: it names the caller in the counters and the audit lines. untrusted: see check_url. Redirects are
+    purpose is required: it names the caller in the counters and the audit lines. trust: see check_url (default "untrusted"). Redirects are
     off; a caller that needs them opts in with max_redirects and says why in its own PR."""
     method = (method or "").upper()
     if method not in METHODS:
@@ -484,13 +571,16 @@ def request(method: str, url: str, *, headers=None, json=None, data=None, timeou
     deadline = time.monotonic() + total_timeout
     hops = 0
     while True:
-        dest = check_url(url, purpose=purpose, allow_http=allow_http, untrusted=untrusted)
+        _note_proxy_variables()
+        dest = check_url(url, purpose=purpose, allow_http=allow_http, trust=trust)
         send = dict(hdrs)
         send.setdefault("User-Agent", USER_AGENT)
         send["Accept-Encoding"] = "identity"
         send["Connection"] = "close"
         status, rheaders, rbody, used = _send(dest, method, send, body, timeout, deadline, max_bytes)
-        if status not in REDIRECT_STATUSES or max_redirects <= 0:
+        if status in REDIRECT_STATUSES and max_redirects <= 0:
+            raise Failed("redirect_not_followed")
+        if status not in REDIRECT_STATUSES:
             return Response(status, rheaders, rbody, url, used)
         if hops >= max_redirects:
             raise Refused("redirect_limit")
