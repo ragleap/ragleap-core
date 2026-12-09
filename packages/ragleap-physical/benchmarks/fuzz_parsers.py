@@ -67,12 +67,8 @@ def _entry(target, kind, file, seed, case, minimal, note):
     return {"target": target, "kind": kind, "file": file, "seed": seed, "case": case, "minimal": minimal, "note": note}
 
 
-KNOWN_FINDINGS = {
-    "F-92658933": _entry("csv", "untyped", "adapters/csv_replay.py", 2, 195, "a str with a lone surrogate, for example '\\ud800'", "_lines: UnicodeEncodeError, not CsvError"),
-    "F-75d4030a": _entry("csv", "leak", "adapters/csv_replay.py", 2, 195, "a str with a lone surrogate", "same cause as F-92658933: the exception args hold the whole input"),
-    "F-96bbc9ca": _entry("feed", "untyped", "adapters/message_feed.py", 1, 153, "a str with a lone surrogate, for example '\\ud800'", "_lines: UnicodeEncodeError, not FeedError"),
-    "F-48fd7eec": _entry("feed", "leak", "adapters/message_feed.py", 2, 171, "a str with a lone surrogate", "same cause as F-96bbc9ca: the exception args hold the whole input"),
-}
+KNOWN_FINDINGS = {}
+
 
 HOSTILE_OBJECT_FINDINGS = {
     "F-0dcc7c42": _entry("csv", "untyped", "adapters/csv_replay.py", 1, 394, "CsvSpec.time_scale is an int whose __float__ raises", "_number: the error escapes"),

@@ -988,7 +988,36 @@
    "where": "CHANGELOG.md",
    "status": "limitation",
    "evidence": [],
-   "note": "Not run on hosted Windows or macOS before this change. The time of its pytest tier on a hosted runner is shown by the checks of the pull request that adds it. A finding is a reported input, not a proof of a defect; a clean run is not a proof that no defect exists."
+   "note": "It ran in the hosted Windows and macOS jobs as part of the suite (the checks of the pull request that added it passed); the time of its tests there was not measured on its own. A finding is a reported input, not a proof of a defect; a clean run is not a proof that no defect exists."
+  },
+  {
+   "id": "C64",
+   "claim": "The CSV replay and message-feed parsers refuse a text that holds a lone surrogate with their own error (CsvError and FeedError), whose message and arguments carry nothing of the input, and the message-feed adapter refuses every bad number, count and file with FeedError (a subclass of CsvError), so a caller that catches CsvError or ValueError still catches every refusal",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_parser_text_encoding.py::test_csv_text_with_a_lone_surrogate_is_refused_with_csverror_and_carries_no_input"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_parser_text_encoding.py::test_feed_text_with_a_lone_surrogate_is_refused_with_feederror_and_carries_no_input"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_parser_text_encoding.py::test_text_whose_utf8_form_is_above_the_cap_is_refused_as_too_large"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_message_feed_error_class.py::test_reading_a_file_is_refused_with_feederror"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_message_feed_error_class.py::test_callers_that_catch_csverror_or_valueerror_still_catch_every_refusal"
+    }
+   ],
+   "note": "REAL, Python 3.10.12, Linux: the 14 new tests fail on the code before this change (9 failed, 5 passed) and pass with it; seven deliberate breaks, one per place that was changed, are each caught by a named test; the parser fuzzing harness (default tier, seeds 1 to 3) reported 4 plain-data findings before and reports 0 now; with the fix removed from the CSV parser the same fuzzer run exits with code 1. Not covered: the feed's own protocol checks, which keep their plain ValueError."
   }
  ]
 }

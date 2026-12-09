@@ -152,7 +152,13 @@ def _lines(data: Union[bytes, bytearray, str], max_bytes: int) -> list:
         except UnicodeDecodeError:
             raise CsvError("the data is not UTF-8") from None
     elif isinstance(data, str):
-        if len(data) > max_bytes or len(data.encode("utf-8")) > max_bytes:
+        if len(data) > max_bytes:
+            raise CsvError("the data is larger than %d bytes" % max_bytes)
+        try:
+            size = len(data.encode("utf-8"))
+        except UnicodeEncodeError:  # a lone surrogate: Python's own error would carry the whole text in its arguments
+            raise CsvError("the data is not valid text") from None
+        if size > max_bytes:
             raise CsvError("the data is larger than %d bytes" % max_bytes)
         text = data
     else:
