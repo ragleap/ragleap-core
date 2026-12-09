@@ -122,13 +122,14 @@ def validate_url(url: str) -> Tuple[str, int, str]:
 
 _NAT64_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
 _IPV4_COMPATIBLE = ipaddress.IPv6Network("::/96")
+_SITE_LOCAL = ipaddress.IPv6Network("fec0::/10")
 
 
 def _address_public(addr) -> bool:
     """True only for a globally routable, non-multicast address. An IPv4 address embedded in
     an IPv6 one (mapped, 6to4, NAT64) is judged as the IPv4 address it stands for; the
     deprecated IPv4-compatible range ::/96 is refused outright, because its meaning depends on
-    the stack that receives it."""
+    the stack that receives it. The deprecated site-local range fec0::/10 is refused too."""
     if addr.version == 6:
         if addr.ipv4_mapped is not None:
             addr = addr.ipv4_mapped
@@ -136,7 +137,7 @@ def _address_public(addr) -> bool:
             addr = addr.sixtofour
         elif addr in _NAT64_PREFIX:
             addr = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
-        elif addr in _IPV4_COMPATIBLE:
+        elif addr in _IPV4_COMPATIBLE or addr in _SITE_LOCAL:
             return False
     return addr.is_global and not addr.is_multicast
 
