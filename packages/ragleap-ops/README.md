@@ -31,7 +31,7 @@ same services as `k8s/`, plus:
   `--set serviceAccount.create=false` (token mounting is still disabled), or
   delete the existing ServiceAccounts first.
 - **Upgrading between published chart versions:** in CI on kind (Kubernetes
-  v1.34.11, v1.36.4 and v1.37.0, a single-node cluster each), a
+  v1.35.8, v1.36.4 and v1.37.0, a single-node cluster each), a
   `helm upgrade` from the published `0.5.2` to the `0.6.2` chart left the
   database pods, volumes and data untouched. That is one chart version pair;
   other pairs and upgrades that change values were not tested. A plain
@@ -246,7 +246,7 @@ against the live database; the neo4j pattern produced a real, complete
 257.8MiB dump (36 files) via the Job mechanism. The CronJob
 wrapper (RBAC, scale-down init container, scale-up sidecar) is exercised
 end to end in CI by the workflow `ops-neo4j-backup-test`, which creates a
-Job from the CronJob on kind v1.34.11, v1.36.4 and v1.37.0 (single node
+Job from the CronJob on kind v1.35.8, v1.36.4 and v1.37.0 (single node
 each). A normal backup scaled neo4j to 0 and back to 1 and left a
 non-empty `neo4j.dump` in the backup volume. A backup whose dump fails on
 purpose (a database name that does not exist) still ended with neo4j at 1
