@@ -16,6 +16,7 @@ import secrets
 import time
 import uuid
 
+from core.failure_warnings import FailureWarnings, repeat_note
 from core.permissions import ROLES
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,11 @@ CACHE_SECONDS = 30
 LAST_USED_EVERY_MINUTES = 5
 _cache = {}
 _owner_cache = [0.0, False]     # [valid until, an active owner has a live personal key]
-_warned = set()
+# The sign-in lookups below must keep answering when the database is down, and a long outage must
+# stay visible without flooding the log: warn once, then re-warn at intervals with a count, and end
+# the episode on the next completed lookup (core/failure_warnings.py, #1755). The old warn-once-forever
+# set hid a long outage behind one early line, and the chat lookup warned on every incoming message.
+_warnings = FailureWarnings()
 
 
 class UserError(Exception):
@@ -147,10 +152,12 @@ def resolve(key):
     try:
         actor = _lookup(key_hash)
     except Exception as e:
-        if "lookup" not in _warned:
-            _warned.add("lookup")
-            logger.warning("personal key lookup failed (%s); is db/schema.sql applied?", type(e).__name__)
+        warn, count, is_repeat = _warnings.failure("lookup")
+        if warn:
+            logger.warning("personal key lookup failed (%s)%s; is db/schema.sql applied?",
+                           type(e).__name__, repeat_note(count, is_repeat))
         return None
+    _warnings.clear("lookup")   # the lookup completed (found or not): the episode ends
     if actor is not None:
         if len(_cache) > 1000:
             _cache.clear()
@@ -180,10 +187,12 @@ def has_live_owner() -> bool:
             found = cur.fetchone() is not None
         finally:
             conn.close()
+        _warnings.clear("owner")   # the check completed: the episode ends
     except Exception as e:
-        if "owner" not in _warned:
-            _warned.add("owner")
-            logger.warning("owner check failed (%s); treating it as no owner", type(e).__name__)
+        warn, count, is_repeat = _warnings.failure("owner")
+        if warn:
+            logger.warning("owner check failed (%s)%s; treating it as no owner",
+                           type(e).__name__, repeat_note(count, is_repeat))
         found = False
     _owner_cache[0], _owner_cache[1] = now + CACHE_SECONDS, found
     return found
@@ -411,7 +420,11 @@ def resolve_channel(channel, sender):
             row = cur.fetchone()
         finally:
             conn.close()
+        _warnings.clear("chat")   # the lookup completed (linked or not): the episode ends
         return None if row is None else {"user_id": str(row[0]), "name": row[1], "role": row[2]}
     except Exception as e:
-        logger.warning("chat lookup failed (%s); treating the sender as unknown", type(e).__name__)
+        warn, count, is_repeat = _warnings.failure("chat")
+        if warn:
+            logger.warning("chat lookup failed (%s)%s; treating the sender as unknown",
+                           type(e).__name__, repeat_note(count, is_repeat))
         return None
