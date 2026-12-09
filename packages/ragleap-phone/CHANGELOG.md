@@ -3,6 +3,11 @@
 All notable changes to ragleap-phone are recorded here, in the Keep a Changelog style.
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-09
+### Status
+- Pre-alpha. Still a media library, not a phone product. New since 0.1.0: an opt-in reorder buffer for the receive path and an arrival jitter estimate; both are off or invisible by default. Evidence: 290 tests (fakes and loopback sockets only; 1 skipped), two seeded simulations of the buffer under synthetic delay and loss and one run over loopback sockets (benchmarks/phone, one host, three seeds). It has never been on a real network or a real call, and never tried against a real PBX or trunk. Not built: SIP signalling, several calls, a backend adapter (a design note for Asterisk externalMedia exists, planned), SRTP, RTCP, sending DTMF, and a jitter buffer that smooths arrival times.
+
 ### Added
 - Opt-in reorder buffer for the receive path: `EndpointConfig.reorder_depth` (0 to 10, default 0, which changes nothing), a `poll()` call from the 20 ms step, and `reorder_*` counters in `counts` when it is on. With depth 3 a stream that arrives as 1, 3, 2 keeps the audio of packet 2, which is lost today. Depth and wait are starting values; tested with hand-built packets only, not on a real network.
 - Characterization tests that pin today's receiver rules (loss, reordering, duplicates, wrap, other SSRC, long gap, large jump).
