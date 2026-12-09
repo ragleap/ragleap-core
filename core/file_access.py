@@ -14,6 +14,8 @@ import time
 
 import requests
 
+from core import tenant
+
 logger = logging.getLogger(__name__)
 
 MAX_REL_CHARS = 300
@@ -60,7 +62,13 @@ def _names_from(payload) -> list:
             n = g.get("name") if isinstance(g, dict) else g
             if isinstance(n, str) and NAME_RE.fullmatch(n) and n not in names:
                 names.append(n)
-    return names[:20]
+    return names[: (200 if tenant.enabled() else 20)]          # many tenants' grants share one list
+
+
+def _mine(names) -> list:
+    """Multi-tenant mode: only the current tenant's grants (a grant named "<tenant>__<name>" is that tenant's; no "__" is the default
+    tenant's). The cache below keeps the runner's whole list; it is filtered on the way out, never before it is kept."""
+    return [n for n in names if tenant.owns_grant(n)]
 
 
 def _modes_from(payload) -> dict:
@@ -79,7 +87,7 @@ def grant_names() -> list:
         return []
     now = time.time()
     if now - _cache["at"] < GRANT_CACHE_SECONDS:
-        return list(_cache["names"])
+        return _mine(_cache["names"])
     names, modes = [], {}
     try:
         resp = requests.get(_base() + "/grants", headers=_headers(), timeout=5, allow_redirects=False)
@@ -92,7 +100,7 @@ def grant_names() -> list:
     _cache["at"] = now
     _cache["names"] = names
     _cache["modes"] = modes
-    return list(names)
+    return _mine(names)
 
 
 def write_grant_names() -> list:
@@ -210,6 +218,10 @@ def access_request_text(name) -> str:
     command on the machine. Built only from a validated grant name, never from the model's reason text."""
     if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         return "Access request: refused (bad grant name)"
+    if tenant.enabled():
+        name = tenant.folder_name(name)                  # a tenant's grant must be named "<tenant>__<name>" or the tenant never sees it
+        if not NAME_RE.fullmatch(name):
+            return "Access request: refused (the grant name is too long once the tenant is added; use a shorter name)"
     return ("Access request approved, but nothing is granted yet. To give read-only access, run this on the "
             "machine and replace the folder with the one you choose: "
             "ragleap files add /path/to/folder --name " + name + " --mode read")
@@ -231,11 +243,13 @@ def overview() -> dict:
         out["runner"] = "ok"
         out["computer_control"] = bool(isinstance(data, dict) and data.get("enabled"))
         items = data.get("grants") if isinstance(data, dict) else None
-        for g in (items if isinstance(items, list) else [])[:50]:
+        for g in (items if isinstance(items, list) else [])[:500]:
+            if len(out["grants"]) >= 50:
+                break
             if not isinstance(g, dict):
                 continue
             name = g.get("name")
-            if not isinstance(name, str) or not NAME_RE.fullmatch(name):
+            if not isinstance(name, str) or not NAME_RE.fullmatch(name) or not tenant.owns_grant(name):
                 continue
             mode = g.get("mode") if g.get("mode") in ("read", "write") else "read"
             purpose = g.get("purpose") if g.get("purpose") in ("use", "knowledge") else "use"

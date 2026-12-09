@@ -93,7 +93,7 @@ With `MULTI_TENANT_ENABLED` on, a tenant other than `default` keeps its office f
 
 With `MULTI_TENANT_ENABLED` on, a folder grant belongs to the tenant named in front of the first `__` in its name: `acme__reports` is Acme's, and a grant with no `__` (such as `reports`) is the `default` tenant's. A tenant id never contains `_`, so the split is always clear. Folder ingest lists, reads, approves and shows the status of only the current tenant's grants; asking for another tenant's grant gives 404 (approve) or nothing (read). The last-result list shown by `GET /folder-ingest` is kept per tenant. With the flag off nothing changes.
 
-Limits: a grant name is at most 32 characters including the tenant part. The grant is created on the host (`ragleap files add --name acme__reports`), so the operator must use the prefix. The agent file tools (`list_files`, `read_file`, `core/file_access.py`) and `GET /file-grants` still list every grant: that file belongs to the senior session and is **open** until it filters with `tenant.owns_grant`. `tests/test_folder_ingest_tenant.py` covers the rest.
+Limits: a grant name is at most 32 characters including the tenant part. The grant is created on the host (`ragleap files add --name acme__reports`), so the operator must use the prefix. The agent file tools (`list_files`, `read_file`, `write_file`, `core/file_access.py`) and `GET /file-grants` now show and accept only the current tenant's grants, with the same rule (see below). `tests/test_folder_ingest_tenant.py` covers the rest.
 
 ## Redis and the queue (outside store 3)
 
@@ -186,6 +186,10 @@ WhatsApp and Discord messages go through the same `channel_tenant.for_sender` as
 4. Three controls keep the sweep honest: tenant B asking with its own ids sees its own canaries in 41 responses; the same attack with the application connected as a **superuser** (row-level security out of play) sees A's data in 41 responses and also changes and deletes A's rows (so the test reseeds before each sweep); and switching row-level security off on one table at a time (`users`, `employee_memory`, `data_sources`) is found by the sweep.
 
 What it does **not** prove: 31 of the calls were write routes sent an empty body, which most refuse with 422 before touching data, so deep write paths are not covered; the routes that need the network (chat, retrieval, webhooks, sending) are not exercised (`chunks` is reachable only through retrieval); background threads, the Telegram, WhatsApp and Discord handlers, Neo4j, files and Redis have their own tests; a leak that needs a particular state (an approved action, a running agent) is not seen. It says that with this data and these routes nothing leaked through this configuration. It is the input an outside review should start from, not a replacement for one.
+
+## File grants for the agent file tools (outside store 2, second part)
+
+`core/file_access.py` (a senior-session file; a small flag-guarded edit, said so in the PR) now filters the runner's grants with `tenant.owns_grant`: the agent tools, the preview and write checks and `GET /file-grants` see only the current tenant's grants (`acme__reports` is Acme's, `reports` is the default tenant's). The runner's list is cached once for everyone and filtered on the way out, never before it is kept. With the flag on, up to 200 grants are read from the runner (20 when off, as before). The access-request text tells the owner to create the grant as `ragleap files add ... --name <tenant>__<name>`, because a grant without the prefix would be invisible to that tenant (and refuses a name that is too long once the prefix is added). Flag off: nothing changes. The runner itself is not tenant-aware: the host operator creates the grants and must use the prefix. `tests/test_tenant_file_grants.py` covers it.
 
 ## Rules for new code now
 
