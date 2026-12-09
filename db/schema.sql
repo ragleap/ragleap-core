@@ -667,3 +667,19 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
     SELECT EXISTS (SELECT 1 FROM del)
 $$;
 REVOKE ALL ON FUNCTION ragleap_tenant_delete(text) FROM PUBLIC;
+
+-- Shared HTTP client counters (Boardy's review of #1711 / #1715): every private destination and every refusal, per tenant, caller,
+-- host, reason and trust level. Durable (the counters survive a restart) and tenant-keyed. Additive; apply AFTER ragleap_tenant()
+-- exists (the tenant groundwork block above). core/http_client.py keeps at most 500 rows per tenant ("(other)" beyond that).
+CREATE TABLE IF NOT EXISTS http_destination_counters (
+    id BIGSERIAL PRIMARY KEY,
+    caller TEXT NOT NULL,
+    host TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    trust TEXT NOT NULL,
+    count BIGINT NOT NULL DEFAULT 1,
+    first_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE http_destination_counters ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+CREATE UNIQUE INDEX IF NOT EXISTS http_destination_counters_key_uidx ON http_destination_counters (tenant_id, caller, host, reason, trust);

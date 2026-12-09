@@ -2,8 +2,9 @@
 PR 2a of the shared HTTP client: the REST connector (core/integrations/rest_api.py) now goes through core/http_client.py.
 Before: requests.get with no address check, redirects followed, no size cap, and a user identifier pasted into the endpoint
 template as it came. Now: cloud metadata always refused, redirects off, 20 MiB cap, the identifier encoded to ONE value and the
-call marked untrusted. No test reaches the internet: a real server runs on 127.0.0.1 (a private address, so it is allowed in
-warn mode and refused for an untrusted call unless it is on HTTP_PRIVATE_ALLOW).
+call given a trust level ("owner" for an endpoint an owner configured, "user_influenced" when a user value is in the path or query,
+"untrusted" when it is in the host). No test reaches the internet: a real server runs on 127.0.0.1 (a private address, so it is
+allowed in warn mode for "owner" and refused for the other levels unless it is on HTTP_PRIVATE_ALLOW).
 """
 import http.server
 import json
@@ -50,6 +51,14 @@ def server():
 
 @pytest.fixture(autouse=True)
 def lab(monkeypatch):
+    rows = {}
+
+    def increment(caller, host, reason, trust):
+        rows[(caller, host, reason, trust)] = rows.get((caller, host, reason, trust), 0) + 1
+    monkeypatch.setattr(hc, "_store_increment", increment)
+    monkeypatch.setattr(hc, "_store_rows", lambda: [{"caller": k[0], "host": k[1], "reason": k[2], "trust": k[3], "count": v,
+                                                      "first": "", "last": ""} for k, v in rows.items()])
+    monkeypatch.setattr(hc, "_store_clear", rows.clear)
     hc._reset_warnings()
     monkeypatch.setattr(hc.audit, "emit", lambda event, content=None, **f: None)
 
@@ -82,8 +91,8 @@ def test_the_api_key_and_headers_are_sent(server):
 def test_calls_are_counted_per_caller_and_a_sync_without_a_user_is_not_untrusted(server):
     _conn(_url(server)).test_connection()
     _conn(_url(server)).fetch_data()
-    callers = {(r["caller"], r["reason"]) for r in hc.counters()}
-    assert callers == {("rest_api:test", "private_warn"), ("rest_api:fetch", "private_warn")}
+    callers = {(r["caller"], r["reason"], r["trust"]) for r in hc.counters()}
+    assert callers == {("rest_api:test", "private_warn", "owner"), ("rest_api:fetch", "private_warn", "owner")}
 
 
 def test_cloud_metadata_is_refused_with_a_fixed_text_and_nothing_is_sent(monkeypatch):
@@ -98,9 +107,10 @@ def test_cloud_metadata_is_refused_with_a_fixed_text_and_nothing_is_sent(monkeyp
 def test_a_redirect_is_not_followed(server):
     server.redirect_to = "http://169.254.169.254/latest/"
     ok, msg = _conn(_url(server, "/redir")).test_connection()
-    assert (ok, msg) == (False, "API returned status 302") and len(server.seen) == 1
-    with pytest.raises(RuntimeError, match="status 302"):
+    assert (ok, msg) == (False, "Connection failed: " + hc.REASONS["redirect_not_followed"]) and len(server.seen) == 1
+    with pytest.raises(hc.Failed) as e:  # a named failure, not an empty body; some APIs redirect on a trailing slash
         _conn(_url(server, "/redir")).fetch_data()
+    assert e.value.code == "redirect_not_followed"
 
 
 def test_a_bad_status_raises_like_before(server):
@@ -118,14 +128,14 @@ def test_the_answer_has_a_size_cap(monkeypatch, server):
     assert e.value.code == "too_large"
 
 
-def test_the_user_identifier_is_encoded_to_one_value_and_the_call_is_untrusted(monkeypatch, server):
+def test_the_user_identifier_is_encoded_to_one_value_and_the_call_is_user_influenced(monkeypatch, server):
     monkeypatch.setenv(hc.ALLOW_ENV, "127.0.0.1")  # the owner's list opens the private test server for the untrusted call
     evil = "a/b?x=1#frag@evil.example"
     _conn(_url(server, "/users/{{user_id}}")).fetch_data(user_identifier=evil)
     _conn(_url(server, "/u?id={{user_identifier}}")).fetch_data(user_identifier="x y&z=1")
     assert server.seen[0]["path"] == "/users/a%2Fb%3Fx%3D1%23frag%40evil.example"
     assert server.seen[1]["path"] == "/u?id=x%20y%26z%3D1"
-    assert {r["caller"] for r in hc.counters()} == {"rest_api:fetch_user"}
+    assert {(r["caller"], r["trust"]) for r in hc.counters()} == {("rest_api:fetch_user", "user_influenced")}
 
 
 def test_an_untrusted_call_may_not_reach_a_private_address_unless_the_owner_listed_it(server):
@@ -150,3 +160,23 @@ def test_an_unexpected_error_in_test_connection_names_only_its_type():
 def test_the_module_no_longer_imports_requests():
     src = open(rest_api.__file__, encoding="utf-8").read()
     assert "import requests" not in src and "requests." not in src
+
+
+def test_a_placeholder_in_the_host_part_makes_the_call_untrusted_not_user_influenced(monkeypatch, server):
+    seen = []
+    real = hc.request
+    monkeypatch.setattr(rest_api.http_client, "request", lambda *a, **k: (seen.append(k["trust"]), real(*a, **k))[1])
+    monkeypatch.setenv(hc.ALLOW_ENV, "127.0.0.1")
+    for template, expected in (("http://127.0.0.1:%d/users/{{user_id}}", "user_influenced"),
+                               ("http://127.0.0.1:%d/u?id={{user_identifier}}", "user_influenced"),
+                               ("http://{{user_id}}:%d/x", "untrusted"),
+                               ("http://127.0.0.1.{{user_id}}:%d/x", "untrusted")):
+        seen.clear()
+        try:
+            _conn(template % server.server_address[1]).fetch_data(user_identifier="7")
+        except Exception:
+            pass  # the second pair has no real host; only the level matters here
+        assert seen == [expected], template
+    seen.clear()
+    _conn(_url(server)).fetch_data()
+    assert seen == ["owner"]
