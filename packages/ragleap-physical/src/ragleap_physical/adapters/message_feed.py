@@ -55,6 +55,22 @@ class FeedError(CsvError):
     """The file or its description was refused. The message never repeats text from the file."""
 
 
+def _feed_number(value: Any, what: str) -> float:
+    """The number check shared with the CSV adapter, but a refusal is a FeedError: the feed refuses everything with its own error."""
+    try:
+        return _number(value, what)
+    except CsvError as err:
+        raise FeedError(str(err)) from None
+
+
+def _feed_count(value: Any, what: str, hard: int) -> int:
+    """The count check shared with the CSV adapter, but a refusal is a FeedError."""
+    try:
+        return _count(value, what, hard)
+    except CsvError as err:
+        raise FeedError(str(err)) from None
+
+
 @dataclass(frozen=True)
 class Topic:
     """One topic that becomes a sensor: ``payload * scale`` is in ``unit`` and must lie in ``[minimum, maximum]``.
@@ -83,7 +99,7 @@ class Topic:
             raise FeedError("a sensor id is reserved")
         if not isinstance(self.unit, str) or self.unit not in ALLOWED_UNITS:
             raise FeedError("a unit is not one the observation accepts")
-        low, high, scale = _number(self.minimum, "minimum"), _number(self.maximum, "maximum"), _number(self.scale, "scale")
+        low, high, scale = _feed_number(self.minimum, "minimum"), _feed_number(self.maximum, "maximum"), _feed_number(self.scale, "scale")
         if not low < high:
             raise FeedError("minimum must be below maximum")
         if scale == 0.0 or abs(scale) > MAX_SCALE:
@@ -95,7 +111,7 @@ class Topic:
         for word, number in words.items():
             if not isinstance(word, str) or not _WORD_RE.fullmatch(word):
                 raise FeedError("a declared word is not valid")
-            number = _number(number, "a word's number")
+            number = _feed_number(number, "a word's number")
             if not low <= number <= high:
                 raise FeedError("a word's number is outside the declared range")
             clean[word] = number
@@ -142,7 +158,13 @@ def _lines(data: Union[bytes, bytearray, str], max_bytes: int) -> list:
         except UnicodeDecodeError:
             raise FeedError("the data is not UTF-8") from None
     elif isinstance(data, str):
-        if len(data) > max_bytes or len(data.encode("utf-8")) > max_bytes:
+        if len(data) > max_bytes:
+            raise FeedError("the data is larger than %d bytes" % max_bytes)
+        try:
+            size = len(data.encode("utf-8"))
+        except UnicodeEncodeError:  # a lone surrogate: Python's own error would carry the whole text in its arguments
+            raise FeedError("the data is not valid text") from None
+        if size > max_bytes:
             raise FeedError("the data is larger than %d bytes" % max_bytes)
         text = data
     else:
@@ -206,7 +228,7 @@ def parse_feed(data: Union[bytes, bytearray, str], spec: FeedSpec, *, max_bytes:
     """Parse and check the whole file against ``spec``. Raises ``CsvError`` (a ``FeedError``) for anything it does not understand."""
     if not isinstance(spec, FeedSpec):
         raise FeedError("spec must be a FeedSpec")
-    max_bytes, max_messages = _count(max_bytes, "max_bytes", MAX_BYTES), _count(max_messages, "max_messages", MAX_MESSAGES)
+    max_bytes, max_messages = _feed_count(max_bytes, "max_bytes", MAX_BYTES), _feed_count(max_messages, "max_messages", MAX_MESSAGES)
     lines = _lines(data, max_bytes)
     if len(lines) > max_messages:
         raise FeedError("the file must have 1 to %d messages" % max_messages)
@@ -251,7 +273,10 @@ def parse_feed(data: Union[bytes, bytearray, str], spec: FeedSpec, *, max_bytes:
 
 def read_feed_file(path: Any, max_bytes: int = MAX_BYTES) -> bytes:
     """Read a local regular file, at most ``max_bytes`` (same rules as the CSV replay: no link, no directory, no pipe)."""
-    return read_csv_file(path, max_bytes)
+    try:
+        return read_csv_file(path, max_bytes)
+    except CsvError as err:
+        raise FeedError(str(err)) from None
 
 
 class FakeMessageFeedAdapter(Adapter):
@@ -321,7 +346,7 @@ class FakeMessageFeedAdapter(Adapter):
         raise ValueError("this adapter is observe-only: it has no command")
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
-        to = _number(to_sim_time_s, "to_sim_time_s")
+        to = _feed_number(to_sim_time_s, "to_sim_time_s")
         if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 0:
             raise ValueError("max_steps must be a non-negative integer")
         if not self.stopped:

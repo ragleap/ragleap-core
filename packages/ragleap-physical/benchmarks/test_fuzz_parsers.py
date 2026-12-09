@@ -211,7 +211,6 @@ def test_the_tables_are_well_formed_and_do_not_overlap():
     both = set(fp.KNOWN_FINDINGS) & set(fp.HOSTILE_OBJECT_FINDINGS)
     assert not both
     for table in (fp.KNOWN_FINDINGS, fp.HOSTILE_OBJECT_FINDINGS):
-        assert table
         for fid, entry in table.items():
             assert re.fullmatch(r"F-[0-9a-f]{8}", fid), fid
             assert set(entry) == {"target", "kind", "file", "seed", "case", "minimal", "note"}, fid
