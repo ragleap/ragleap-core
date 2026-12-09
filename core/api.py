@@ -1555,7 +1555,11 @@ def audit_events(limit: int = 100, actor: str | None = None, method: str | None 
 def whoami(request: Request):
     """Who the API thinks you are: the shared key counts as the owner; a personal key shows its person and role."""
     actor = getattr(request.state, "actor", None) or permissions.OPEN_ACTOR
-    return {k: actor.get(k) for k in ("kind", "name", "role", "user_id")}
+    out = {k: actor.get(k) for k in ("kind", "name", "role", "user_id")}
+    if tenant_context.enabled():                       # multi-tenant mode: the dashboard shows the Tenants tab to the operator only
+        out["multi_tenant"] = True
+        out["tenant"] = actor.get("tenant", tenant_context.DEFAULT_TENANT)
+    return out
 
 
 class UserCreateRequest(BaseModel):

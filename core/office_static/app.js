@@ -33,18 +33,25 @@
   let userListEl = null;
   let userBannerEl = null;
   let userMsgEl = null;
+  let tenantFormEl = null;
+  let tenantListEl = null;
+  let tenantResultEl = null;
+  let tenantMsgEl = null;
+  let tenantResult = null;
   let ssoEnabled = null;
   let ssoLoginUrl = "";
   let ssoErrorLeft = !!ssoError;
   const tabButtons = {};
   const expanded = new Set();
-  const TABS = [["setup", "Setup"], ["overview", "Overview"], ["approvals", "Approvals"], ["employees", "Employees"], ["tasks", "Tasks"], ["documents", "Documents"], ["files", "Files"], ["skills", "Skills"], ["memory", "Memory"], ["writing", "Writing"], ["sales", "Sales"], ["proactive", "Proactive"], ["sources", "Connectors"], ["runs", "Agent runs"], ["log", "Activity"], ["settings", "Settings"], ["audit", "Audit"], ["users", "Users"]];
+  const TABS = [["setup", "Setup"], ["overview", "Overview"], ["approvals", "Approvals"], ["employees", "Employees"], ["tasks", "Tasks"], ["documents", "Documents"], ["files", "Files"], ["skills", "Skills"], ["memory", "Memory"], ["writing", "Writing"], ["sales", "Sales"], ["proactive", "Proactive"], ["sources", "Connectors"], ["runs", "Agent runs"], ["log", "Activity"], ["settings", "Settings"], ["audit", "Audit"], ["users", "Users"], ["tenants", "Tenants"]];
   // The lowest role that can use each tab (the server enforces the same rules in core/permissions.py).
   const RANK = { viewer: 0, operator: 1, admin: 2, owner: 3 };
   const TAB_ROLE = { setup: "admin", overview: "viewer", approvals: "operator", employees: "viewer", tasks: "operator", documents: "viewer",
-    files: "viewer", skills: "admin", memory: "admin", writing: "operator", sales: "admin", proactive: "viewer", sources: "operator", runs: "operator", log: "operator", settings: "admin", audit: "admin", users: "owner" };
+    files: "viewer", skills: "admin", memory: "admin", writing: "operator", sales: "admin", proactive: "viewer", sources: "operator", runs: "operator", log: "operator", settings: "admin", audit: "admin", users: "owner", tenants: "owner" };
   // An older server without /me shows the tabs it always had, and no Audit or Users tab.
-  const canSee = (id) => (me ? RANK[me.role] >= RANK[TAB_ROLE[id]] : id !== "audit" && id !== "users");
+  // The Tenants tab is for the operator only: the owner of the default tenant, on a server in multi-tenant mode (the server sends both in /me).
+  const canSee = (id) => (me ? RANK[me.role] >= RANK[TAB_ROLE[id]] && (id !== "tenants" || (me.multi_tenant === true && me.tenant === "default"))
+    : id !== "audit" && id !== "users" && id !== "tenants");
 
   // All dynamic text goes in as text nodes; nothing here ever builds HTML from data.
   const add = (el, kid) => {
@@ -1287,6 +1294,104 @@
       : h("p", { class: "empty" }, "No named people yet. The shared key still works as the owner. Add a person, then make a key for them."));
   };
 
+  // ---- Tenants (operator) ----
+  // Only the owner of the default tenant sees this tab, on a server in multi-tenant mode. Every action is a route of its own
+  // (core/tenants.py, core/tenant_data.py); nothing here builds HTML from data.
+  const TENANT_PROBLEMS = { role_is_superuser: "The app connects to the database as an administrator, which skips the protection between tenants.",
+    role_bypasses_rls: "The database role skips row-level security.", tables_without_policy: "Some tables have no tenant protection yet.",
+    check_failed: "The check itself could not run." };
+  const tenantSay = (t) => { if (tenantMsgEl) tenantMsgEl.textContent = t; };
+  const tenantDo = async (fn, done) => {
+    try { await fn(); if (done) tenantSay(done); } catch (e) { if (String(e.message) !== "unauthorized") tenantSay("Could not do that: " + clip(e.message, 200)); }
+    await refreshTenants();
+  };
+  const renderTenantResult = () => {
+    if (!tenantResultEl) return;
+    const r = tenantResult;
+    if (!r) { tenantResultEl.replaceChildren(); return; }
+    const close = h("button", { type: "button", class: "ghost", on: { click: () => { tenantResult = null; renderTenantResult(); } } }, "Close");
+    if (r.kind === "key") {
+      tenantResultEl.replaceChildren(h("section", { class: "card" }, h("h2", null, "First owner of " + clip(r.tenant, 63)),
+        h("p", { class: "sub" }, "Person: " + clip(r.name, 80) + ". Copy the key now and give it to them. It is shown only once and cannot be shown again."),
+        h("pre", null, r.key),
+        h("div", { class: "row" }, h("button", { type: "button", on: { click: async (ev) => {
+          try { await navigator.clipboard.writeText(r.key); ev.target.textContent = "Copied"; } catch (e) { ev.target.textContent = "Select the key and copy it yourself"; }
+        } } }, "Copy"), h("button", { type: "button", class: "ghost", on: { click: () => { tenantResult = null; renderTenantResult(); } } }, "I have copied it"))));
+    } else if (r.kind === "export") {
+      const rows = Object.entries(r.data.counts).filter(([, n]) => n > 0);
+      tenantResultEl.replaceChildren(h("section", { class: "card" }, h("h2", null, "Export of " + clip(r.tenant, 63)),
+        h("p", { class: "sub" }, r.data.total_rows + " rows. Left out: " + r.data.left_out + ". sha256 " + String(r.data.sha256).slice(0, 16) + " ..."),
+        h("div", { class: "list" }, rows.map(([t, n]) => h("div", { class: "row" }, h("span", null, t), h("span", { class: "tag" }, String(n))))),
+        h("div", { class: "row" }, h("button", { type: "button", on: { click: () => {
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" }));
+          a.download = "ragleap-tenant-" + r.tenant + "-export.json";
+          a.click();
+        } } }, "Download the JSON"), close)));
+    } else {
+      const p = r.data;
+      tenantResultEl.replaceChildren(h("section", { class: "card" }, h("h2", null, (p.complete ? "Erased: " : "Not finished: ") + clip(r.tenant, 63)),
+        h("p", { class: "sub" }, p.total_rows_deleted + " rows deleted. Steps: " + Object.entries(p.steps).map(([k, v]) => k + " " + v).join(", ") + "."),
+        Object.keys(p.retained || {}).length ? h("p", { class: "sub" }, "Kept on purpose: " + Object.entries(p.retained).map(([k, v]) => k + " (" + v + ")").join(", ") + ". " + clip(p.retained_reason, 200)) : null,
+        h("div", { class: "list" }, (p.for_the_operator || []).map((t) => h("div", { class: "sub" }, clip(t, 200)))),
+        h("div", { class: "row" }, close)));
+    }
+  };
+  const tenantCard = (t) => {
+    const isDefault = t.id === "default";
+    const ownerName = h("input", { type: "text", placeholder: "Owner name", maxlength: 80 });
+    const confirmText = h("input", { type: "text", placeholder: "Type: erase " + t.id, maxlength: 80 });
+    const sub = h("div", { class: "sub" }, (t.name ? clip(t.name, 80) + " | " : "") + "created " + ago(t.created_at));
+    if (isDefault) return h("div", { class: "card" }, h("div", { class: "row" }, h("strong", null, t.id), h("span", { class: "tag" }, t.status)), sub,
+      h("div", { class: "sub" }, "The operator's own tenant. It cannot be suspended or erased here."));
+    return h("div", { class: "card" }, h("div", { class: "row" }, h("strong", null, t.id), h("span", { class: "tag" }, t.status)), sub,
+      h("div", { class: "row" }, ownerName, h("button", { type: "button", on: { click: () => tenantDo(async () => {
+        if (!ownerName.value.trim()) throw new Error("type the owner's name first");
+        const r = await api("POST", "/tenants/" + t.id + "/owner", { name: ownerName.value.trim() });
+        tenantResult = { kind: "key", tenant: t.id, name: r.owner.name, key: r.key };
+        renderTenantResult();
+      }) } }, "Make the first owner")),
+      h("div", { class: "row" },
+        t.status === "active" ? confirmButton("Suspend", "ghost", () => tenantDo(() => api("POST", "/tenants/" + t.id + "/suspend"), "Suspended. Its people are refused until you resume it."))
+          : h("button", { type: "button", on: { click: () => tenantDo(() => api("POST", "/tenants/" + t.id + "/resume"), "Resumed.") } }, "Resume"),
+        h("button", { type: "button", class: "ghost", on: { click: () => tenantDo(async () => {
+          tenantResult = { kind: "export", tenant: t.id, data: await api("GET", "/tenants/" + t.id + "/export") };
+          renderTenantResult();
+        }) } }, "Export")),
+      t.status === "suspended" ? h("div", { class: "row" }, confirmText, confirmButton("Erase for good", "ghost", () => tenantDo(async () => {
+        const r = await api("POST", "/tenants/" + t.id + "/erase", { confirm: confirmText.value.trim() });
+        tenantResult = { kind: "erase", tenant: t.id, data: r };
+        renderTenantResult();
+      }))) : h("div", { class: "sub" }, "To erase a tenant, suspend it first. Export it before you erase it."));
+  };
+  const buildTenantForm = () => {
+    const id = h("input", { type: "text", placeholder: "id, like acme", maxlength: 63 });
+    const name = h("input", { type: "text", placeholder: "Name", maxlength: 120 });
+    tenantMsgEl = h("span", { class: "sub" }, "");
+    const btn = h("button", { type: "button", on: { click: async () => {
+      if (!id.value.trim() || !name.value.trim()) { tenantSay("Type an id and a name first."); return; }
+      btn.disabled = true;
+      try { await api("POST", "/tenants", { id: id.value.trim(), name: name.value.trim() }); id.value = ""; name.value = ""; tenantSay("Tenant made. Now make its first owner."); }
+      catch (e) { if (String(e.message) !== "unauthorized") tenantSay("Could not make it: " + clip(e.message, 200)); }
+      btn.disabled = false;
+      await refreshTenants();
+    } } }, "Make a tenant");
+    return h("section", { class: "card" }, h("h2", null, "Tenants"),
+      h("p", { class: "sub" }, "Each tenant is one customer with its own people, documents and settings. A suspended tenant is refused at sign-in; nothing is deleted. Erasing is for good."),
+      h("div", { class: "row" }, id, name, btn, tenantMsgEl));
+  };
+  const refreshTenants = async () => {
+    if (!tenantFormEl) { tenantFormEl = buildTenantForm(); tenantListEl = h("div", null); tenantResultEl = h("div", null); renderTenantResult(); }
+    if (view.firstChild !== tenantResultEl) view.replaceChildren(tenantResultEl, tenantFormEl, tenantListEl);
+    const d = await api("GET", "/tenants");
+    let guard = null;
+    try { guard = await api("GET", "/tenant/rls"); } catch (e) { if (String(e.message) === "unauthorized") throw e; }
+    const safety = !guard ? null : guard.ok ? h("div", { class: "sub" }, "Tenant protection in the database is in force. Other tenants can be served.")
+      : h("div", { class: "card" }, h("strong", null, "Other tenants are refused until this is fixed"),
+        (guard.problems || []).map((p) => h("div", { class: "sub" }, TENANT_PROBLEMS[p] || clip(p, 80))));
+    tenantListEl.replaceChildren(safety, d.tenants.length ? h("div", { class: "list" }, d.tenants.map(tenantCard)) : h("p", { class: "empty" }, "No tenants yet."));
+  };
+
   const refresh = async () => {
     if (armed || !view) return;
     try {
@@ -1310,6 +1415,7 @@
       else if (tab === "settings") { await refreshSettings(); content = null; }
       else if (tab === "audit") content = renderAudit((await api("GET", "/audit?limit=200")).events);
       else if (tab === "users") { await refreshUsers(); content = null; }
+      else if (tab === "tenants") { await refreshTenants(); content = null; }
       else if (tab === "setup") content = renderSetup(await api("GET", "/setup/status"));
       else content = renderLog((await api("GET", "/autonomy/log?limit=60")).log);
       if (content) view.replaceChildren(content);
