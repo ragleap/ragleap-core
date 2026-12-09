@@ -12,6 +12,7 @@ import re
 import secrets
 
 from core import audit, oidc
+from core.failure_warnings import FailureWarnings, repeat_note
 from core.users import UserError, _connect, _is_unique_violation, _uuid
 
 logger = logging.getLogger(__name__)
@@ -21,7 +22,10 @@ PENDING_MINUTES = 10
 MAX_PENDING = 1000
 NOT_REGISTERED = "You are not registered for this system. Ask the owner to add your email address."
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,189}$")
-_warned = set()
+# Config and session failures warn once, then again every interval with a count, until they succeed
+# again (core/failure_warnings.py, #1755). The old warn-once-forever set hid a long outage behind
+# one early line.
+_warnings = FailureWarnings()
 
 
 class SsoDenied(oidc.OidcError):
@@ -53,12 +57,16 @@ def idle_minutes():
 
 def _config():
     try:
-        return oidc.load_config()
+        cfg = oidc.load_config()
     except oidc.OidcError as e:
-        if "config" not in _warned:
-            _warned.add("config")
-            logger.warning("single sign-on is configured wrongly: %s", e.detail or e.public)
+        warn, count, is_repeat = _warnings.failure("config")
+        if warn:
+            # e.detail/e.public are operator-facing config text that never holds secrets (see core/oidc.py);
+            # keeping them is what makes this warning actionable. Only the repeat count is added.
+            logger.warning("single sign-on is configured wrongly: %s%s", e.detail or e.public, repeat_note(count, is_repeat))
         return None
+    _warnings.clear("config")   # settings load (or SSO is off entirely): the episode ends
+    return cfg
 
 
 def enabled() -> bool:
@@ -275,17 +283,20 @@ def resolve_session(token):
                         (_hash(token), idle_minutes()))
             row = cur.fetchone()
             if row is None:
-                return None
-            cur.execute("UPDATE user_sessions SET last_used_at = now() WHERE id = %s AND last_used_at < now() - interval '1 minute'", (row[0],))
-            conn.commit()
-            return {"kind": "user", "user_id": str(row[1]), "name": row[2], "role": row[3], "key_id": None, "via": "sso", "session_id": str(row[0])}
+                result = None
+            else:
+                cur.execute("UPDATE user_sessions SET last_used_at = now() WHERE id = %s AND last_used_at < now() - interval '1 minute'", (row[0],))
+                conn.commit()
+                result = {"kind": "user", "user_id": str(row[1]), "name": row[2], "role": row[3], "key_id": None, "via": "sso", "session_id": str(row[0])}
         finally:
             conn.close()
     except Exception as e:
-        if "session" not in _warned:
-            _warned.add("session")
-            logger.warning("session lookup failed (%s); is db/schema.sql applied?", type(e).__name__)
+        warn, count, is_repeat = _warnings.failure("session")
+        if warn:
+            logger.warning("session lookup failed (%s)%s; is db/schema.sql applied?", type(e).__name__, repeat_note(count, is_repeat))
         return None
+    _warnings.clear("session")   # the lookup completed: the episode ends
+    return result
 
 
 def logout(session_id) -> bool:

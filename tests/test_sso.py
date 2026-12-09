@@ -68,7 +68,8 @@ def env(monkeypatch):
     for k, v in (("OIDC_ISSUER", ISSUER), ("OIDC_CLIENT_ID", CLIENT), ("OIDC_CLIENT_SECRET", "x" * 12),
                  ("OIDC_REDIRECT_URL", "https://ragleap.example.test/auth/callback")):
         monkeypatch.setenv(k, v)
-    sso._warned.clear()
+    sso._warnings.clear("config")
+    sso._warnings.clear("session")
     yield {"client": TestClient(api.app), "idp": provider}
     _sql("DELETE FROM users WHERE name LIKE %s", ("pytest-%",))
     _sql("DELETE FROM sso_logins")

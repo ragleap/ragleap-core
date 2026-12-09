@@ -4,6 +4,7 @@ import json
 import logging
 
 from core import audit, autonomy
+from core.failure_warnings import FailureWarnings
 
 BODY = "send the invoice to the customer"
 BODY_SHA = hashlib.sha256(BODY.encode()).hexdigest()
@@ -95,7 +96,7 @@ def _audit_warnings(caplog):
 
 def test_emit_warns_once_per_interval_when_the_audit_sink_fails(caplog, monkeypatch):
     caplog.set_level(logging.WARNING, logger="core.audit")
-    monkeypatch.setattr(audit, "_warn_state", {})
+    monkeypatch.setattr(audit, "_warnings", FailureWarnings())
     secret = "sink exploded while writing hunter2"
 
     def boom(*a, **k):
@@ -111,7 +112,7 @@ def test_emit_warns_once_per_interval_when_the_audit_sink_fails(caplog, monkeypa
 
 def test_emit_writes_no_warning_when_the_sink_works(caplog, monkeypatch):
     caplog.set_level(logging.WARNING, logger="core.audit")
-    monkeypatch.setattr(audit, "_warn_state", {})
+    monkeypatch.setattr(audit, "_warnings", FailureWarnings())
     audit.emit("action_executed", content=BODY, action_id="AB12CD34")
     assert _audit_warnings(caplog) == []
 
@@ -120,7 +121,7 @@ def test_emit_warns_and_still_writes_when_the_request_context_fails(caplog, monk
     from core import request_context
     caplog.set_level(logging.WARNING, logger="core.audit")
     caplog.set_level(logging.INFO, logger="ragleap.audit")
-    monkeypatch.setattr(audit, "_warn_state", {})
+    monkeypatch.setattr(audit, "_warnings", FailureWarnings())
 
     def boom():
         raise RuntimeError("context gone")
@@ -134,15 +135,15 @@ def test_emit_warns_and_still_writes_when_the_request_context_fails(caplog, monk
 
 
 def _fake_clock(monkeypatch, start=1000.0):
+    import time
     now = [start]
-    monkeypatch.setattr(audit.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
     return now
 
 
 def test_emit_rewarns_after_the_interval_with_the_failure_count(caplog, monkeypatch):
     caplog.set_level(logging.WARNING, logger="core.audit")
-    monkeypatch.setattr(audit, "_warn_state", {})
-    monkeypatch.setattr(audit, "WARN_INTERVAL_SECONDS", 60.0)
+    monkeypatch.setattr(audit, "_warnings", FailureWarnings(60.0))
     now = _fake_clock(monkeypatch)
     secret = "sink exploded while writing hunter2"
 
@@ -165,7 +166,7 @@ def test_emit_rewarns_after_the_interval_with_the_failure_count(caplog, monkeypa
 
 def test_a_recovered_sink_warns_at_once_on_the_next_failure(caplog, monkeypatch):
     caplog.set_level(logging.WARNING, logger="core.audit")
-    monkeypatch.setattr(audit, "_warn_state", {})
+    monkeypatch.setattr(audit, "_warnings", FailureWarnings())
     real_info = audit.audit_logger.info
 
     def boom(*a, **k):
@@ -183,8 +184,7 @@ def test_a_recovered_sink_warns_at_once_on_the_next_failure(caplog, monkeypatch)
 
 def test_record_rewarns_after_the_interval_and_never_raises(caplog, monkeypatch):
     caplog.set_level(logging.WARNING, logger="core.audit")
-    monkeypatch.setattr(audit, "_warn_state", {})
-    monkeypatch.setattr(audit, "WARN_INTERVAL_SECONDS", 60.0)
+    monkeypatch.setattr(audit, "_warnings", FailureWarnings(60.0))
     now = _fake_clock(monkeypatch)
 
     def boom():
