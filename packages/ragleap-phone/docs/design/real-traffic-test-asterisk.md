@@ -1,6 +1,6 @@
 # ragleap-phone: real-traffic test with Asterisk 22, loopback only (draft runbook)
 
-Status: a draft, not run. Written on 2026-11-16 from the documentation and source commits named below. Tags: [read] seen in a source page, [plan] an intention, [unverified] from memory or not checked. This complements real-traffic-test.md, the server-neutral checklist; its rules (section 2) apply here unchanged.
+Status: written as a draft on 2026-11-16; the loopback runs recorded in sections 5 to 7 were done on 2026-11-18 and 2026-11-19 (UnicastRTP route only, no ARI). Written on 2026-11-16 from the documentation and source commits named below. Tags: [read] seen in a source page, [plan] an intention, [unverified] from memory or not checked. This complements real-traffic-test.md, the server-neutral checklist; its rules (section 2) apply here unchanged.
 
 ## 1. Choices
 
