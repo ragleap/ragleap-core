@@ -202,3 +202,40 @@ def test_a_failed_sync_stores_nothing_and_says_why(monkeypatch):
         for i in ids:
             _q("DELETE FROM synced_context_data WHERE data_source_id = %s", (i,))
             _q("DELETE FROM data_sources WHERE id = %s", (i,))
+
+
+# ---- the first hosts that overflow a reservation are logged (Boardy, after #1776) ----
+
+def test_the_first_overflowing_hosts_are_logged_once_each_and_the_row_still_counts_them(monkeypatch, caplog):
+    monkeypatch.setattr(hc, "COUNT_PER_KEY_ROWS", 2)
+    monkeypatch.setattr(hc, "OVERFLOW_SAMPLE", 3)
+    hc._reset_warnings()
+    with caplog.at_level("WARNING", logger=hc.logger.name):
+        for h in ("a.example", "b.example"):
+            hc._count("page", h, "private_refused", "untrusted")        # kept by name: nothing logged
+        for h in ("n1.example", "n2.example", "n1.example", "n3.example", "n4.example", "n5.example"):
+            hc._count("page", h, "private_refused", "untrusted")
+    lines = [r.getMessage() for r in caplog.records if "counted under (other)" in r.getMessage()]
+    assert [l.rsplit("host=", 1)[1] for l in lines] == ["n1.example", "n2.example", "n3.example"]     # three distinct, once each
+    assert all("caller=page" in l and "reason=private_refused" in l and "trust=untrusted" in l for l in lines)
+    other = [r for r in hc.counters() if r["host"] == "(other)"]
+    assert len(other) == 1 and other[0]["count"] == 6 and other[0]["first"] and other[0]["last"]   # the row keeps count and times
+
+
+def test_an_overflowing_host_is_shortened_and_cleaned_in_the_log(monkeypatch, caplog):
+    monkeypatch.setattr(hc, "COUNT_PER_KEY_ROWS", 1)
+    hc._reset_warnings()
+    hc._count("page", "first.example", "private_refused", "untrusted")
+    with caplog.at_level("WARNING", logger=hc.logger.name):
+        hc._count("page", "evil\r\nFAKE LOG LINE\t" + "x" * 300, "private_refused", "untrusted")
+    line = [r.getMessage() for r in caplog.records if "counted under (other)" in r.getMessage()][0]
+    assert "\n" not in line and "\r" not in line and "\t" not in line and len(line.rsplit("host=", 1)[1]) <= 100
+
+
+def test_a_failing_log_never_breaks_the_counter(monkeypatch):
+    monkeypatch.setattr(hc, "COUNT_PER_KEY_ROWS", 1)
+    monkeypatch.setattr(hc.logger, "warning", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("log broke")))
+    hc._reset_warnings()
+    hc._count("page", "a.example", "private_refused", "untrusted")
+    hc._count("page", "b.example", "private_refused", "untrusted")
+    assert sum(r["count"] for r in hc.counters()) == 2
