@@ -961,6 +961,10 @@ def get_employee_role(role: str):
 @app.patch("/employees/{role}")
 def update_employee_role(role: str, req: RoleUpdateRequest):
     updates = {k: v for k, v in req.dict().items() if v is not None}
+    if not updates:
+        # An empty body changes nothing; on a role that does not exist yet it
+        # would otherwise create a blank one as a side effect.
+        raise HTTPException(status_code=400, detail="Nothing to change.")
     result = employee_roles.upsert_role(role, **updates)
     # Tell the caller whether this role is treated as a sensitive domain (forced
     # semi/off autonomy, reasoning and grounding checks).
