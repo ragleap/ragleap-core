@@ -41,9 +41,12 @@ from urllib.parse import quote, urlparse
 
 import requests
 
+from core import http_client
+
 logger = logging.getLogger(__name__)
 
 HTTP_TIMEOUT = 15
+WEBHOOK_MAX_RESPONSE = 1024 * 1024
 MAX_TEXT = 3000
 
 
@@ -84,14 +87,17 @@ def send_webhook(target: str, content: str) -> bool:
         if not url:
             logger.error(f"Webhook target '{name}' is not in WEBHOOK_TARGETS - refused")
             return False
-        if not _is_public_https_url(url):
-            logger.error(f"Webhook target '{name}' is not a public https URL - refused")
-            return False
-        resp = requests.post(
-            url, json={"text": (content or "")[:MAX_TEXT], "source": "ragleap"},
-            timeout=HTTP_TIMEOUT, allow_redirects=False,
+        # The URL is owner-configured (WEBHOOK_TARGETS) and the model only picks a NAME from that list: trust "owner". The sender was
+        # public-only (https, every address global) before it moved onto the shared client, so enforce=True keeps it no looser: a private
+        # destination is refused whatever HTTP_PRIVATE_POLICY says, unless the owner lists it in HTTP_PRIVATE_ALLOW. Redirects stay off.
+        # The answer body is not used, only the status; it is capped at WEBHOOK_MAX_RESPONSE (a longer one counts as a failed send).
+        label = "".join(c for c in name if c.isalnum() or c in "_.-")[:40] or "target"
+        resp = http_client.request(
+            "POST", url, json={"text": (content or "")[:MAX_TEXT], "source": "ragleap"},
+            timeout=HTTP_TIMEOUT, total_timeout=2 * HTTP_TIMEOUT, max_bytes=WEBHOOK_MAX_RESPONSE,
+            allow_http=False, purpose="webhook:" + label, trust="owner", enforce=True,
         )
-        return 200 <= resp.status_code < 300
+        return 200 <= resp.status < 300
     except Exception:
         logger.error("Webhook send failed")
         return False

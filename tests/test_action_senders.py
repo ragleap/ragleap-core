@@ -30,45 +30,45 @@ def _smtp():
 
 
 def test_webhook_unknown_target_fails_without_request():
-    with patch.dict(os.environ, ENV), patch.object(a.requests, "post") as post:
+    with patch.dict(os.environ, ENV), patch.object(a.http_client, "request") as req:
         assert a.send_webhook("evil", "hi") is False
-    post.assert_not_called()
+    req.assert_not_called()
 
 
-def test_webhook_known_target_posts_without_redirects():
-    with patch.dict(os.environ, ENV), patch.object(a.socket, "getaddrinfo", return_value=PUBLIC), \
-         patch.object(a.requests, "post", return_value=MagicMock(status_code=200)) as post:
+def test_webhook_known_target_posts_through_the_client_as_owner_enforced_without_redirects():
+    with patch.dict(os.environ, ENV), patch.object(a.http_client, "request", return_value=MagicMock(status=200)) as req:
         assert a.send_webhook("n8n", "hello") is True
-    assert post.call_args.args[0] == "https://hooks.example.com/abc?x=1"
-    assert post.call_args.kwargs["allow_redirects"] is False
-    assert post.call_args.kwargs["json"]["text"] == "hello"
+    args, kw = req.call_args
+    assert args == ("POST", "https://hooks.example.com/abc?x=1")
+    assert kw["trust"] == "owner" and kw["enforce"] is True and kw["allow_http"] is False and kw["purpose"] == "webhook:n8n"
+    assert "max_redirects" not in kw          # redirects stay off (the client's default)
+    assert kw["json"]["text"] == "hello"
 
 
 def test_webhook_non_public_addresses_blocked():
-    for ip in ("10.0.0.5", "127.0.0.1", "169.254.169.254", "192.168.1.10", "100.64.0.1"):
+    # the real client with DNS faked: nothing is opened (the full address matrix is in tests/test_webhook_http_client.py)
+    from core import http_client as hc
+    for ip in ("10.0.0.5", "127.0.0.1", "169.254.169.254", "192.168.1.10", "100.64.0.1", "64:ff9b::7f00:1"):
         with patch.dict(os.environ, ENV), patch.object(a.socket, "getaddrinfo", return_value=_addr(ip)), \
-             patch.object(a.requests, "post") as post:
+             patch.object(hc, "_send") as send, patch.object(hc, "_store_increment"):
             assert a.send_webhook("n8n", "hi") is False, ip
-        post.assert_not_called()
+        send.assert_not_called()
 
 
 def test_webhook_http_scheme_blocked():
     env = {"WEBHOOK_TARGETS": "n8n=http://hooks.example.com/abc"}
-    with patch.dict(os.environ, env), patch.object(a.socket, "getaddrinfo", return_value=PUBLIC), \
-         patch.object(a.requests, "post") as post:
+    with patch.dict(os.environ, env), patch.object(a.http_client, "request", side_effect=a.http_client.Refused("scheme")) as req:
         assert a.send_webhook("n8n", "hi") is False
-    post.assert_not_called()
+    assert req.call_args.kwargs["allow_http"] is False
 
 
 def test_webhook_non_2xx_is_failure():
-    with patch.dict(os.environ, ENV), patch.object(a.socket, "getaddrinfo", return_value=PUBLIC), \
-         patch.object(a.requests, "post", return_value=MagicMock(status_code=500)):
+    with patch.dict(os.environ, ENV), patch.object(a.http_client, "request", return_value=MagicMock(status=500)):
         assert a.send_webhook("n8n", "hi") is False
 
 
 def test_webhook_request_exception_returns_false():
-    with patch.dict(os.environ, ENV), patch.object(a.socket, "getaddrinfo", return_value=PUBLIC), \
-         patch.object(a.requests, "post", side_effect=Exception("boom")):
+    with patch.dict(os.environ, ENV), patch.object(a.http_client, "request", side_effect=Exception("boom")):
         assert a.send_webhook("n8n", "hi") is False
 
 
@@ -1370,9 +1370,23 @@ def _destination_request(url):
 def _send_webhook(content, http):
     """One webhook send with the guard's inputs truthy (the configured public
     target) and the whole HTTP layer replaced by the strict fake."""
+    # the sender now goes through core.http_client; the strict fake keeps its contract through this adapter (the client's Response
+    # has .status where a requests response has .status_code, and a late raise on that attribute must still be a raise site)
+    class _AsResponse:
+        def __init__(self, r):
+            self._r = r
+
+        @property
+        def status(self):
+            return self._r.status_code
+
+    def request(method, url, *, json=None, timeout=None, max_redirects=0, **kw):
+        assert method == "POST" and kw.get("trust") == "owner" and kw.get("enforce") is True and kw.get("allow_http") is False, kw
+        assert kw.get("purpose") == "webhook:n8n", kw
+        return _AsResponse(http(url, json=json, timeout=timeout, allow_redirects=(False if max_redirects == 0 else True)))
+
     with patch.dict(os.environ, WEBHOOK_LEAK_ENV, clear=True), \
-         patch.object(a.socket, "getaddrinfo", return_value=PUBLIC), \
-         patch.object(a.requests, "post", http):
+         patch.object(a.http_client, "request", request):
         return a.send_webhook("n8n", content)
 
 

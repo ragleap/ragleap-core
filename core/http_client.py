@@ -456,11 +456,13 @@ def _tls_context() -> ssl.SSLContext:
 
 # ---- the destination check ----
 
-def check_url(url: str, purpose: str = "", allow_http: bool = False, trust: str = "untrusted") -> Destination:
+def check_url(url: str, purpose: str = "", allow_http: bool = False, trust: str = "untrusted", enforce: bool = False) -> Destination:
     """Checks the URL and resolves it once. Raises Refused or Failed("no_resolve"). Sends nothing.
 
     purpose names the caller (it is the key of the counters). trust says how far the URL can be trusted (see the top of this
-    file); the default is "untrusted", so a caller that forgets fails closed. Only "owner" follows HTTP_PRIVATE_POLICY."""
+    file); the default is "untrusted", so a caller that forgets fails closed. Only "owner" follows HTTP_PRIVATE_POLICY, and a caller that was
+    public-only before it moved onto this client passes enforce=True so that it is not looser than it was: private addresses are then
+    refused whatever the policy says, unless HTTP_PRIVATE_ALLOW lists them."""
     if not (isinstance(purpose, str) and purpose.strip()):
         raise Refused("purpose")
     if trust not in TRUST_LEVELS:
@@ -503,7 +505,7 @@ def check_url(url: str, purpose: str = "", allow_http: bool = False, trust: str 
                 ips.append(ip)
         if not ips:
             raise Failed("no_resolve")
-    policy = private_policy() if trust == "owner" else "enforce"
+    policy = private_policy() if (trust == "owner" and not enforce) else "enforce"
     private = []
     for ip in ips:
         klass, code = classify(ip)
@@ -624,7 +626,8 @@ def _send(dest: Destination, method: str, headers: Dict[str, str], body: Optiona
 
 def request(method: str, url: str, *, headers=None, json=None, data=None, timeout: float = DEFAULT_TIMEOUT,
             total_timeout: float = DEFAULT_TOTAL_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES,
-            max_redirects: int = 0, allow_http: bool = False, purpose: str = "", trust: str = "untrusted") -> Response:
+            max_redirects: int = 0, allow_http: bool = False, purpose: str = "", trust: str = "untrusted",
+            enforce: bool = False) -> Response:
     """One checked HTTP request. Raises Refused or Failed; nothing else.
 
     purpose is required: it names the caller in the counters and the audit lines. trust: see check_url (default "untrusted"). Redirects are
@@ -644,7 +647,7 @@ def request(method: str, url: str, *, headers=None, json=None, data=None, timeou
     hops = 0
     while True:
         _note_proxy_variables()
-        dest = check_url(url, purpose=purpose, allow_http=allow_http, trust=trust)
+        dest = check_url(url, purpose=purpose, allow_http=allow_http, trust=trust, enforce=enforce)
         send = dict(hdrs)
         send.setdefault("User-Agent", USER_AGENT)
         send["Accept-Encoding"] = "identity"
