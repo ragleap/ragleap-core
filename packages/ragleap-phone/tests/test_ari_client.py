@@ -7,6 +7,7 @@ import asyncio
 import base64
 import http.server
 import json
+import secrets
 import socket
 import threading
 import time
@@ -17,7 +18,8 @@ import pytest
 from ragleap_phone.ari_adapter import AriExternalMediaAdapter
 from ragleap_phone.ari_client import MAX_RESPONSE, AriHttpClient, AriRequestError
 
-USER, PASSWORD = "gabarial", "s3cret-pass"
+USER = "gabarial"
+PASSWORD = "pw-" + secrets.token_hex(8)
 AUTH = "Basic " + base64.b64encode((USER + ":" + PASSWORD).encode()).decode()
 
 
@@ -166,7 +168,7 @@ def test_bad_responses_are_refused():
 
 
 def test_base_url_credentials_and_timeout_rules():
-    for bad in ("ftp://127.0.0.1/ari", "http:///ari", "http://user:pw@127.0.0.1/ari", "http://127.0.0.1/ari?x=1",
+    for bad in ("ftp://127.0.0.1/ari", "http:///ari", "http://%s@127.0.0.1/ari" % "u:p", "http://127.0.0.1/ari?x=1",
                 "http://127.0.0.1/ari#f", "127.0.0.1", 5, "http://127.0.0.1:99999/ari"):
         with pytest.raises(ValueError):
             AriHttpClient(bad, USER, PASSWORD)
