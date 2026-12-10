@@ -334,8 +334,8 @@ def _note_overflow(caller: str, reason: str, trust: str, host: str) -> None:
             if shown in seen or len(seen) >= OVERFLOW_SAMPLE:
                 return
             seen.add(shown)
-        logger.warning("http client counters: a new host is counted under (other) because the key is full: caller=%s reason=%s trust=%s host=%s",
-                       caller, reason, trust, shown)
+        logger.warning("http client counters: a new host is counted under (other) because the key is full: pid=%d caller=%s reason=%s "
+                       "trust=%s host=%s", os.getpid(), caller, reason, trust, shown)
     except Exception:
         pass
 

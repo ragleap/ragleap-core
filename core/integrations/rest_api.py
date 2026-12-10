@@ -29,12 +29,22 @@ _ANY_PLACEHOLDER = re.compile(r"\{\{[^{}]*\}\}")
 MAX_MB_DEFAULT, MAX_MB_BOUNDS = 20, (1, 200)
 SECONDS_DEFAULT, SECONDS_BOUNDS = 120, (10, 900)
 # Top-level markers of a paged answer. Only the root object is read, never a nested field or a record.
-PAGE_MARKERS = ("next", "next_page", "next_page_url", "nextPageToken", "has_more", "hasMore")
+# Cursor-type markers carry a value (a token, a URL, a page number): numeric 0 or the string "0" is NOT read as "done" there, because
+# cursor and page-index APIs commonly start at 0 and the page after it would be dropped silently. Boolean-type markers keep the plain
+# rule (0 means false).
+CURSOR_MARKERS = ("next", "next_page", "next_page_url", "nextPageToken")
+BOOLEAN_MARKERS = ("has_more", "hasMore")
+PAGE_MARKERS = CURSOR_MARKERS + BOOLEAN_MARKERS
 _LINK_NEXT = re.compile(r'<[^>]*>[^,]*;\s*rel\s*=\s*"?[^",]*\bnext\b', re.I)
 
 
 class PaginationNotSupported(RuntimeError):
     """The API says there is more data than one answer holds."""
+
+
+class PaginationCursorZero(PaginationNotSupported):
+    """A cursor-type marker has the value 0: it may be a sentinel for "no more" or the start of a paged API. The fixes are opposite, so
+    this has its own message."""
 
 
 def _max_bytes() -> int:
@@ -95,15 +105,33 @@ def _is_true(value) -> bool:
     return True
 
 
+def _is_cursor_zero(value) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return value == 0
+    return isinstance(value, str) and value.strip() == "0"
+
+
 def _check_not_paged(response, data) -> None:
     """The connector reads ONE answer. When the API says more data exists, storing page 1 as complete would be wrong, so it fails loudly.
     Limits: only the root object's markers and a Link header are read; an API that signals paging some other way is not detected."""
-    paged = bool(_LINK_NEXT.search(response.headers.get("link", "") or ""))
-    if isinstance(data, dict):
-        paged = paged or any(_is_true(data.get(k)) for k in PAGE_MARKERS)
-    if paged:
-        raise PaginationNotSupported("the API says there is more data; pagination is not supported; "
-                                     "mark the data source single page if this is intended")
+    if _LINK_NEXT.search(response.headers.get("link", "") or ""):
+        raise PaginationNotSupported(_MORE)
+    if not isinstance(data, dict):
+        return
+    for key in CURSOR_MARKERS:
+        if key in data and _is_cursor_zero(data[key]):
+            raise PaginationCursorZero(
+                "the paging marker '%s' has the value 0, which can mean 'no more data' or the start of a paged API; "
+                "if this API has no more data, mark the data source single page; if it has more pages, "
+                "pagination is not supported" % key)
+    if any(_is_true(data.get(k)) for k in PAGE_MARKERS):
+        raise PaginationNotSupported(_MORE)
+
+
+_MORE = ("the API says there is more data; pagination is not supported; "
+         "mark the data source single page if this is intended")
 
 
 class RestAPIConnector(BaseDatabaseConnector):

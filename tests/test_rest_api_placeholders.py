@@ -156,7 +156,7 @@ def test_a_true_marker_in_the_top_level_object_fails_loudly(server, key, value):
 
 
 @pytest.mark.parametrize("key, value", [("next", None), ("next_page", ""), ("has_more", False), ("hasMore", "false"),
-                                         ("nextPageToken", 0), ("next_page_url", [])])
+                                         ("next_page_url", [])])
 def test_a_false_or_empty_marker_is_fine(server, key, value):
     import json
     _answer(server, "/p", json.dumps({"data": [{"id": 1}], key: value}).encode())
@@ -225,7 +225,7 @@ def test_the_setting_reaches_the_client(monkeypatch, server):
 # (any case, spaces ignored); any other string counts as "more data". So "false" and "0" as strings do NOT block a single-page answer,
 # and a token or URL string does. Limit: a real continuation token that is literally "0" or "false" would be read as "no more".
 
-@pytest.mark.parametrize("value", ["false", "False", "FALSE", " false ", "0", "null", "None", "no", "", "  "])
+@pytest.mark.parametrize("value", ["false", "False", "FALSE", " false ", "null", "None", "no", "", "  "])
 def test_a_string_that_means_no_is_not_a_paging_marker(server, value):
     import json
     for key in ("has_more", "hasMore", "next_page", "next", "nextPageToken", "next_page_url"):
@@ -248,3 +248,45 @@ def test_a_non_empty_non_string_value_is_a_paging_marker(server, value):
     _answer(server, "/s", json.dumps({"data": [{"id": 1}], "next_page": value}).encode())
     with pytest.raises(PaginationNotSupported):
         _conn(_url(server, "/s")).fetch_data()
+
+
+# ---- numeric 0 on cursor-type markers (Boardy, after #1783) ----
+
+@pytest.mark.parametrize("key", ["next", "next_page", "next_page_url", "nextPageToken"])
+@pytest.mark.parametrize("value", [0, 0.0, "0", " 0 "])
+def test_zero_on_a_cursor_marker_is_not_read_as_done_and_has_its_own_failure(server, key, value):
+    import json
+    from core.integrations.rest_api import PaginationCursorZero
+    _answer(server, "/z", json.dumps({"data": [{"id": 1}], key: value}).encode())
+    with pytest.raises(PaginationCursorZero) as e:
+        _conn(_url(server, "/z")).fetch_data()
+    assert ("'%s'" % key) in str(e.value) and "single page" in str(e.value) and "value 0" in str(e.value)
+    assert isinstance(e.value, PaginationNotSupported)
+    assert _conn(_url(server, "/z"), single_page=True).fetch_data() == [{"id": 1}]    # the owner's way out
+
+
+@pytest.mark.parametrize("key", ["has_more", "hasMore"])
+@pytest.mark.parametrize("value", [0, 0.0, "0", False])
+def test_zero_on_a_boolean_marker_still_means_false(server, key, value):
+    import json
+    _answer(server, "/z", json.dumps({"data": [{"id": 1}], key: value}).encode())
+    assert _conn(_url(server, "/z")).fetch_data() == [{"id": 1}]
+
+
+def test_the_two_failures_say_different_things_and_a_real_marker_keeps_the_old_text(server):
+    import json
+    from core.integrations.rest_api import PaginationCursorZero
+    _answer(server, "/a", json.dumps({"data": [], "next_page": 0}).encode())
+    _answer(server, "/b", json.dumps({"data": [], "next_page": 2}).encode())
+    with pytest.raises(PaginationCursorZero) as zero:
+        _conn(_url(server, "/a")).fetch_data()
+    with pytest.raises(PaginationNotSupported) as more:
+        _conn(_url(server, "/b")).fetch_data()
+    assert not isinstance(more.value, PaginationCursorZero)
+    assert "says there is more data" in str(more.value) and "says there is more data" not in str(zero.value)
+
+
+def test_a_cursor_marker_that_is_absent_or_null_is_fine(server):
+    import json
+    _answer(server, "/n", json.dumps({"data": [{"id": 1}], "next_page": None, "next": False}).encode())
+    assert _conn(_url(server, "/n")).fetch_data() == [{"id": 1}]
