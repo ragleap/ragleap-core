@@ -16,6 +16,7 @@ Restart the app after you change a setting.
 - **Spell check:** paste a text (up to 6000 characters) and press Check. The model only proposes changes. Each change is off until you press Accept (or Accept all). Apply works on the text that was checked and the changes you accepted, and shows the corrected text. Nothing is stored.
 - **Report templates:** pick a template, fill the fields and get the outline. No file is made; an AI employee can build the file from the outline when the office file tool is on.
 - **Ad and social drafts:** choose the platform and tone, say what you offer, add the facts the draft may use (one per line), and press Write drafts. Each draft shows its length against the limit and flags: too long, too many hashtags, a number that is not in your facts, a claim word that needs proof. Nothing is posted, stored or sent. The content calendar route is not on this page.
+- **Content calendar:** type one post per line as `platform: label` (platforms: x, linkedin, instagram, facebook, google_search; up to 60 lines), give the first day (like 2026-12-14), switch on the weekdays you post (Mon, Wed and Fri start on) and the time of day, and press Make the calendar. The page lists one post per posting day for the next 120 days and names any that did not fit. No model is used and nothing is posted; you post by hand. It is off unless `AD_DRAFTS_ENABLED=true`.
 
 ## Sales tab
 

@@ -724,9 +724,43 @@
       pick("platform", AD_PLATFORMS.map((p) => p[0]), (id) => AD_PLATFORMS.find((p) => p[0] === id)[1]), offer, audience, goal, pick("tone", AD_TONES, (t) => t), language, facts, variants, h("div", { class: "row" }, go, msg), out);
   };
 
+  const AD_DAYS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
+  const adCalendarSection = () => {
+    const days = new Set(["mon", "wed", "fri"]);
+    const dayRow = h("div", { class: "row" });
+    const paintDays = () => dayRow.replaceChildren(h("div", { class: "row" }, AD_DAYS.map((d) => h("button", { type: "button", class: days.has(d[0]) ? "tab on" : "tab",
+      on: { click: () => { if (days.has(d[0])) days.delete(d[0]); else days.add(d[0]); paintDays(); } } }, d[1]))));
+    paintDays();
+    const items = h("textarea", { rows: 5, maxlength: 4000, placeholder: "One post per line: the platform, a colon, then a short label. For example:\nlinkedin: Launch announcement\nx: Tip of the week\nPlatforms: x, linkedin, instagram, facebook, google_search. Up to 60 lines." });
+    const start = field("input", { type: "text", maxlength: 10, placeholder: "First day, for example 2026-12-14" });
+    const time = field("input", { type: "text", maxlength: 5, placeholder: "Time of day, for example 10:00 (default 10:00)" });
+    const msg = h("p", { class: "sub" }, "");
+    const out = h("div", null);
+    const go = h("button", { type: "button", class: "ok", on: { click: async () => {
+      const list = items.value.split("\n").map((x) => x.trim()).filter(Boolean).map((line) => {
+        const i = line.indexOf(":");
+        return { platform: (i < 0 ? "" : line.slice(0, i)).trim().toLowerCase(), label: (i < 0 ? line : line.slice(i + 1)).trim() };
+      });
+      const body = { items: list, start_date: start.value.trim(), weekdays: AD_DAYS.map((d) => d[0]).filter((d) => days.has(d)), time: time.value.trim() || "10:00" };
+      msg.textContent = "Planning ...";
+      out.replaceChildren();
+      try {
+        const d = await api("POST", "/ad-drafts/calendar", body);
+        const rest = d.unscheduled || [];
+        msg.textContent = "Nothing is posted. This only lays out the days; you post by hand.";
+        out.replaceChildren(h("div", { class: "list" }, (d.entries || []).map((e) => h("article", { class: "item" },
+          h("div", { class: "row" }, h("strong", null, e.date + " " + e.weekday + " " + e.time), h("span", { class: "tag" }, clip(e.platform, 20)), h("span", null, clip(e.label, 80))))),
+          rest.length ? h("p", { class: "sub" }, "Not scheduled in the next 120 days (" + rest.length + "): " + rest.map((x) => clip(x.label, 40)).join(", ")) : null,
+          (d.notes || []).length ? h("p", { class: "sub" }, (d.notes || []).map((n) => clip(n, 160)).join(" ")) : null));
+      } catch (e) { if (String(e.message) !== "unauthorized") msg.textContent = offText(e, "AD_DRAFTS_ENABLED"); }
+    } } }, "Make the calendar");
+    return writingCard("Content calendar", "Put the drafts you chose on the days you post, one per day. No model is used and nothing is posted.",
+      items, start, h("div", { class: "sub" }, "Days to post:"), dayRow, time, h("div", { class: "row" }, go, msg), out);
+  };
+
   let writingWrap = null;
   const refreshWriting = async () => {
-    if (!writingWrap) writingWrap = h("div", { class: "list" }, spellSection(), templateSection(), adSection());
+    if (!writingWrap) writingWrap = h("div", { class: "list" }, spellSection(), templateSection(), adSection(), adCalendarSection());
     if (view.firstChild !== writingWrap) view.replaceChildren(writingWrap);
   };
 
