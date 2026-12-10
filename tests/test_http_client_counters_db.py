@@ -2,6 +2,8 @@
 The shared HTTP client's counters live in the table http_destination_counters (Boardy's review of #1711 / #1715): durable (they
 survive a restart or a crash, unlike a counter in memory), keyed by tenant, bounded per tenant. These tests use the real table.
 """
+import os
+
 import pytest
 
 from core import http_client as hc
@@ -218,6 +220,7 @@ def test_the_first_overflowing_hosts_are_logged_once_each_and_the_row_still_coun
     lines = [r.getMessage() for r in caplog.records if "counted under (other)" in r.getMessage()]
     assert [l.rsplit("host=", 1)[1] for l in lines] == ["n1.example", "n2.example", "n3.example"]     # three distinct, once each
     assert all("caller=page" in l and "reason=private_refused" in l and "trust=untrusted" in l for l in lines)
+    assert all(("pid=%d " % os.getpid()) in l for l in lines)      # attribution when several workers write the same log
     other = [r for r in hc.counters() if r["host"] == "(other)"]
     assert len(other) == 1 and other[0]["count"] == 6 and other[0]["first"] and other[0]["last"]   # the row keeps count and times
 
