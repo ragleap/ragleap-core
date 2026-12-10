@@ -70,7 +70,8 @@ def _refuse(reason: str):
 
 
 def enabled() -> bool:
-    return os.environ.get("OFFICE_FILES_ENABLED", "").strip().lower() == "true"
+    from core import settings
+    return settings.flag("OFFICE_FILES_ENABLED")
 
 
 def out_dir() -> str:

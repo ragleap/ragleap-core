@@ -51,7 +51,8 @@ SYSTEM = (
 
 
 def enabled() -> bool:
-    return os.environ.get("AD_DRAFTS_ENABLED", "").strip().lower() == "true"
+    from core import settings
+    return settings.flag("AD_DRAFTS_ENABLED")
 
 
 def _clean(value, cap):

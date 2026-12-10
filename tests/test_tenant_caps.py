@@ -105,7 +105,7 @@ def test_flag_off_the_caps_come_from_the_environment_only(monkeypatch):
 def test_a_tenants_own_admin_cannot_change_its_caps(client):
     key = _owner_key(P + "a", "olga")
     r = client.put("/settings", headers=key, json={"values": {"BUDGET_DAILY_TOKENS": "999999"}})
-    assert r.status_code == 403 and r.json() == {"detail": "Only the operator can change usage caps."}
+    assert r.status_code == 403 and r.json() == {"detail": "Only the operator can change usage caps and feature switches."}
     r = client.put("/settings", headers=key, json={"values": {"BUDGET_DAILY_TOKENS": ""}})            # removing it is also a change
     assert r.status_code == 403
     with tenant.use_tenant(P + "a"):

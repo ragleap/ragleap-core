@@ -201,6 +201,12 @@ With `MULTI_TENANT_ENABLED` on, the six usage caps (`BUDGET_DAILY_TOKENS`, `BUDG
 
 Only the operator changes a tenant's caps: `GET` and `PUT /tenants/{id}/caps` (the same operator-only rules as the other `/tenants` routes; the body is `{"values": {"BUDGET_DAILY_TOKENS": "100000"}}`, a blank value removes the tenant's own cap). A tenant's own admin gets 403 "Only the operator can change usage caps." from `PUT /settings` for these names, so a tenant cannot raise its own cap. Values are whole numbers of tokens (0 = no cap, at most 10^12) and `role=number` lists. Until step 4b a second tenant cannot hold the same setting name as the first (the old key on `app_settings`); the caps behave like every other setting here.
 
+## Feature switches per tenant (stage 3, step 13)
+
+With `MULTI_TENANT_ENABLED` on, eight product switches can differ per tenant: `OFFICE_FILES_ENABLED`, `SPELLCHECK_ENABLED`, `REPORT_TEMPLATES_ENABLED`, `RESEARCH_ENABLED`, `SALES_ANALYSIS_ENABLED`, `AD_DRAFTS_ENABLED`, `MEMORY_ADMIN_ENABLED` and `CHANNEL_DOCUMENTS_ENABLED`. Each module asks `settings.flag(name)`: the tenant's own value (`true` or `false`) if the operator set one, otherwise the environment, which stays the operator's default. The operator may turn a feature on for one tenant while it is off for the rest, or off for one tenant while it is on for the rest. With the flag off the environment alone decides, with no database access, exactly as before, and the eight names are not dashboard settings.
+
+Like the caps, only the operator sets them for a tenant: `GET` and `PUT /tenants/{id}/flags` (body `{"values": {"OFFICE_FILES_ENABLED": "true"}}`; a blank value removes the tenant's own value). A tenant's own admin gets 403 from `PUT /settings` for these names. The switches that decide what the agent may run or touch (`CODE_EXEC_ENABLED`, `SHELL_EXEC_ENABLED`, the file tools, `AGENT_LOOP_ENABLED`, `SUBAGENTS_ENABLED`) are deliberately **not** per tenant: they stay one setting for the whole install and the route refuses them. The same step 4b limit applies as for the caps.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.

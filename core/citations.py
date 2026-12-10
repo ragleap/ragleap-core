@@ -13,7 +13,8 @@ _MARK = re.compile(r"\[S(\d{1,3})\]")
 
 
 def enabled() -> bool:
-    return os.environ.get("RESEARCH_ENABLED", "").strip().lower() == "true"
+    from core import settings
+    return settings.flag("RESEARCH_ENABLED")
 
 
 def _is_heading(line):

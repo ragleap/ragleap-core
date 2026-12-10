@@ -1654,6 +1654,18 @@ class TenantCapsRequest(BaseModel):
     values: dict
 
 
+@app.get("/tenants/{tenant_id}/flags")
+def tenants_flags_get(tenant_id: str):
+    """Operator only. The product feature switches one tenant has now and where each comes from."""
+    return _tenants_call(lambda m: m.get_flags(tenant_id))
+
+
+@app.put("/tenants/{tenant_id}/flags")
+def tenants_flags_put(tenant_id: str, req: TenantCapsRequest):
+    """Operator only. Switch product features on or off (true or false) for one tenant. A tenant's own admin cannot."""
+    return _tenants_call(lambda m: m.set_flags(tenant_id, req.values))
+
+
 @app.get("/tenants/{tenant_id}/caps")
 def tenants_caps_get(tenant_id: str):
     """Operator only. The usage caps one tenant has now and where each comes from."""
