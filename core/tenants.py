@@ -121,3 +121,35 @@ def create_owner(tenant_id, name) -> dict:
     logger.info("first owner made for tenant %s", tenant_id)
     return {"tenant": tenant_id, "owner": {"id": person["id"], "name": person["name"]}, "key": key["key"], "key_prefix": key["key_prefix"],
             "note": "Copy this key now. It is shown only once."}
+
+
+def _known_tenant(tenant_id) -> str:
+    if not isinstance(tenant_id, str) or not tenant.valid_id(tenant_id):
+        raise TenantError(400, "The tenant id must be 1 to 63 characters: a to z, 0 to 9 and dashes, starting with a letter or number, "
+                               "and not a reserved word.")
+    if tenant_id != tenant.DEFAULT_TENANT and tenant_id not in [t["id"] for t in list_tenants()]:
+        raise TenantError(404, "There is no such tenant.")
+    return tenant_id
+
+
+def get_caps(tenant_id) -> dict:
+    """The usage caps one tenant has now: each value and where it comes from (dashboard = set for this tenant, env = the operator's default)."""
+    from core import settings
+    who = _known_tenant(tenant_id)
+    with tenant.use_tenant(who):
+        return {"tenant": who, "caps": {n: {"value": settings.get(n, ""), "source": settings.source(n)} for n in settings.BUDGET_SETTINGS}}
+
+
+def set_caps(tenant_id, values) -> dict:
+    """The operator sets a tenant's usage caps (a tenant's own people cannot). A blank value removes the tenant's own cap (the environment default applies)."""
+    from core import settings
+    who = _known_tenant(tenant_id)
+    if not isinstance(values, dict) or not 1 <= len(values) <= len(settings.BUDGET_SETTINGS) \
+            or any(n not in settings.BUDGET_SETTINGS for n in values):
+        raise TenantError(400, "Send one or more of: " + ", ".join(settings.BUDGET_SETTINGS) + ".")
+    with tenant.use_tenant(who):
+        try:
+            updated = settings.set_many(values, operator=True)
+        except ValueError:
+            raise TenantError(400, "These caps are not valid: use whole numbers of tokens (0 = no cap) and role=number lists.")
+    return {"tenant": who, "updated": updated}

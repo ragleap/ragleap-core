@@ -195,6 +195,12 @@ What it does **not** prove: 31 of the calls were write routes sent an empty body
 
 On a server in multi-tenant mode the operator (the owner of the `default` tenant) gets a **Tenants** tab in the AI Office page; nobody else sees it (`GET /me` now also says `multi_tenant` and `tenant`, only when the flag is on; the page needs both). It uses only the routes above: a card for the protection check (`GET /tenant/rls`, with the problems in plain words), a form to make a tenant, and per tenant: make the first owner (the key is shown once and kept nowhere), Suspend (a second click confirms), Resume, Export (the counts, the sha256 and a download of the JSON) and, for a suspended tenant only, Erase for good (the typed phrase `erase <id>` plus a second click; the proof is shown: rows deleted, each step, what was kept, what is left for the operator). The default tenant has no buttons. Texts go in as text nodes only. `tests/test_office_tenants_tab.py` reads the page source (every call is a real owner-only route; the confirmation rules; the tab is hidden from everyone else); the author also ran the page in jsdom with a stand-in server.
 
+## Usage caps per tenant (stage 3, step 12)
+
+With `MULTI_TENANT_ENABLED` on, the six usage caps (`BUDGET_DAILY_TOKENS`, `BUDGET_MONTHLY_TOKENS`, `BUDGET_ROLE_DAILY_TOKENS`, `BUDGET_ROLE_MONTHLY_TOKENS`, `BUDGET_ROLE_DAILY_OVERRIDES`, `BUDGET_ROLE_MONTHLY_OVERRIDES`) can be set for each tenant. `core/budget.py` reads the tenant's own value first and the environment second, so the environment stays the operator's default for every tenant that has no cap of its own. With the flag off nothing changes: the caps come from the environment only, with no database access, and the six names are not dashboard settings.
+
+Only the operator changes a tenant's caps: `GET` and `PUT /tenants/{id}/caps` (the same operator-only rules as the other `/tenants` routes; the body is `{"values": {"BUDGET_DAILY_TOKENS": "100000"}}`, a blank value removes the tenant's own cap). A tenant's own admin gets 403 "Only the operator can change usage caps." from `PUT /settings` for these names, so a tenant cannot raise its own cap. Values are whole numbers of tokens (0 = no cap, at most 10^12) and `role=number` lists. Until step 4b a second tenant cannot hold the same setting name as the first (the old key on `app_settings`); the caps behave like every other setting here.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.
