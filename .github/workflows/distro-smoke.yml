@@ -1,0 +1,43 @@
+name: Distro smoke
+# Do the six published ragleap libraries install and import on current Linux distributions? Containers on a GitHub runner, newest PyPI releases.
+# Floating image tags on purpose: this tracks what developers get today. It proves package installation and import only, not systemd, firewalls
+# or the ansible roles on these distributions.
+# TRIGGERS-BEGIN
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 5 * * 4'
+  pull_request:
+    paths:
+      - '.github/workflows/distro-smoke.yml'
+      - '.github/scripts/distro-smoke.sh'
+# TRIGGERS-END
+permissions:
+  contents: read
+jobs:
+  smoke:
+    name: smoke (${{ matrix.image }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: 'ubuntu:22.04', family: apt}
+          - {image: 'ubuntu:24.04', family: apt}
+          - {image: 'debian:12', family: apt}
+          - {image: 'debian:13', family: apt}
+          - {image: 'kalilinux/kali-rolling:latest', family: apt}
+          - {image: 'parrotsec/core:latest', family: apt}
+          - {image: 'fedora:latest', family: dnf}
+          - {image: 'rockylinux:9', family: dnf}
+          - {image: 'almalinux:9', family: dnf}
+          - {image: 'amazonlinux:2023', family: dnf}
+          - {image: 'archlinux:latest', family: pacman}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install and import the six libraries in ${{ matrix.image }}
+        env:
+          SMOKE_BREAK: '0'
+        run: |
+          docker run --rm -e SMOKE_BREAK -v "$PWD/.github/scripts:/s:ro" "${{ matrix.image }}" bash /s/distro-smoke.sh "${{ matrix.family }}"
