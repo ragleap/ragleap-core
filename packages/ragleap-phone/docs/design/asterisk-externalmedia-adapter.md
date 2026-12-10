@@ -1,6 +1,6 @@
 # Design note: a first backend adapter over Asterisk externalMedia (planned)
 
-Status: planned. Nothing here is built or tested. Read on 2026-12-08: the Asterisk documentation page External Media and ARI (the whole page) and our own loopback records in real-traffic-test-asterisk.md, sections 5 to 7. The ARI reference pages themselves were not read; on 2026-12-08 the ARI requests were read only in secondary sources (see the section ARI requests), and the response shapes are unverified. The documentation page is licensed CC BY-SA 3.0; this note paraphrases it and copies none of it.
+Status: the adapter core (ari_adapter.py) is built and tested with fakes only: the HTTP requests and the event stream are handed in, there is no real ARI client and no websocket, it is not exported and has never been run against Asterisk. The rest is planned. Read on 2026-12-08: the Asterisk documentation page External Media and ARI (the whole page) and our own loopback records in real-traffic-test-asterisk.md, sections 5 to 7. The ARI reference pages themselves were not read; on 2026-12-08 the ARI requests were read only in secondary sources (see the section ARI requests), and the response shapes are unverified. The documentation page is licensed CC BY-SA 3.0; this note paraphrases it and copies none of it.
 
 ## What is known
 From the documentation page [read]:
@@ -46,6 +46,7 @@ The Python standard library has no websocket client. Options, none chosen: an op
 - Emergency calling is never supported. The adapter does no signalling of its own.
 
 ## Open questions
+- A real ARI client (REST over HTTP, the event stream over a websocket) is not written; the websocket decision above is still open. The event shapes the core assumes (StasisStart, StasisEnd and ChannelDestroyed carrying a channel id) come from memory and secondary sources.
 - Whether the adapter is a module of this package (as an optional extra) or a separate package.
 - Several calls: the endpoint carries one call, so each call needs its own endpoint and port.
 - Where digits come from.
