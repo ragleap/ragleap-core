@@ -218,3 +218,33 @@ def test_the_setting_reaches_the_client(monkeypatch, server):
     monkeypatch.setenv("REST_FETCH_SECONDS", "45")
     _conn(_url(server)).fetch_data()
     assert seen["max_bytes"] == 7 * 1024 * 1024 and seen["total_timeout"] == 45
+
+
+# ---- string-typed markers (Boardy, after #1776) ----
+# The check is by TRUTH of the value, not by type. A string is "no more data" only when it is empty or one of: false, 0, null, none, no
+# (any case, spaces ignored); any other string counts as "more data". So "false" and "0" as strings do NOT block a single-page answer,
+# and a token or URL string does. Limit: a real continuation token that is literally "0" or "false" would be read as "no more".
+
+@pytest.mark.parametrize("value", ["false", "False", "FALSE", " false ", "0", "null", "None", "no", "", "  "])
+def test_a_string_that_means_no_is_not_a_paging_marker(server, value):
+    import json
+    for key in ("has_more", "hasMore", "next_page", "next", "nextPageToken", "next_page_url"):
+        _answer(server, "/s", json.dumps({"data": [{"id": 1}], key: value}).encode())
+        assert _conn(_url(server, "/s")).fetch_data() == [{"id": 1}], (key, value)
+
+
+@pytest.mark.parametrize("value", ["true", "True", "1", "yes", "2", "abc", "https://x/p2", "/p2"])
+def test_a_string_that_means_more_is_a_paging_marker(server, value):
+    import json
+    for key in ("has_more", "hasMore", "next_page", "next", "nextPageToken", "next_page_url"):
+        _answer(server, "/s", json.dumps({"data": [{"id": 1}], key: value}).encode())
+        with pytest.raises(PaginationNotSupported):
+            _conn(_url(server, "/s")).fetch_data()
+
+
+@pytest.mark.parametrize("value", [1, 2, 1.5, True, ["x"], {"a": 1}])
+def test_a_non_empty_non_string_value_is_a_paging_marker(server, value):
+    import json
+    _answer(server, "/s", json.dumps({"data": [{"id": 1}], "next_page": value}).encode())
+    with pytest.raises(PaginationNotSupported):
+        _conn(_url(server, "/s")).fetch_data()

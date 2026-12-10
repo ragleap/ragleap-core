@@ -112,6 +112,10 @@ WARN_MAX_KEYS = 256
 COUNT_PER_KEY_ROWS = 100
 COUNT_METADATA_ROWS = 50
 COUNT_MAX_KEYS = 2000
+# A host that lands in "(other)" is the novel one, so the first OVERFLOW_SAMPLE distinct ones per key are written to the log (one line
+# each, host shortened and stripped of anything that is not printable ASCII) before the row collapses them. Memory is bounded per process.
+OVERFLOW_SAMPLE = 20
+OVERFLOW_MAX_KEYS = 256
 # A Host header may be set by an "owner" caller only, and only in this plain form (a name or an address, with an optional port).
 HOST_HEADER_FORM = re.compile(r"[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?")
 TRUST_LEVELS = ("owner", "user_influenced", "untrusted")
@@ -298,11 +302,12 @@ def _store_increment(caller: str, host: str, reason: str, trust: str) -> None:
                         "(SELECT count(*) FROM http_destination_counters WHERE tenant_id = ragleap_tenant())",
                         (caller, host, reason, trust, caller, reason, metadata, trust))
             exists, key_rows, total = cur.fetchone()
+            collapsed = None
             if not exists:
                 if key_rows >= (COUNT_METADATA_ROWS if metadata else COUNT_PER_KEY_ROWS):
-                    host = "(other)"
+                    collapsed, host = host, "(other)"
                 elif not metadata and total >= COUNT_MAX_KEYS:
-                    host = "(other)"
+                    collapsed, host = host, "(other)"
             cur.execute("INSERT INTO http_destination_counters (caller, host, reason, trust) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT (tenant_id, caller, host, reason, trust) "
                         "DO UPDATE SET count = http_destination_counters.count + 1, last_at = now()",
@@ -310,6 +315,29 @@ def _store_increment(caller: str, host: str, reason: str, trust: str) -> None:
         conn.commit()
     finally:
         conn.close()
+    if collapsed is not None and collapsed != "(other)":
+        _note_overflow(caller, reason, trust, collapsed)
+
+
+_overflow_seen: Dict[Tuple[str, str, str], set] = {}
+
+
+def _note_overflow(caller: str, reason: str, trust: str, host: str) -> None:
+    """Log (at most OVERFLOW_SAMPLE distinct hosts per key and process) a host that was counted under "(other)". Best effort."""
+    try:
+        key = (caller, reason, trust)
+        shown = "".join(c for c in host if " " < c < "\x7f")[:100]
+        with _store_lock:
+            if key not in _overflow_seen and len(_overflow_seen) >= OVERFLOW_MAX_KEYS:
+                return
+            seen = _overflow_seen.setdefault(key, set())
+            if shown in seen or len(seen) >= OVERFLOW_SAMPLE:
+                return
+            seen.add(shown)
+        logger.warning("http client counters: a new host is counted under (other) because the key is full: caller=%s reason=%s trust=%s host=%s",
+                       caller, reason, trust, shown)
+    except Exception:
+        pass
 
 
 def _store_rows() -> List[Dict]:
@@ -391,6 +419,7 @@ def _audit_private(host: str, purpose: str, policy: str, reason: str, trust: str
 
 
 def _reset_warnings() -> None:
+    _overflow_seen.clear()
     with _warn_lock:
         _warned.clear()
     reset_counters()
