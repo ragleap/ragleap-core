@@ -145,6 +145,11 @@ async def lifespan(app: FastAPI):
         await asyncio.to_thread(vector_dims.ensure_all, _embedding.configured_dimensions())
     except Exception as e:
         logger.warning("Vector size check skipped: %s", type(e).__name__)
+    try:
+        from core import action_senders as _senders
+        _senders.log_webhook_targets()
+    except Exception:
+        logger.warning("webhook targets could not be listed")
     scheduler = AsyncIOScheduler()
     # Only the leader process (one per database) runs the jobs; see core/scheduler_leader.py
     scheduler.add_job(scheduler_leader.leader_only(_sync_job), "interval", minutes=5)

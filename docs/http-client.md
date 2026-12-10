@@ -69,6 +69,12 @@ Still on `requests` and not yet moved: the webhook sender and the MCP client in 
 
 `request()` and `check_url()` take `enforce=True`. It is for a caller that was public-only before it moved onto the client: the private classes are refused whatever `HTTP_PRIVATE_POLICY` says, unless `HTTP_PRIVATE_ALLOW` lists the address (the same rule that `user_influenced` and `untrusted` always had). Blocked classes (metadata, link-local, unspecified, multicast, reserved, embedded forms) are refused for every caller as before. `enforce` can only make a call stricter; it never opens anything.
 
+## `truncate`, the caller inventory and the startup listing (after PR 2b)
+
+- **`truncate=True`** is for a caller that has already sent something that must not be sent twice (the webhook). An answer longer than `max_bytes` is cut there and the status stays known (`Response.truncated` is true) instead of failing with `too_large`, so a delivered request is not reported as failed and a model that sees "failed" does not send it a second time. Nothing in the sender or the gate sends twice by itself. The default is off.
+- **Caller inventory.** `tests/test_http_client_callers.py` lists every file that sends through the client with the trust level and `enforce` its calls declare. A call without an explicit `trust=` and `purpose=`, or a file that is not in the table, fails the test, so the warn default can only apply to a caller that is listed there on purpose (today only the REST connector).
+- **Startup listing.** When `WEBHOOK_TARGETS` is not empty, the app logs one line per target at start: its name, scheme, host only (never the path, query or credentials) and the trust it is sent with, and a warning for a target that is not https. A target that came from somewhere unexpected is therefore seen on the first boot.
+
 ## Refusals and failures
 
 `Refused` means a decision and nothing was sent. `Failed` means the call could not be completed. Both carry a short `code` and a fixed `reason` text; library exception text never reaches a result. A blocked destination also writes an `http_destination_blocked` audit line with the reason, the host and the purpose (never the path, query or headers).

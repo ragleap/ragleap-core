@@ -178,8 +178,13 @@ class Failed(HttpClientError):
 Destination = namedtuple("Destination", "scheme host port path ips klass")
 
 
+class _Truncated(bytes):
+    """A body that was cut at max_bytes (only produced when the caller asked for truncate=True)."""
+
+
 class Response:
     def __init__(self, status: int, headers: Dict[str, str], body: bytes, url: str, address: str):
+        self.truncated = isinstance(body, _Truncated)
         self.status = status
         self.headers = headers
         self.body = body
@@ -559,7 +564,7 @@ def _clean_headers(headers, trust: str = "untrusted") -> Dict[str, str]:
 
 
 def _send(dest: Destination, method: str, headers: Dict[str, str], body: Optional[bytes],
-          timeout: float, deadline: float, max_bytes: int) -> Tuple[int, Dict[str, str], bytes, str]:
+          timeout: float, deadline: float, max_bytes: int, truncate: bool = False) -> Tuple[int, Dict[str, str], bytes, str]:
     raw, used = None, ""
     for ip in dest.ips:
         left = deadline - time.monotonic()
@@ -597,9 +602,10 @@ def _send(dest: Destination, method: str, headers: Dict[str, str], body: Optiona
             declared = int(out_headers.get("content-length", "0") or 0)
         except ValueError:
             declared = 0
-        if declared > max_bytes and method != "HEAD":
+        if declared > max_bytes and method != "HEAD" and not truncate:
             raise Failed("too_large")
         data = bytearray()
+        cut = False
         if method != "HEAD":
             while True:
                 chunk = resp.read(8192)
@@ -607,9 +613,16 @@ def _send(dest: Destination, method: str, headers: Dict[str, str], body: Optiona
                     break
                 data += chunk
                 if len(data) > max_bytes:
-                    raise Failed("too_large")
+                    if not truncate:
+                        raise Failed("too_large")
+                    cut = True
+                    break
                 if time.monotonic() > deadline:
                     raise Failed("timeout")
+            if truncate and not cut and declared > max_bytes:
+                cut = True
+        if cut:
+            return resp.status, out_headers, _Truncated(bytes(data[:max_bytes])), used
         return resp.status, out_headers, bytes(data), used
     except HttpClientError:
         raise
@@ -627,8 +640,12 @@ def _send(dest: Destination, method: str, headers: Dict[str, str], body: Optiona
 def request(method: str, url: str, *, headers=None, json=None, data=None, timeout: float = DEFAULT_TIMEOUT,
             total_timeout: float = DEFAULT_TOTAL_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES,
             max_redirects: int = 0, allow_http: bool = False, purpose: str = "", trust: str = "untrusted",
-            enforce: bool = False) -> Response:
+            enforce: bool = False, truncate: bool = False) -> Response:
     """One checked HTTP request. Raises Refused or Failed; nothing else.
+
+    truncate=True is for a caller that has ALREADY SENT something that must not be sent twice (a webhook): an answer longer than max_bytes
+    is cut there and the status stays known (Response.truncated is True) instead of failing, so a delivered request is not reported as
+    failed. The default is off: a too-large answer is Failed("too_large").
 
     purpose is required: it names the caller in the counters and the audit lines. trust: see check_url (default "untrusted"). Redirects are
     off; a caller that needs them opts in with max_redirects and says why in its own PR."""
@@ -652,7 +669,10 @@ def request(method: str, url: str, *, headers=None, json=None, data=None, timeou
         send.setdefault("User-Agent", USER_AGENT)
         send["Accept-Encoding"] = "identity"
         send["Connection"] = "close"
-        status, rheaders, rbody, used = _send(dest, method, send, body, timeout, deadline, max_bytes)
+        if truncate:
+            status, rheaders, rbody, used = _send(dest, method, send, body, timeout, deadline, max_bytes, truncate=True)
+        else:
+            status, rheaders, rbody, used = _send(dest, method, send, body, timeout, deadline, max_bytes)
         if status in REDIRECT_STATUSES and max_redirects <= 0:
             raise Failed("redirect_not_followed")
         if status not in REDIRECT_STATUSES:

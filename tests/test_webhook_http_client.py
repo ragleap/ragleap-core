@@ -95,8 +95,8 @@ def test_enforce_is_not_the_default_so_the_rest_connector_keeps_the_warn_behavio
 def _send_capture(status=200, headers=None):
     seen = {}
 
-    def fake(dest, method, send, body, timeout, deadline, max_bytes):
-        seen.update(dest=dest, method=method, headers=send, body=body, timeout=timeout, max_bytes=max_bytes)
+    def fake(dest, method, send, body, timeout, deadline, max_bytes, truncate=False):
+        seen.update(dest=dest, method=method, headers=send, body=body, timeout=timeout, max_bytes=max_bytes, truncate=truncate)
         seen["calls"] = seen.get("calls", 0) + 1
         return status, headers or {}, b"ok", dest.ips[0]
     return seen, fake
@@ -110,6 +110,7 @@ def test_a_real_send_goes_to_the_checked_public_address_with_the_json_body_and_n
     assert seen["dest"].ips == [PUBLIC_IP] and seen["dest"].path == "/abc?x=1"
     assert json.loads(seen["body"]) == {"text": "hello", "source": "ragleap"}
     assert seen["headers"]["Content-Type"] == "application/json" and seen["max_bytes"] == a.WEBHOOK_MAX_RESPONSE
+    assert seen["truncate"] is True      # a delivered POST is never reported as failed because of a long answer
 
 
 @pytest.mark.parametrize("status, ok", [(200, True), (204, True), (299, True), (199, False), (404, False), (500, False)])
@@ -160,3 +161,120 @@ def test_the_counters_key_is_the_target_name_cleaned():
 def test_no_other_sender_in_the_module_changed_its_transport():
     src = open(a.__file__, encoding="utf-8").read()
     assert src.count("http_client.request(") == 1 and src.count("requests.post(") >= 3     # slack, crm, calendar and the rest stay on requests
+
+
+# ---- a delivered webhook with a long answer is a SENT webhook (Boardy, after #1787) ----
+
+def test_a_2xx_with_a_cut_body_is_a_sent_webhook_and_a_non_2xx_with_a_cut_body_is_not():
+    for status, ok in ((200, True), (204, True), (500, False), (404, False)):
+        seen = {}
+
+        def fake(dest, method, send, body, timeout, deadline, max_bytes, truncate=False, _s=status):
+            seen["truncate"] = truncate
+            return _s, {}, hc._Truncated(b"x" * max_bytes), dest.ips[0]
+        with patch.dict(os.environ, ENV), patch.object(hc.socket, "getaddrinfo", return_value=_addr(PUBLIC_IP)), patch.object(hc, "_send", fake):
+            assert a.send_webhook("n8n", "x") is ok, status
+        assert seen["truncate"] is True
+
+
+def test_nothing_in_the_sender_or_the_gate_retries_a_send_by_itself():
+    import re
+    root = os.path.dirname(os.path.dirname(a.__file__))
+    for path in ("core/action_senders.py",):
+        src = open(os.path.join(root, path), encoding="utf-8").read()
+        assert not re.search(r"\b(retry|retries|attempts?|backoff)\b", src, re.I), path
+    # the gate calls the sender once per approved action: the only call site
+    gate = open(os.path.join(root, "core/autonomy.py"), encoding="utf-8").read()
+    assert gate.count("send_webhook(target, content)") == 1
+
+
+class _BigHandler(__import__("http.server").server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        status, size, with_length = self.server.plan
+        self.send_response(status)
+        if with_length:
+            self.send_header("Content-Length", str(size))
+        self.end_headers()
+        try:
+            self.wfile.write(b"y" * size)
+        except OSError:
+            pass
+
+
+@pytest.fixture
+def big_server():
+    import http.server
+    import threading
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _BigHandler)
+    srv.plan = (200, 0, True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv
+    srv.shutdown()
+    srv.server_close()
+
+
+def _post(srv, **kw):
+    return hc.request("POST", "http://127.0.0.1:%d/" % srv.server_address[1], json={"a": 1}, allow_http=True, purpose="t", trust="owner", **kw)
+
+
+@pytest.mark.parametrize("with_length", [True, False])
+def test_truncate_cuts_the_body_and_keeps_the_status(big_server, with_length):
+    big_server.plan = (200, 50000, with_length)
+    r = _post(big_server, max_bytes=1000, truncate=True)
+    assert r.status == 200 and r.truncated is True and len(r.body) == 1000
+    big_server.plan = (503, 50000, with_length)
+    r = _post(big_server, max_bytes=1000, truncate=True)
+    assert r.status == 503 and r.truncated is True and r.ok is False
+
+
+def test_without_truncate_a_too_large_answer_still_fails(big_server):
+    big_server.plan = (200, 50000, True)
+    with pytest.raises(hc.Failed) as e:
+        _post(big_server, max_bytes=1000)
+    assert e.value.code == "too_large"
+    big_server.plan = (200, 50000, False)
+    with pytest.raises(hc.Failed):
+        _post(big_server, max_bytes=1000)
+
+
+def test_a_small_answer_is_not_marked_truncated(big_server):
+    big_server.plan = (200, 100, True)
+    r = _post(big_server, max_bytes=1000, truncate=True)
+    assert r.truncated is False and len(r.body) == 100
+    r = _post(big_server, max_bytes=1000)
+    assert r.truncated is False
+
+
+# ---- startup listing of the targets (Boardy, after #1787) ----
+
+def test_the_targets_are_listed_at_startup_with_name_scheme_host_and_never_the_path_or_a_secret(caplog):
+    env = {"WEBHOOK_TARGETS": "n8n=https://hooks.example.com/services/" + "example-secret-token" + "?key=" + "example-query-secret"
+                              ",lan=https://10.0.0.7:8443/in,plain=http://hooks.example.com/x,bad=https://user:" + "example-pw" + "@h.example.com/z"}
+    with patch.dict(os.environ, env), caplog.at_level("INFO", logger=a.logger.name):
+        a.log_webhook_targets()
+    text = caplog.text
+    assert "example-secret-token" not in text and "example-query-secret" not in text and "example-pw" not in text and "/services" not in text
+    lines = {r.getMessage().split(":")[0]: r.getMessage() for r in caplog.records if r.levelname == "INFO"}
+    assert "scheme=https host=hooks.example.com" in lines["webhook target n8n"] and "trust=owner, enforce" in lines["webhook target n8n"]
+    assert "host=10.0.0.7" in lines["webhook target lan"] and "HTTP_PRIVATE_ALLOW" in lines["webhook target lan"]
+    assert "NOT https" in lines["webhook target plain"]
+    assert any(r.levelname == "WARNING" and "1 webhook target(s) are not https" in r.getMessage() for r in caplog.records)
+
+
+def test_no_targets_means_no_lines(caplog):
+    with patch.dict(os.environ, {"WEBHOOK_TARGETS": ""}), caplog.at_level("INFO", logger=a.logger.name):
+        a.log_webhook_targets()
+    assert caplog.records == []
+
+
+def test_the_startup_calls_the_listing_and_a_failure_of_it_never_stops_the_app():
+    src = open(os.path.join(os.path.dirname(os.path.dirname(a.__file__)), "core", "api.py"), encoding="utf-8").read()
+    assert "log_webhook_targets()" in src
+    with patch.object(a, "_webhook_targets", side_effect=RuntimeError("x")):
+        a.log_webhook_targets()      # must not raise
