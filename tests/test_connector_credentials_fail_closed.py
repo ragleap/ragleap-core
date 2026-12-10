@@ -90,7 +90,7 @@ def test_with_a_key_credentials_are_stored_encrypted_and_round_trip(monkeypatch,
     assert set(json.loads(row[6])) == {"__enc__"}
     assert reveal_headers(json.loads(row[6])) == headers
     ds = service._row_to_data_source(
-        ("id1", "s", "rest_api", row[3], row[4], row[5], json.loads(row[6]), None, {}, "user_id", "documents", None, None))
+        ("id1", "s", "rest_api", row[3], row[4], row[5], json.loads(row[6]), None, {}, "user_id", "documents", None, None, False))
     assert ds.connection_string == "mongodb://user:pw@host/db"
     assert ds.api_key == "sk-secret-value"
     assert ds.api_headers == headers

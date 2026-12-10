@@ -426,6 +426,7 @@ class DataSourceCreateRequest(BaseModel):
     query_template: str | None = None
     field_mappings: dict = {}
     user_identifier_field: str = "user_id"
+    single_page: bool = False
 
 
 def _route_label(request: Request) -> str:
@@ -851,6 +852,7 @@ def create_integration(req: DataSourceCreateRequest):
             query_template=req.query_template,
             field_mappings=req.field_mappings,
             user_identifier_field=req.user_identifier_field,
+            single_page=req.single_page,
         )
         return result
     except ValueError as exc:

@@ -26,7 +26,7 @@ def _row_to_data_source(row) -> DataSource:
     """Build a DataSource from a DB row, decrypting credentials."""
     (id_, name, source_type, connection_string, api_endpoint, api_key,
      api_headers, query_template, field_mappings, user_identifier_field,
-     documents_table_name, csv_content, csv_filename) = row
+     documents_table_name, csv_content, csv_filename, single_page) = row
     return DataSource(
         id=str(id_),
         name=name,
@@ -41,6 +41,7 @@ def _row_to_data_source(row) -> DataSource:
         documents_table_name=documents_table_name,
         csv_content=csv_content,
         csv_filename=csv_filename,
+        single_page=bool(single_page),
     )
 
 
@@ -54,6 +55,7 @@ def create_data_source(
     query_template: Optional[str] = None,
     field_mappings: Optional[Dict] = None,
     user_identifier_field: str = "user_id",
+    single_page: bool = False,
 ) -> Dict[str, Any]:
     """Create a new data source. Sensitive fields are encrypted before storage."""
     if source_type not in CONNECTOR_MAP:
@@ -75,14 +77,14 @@ def create_data_source(
             """
             INSERT INTO data_sources
                 (id, name, source_type, connection_string, api_endpoint, api_key,
-                 api_headers, query_template, field_mappings, user_identifier_field)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 api_headers, query_template, field_mappings, user_identifier_field, single_page)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 data_source_id, name, source_type,
                 enc_connection_string, api_endpoint, enc_api_key,
                 json.dumps(stored_headers), query_template,
-                json.dumps(field_mappings or {}), user_identifier_field,
+                json.dumps(field_mappings or {}), user_identifier_field, bool(single_page),
             ),
         )
         conn.commit()
@@ -140,7 +142,7 @@ def get_data_source(data_source_id: str) -> Optional[DataSource]:
             """
             SELECT id, name, source_type, connection_string, api_endpoint, api_key,
                    api_headers, query_template, field_mappings, user_identifier_field,
-                   documents_table_name, csv_content, csv_filename
+                   documents_table_name, csv_content, csv_filename, single_page
             FROM data_sources WHERE id = %s
             """,
             (data_source_id,),

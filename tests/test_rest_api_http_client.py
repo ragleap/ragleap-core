@@ -122,7 +122,7 @@ def test_a_bad_status_raises_like_before(server):
 
 def test_the_answer_has_a_size_cap(monkeypatch, server):
     server.answers["/big"] = (200, b"[" + b"1," * 5000 + b"1]")
-    monkeypatch.setattr(rest_api, "FETCH_MAX_BYTES", 1000)
+    monkeypatch.setattr(rest_api, "_max_bytes", lambda: 1000)
     with pytest.raises(hc.Failed) as e:
         _conn(_url(server, "/big")).fetch_data()
     assert e.value.code == "too_large"
