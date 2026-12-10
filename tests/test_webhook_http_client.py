@@ -278,3 +278,45 @@ def test_the_startup_calls_the_listing_and_a_failure_of_it_never_stops_the_app()
     assert "log_webhook_targets()" in src
     with patch.object(a, "_webhook_targets", side_effect=RuntimeError("x")):
         a.log_webhook_targets()      # must not raise
+
+
+def test_a_truncated_connection_is_closed_and_the_next_request_on_the_same_client_works(big_server, monkeypatch):
+    """Boardy (after #1789): a half-read response must never be reused. The client opens one socket per request and sends
+    Connection: close; this pins that the socket of a truncated answer is closed, and that the next request still succeeds."""
+    import http.client
+    opened, closes = [], []
+    real = hc._open
+    monkeypatch.setattr(hc, "_open", lambda ip, port, t: (opened.append(real(ip, port, t)), opened[-1])[1])
+    real_close = http.client.HTTPConnection.close
+    monkeypatch.setattr(http.client.HTTPConnection, "close", lambda self: (closes.append(1), real_close(self))[1])
+    big_server.plan = (200, 50000, True)
+    r = _post(big_server, max_bytes=1000, truncate=True)
+    assert r.truncated is True and len(opened) == 1
+    assert len(closes) >= 2         # getresponse() closes once itself; the client closes again in its own finally (not left to the GC)
+    assert opened[0].fileno() == -1                    # closed: nothing can read the rest of the cut answer
+    big_server.plan = (200, 10, True)
+    r2 = _post(big_server, max_bytes=1000, truncate=True)
+    assert r2.status == 200 and r2.body == b"y" * 10 and r2.truncated is False
+    assert len(opened) == 2 and opened[1] is not opened[0] and opened[1].fileno() == -1 and len(closes) >= 4
+    assert not hasattr(hc, "_pool") and not hasattr(hc, "_connections")      # there is no pool to poison
+
+
+# ---- the worker (Boardy, after #1789) ----
+
+def test_the_worker_never_sends_a_webhook_so_the_startup_listing_is_only_needed_in_the_app():
+    """The listing runs in the app's lifespan only. The queue worker (`rq worker`, a separate container whose environment is NOT
+    guaranteed identical to the app's) runs one job type, the integration sync, and must not reach the webhook sender. If that ever
+    changes this test fails and the listing has to be added to the worker as well."""
+    import subprocess
+    import sys
+    code = ("import sys; import core.queue as q; "
+            "q.run_sync; "
+            "import core.integrations.service; import core.integrations.factory; "
+            "print('core.action_senders' in sys.modules, 'core.autonomy' in sys.modules)")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=60,
+                         env={**os.environ, "PYTHONPATH": root})
+    assert out.returncode == 0, out.stderr[-400:]
+    assert out.stdout.split()[-2:] == ["False", "False"], out.stdout
+    src = open(os.path.join(root, "core", "queue.py"), encoding="utf-8").read()
+    assert src.count("queue.enqueue(") == 2 and "send_webhook" not in src      # run_sync, or the sync itself, nothing else

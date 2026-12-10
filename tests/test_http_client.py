@@ -593,8 +593,15 @@ def test_the_purpose_is_required(monkeypatch):
         with pytest.raises(hc.Refused) as e:
             hc.request("GET", "https://example.com/", purpose=bad)
         assert e.value.code == "purpose"
-    with pytest.raises(hc.Refused):
+    # no default at all: leaving it out is a TypeError at the call, so an aliased or forgotten call fails when it runs
+    with pytest.raises(TypeError):
         hc.request("GET", "https://example.com/")
+    with pytest.raises(TypeError):
+        hc.check_url("https://example.com/")
+    import inspect
+    for fn in (hc.request, hc.check_url):
+        p = inspect.signature(fn).parameters["purpose"]
+        assert p.default is inspect.Parameter.empty and p.kind is inspect.Parameter.KEYWORD_ONLY
 
 
 @pytest.mark.parametrize("level", ["user_influenced", "untrusted"])
