@@ -461,7 +461,7 @@ def _tls_context() -> ssl.SSLContext:
 
 # ---- the destination check ----
 
-def check_url(url: str, purpose: str = "", allow_http: bool = False, trust: str = "untrusted", enforce: bool = False) -> Destination:
+def check_url(url: str, *, purpose: str, allow_http: bool = False, trust: str = "untrusted", enforce: bool = False) -> Destination:
     """Checks the URL and resolves it once. Raises Refused or Failed("no_resolve"). Sends nothing.
 
     purpose names the caller (it is the key of the counters). trust says how far the URL can be trusted (see the top of this
@@ -639,7 +639,7 @@ def _send(dest: Destination, method: str, headers: Dict[str, str], body: Optiona
 
 def request(method: str, url: str, *, headers=None, json=None, data=None, timeout: float = DEFAULT_TIMEOUT,
             total_timeout: float = DEFAULT_TOTAL_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES,
-            max_redirects: int = 0, allow_http: bool = False, purpose: str = "", trust: str = "untrusted",
+            max_redirects: int = 0, allow_http: bool = False, purpose: str, trust: str = "untrusted",
             enforce: bool = False, truncate: bool = False) -> Response:
     """One checked HTTP request. Raises Refused or Failed; nothing else.
 
@@ -647,7 +647,8 @@ def request(method: str, url: str, *, headers=None, json=None, data=None, timeou
     is cut there and the status stays known (Response.truncated is True) instead of failing, so a delivered request is not reported as
     failed. The default is off: a too-large answer is Failed("too_large").
 
-    purpose is required: it names the caller in the counters and the audit lines. trust: see check_url (default "untrusted"). Redirects are
+    purpose is a required keyword with no default (a call without it is a TypeError, a blank one is Refused("purpose")): it names the
+    caller in the counters and the audit lines. trust: see check_url (default "untrusted"). Redirects are
     off; a caller that needs them opts in with max_redirects and says why in its own PR."""
     method = (method or "").upper()
     if method not in METHODS:

@@ -75,6 +75,10 @@ Still on `requests` and not yet moved: the webhook sender and the MCP client in 
 - **Caller inventory.** `tests/test_http_client_callers.py` lists every file that sends through the client with the trust level and `enforce` its calls declare. A call without an explicit `trust=` and `purpose=`, or a file that is not in the table, fails the test, so the warn default can only apply to a caller that is listed there on purpose (today only the REST connector).
 - **Startup listing.** When `WEBHOOK_TARGETS` is not empty, the app logs one line per target at start: its name, scheme, host only (never the path, query or credentials) and the trust it is sent with, and a warning for a target that is not https. A target that came from somewhere unexpected is therefore seen on the first boot.
 
+- **No pool, so no poisoned socket.** Every request opens its own connection and sends `Connection: close`; the socket of a truncated answer is closed and never reused (a test pins that the next request works). There is no connection pool in the client.
+- **`purpose` is a required keyword with no default** on `request()` and `check_url()`: leaving it out is a TypeError at the call. `tests/test_http_client_callers.py` also refuses any import of the client functions under another name, so the call-site table sees every caller.
+- **The worker.** The startup listing of webhook targets runs in the app only. The queue worker is a separate container whose environment is not guaranteed to match the app's; it runs one job type (the integration sync) and never reaches the webhook sender, which a test pins. If that changes, the listing must be added to the worker as well.
+
 ## Refusals and failures
 
 `Refused` means a decision and nothing was sent. `Failed` means the call could not be completed. Both carry a short `code` and a fixed `reason` text; library exception text never reaches a result. A blocked destination also writes an `http_destination_blocked` audit line with the reason, the host and the purpose (never the path, query or headers).
