@@ -38,7 +38,8 @@ SYSTEM = (
 
 
 def enabled() -> bool:
-    return os.environ.get("SPELLCHECK_ENABLED", "").strip().lower() == "true"
+    from core import settings
+    return settings.flag("SPELLCHECK_ENABLED")
 
 
 def _clean(value, limit):

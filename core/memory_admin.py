@@ -49,7 +49,8 @@ LIST_COLUMNS = ("id, summary, tags, importance, source, permanent, disabled, rev
 
 
 def enabled() -> bool:
-    return os.environ.get("MEMORY_ADMIN_ENABLED", "").strip().lower() == "true"
+    from core import settings
+    return settings.flag("MEMORY_ADMIN_ENABLED")
 
 
 def _fail(status, message):

@@ -20,7 +20,8 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def enabled() -> bool:
-    return os.environ.get("REPORT_TEMPLATES_ENABLED", "").strip().lower() == "true"
+    from core import settings
+    return settings.flag("REPORT_TEMPLATES_ENABLED")
 
 
 def _f(name, label, kind="text", required=False):

@@ -39,7 +39,8 @@ _CENT = Decimal("0.01")
 
 
 def enabled() -> bool:
-    return os.environ.get("SALES_ANALYSIS_ENABLED", "").strip().lower() == "true"
+    from core import settings
+    return settings.flag("SALES_ANALYSIS_ENABLED")
 
 
 def _text(value, cap=STR_CAP) -> str:

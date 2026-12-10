@@ -33,15 +33,29 @@ BUDGET_SETTINGS = (
     "BUDGET_DAILY_TOKENS", "BUDGET_MONTHLY_TOKENS", "BUDGET_ROLE_DAILY_TOKENS", "BUDGET_ROLE_MONTHLY_TOKENS",
     "BUDGET_ROLE_DAILY_OVERRIDES", "BUDGET_ROLE_MONTHLY_OVERRIDES")
 BUDGET_MAX_TOKENS = 10 ** 12
-OPERATOR_ONLY_MESSAGE = "Only the operator can change usage caps."
+# Feature switches that may differ per tenant (product features only). The safety-relevant switches (code, shell, files, agent loop,
+# sub-agents) stay one setting for the whole install. Like the caps, only the operator changes them for a tenant.
+FLAG_SETTINGS = (
+    "OFFICE_FILES_ENABLED", "SPELLCHECK_ENABLED", "REPORT_TEMPLATES_ENABLED", "RESEARCH_ENABLED", "SALES_ANALYSIS_ENABLED",
+    "AD_DRAFTS_ENABLED", "MEMORY_ADMIN_ENABLED", "CHANNEL_DOCUMENTS_ENABLED")
+OPERATOR_ONLY = BUDGET_SETTINGS + FLAG_SETTINGS
+OPERATOR_ONLY_MESSAGE = "Only the operator can change usage caps and feature switches."
+
+
+def flag(name: str, truthy=("true",)) -> bool:
+    """A feature switch. Flag off (single tenant): the environment only, no database access, as before.
+    Multi-tenant mode: the tenant's own value if the operator set one, else the environment (the operator's default)."""
+    from core import tenant
+    raw = get(name, "") if tenant.enabled() else os.environ.get(name, "")
+    return (raw or "").strip().lower() in truthy
 
 
 def operator_only_names(names) -> List[str]:
-    """The names a tenant's own people may not change: the caps, when a tenant other than the default one is acting."""
+    """The names a tenant's own people may not change: the caps and feature switches, when a tenant other than the default one is acting."""
     from core import tenant
     if not tenant.enabled() or tenant.current_tenant() == tenant.DEFAULT_TENANT:
         return []
-    return sorted(n for n in names if n in BUDGET_SETTINGS)
+    return sorted(n for n in names if n in OPERATOR_ONLY)
 
 
 def _valid_cap(name: str, value: str) -> bool:
@@ -63,7 +77,7 @@ def _spec() -> Dict[str, bool]:
         "EMBEDDING_PROVIDER", "EMBEDDING_DIMENSIONS", "ANTHROPIC_MODEL")}
     from core import tenant
     if tenant.enabled():                       # single-tenant installs keep the caps in the environment only
-        for name in BUDGET_SETTINGS:
+        for name in OPERATOR_ONLY:
             spec[name] = False
     spec["GEMINI_API_KEY"] = True
     spec["ANTHROPIC_API_KEY"] = True
@@ -181,6 +195,10 @@ def _validate(name: str, raw) -> str:
     elif name == "EMBEDDING_DIMENSIONS":
         if not value.isdigit() or not 1 <= int(value) <= 16000:
             raise ValueError("EMBEDDING_DIMENSIONS must be a whole number from 1 to 16000.")
+    elif name in FLAG_SETTINGS:
+        value = value.lower()
+        if value not in ("true", "false"):
+            raise ValueError(name + " must be true or false.")
     elif name in BUDGET_SETTINGS:
         if not _valid_cap(name, value):
             raise ValueError(name + (" must be a whole number of tokens, 0 for no cap." if name.endswith("_TOKENS")

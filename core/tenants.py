@@ -132,24 +132,47 @@ def _known_tenant(tenant_id) -> str:
     return tenant_id
 
 
-def get_caps(tenant_id) -> dict:
-    """The usage caps one tenant has now: each value and where it comes from (dashboard = set for this tenant, env = the operator's default)."""
+def _get_settings(tenant_id, names) -> dict:
     from core import settings
     who = _known_tenant(tenant_id)
     with tenant.use_tenant(who):
-        return {"tenant": who, "caps": {n: {"value": settings.get(n, ""), "source": settings.source(n)} for n in settings.BUDGET_SETTINGS}}
+        return {"tenant": who, "values": {n: {"value": settings.get(n, ""), "source": settings.source(n)} for n in names}}
+
+
+def _set_settings(tenant_id, values, names, kind) -> dict:
+    from core import settings
+    who = _known_tenant(tenant_id)
+    if not isinstance(values, dict) or not 1 <= len(values) <= len(names) or any(n not in names for n in values):
+        raise TenantError(400, "Send one or more of: " + ", ".join(names) + ".")
+    with tenant.use_tenant(who):
+        try:
+            updated = settings.set_many(values, operator=True)
+        except ValueError:
+            raise TenantError(400, "These " + kind + " are not valid.")
+    return {"tenant": who, "updated": updated}
+
+
+def get_caps(tenant_id) -> dict:
+    """The usage caps one tenant has now: each value and where it comes from (dashboard = set for this tenant, env = the operator's default)."""
+    from core import settings
+    out = _get_settings(tenant_id, settings.BUDGET_SETTINGS)
+    return {"tenant": out["tenant"], "caps": out["values"]}
 
 
 def set_caps(tenant_id, values) -> dict:
     """The operator sets a tenant's usage caps (a tenant's own people cannot). A blank value removes the tenant's own cap (the environment default applies)."""
     from core import settings
-    who = _known_tenant(tenant_id)
-    if not isinstance(values, dict) or not 1 <= len(values) <= len(settings.BUDGET_SETTINGS) \
-            or any(n not in settings.BUDGET_SETTINGS for n in values):
-        raise TenantError(400, "Send one or more of: " + ", ".join(settings.BUDGET_SETTINGS) + ".")
-    with tenant.use_tenant(who):
-        try:
-            updated = settings.set_many(values, operator=True)
-        except ValueError:
-            raise TenantError(400, "These caps are not valid: use whole numbers of tokens (0 = no cap) and role=number lists.")
-    return {"tenant": who, "updated": updated}
+    return _set_settings(tenant_id, values, settings.BUDGET_SETTINGS, "caps (whole numbers of tokens, 0 = no cap, and role=number lists)")
+
+
+def get_flags(tenant_id) -> dict:
+    """The feature switches one tenant has now: each value and where it comes from (dashboard = set for this tenant, env = the operator's default)."""
+    from core import settings
+    out = _get_settings(tenant_id, settings.FLAG_SETTINGS)
+    return {"tenant": out["tenant"], "flags": out["values"]}
+
+
+def set_flags(tenant_id, values) -> dict:
+    """The operator switches a product feature on or off for one tenant (true or false). A blank value removes it (the environment default applies)."""
+    from core import settings
+    return _set_settings(tenant_id, values, settings.FLAG_SETTINGS, "feature switches (true or false)")

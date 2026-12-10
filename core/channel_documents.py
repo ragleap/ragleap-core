@@ -24,7 +24,8 @@ _HEX = re.compile(r"^[0-9a-f]{6,36}$")
 
 
 def enabled() -> bool:
-    return os.environ.get("CHANNEL_DOCUMENTS_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
+    from core import settings
+    return settings.flag("CHANNEL_DOCUMENTS_ENABLED", ("1", "true", "yes", "on"))
 
 
 def _extensions():
