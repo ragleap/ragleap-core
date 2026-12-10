@@ -200,10 +200,15 @@ def test_bad_method_and_bad_headers_are_refused(monkeypatch):
     with pytest.raises(hc.Refused) as e:
         _req("TRACE", "https://example.com/")
     assert e.value.code == "method"
-    for bad in ({"X-A": "b\r\nX-Injected: 1"}, {"Bad Name": "1"}, {"Host": "evil.example"}, {"Accept-Encoding": "gzip"},
+    for bad in ({"X-A": "b\r\nX-Injected: 1"}, {"Bad Name": "1"}, {"Accept-Encoding": "gzip"},
                 {"Content-Length": "5"}, {"Proxy-Authorization": "x"}, {"": "1"}):
         with pytest.raises(hc.Refused) as e:
             _req("GET", "https://example.com/", headers=bad)
+        assert e.value.code == "header"
+    # Host is the one reserved header an "owner" caller may set (PR 1d): the other levels are refused, see test_http_client_host_header.py
+    for level in ("user_influenced", "untrusted"):
+        with pytest.raises(hc.Refused) as e:
+            _req("GET", "https://example.com/", headers={"Host": "evil.example"}, trust=level)
         assert e.value.code == "header"
 
 

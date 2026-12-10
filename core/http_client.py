@@ -53,8 +53,12 @@ Limits, stated out loud:
 - A response body is returned as received (no gzip handling); the request asks for identity encoding.
 - Only the first resolution of a hop is trusted. A name that resolves to several addresses is tried in the order returned; every
   one of them has already passed the checks.
-- Each tenant holds at most COUNT_MAX_KEYS distinct counter rows (the rest is counted under the host "(other)"), so a host name
-  shaped by an attacker cannot grow the table without limit.
+- Counter rows are reserved per (caller, reason, trust): at most COUNT_PER_KEY_ROWS distinct hosts each, then the host is counted
+  under "(other)" for that key, so a host name shaped by an attacker cannot grow the table and cannot crowd out another key. Cloud
+  metadata rows have their own reservation per caller (COUNT_METADATA_ROWS). COUNT_MAX_KEYS is a per-tenant backstop.
+- A Host header is allowed for trust "owner" only, in a plain form (name or address, optional port). It never changes the destination:
+  the address that is checked and connected to is always the one in the URL; for https with an IP in the URL the certificate must name
+  that IP, so a Host override does not bypass the certificate check either.
 - A proxy is never used. If a proxy variable (HTTP_PROXY, HTTPS_PROXY, ALL_PROXY) is set in the process, ONE warning says so at the
   first request, because a deployment that must go through a proxy will see "could not connect" and nothing else.
 - TLS 1.2 is the floor (_tls_context). For an https address that is an IP literal the certificate must name that IP (an IP entry in
@@ -72,6 +76,7 @@ import ipaddress
 import json as _json
 import logging
 import os
+import re
 import socket
 import ssl
 import threading
@@ -101,7 +106,14 @@ SAFE_ON_CROSS_ORIGIN = ("accept", "accept-language", "content-type", "user-agent
 RESERVED_HEADERS = ("host", "connection", "accept-encoding", "content-length", "transfer-encoding", "proxy-authorization")
 WARN_EVERY_SECONDS = 600
 WARN_MAX_KEYS = 256
-COUNT_MAX_KEYS = 500
+# Counter rows are reserved per (caller, reason, trust), so one flood cannot crowd out the others: at most COUNT_PER_KEY_ROWS distinct
+# hosts per key, then the host is counted as "(other)" FOR THAT KEY. Rows for cloud metadata have their own fixed reservation per caller
+# (they are the ones an operator must always see). COUNT_MAX_KEYS is only a backstop per tenant for everything else.
+COUNT_PER_KEY_ROWS = 100
+COUNT_METADATA_ROWS = 50
+COUNT_MAX_KEYS = 2000
+# A Host header may be set by an "owner" caller only, and only in this plain form (a name or an address, with an optional port).
+HOST_HEADER_FORM = re.compile(r"[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?")
 TRUST_LEVELS = ("owner", "user_influenced", "untrusted")
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
 # Reasons that are counted but are not refusals.
@@ -120,6 +132,12 @@ REASONS = {
     "host": "the host or port is not valid",
     "method": "the request method is not allowed",
     "header": "a request header is not allowed",
+    "placeholder_unknown_host": "the endpoint has an unknown placeholder in its host part",
+    "placeholder_unknown_path_or_query": "the endpoint has an unknown placeholder in its path or query",
+    "placeholder_unfilled_host": "a placeholder in the host part of the endpoint was not filled",
+    "placeholder_unfilled_path_or_query": "a placeholder in the path or query of the endpoint was not filled",
+    "identifier_missing_host": "the endpoint needs a user identifier in its host part and none was given",
+    "identifier_missing_path_or_query": "the endpoint needs a user identifier in its path or query and none was given",
     "blocked_metadata": "the destination is a cloud metadata address",
     "blocked_link_local": "the destination is a link-local address",
     "blocked_other": "the destination is an unspecified, multicast or reserved address",
@@ -266,17 +284,25 @@ def _store_connect():
 
 def _store_increment(caller: str, host: str, reason: str, trust: str) -> None:
     """One more occurrence in the table http_destination_counters (per tenant, caller, host, reason, trust). Raises on a database
-    problem; _count() catches that. At most COUNT_MAX_KEYS distinct rows per tenant: beyond that the host becomes "(other)"."""
+    problem; _count() catches that. Rows are reserved per key (caller, reason, trust): beyond COUNT_PER_KEY_ROWS distinct hosts the host
+    becomes "(other)" for that key. Cloud metadata rows have their own reservation per caller (COUNT_METADATA_ROWS) and are never
+    pushed out by another key. COUNT_MAX_KEYS is a per-tenant backstop for every other key."""
+    metadata = reason == "blocked_metadata"
     conn = _store_connect()
     try:
         with conn.cursor() as cur:
             cur.execute("SELECT EXISTS (SELECT 1 FROM http_destination_counters WHERE tenant_id = ragleap_tenant() AND caller = %s "
                         "AND host = %s AND reason = %s AND trust = %s), "
+                        "(SELECT count(*) FROM http_destination_counters WHERE tenant_id = ragleap_tenant() AND caller = %s "
+                        "AND reason = %s AND (%s OR trust = %s)), "
                         "(SELECT count(*) FROM http_destination_counters WHERE tenant_id = ragleap_tenant())",
-                        (caller, host, reason, trust))
-            exists, rows = cur.fetchone()
-            if not exists and rows >= COUNT_MAX_KEYS:
-                host = "(other)"
+                        (caller, host, reason, trust, caller, reason, metadata, trust))
+            exists, key_rows, total = cur.fetchone()
+            if not exists:
+                if key_rows >= (COUNT_METADATA_ROWS if metadata else COUNT_PER_KEY_ROWS):
+                    host = "(other)"
+                elif not metadata and total >= COUNT_MAX_KEYS:
+                    host = "(other)"
             cur.execute("INSERT INTO http_destination_counters (caller, host, reason, trust) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT (tenant_id, caller, host, reason, trust) "
                         "DO UPDATE SET count = http_destination_counters.count + 1, last_at = now()",
@@ -473,12 +499,29 @@ def check_url(url: str, purpose: str = "", allow_http: bool = False, trust: str 
 
 # ---- sending ----
 
-def _clean_headers(headers) -> Dict[str, str]:
+def env_number(name: str, default: float, bounds: Tuple[float, float]) -> float:
+    """A numeric setting read at call time: the default when unset or not a number, otherwise moved into the bounds. It lives here, not in
+    the connector files, because connector code may not read the environment (tests/test_boundary_scan.py)."""
+    raw = (os.environ.get(name) or "").strip()
+    try:
+        value = float(raw) if raw else default
+    except ValueError:
+        value = default
+    return min(max(value, bounds[0]), bounds[1])
+
+
+def _clean_headers(headers, trust: str = "untrusted") -> Dict[str, str]:
+    """Host is the one reserved header a caller may set, and only with trust "owner" and a plain value (see HOST_HEADER_FORM). A Host
+    override never changes the destination: the address that is checked and connected to is always the one in the URL."""
     out = {}
     for k, v in (headers or {}).items():
         k, v = str(k), str(v)
-        if (not k or any(c in k for c in ":\r\n \t\x00") or any(c in v for c in "\r\n\x00")
-                or k.lower() in RESERVED_HEADERS):
+        if (not k or any(c in k for c in ":\r\n \t\x00") or any(c in v for c in "\r\n\x00")):
+            raise Refused("header")
+        if k.lower() == "host":
+            if trust != "owner" or not HOST_HEADER_FORM.fullmatch(v) or any(x.lower() == "host" for x in out):
+                raise Refused("header")
+        elif k.lower() in RESERVED_HEADERS:
             raise Refused("header")
         out[k] = v
     return out
@@ -560,7 +603,7 @@ def request(method: str, url: str, *, headers=None, json=None, data=None, timeou
     method = (method or "").upper()
     if method not in METHODS:
         raise Refused("method")
-    hdrs = _clean_headers(headers)
+    hdrs = _clean_headers(headers, trust)
     body = None
     if json is not None:
         body = _json.dumps(json).encode("utf-8")

@@ -120,6 +120,7 @@ class DataSource:
     documents_table_name: str = "documents"
     csv_content: Optional[str] = None
     csv_filename: Optional[str] = None
+    single_page: bool = False   # the owner says one answer holds everything: the paging check of the REST connector is skipped
 
 
 class BaseDatabaseConnector(ABC):

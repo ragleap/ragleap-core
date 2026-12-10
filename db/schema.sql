@@ -683,3 +683,5 @@ CREATE TABLE IF NOT EXISTS http_destination_counters (
 );
 ALTER TABLE http_destination_counters ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
 CREATE UNIQUE INDEX IF NOT EXISTS http_destination_counters_key_uidx ON http_destination_counters (tenant_id, caller, host, reason, trust);
+-- Owner's statement that a REST data source returns everything in one answer (the connector otherwise fails when the API signals more pages).
+ALTER TABLE data_sources ADD COLUMN IF NOT EXISTS single_page BOOLEAN NOT NULL DEFAULT false;
