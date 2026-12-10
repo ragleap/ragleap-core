@@ -207,6 +207,10 @@ With `MULTI_TENANT_ENABLED` on, eight product switches can differ per tenant: `O
 
 Like the caps, only the operator sets them for a tenant: `GET` and `PUT /tenants/{id}/flags` (body `{"values": {"OFFICE_FILES_ENABLED": "true"}}`; a blank value removes the tenant's own value). A tenant's own admin gets 403 from `PUT /settings` for these names. The switches that decide what the agent may run or touch (`CODE_EXEC_ENABLED`, `SHELL_EXEC_ENABLED`, the file tools, `AGENT_LOOP_ENABLED`, `SUBAGENTS_ENABLED`) are deliberately **not** per tenant: they stay one setting for the whole install and the route refuses them. The same step 4b limit applies as for the caps.
 
+## No environment secrets for tenants (stage 3, step 14)
+
+By default a tenant that stores no API key of its own runs on the key in the server's environment, and the bill is the operator's. With `MULTI_TENANT_NO_ENV_SECRETS=true` (off by default; only in multi-tenant mode) a tenant other than `default` never uses an environment value of a **secret** setting (the LLM and embedding API keys): `settings.get` answers with the caller's default, `settings.source` says `default`, and the Settings page shows the key as not set. The tenant's own stored key works as before. Settings that are not secrets (model names, URLs) are still inherited, and the `default` tenant, which is the operator's, always uses the environment. Switching it on means each tenant must store its own key before its AI employees can answer; turning it on is the operator's decision.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.

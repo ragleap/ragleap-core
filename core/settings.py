@@ -154,6 +154,15 @@ def _fernet():
         return None
 
 
+def _env_hidden(name: str) -> bool:
+    """True when this tenant must not use the environment's value of this secret (MULTI_TENANT_NO_ENV_SECRETS, see core/tenant.py).
+    The default tenant is the operator's and always may. Not secret settings (models, URLs, caps, switches) are still inherited."""
+    from core import tenant
+    if not (tenant.enabled() and tenant.no_env_secrets()) or tenant.current_tenant() == tenant.DEFAULT_TENANT:
+        return False
+    return bool(_spec().get(name))
+
+
 def get(name: str, default: str = "") -> str:
     row = _rows().get(name)
     if row is not None:
@@ -166,6 +175,8 @@ def get(name: str, default: str = "") -> str:
                 return f.decrypt(stored.encode()).decode()
             except Exception:
                 logger.warning("A stored secret could not be decrypted (ADDON_ENCRYPTION_KEY changed?)")
+    if _env_hidden(name):
+        return default
     env_value = os.environ.get(name)
     return env_value if env_value is not None else default
 
@@ -173,6 +184,8 @@ def get(name: str, default: str = "") -> str:
 def source(name: str) -> str:
     if name in _rows():
         return "dashboard"
+    if _env_hidden(name):
+        return "default"
     return "env" if os.environ.get(name, "").strip() else "default"
 
 
