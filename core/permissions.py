@@ -95,6 +95,8 @@ RULES = (
     ("POST", "/tenants/{tenant_id}/suspend", "owner"),
     ("POST", "/tenants/{tenant_id}/resume", "owner"),
     ("POST", "/tenants/{tenant_id}/owner", "owner"),
+    ("GET", "/tenants/{tenant_id}/caps", "owner"),
+    ("PUT", "/tenants/{tenant_id}/caps", "owner"),
     ("GET", "/metrics", "admin"),
     ("GET", "/http-client/counters", "admin"),
     ("GET", "/settings", "admin"),

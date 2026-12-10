@@ -46,16 +46,26 @@ def estimate_tokens(text) -> int:
     return (n + 3) // 4 if n else 0
 
 
+def _raw(name: str) -> str:
+    """The cap's text. Multi-tenant mode: the tenant's own value first (the operator sets it), then the environment as the default.
+    Flag off: the environment only, with no database access, exactly as before."""
+    from core import tenant
+    if tenant.enabled():
+        from core import settings
+        return settings.get(name, "") or ""
+    return os.environ.get(name, "")
+
+
 def _int_env(name: str) -> int:
     try:
-        return max(0, int(float(os.environ.get(name, "0") or 0)))
+        return max(0, int(float(_raw(name) or 0)))
     except (TypeError, ValueError):
         return 0
 
 
 def _map_env(name: str) -> Dict[str, int]:
     out = {}
-    for item in os.environ.get(name, "").split(","):
+    for item in _raw(name).split(","):
         if "=" not in item:
             continue
         key, _, val = item.partition("=")

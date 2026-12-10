@@ -28,6 +28,32 @@ _lock = threading.Lock()
 _cache = {}          # tenant -> {"at": when, "rows": that tenant's rows}; one entry per tenant, never shared between tenants
 
 
+# Usage caps (core/budget.py). In multi-tenant mode only the operator may change them for a tenant, so a tenant cannot raise its own cap.
+BUDGET_SETTINGS = (
+    "BUDGET_DAILY_TOKENS", "BUDGET_MONTHLY_TOKENS", "BUDGET_ROLE_DAILY_TOKENS", "BUDGET_ROLE_MONTHLY_TOKENS",
+    "BUDGET_ROLE_DAILY_OVERRIDES", "BUDGET_ROLE_MONTHLY_OVERRIDES")
+BUDGET_MAX_TOKENS = 10 ** 12
+OPERATOR_ONLY_MESSAGE = "Only the operator can change usage caps."
+
+
+def operator_only_names(names) -> List[str]:
+    """The names a tenant's own people may not change: the caps, when a tenant other than the default one is acting."""
+    from core import tenant
+    if not tenant.enabled() or tenant.current_tenant() == tenant.DEFAULT_TENANT:
+        return []
+    return sorted(n for n in names if n in BUDGET_SETTINGS)
+
+
+def _valid_cap(name: str, value: str) -> bool:
+    if name.endswith("_TOKENS"):
+        return value.isdigit() and int(value) <= BUDGET_MAX_TOKENS
+    for item in (p for p in value.split(",") if p.strip()):
+        role, _, number = item.partition("=")          # no "=": the number is empty and fails below
+        if not (role.strip() and number.strip().isdigit() and int(number.strip()) <= BUDGET_MAX_TOKENS):
+            return False
+    return True
+
+
 def _spec() -> Dict[str, bool]:
     """Settable names -> is_secret. Built lazily from the real provider tables."""
     from core.embedding import OPENAI_COMPATIBLE
@@ -35,6 +61,10 @@ def _spec() -> Dict[str, bool]:
     spec = {name: False for name in (
         "LLM_PROVIDER", "LLM_FALLBACK_PROVIDERS", "GEMINI_CHAT_MODEL", "GEMINI_EMBEDDING_MODEL",
         "EMBEDDING_PROVIDER", "EMBEDDING_DIMENSIONS", "ANTHROPIC_MODEL")}
+    from core import tenant
+    if tenant.enabled():                       # single-tenant installs keep the caps in the environment only
+        for name in BUDGET_SETTINGS:
+            spec[name] = False
     spec["GEMINI_API_KEY"] = True
     spec["ANTHROPIC_API_KEY"] = True
     for p in PROVIDER_BASE_URLS:
@@ -151,6 +181,10 @@ def _validate(name: str, raw) -> str:
     elif name == "EMBEDDING_DIMENSIONS":
         if not value.isdigit() or not 1 <= int(value) <= 16000:
             raise ValueError("EMBEDDING_DIMENSIONS must be a whole number from 1 to 16000.")
+    elif name in BUDGET_SETTINGS:
+        if not _valid_cap(name, value):
+            raise ValueError(name + (" must be a whole number of tokens, 0 for no cap." if name.endswith("_TOKENS")
+                                     else " must look like support=50000,sales=0."))
     elif name.endswith("_BASE_URL"):
         if not re.match(r"^https?://\S+$", value):
             raise ValueError(name + " must start with http:// or https://")
@@ -160,9 +194,12 @@ def _validate(name: str, raw) -> str:
     return value
 
 
-def set_many(updates: Dict[str, Optional[object]]) -> List[str]:
-    """Validate everything first, then write atomically. None or blank removes the dashboard value."""
+def set_many(updates: Dict[str, Optional[object]], operator: bool = False) -> List[str]:
+    """Validate everything first, then write atomically. None or blank removes the dashboard value.
+    `operator=True` is only for the operator's route that sets a tenant's caps."""
     spec = _spec()
+    if not operator and operator_only_names(updates):
+        raise ValueError(OPERATOR_ONLY_MESSAGE)
     clean: Dict[str, Optional[str]] = {}
     for name, raw in updates.items():
         if name not in spec:

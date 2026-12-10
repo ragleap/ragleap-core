@@ -1650,6 +1650,22 @@ class TenantEraseRequest(BaseModel):
     confirm: str
 
 
+class TenantCapsRequest(BaseModel):
+    values: dict
+
+
+@app.get("/tenants/{tenant_id}/caps")
+def tenants_caps_get(tenant_id: str):
+    """Operator only. The usage caps one tenant has now and where each comes from."""
+    return _tenants_call(lambda m: m.get_caps(tenant_id))
+
+
+@app.put("/tenants/{tenant_id}/caps")
+def tenants_caps_put(tenant_id: str, req: TenantCapsRequest):
+    """Operator only. Set a tenant's usage caps (BUDGET_* names). A tenant's own admin cannot change its caps."""
+    return _tenants_call(lambda m: m.set_caps(tenant_id, req.values))
+
+
 def _tenant_data_call(fn):
     from core import tenant_data
     return _tenants_call(lambda _m: fn(tenant_data))
@@ -1845,6 +1861,8 @@ def put_dashboard_settings(req: SettingsUpdateRequest):
     values = req.values
     if not values or len(values) > 100:
         raise HTTPException(status_code=400, detail="Send between 1 and 100 settings.")
+    if core_settings.operator_only_names(values):
+        raise HTTPException(status_code=403, detail=core_settings.OPERATOR_ONLY_MESSAGE)
     bad = core_settings.invalid_names(values)
     if bad:
         raise HTTPException(status_code=400, detail="Some settings are not valid: " + ", ".join(bad))
