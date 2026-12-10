@@ -42,6 +42,7 @@ def test_webhook_known_target_posts_through_the_client_as_owner_enforced_without
     assert args == ("POST", "https://hooks.example.com/abc?x=1")
     assert kw["trust"] == "owner" and kw["enforce"] is True and kw["allow_http"] is False and kw["purpose"] == "webhook:n8n"
     assert "max_redirects" not in kw          # redirects stay off (the client's default)
+    assert kw["truncate"] is True             # a long answer to a delivered POST is not a failed send
     assert kw["json"]["text"] == "hello"
 
 

@@ -80,6 +80,35 @@ def _is_public_https_url(url: str) -> bool:
         return False
 
 
+def log_webhook_targets() -> None:
+    """At startup: one line per configured webhook target with its name, scheme, HOST ONLY (never the path, query or credentials, which
+    can be a secret) and the trust it is sent with, so a target that came from somewhere unexpected is seen on the first boot."""
+    try:
+        targets = _webhook_targets()
+        if not targets:
+            return
+        refused = 0
+        for name, url in sorted(targets.items()):
+            p = urlparse(url)
+            host = (p.hostname or "?")[:100]
+            try:
+                ip = ipaddress.ip_address(host)
+            except ValueError:
+                ip = None
+            note = "sent as trust=owner, enforce (a private address is refused unless it is in HTTP_PRIVATE_ALLOW)"
+            if p.scheme != "https":
+                note = "NOT https: every send will be refused"
+                refused += 1
+            elif ip is not None or host == "localhost":
+                note = "an address, not a public name: refused unless it is in HTTP_PRIVATE_ALLOW"
+            logger.info("webhook target %s: scheme=%s host=%s; %s", "".join(c for c in name if c.isalnum() or c in "_.-")[:40],
+                        (p.scheme or "?")[:10], "".join(c for c in host if " " < c < "\x7f"), note)
+        if refused:
+            logger.warning("%d webhook target(s) are not https and will be refused", refused)
+    except Exception:
+        logger.warning("webhook targets could not be listed")
+
+
 def send_webhook(target: str, content: str) -> bool:
     try:
         name = (target or "").strip()
@@ -90,12 +119,14 @@ def send_webhook(target: str, content: str) -> bool:
         # The URL is owner-configured (WEBHOOK_TARGETS) and the model only picks a NAME from that list: trust "owner". The sender was
         # public-only (https, every address global) before it moved onto the shared client, so enforce=True keeps it no looser: a private
         # destination is refused whatever HTTP_PRIVATE_POLICY says, unless the owner lists it in HTTP_PRIVATE_ALLOW. Redirects stay off.
-        # The answer body is not used, only the status; it is capped at WEBHOOK_MAX_RESPONSE (a longer one counts as a failed send).
+        # The answer body is not used, only the status. It is read up to WEBHOOK_MAX_RESPONSE and then cut (truncate=True): a POST that was
+        # delivered and answered 2xx is a SENT webhook even when its answer is longer than that, so a model that sees "failed" does not send
+        # it a second time. The sender makes a single call, and so does the gate.
         label = "".join(c for c in name if c.isalnum() or c in "_.-")[:40] or "target"
         resp = http_client.request(
             "POST", url, json={"text": (content or "")[:MAX_TEXT], "source": "ragleap"},
             timeout=HTTP_TIMEOUT, total_timeout=2 * HTTP_TIMEOUT, max_bytes=WEBHOOK_MAX_RESPONSE,
-            allow_http=False, purpose="webhook:" + label, trust="owner", enforce=True,
+            allow_http=False, purpose="webhook:" + label, trust="owner", enforce=True, truncate=True,
         )
         return 200 <= resp.status < 300
     except Exception:
