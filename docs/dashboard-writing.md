@@ -24,5 +24,5 @@ Pick a connected data source, a period (day to year), optional column names, and
 
 ## Limits
 
-- The review panel (roles `researcher`, `critic`, `judge`, `panel_chair`) has no page here; an admin installs it with `POST /review-panel/install`.
+- The review panel (roles `researcher`, `critic`, `judge`, `panel_chair`) has a card on the Employees tab, not here. It shows which of the four roles are installed and, for an admin, an "Install the missing roles" button (a second click confirms) that calls `POST /review-panel/install`.
 - Results are not saved on the page. Close the tab and they are gone.

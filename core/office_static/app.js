@@ -303,10 +303,35 @@
         h("div", { class: "sub" }, "daily budget: " + meter(r.day_used, r.day_limit) + " | monthly: " + meter(r.month_used, r.month_limit)),
         h("div", { class: "sub" }, "last learned: " + (r.last_learned_at ? when(r.last_learned_at) : "never"))) : null);
   };
+  // ---- Review panel: four roles that check each other's work. Install adds only the roles that are missing (admin) ----
+  const PANEL_ROLES = ["researcher", "critic", "judge", "panel_chair"];
+  const panelCard = (org) => {
+    const have = new Set();
+    (org.departments || []).forEach((d) => (d.roles || []).forEach((r) => have.add(r.role)));
+    const missing = PANEL_ROLES.filter((r) => !have.has(r));
+    const msg = h("span", { class: "sub" }, "");
+    const install = confirmButton("Install the missing roles", "ok", async () => {
+      try {
+        const d = await api("POST", "/review-panel/install", {});
+        const made = Object.keys(d.roles || {}).filter((k) => d.roles[k] === "created");
+        msg.textContent = made.length ? "Installed: " + made.join(", ") + "." : "Nothing to install.";
+        refresh();
+      } catch (e) { if (String(e.message) !== "unauthorized") msg.textContent = "Failed: " + clip(e.message, 100); }
+      });
+    return h("div", { class: "card" },
+      h("div", { class: "row" }, h("strong", null, "Review panel"),
+        PANEL_ROLES.map((r) => h("span", { class: "tag " + (have.has(r) ? "ok" : "warn") }, r + (have.has(r) ? "" : " (not installed)")))),
+      h("div", { class: "sub" }, "A researcher answers, a critic attacks the answer and a judge decides what survives, one after another, led by a panel chair. It works only when sub-agents are on (SUBAGENTS_ENABLED, set on the server). Every action still goes through the approval gate."),
+      !missing.length ? h("div", { class: "sub" }, "All four roles are installed.")
+        : (me && RANK[me.role] >= RANK.admin ? h("div", { class: "row" }, install, msg, h("span", { class: "sub" }, "Never changes a role that exists."))
+          : h("div", { class: "sub" }, "An admin can install the missing roles.")));
+  };
+
   const renderOrg = (org) => h("div", { class: "list" },
     h("div", { class: "card" },
       h("div", { class: "row" }, h("strong", null, "You (owner)"), h("span", { class: "tag" }, "autonomy: " + org.owner.mode)),
       h("div", { class: "sub" }, org.router.note)),
+    panelCard(org),
     org.departments.map((d) => h("section", { class: "dept" },
       h("h2", null, d.name + " (" + d.roles.length + ")"), h("div", { class: "list" }, d.roles.map(roleCard)))));
 

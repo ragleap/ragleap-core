@@ -7,7 +7,7 @@ This helps an operator get a second look on high-stakes work. It does not make a
 ## Set it up
 
 1. Sub-agents must be on (`SUBAGENTS_ENABLED=true`, see sub-agents.md). They are off by default, and until they are on these roles do nothing.
-2. A new install has the four roles from the first start. An older install adds them with one call (admin role): `POST /review-panel/install`. It adds only the roles that are missing and never changes a role that exists.
+2. A new install has the four roles from the first start. An older install adds them with one call (admin role): `POST /review-panel/install`, or with the "Install the missing roles" button on the Review panel card of the dashboard's Employees tab. It adds only the roles that are missing and never changes a role that exists.
 
 ## How it runs
 
