@@ -34,6 +34,13 @@ def strict() -> bool:
     return os.environ.get("MULTI_TENANT_STRICT", "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def no_env_secrets() -> bool:
+    """MULTI_TENANT_NO_ENV_SECRETS. Off by default. In multi-tenant mode, a tenant other than the default one then never uses a secret setting
+    (an LLM or embedding API key) that comes from the server's environment: it uses its own stored key or none. Without it a tenant that
+    stores no key runs on the operator's key, and the bill is the operator's."""
+    return os.environ.get("MULTI_TENANT_NO_ENV_SECRETS", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def valid_id(value) -> bool:
     """A tenant id is 1 to 63 characters: lower-case letters, digits and dashes, starting with a letter or digit. Not a reserved word."""
     return isinstance(value, str) and bool(_ID.match(value)) and not value.endswith("-") and value not in _RESERVED
