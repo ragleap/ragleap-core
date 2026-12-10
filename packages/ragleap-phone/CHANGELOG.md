@@ -3,6 +3,8 @@
 All notable changes to ragleap-phone are recorded here, in the Keep a Changelog style.
 
 ## [Unreleased]
+### Added
+- Adapter core for Asterisk externalMedia over ARI (ari_adapter.py): the sequence (media channel, address read from the channel variables, expect_remote, bridge) and the failure rules, with the HTTP requests and the event stream handed in. Tested with fakes only; no real ARI client, no websocket, not exported, never run against Asterisk.
 
 ## [0.2.0] - 2026-12-09
 ### Status
