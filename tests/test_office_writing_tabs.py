@@ -44,7 +44,7 @@ def test_spell_check_changes_nothing_until_a_person_accepts_each_change():
 
 def test_ad_drafts_are_only_shown_and_say_so():
     assert "Nothing was posted, stored or sent." in BLOCK and "no flags" in BLOCK and "x.flags" in BLOCK
-    assert BLOCK.count('"/ad-drafts"') == 1 and "/ad-drafts/calendar" not in BLOCK
+    assert BLOCK.count('"/ad-drafts"') == 1 and BLOCK.count('"/ad-drafts/calendar"') == 1
 
 
 def test_sales_masks_customers_by_default_and_is_read_only():
@@ -63,3 +63,16 @@ def test_no_null_or_array_is_passed_to_replace_children():
             continue
         arg = line.split("replaceChildren(", 1)[1]
         assert ", null)" not in arg and "[" not in arg.split("h(", 1)[0], line
+
+
+def test_the_content_calendar_page_matches_the_server_and_posts_nothing():
+    from core import ad_drafts
+    block = BLOCK[BLOCK.index("const adCalendarSection"):BLOCK.index("let writingWrap")]
+    assert re.findall(r'\["(\w+)", "\w+"\]', re.search(r"const AD_DAYS = (\[.*?\]\]);", BLOCK).group(1)) == list(ad_drafts.WEEKDAYS)
+    assert [p for p in re.findall(r'\["(\w+)", "[^"]+"\]', re.search(r"const AD_PLATFORMS = (\[.*?\]\]);", BLOCK).group(1))] == [
+        "x", "linkedin", "instagram", "facebook", "google_search"] and set(ad_drafts.PLATFORMS) == {"x", "linkedin", "instagram", "facebook", "google_search"}
+    for name in ("items:", "start_date:", "weekdays:", "time:"):
+        assert name in block
+    assert 'offText(e, "AD_DRAFTS_ENABLED")' in block and "Nothing is posted." in block
+    assert '"POST", "/ad-drafts/calendar"' in block and '"PUT"' not in block and '"DELETE"' not in block
+    assert "adCalendarSection()" in BLOCK[BLOCK.index("const refreshWriting"):]
