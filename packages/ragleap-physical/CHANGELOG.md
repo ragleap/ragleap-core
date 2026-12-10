@@ -4,6 +4,8 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-10
+
 ### Added
 - CI: a Windows job and a macOS job run the test suite on every change to this package (Python 3.11 and 3.13 on Windows, 3.10 and 3.13 on macOS). They are informative for now, not blocking, and their results are not a claim of Windows or macOS support.
 - The red-team harness has three more classes, for the memory caps (S11), the dry run and the workspace box (S6) and the simulated-adapter flag (S13). The flag class first reported two behaviours of main as known, not as findings (a truthy value that is not True was accepted, and a flag changed after the Bridge was built was not noticed); the Bridge now refuses both. S12 has no class (no honest probe) and S3 is covered only indirectly.
