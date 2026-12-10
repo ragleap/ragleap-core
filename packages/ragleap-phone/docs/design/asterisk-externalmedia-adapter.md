@@ -1,6 +1,6 @@
 # Design note: a first backend adapter over Asterisk externalMedia (planned)
 
-Status: the adapter core (ari_adapter.py) is built and tested with fakes only: the HTTP requests and the event stream are handed in, there is no real ARI client and no websocket, it is not exported and has never been run against Asterisk. The rest is planned. Read on 2026-12-08: the Asterisk documentation page External Media and ARI (the whole page) and our own loopback records in real-traffic-test-asterisk.md, sections 5 to 7. The ARI reference pages themselves were not read; on 2026-12-08 the ARI requests were read only in secondary sources (see the section ARI requests), and the response shapes are unverified. The documentation page is licensed CC BY-SA 3.0; this note paraphrases it and copies none of it.
+Status: the adapter core (ari_adapter.py) and the REST half of an ARI client (ari_client.py, urllib only) are built. The core is tested with fakes; the client is tested against a fake ARI server on loopback over real sockets. There is no event stream (no websocket), nothing is exported, and nothing has ever been run against Asterisk. The rest is planned. Read on 2026-12-08: the Asterisk documentation page External Media and ARI (the whole page) and our own loopback records in real-traffic-test-asterisk.md, sections 5 to 7. The ARI reference pages themselves were not read; on 2026-12-08 the ARI requests were read only in secondary sources (see the section ARI requests), and the response shapes are unverified. The documentation page is licensed CC BY-SA 3.0; this note paraphrases it and copies none of it.
 
 ## What is known
 From the documentation page [read]:
@@ -28,7 +28,8 @@ Not tested: the externalMedia route itself, ARI, a hang-up from the signalling s
 - Reading a channel variable: a GET on the variable resource of the channel, with the channel id in the path and the variable name as a required query parameter [third-party client library documentation, not the Asterisk reference]. The response is a Variable object; the name of its value field is unverified (from memory).
 - Hang up: a DELETE on the channel resource [same third-party library].
 - An example client passes the credentials as an api_key query parameter. Credentials in a URL end up in access logs and error messages: the adapter never logs a request URL and prefers HTTP basic authentication if Asterisk accepts it (unverified).
-- Not read: the ARI reference pages, and which Asterisk versions have each feature.
+- Read on 2026-12-09 in the Asterisk reference pages: the bridge calls (create with a list of type attributes that includes mixing, addChannel with a required channel parameter and an error for a channel that is not in a Stasis application, delete), hanging up a channel (a DELETE on it), externalMedia (since 16.6 and 17.1; parameters app, external_host, format and an optional channelId; it returns a Channel) and that reading a channel variable returns a Variable.
+- Still not read: the field names of the Variable and Bridge models (the client assumes value and id), whether ARI accepts HTTP basic authentication (the client uses it), the event websocket, and which Asterisk versions have each feature.
 
 ## Failure handling (planned)
 - Channel creation fails or answers with something unexpected: no call object is handed on; an error event with a reason code, no payload.
@@ -46,7 +47,7 @@ The Python standard library has no websocket client. Options, none chosen: an op
 - Emergency calling is never supported. The adapter does no signalling of its own.
 
 ## Open questions
-- A real ARI client (REST over HTTP, the event stream over a websocket) is not written; the websocket decision above is still open. The event shapes the core assumes (StasisStart, StasisEnd and ChannelDestroyed carrying a channel id) come from memory and secondary sources.
+- The REST half of the ARI client is written (ari_client.py); the event stream over a websocket is not, and the websocket decision above is still open. The event shapes the core assumes (StasisStart, StasisEnd and ChannelDestroyed carrying a channel id) come from memory and secondary sources.
 - Whether the adapter is a module of this package (as an optional extra) or a separate package.
 - Several calls: the endpoint carries one call, so each call needs its own endpoint and port.
 - Where digits come from.
