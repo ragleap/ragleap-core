@@ -1,6 +1,6 @@
 # Worker-side streaming (plan, not scheduled)
 
-Status: plan only. Nothing here is implemented, measured or scheduled. No latency claim is made.
+Status: plan only. Nothing here is implemented or scheduled; the only numbers are batch figures from earlier runs, listed below as an estimate. No latency claim is made.
 
 ## Why
 
@@ -13,7 +13,7 @@ Status: plan only. Nothing here is implemented, measured or scheduled. No latenc
 - The parent sends the ops `load`, `run` and `close`; an unknown op gets an error answer. [verified: `worker.py`, `worker_runtime.py`]
 - Audio goes in as a file path (`audio_path`) and comes back as a file path (`wav_path`) inside a private `io/` folder. [verified: `worker.py`]
 - Defaults: `load_timeout` 900 s, `run_timeout` 300 s. A request that is not answered in time kills the worker. [verified: `worker.py`]
-- Only the Parler engine uses the worker. [unverified]
+- The Parler, ZONOS3-Mini and sherpa engines run in the worker (modules parler_engine.py, zonos3_engine.py and sherpa_engine.py with their worker scripts; the ZONOS3-Mini and sherpa engines are unverified, not exported and not registered by default); Whisper runs in-process. [read: module list on main; the project records]
 - The worker is process isolation, not a security sandbox. [unverified]
 
 ## What would have to change
@@ -26,9 +26,20 @@ Status: plan only. Nothing here is implemented, measured or scheduled. No latenc
 
 ## Open questions
 
-- Whether the engines in use can emit partial output at all. Whisper runs in-process and is batch only. Parler's streaming support is not established.
+- Whether the engines in use can emit partial output at all. Whisper runs in-process and is batch only. Parler's streaming support is not established. Our runs decode the pinned int8 packaging of the Indian-language speech recognizer greedily over a whole clip (at most 35 s); whether those files support chunked decoding is unverified.
 - Whether event ordering needs a sequence number inside the worker protocol, as the public `StreamEvent` has.
 - How a cancelled stream releases GPU memory.
+
+## What the measured numbers imply for latency (an estimate from one run, not a claim)
+
+- Batch recognition answers after the clip ends, so the wait after the last word grows with the clip. The sherpa worker ran at a warm real-time factor of 0.18 to 0.20 on a laptop CPU (Ryzen 5 7520U, up to 4 threads) on read speech from the FLEURS test set (first 60 clips per language, five languages, one run). At that factor a 10 s utterance would take about 1.8 to 2.0 s after it ends, plus request overhead that was not measured. This is arithmetic on one machine, not a measurement of a call. [measured: our run, recorded in benchmarks/voice]
+- The first call per language took 6.0 to 7.1 s in the same run (model load). A worker started for every call would pay that every time; one that stays up pays it once per language. Worker peak memory was 977 MiB after one language and 1128 MiB after five. [measured: same run]
+- Text to speech with ZONOS3-Mini on a T4 ran at a warm real-time factor of 0.17 to 0.20, against 3.9 to 4.7 on a Colab CPU (one session). [measured]
+- No streaming latency was measured and no time to first result exists.
+
+## First step that needs no decision (not scheduled)
+
+Measure the time from the end of the audio to the text, by clip length, with the existing sherpa worker on a laptop: a script under benchmarks/voice, one run, limits stated (read speech, one machine, no real calls), with predictions written first. It would replace the arithmetic above with a measurement before any protocol is designed.
 
 ## Out of scope
 
