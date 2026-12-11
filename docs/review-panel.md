@@ -28,3 +28,7 @@ Every action of every step still passes the approval gate with that role's own l
 - Steps run one after another, not in parallel. It uses about three to four times the tokens of one answer, so use it for important questions.
 - The critic and the judge are the same model as the researcher, so they can share its blind spots.
 - Not verified end to end with a real model on real questions. The first run on your data is the test.
+
+## See also
+
+The AI court is a design for a larger court with competing sides, evidence checks in code, a bench of judges, token budgets and a trace: see ai-court.md. It is not built yet.
