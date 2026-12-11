@@ -34,7 +34,7 @@ def test_the_tab_is_wired_into_the_refresh():
 
 
 def test_every_call_of_the_tab_is_a_real_owner_only_route():
-    calls = re.findall(r'api\("(GET|POST)", ("[^"]*"(?: \+ [\w.]+ \+ "[^"]*")?)', BLOCK)
+    calls = re.findall(r'api\("(GET|POST|PUT)", ("[^"]*"(?: \+ [\w.]+ \+ "[^"]*")?)', BLOCK)
     found = set()
     for method, path in calls:
         parts = re.findall(r'"([^"]*)"|\+ ([\w.]+)', path)
@@ -42,7 +42,9 @@ def test_every_call_of_the_tab_is_a_real_owner_only_route():
         found.add((method, template))
     assert found == {("GET", "/tenants"), ("POST", "/tenants"), ("GET", "/tenant/rls"), ("POST", "/tenants/{tenant_id}/owner"),
                      ("GET", "/tenants/{tenant_id}/export"), ("POST", "/tenants/{tenant_id}/suspend"),
-                     ("POST", "/tenants/{tenant_id}/resume"), ("POST", "/tenants/{tenant_id}/erase")}, found
+                     ("POST", "/tenants/{tenant_id}/resume"), ("POST", "/tenants/{tenant_id}/erase"),
+                     ("GET", "/tenants/{tenant_id}/caps"), ("PUT", "/tenants/{tenant_id}/caps"),
+                     ("GET", "/tenants/{tenant_id}/flags"), ("PUT", "/tenants/{tenant_id}/flags")}, found
     routes = {(m, r.path) for r in api_module.app.routes if hasattr(r, "methods") for m in r.methods}
     for method, template in found:
         assert (method, template) in routes, (method, template)

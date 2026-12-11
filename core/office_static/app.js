@@ -1387,6 +1387,8 @@
           a.download = "ragleap-tenant-" + r.tenant + "-export.json";
           a.click();
         } } }, "Download the JSON"), close)));
+    } else if (r.kind === "policy") {
+      buildPolicyPanel(r.tenant, close);
     } else {
       const p = r.data;
       tenantResultEl.replaceChildren(h("section", { class: "card" }, h("h2", null, (p.complete ? "Erased: " : "Not finished: ") + clip(r.tenant, 63)),
@@ -1396,13 +1398,61 @@
         h("div", { class: "row" }, close)));
     }
   };
+  // Caps and feature switches of one tenant (routes: GET and PUT /tenants/{id}/caps and /flags, operator only). The names must match
+  // core/settings.py BUDGET_SETTINGS and FLAG_SETTINGS (a test compares them). Only the changed caps are sent; a blank one removes the tenant's own value.
+  const CAP_FIELDS = [["BUDGET_DAILY_TOKENS", "Tokens per day"], ["BUDGET_MONTHLY_TOKENS", "Tokens per month"],
+    ["BUDGET_ROLE_DAILY_TOKENS", "Tokens per day, each role"], ["BUDGET_ROLE_MONTHLY_TOKENS", "Tokens per month, each role"],
+    ["BUDGET_ROLE_DAILY_OVERRIDES", "Daily, chosen roles (role=number, ...)"], ["BUDGET_ROLE_MONTHLY_OVERRIDES", "Monthly, chosen roles (role=number, ...)"]];
+  const FLAG_FIELDS = [["OFFICE_FILES_ENABLED", "Office files"], ["SPELLCHECK_ENABLED", "Spell check"], ["REPORT_TEMPLATES_ENABLED", "Report templates"],
+    ["RESEARCH_ENABLED", "Research"], ["SALES_ANALYSIS_ENABLED", "Sales analysis"], ["AD_DRAFTS_ENABLED", "Ad and social drafts"],
+    ["MEMORY_ADMIN_ENABLED", "Skills and memory"], ["CHANNEL_DOCUMENTS_ENABLED", "Documents through chat"]];
+  const buildPolicyPanel = (tid, close) => {
+    const msg = h("p", { class: "sub" }, "");
+    const body = h("div", { class: "list" }, h("p", { class: "sub" }, "Loading ..."));
+    tenantResultEl.replaceChildren(h("section", { class: "card" }, h("h2", null, "Caps and switches: " + clip(tid, 63)),
+      h("p", { class: "sub" }, "Only you, the operator, can change these; the tenant's own admins cannot. A blank cap uses the server's default. Caps are whole numbers of tokens (0 means no cap). A switch can be on, off, or follow the server's default."),
+      msg, body, h("div", { class: "row" }, close)));
+    const say = (text) => { msg.textContent = text; };
+    const failed = (e) => { if (String(e.message) !== "unauthorized") say("Could not save: " + clip(e.message, 160)); };
+    const load = async () => {
+      try {
+        const caps = (await api("GET", "/tenants/" + tid + "/caps")).caps;
+        const flags = (await api("GET", "/tenants/" + tid + "/flags")).flags;
+        const fields = CAP_FIELDS.map(([name, label]) => ({ name, label, was: caps[name].value, own: caps[name].source === "dashboard",
+          input: h("input", { type: "text", maxlength: 200, value: caps[name].value }) }));
+        const save = async () => {
+          const values = {};
+          fields.forEach((f) => { const v = f.input.value.trim(); if (v !== f.was) values[f.name] = v; });
+          if (!Object.keys(values).length) { say("Nothing changed."); return; }
+          try { await api("PUT", "/tenants/" + tid + "/caps", { values }); say("Saved."); await load(); } catch (e) { failed(e); }
+        };
+        const flagRow = ([name, label]) => {
+          const f = flags[name];
+          const own = f.source === "dashboard";
+          const on = ["1", "true", "yes", "on"].includes(String(f.value).trim().toLowerCase());
+          const set = (v) => async () => { try { await api("PUT", "/tenants/" + tid + "/flags", { values: { [name]: v } }); say("Saved."); await load(); } catch (e) { failed(e); } };
+          return h("div", { class: "row" }, h("span", null, label),
+            h("span", { class: "tag" }, own ? (on ? "on (own setting)" : "off (own setting)") : (on ? "on (server default)" : "off (server default)")),
+            h("button", { type: "button", class: "ghost", on: { click: set("") } }, "Use default"),
+            h("button", { type: "button", class: "ghost", on: { click: set("true") } }, "On"),
+            h("button", { type: "button", class: "ghost", on: { click: set("false") } }, "Off"));
+        };
+        body.replaceChildren(h("strong", null, "Usage caps"),
+          h("div", { class: "list" }, fields.map((f) => h("div", { class: "row" }, h("span", null, f.label), f.input, h("span", { class: "tag" }, f.own ? "own value" : "server default")))),
+          h("div", { class: "row" }, h("button", { type: "button", on: { click: save } }, "Save the caps")),
+          h("strong", null, "Feature switches"), h("div", { class: "list" }, FLAG_FIELDS.map(flagRow)));
+      } catch (e) { if (String(e.message) !== "unauthorized") say("Could not load: " + clip(e.message, 160)); }
+    };
+    load();
+  };
   const tenantCard = (t) => {
     const isDefault = t.id === "default";
+    const policyButton = h("button", { type: "button", class: "ghost", on: { click: () => { tenantResult = { kind: "policy", tenant: t.id }; renderTenantResult(); } } }, "Caps and switches");
     const ownerName = h("input", { type: "text", placeholder: "Owner name", maxlength: 80 });
     const confirmText = h("input", { type: "text", placeholder: "Type: erase " + t.id, maxlength: 80 });
     const sub = h("div", { class: "sub" }, (t.name ? clip(t.name, 80) + " | " : "") + "created " + ago(t.created_at));
     if (isDefault) return h("div", { class: "card" }, h("div", { class: "row" }, h("strong", null, t.id), h("span", { class: "tag" }, t.status)), sub,
-      h("div", { class: "sub" }, "The operator's own tenant. It cannot be suspended or erased here."));
+      h("div", { class: "sub" }, "The operator's own tenant. It cannot be suspended or erased here."), h("div", { class: "row" }, policyButton));
     return h("div", { class: "card" }, h("div", { class: "row" }, h("strong", null, t.id), h("span", { class: "tag" }, t.status)), sub,
       h("div", { class: "row" }, ownerName, h("button", { type: "button", on: { click: () => tenantDo(async () => {
         if (!ownerName.value.trim()) throw new Error("type the owner's name first");
@@ -1416,7 +1466,7 @@
         h("button", { type: "button", class: "ghost", on: { click: () => tenantDo(async () => {
           tenantResult = { kind: "export", tenant: t.id, data: await api("GET", "/tenants/" + t.id + "/export") };
           renderTenantResult();
-        }) } }, "Export")),
+        }) } }, "Export"), policyButton),
       t.status === "suspended" ? h("div", { class: "row" }, confirmText, confirmButton("Erase for good", "ghost", () => tenantDo(async () => {
         const r = await api("POST", "/tenants/" + t.id + "/erase", { confirm: confirmText.value.trim() });
         tenantResult = { kind: "erase", tenant: t.id, data: r };
