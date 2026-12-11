@@ -9,20 +9,26 @@ The model only ever picks a target from the allowlist and supplies JSON
 arguments; it never chooses a URL, command or token. HTTPS to public
 addresses only, redirects off, response size capped. call_tool never raises.
 v1 scope: remote HTTP servers, static bearer tokens, one-shot calls.
+
+Every request goes through core/http_client.py (docs/http-client.md) as trust="owner" with enforce=True: the server URL comes ONLY from
+MCP_SERVERS above (tests/test_mcp_http_client.py pins that), and enforce keeps the client as strict as the public-only check it replaced:
+a private address is refused whatever HTTP_PRIVATE_POLICY says unless the owner lists it in HTTP_PRIVATE_ALLOW. A call is up to three
+requests (initialize, the initialized notification, tools/call) and they share one time budget (CALL_BUDGET).
 """
 import json
 import logging
 import os
 import re
+import time
 from typing import Dict, List, Optional, Tuple
 
-import requests
-
-from core import action_senders
+from core import http_client
 
 logger = logging.getLogger(__name__)
 
 HTTP_TIMEOUT = 20
+HTTP_TOTAL_TIMEOUT = 30    # one request, all of it: DNS, connect, TLS, send, read
+CALL_BUDGET = 60           # the whole call: its three requests together
 MAX_RESPONSE_BYTES = 256 * 1024
 MAX_RESULT_CHARS = 2000
 PROTOCOL_VERSION = "2025-06-18"
@@ -58,41 +64,43 @@ def _token(server: str) -> str:
     return os.environ.get("MCP_TOKEN_" + re.sub(r"[^A-Za-z0-9]", "_", server).upper(), "").strip()
 
 
-def _rpc(url: str, headers: Dict, payload: Dict, expect_id: Optional[int] = None) -> Tuple[Optional[Dict], Dict]:
-    resp = requests.post(url, json=payload, headers=headers, timeout=HTTP_TIMEOUT,
-                         allow_redirects=False, stream=True)
-    try:
-        if not 200 <= resp.status_code < 300:
-            raise ValueError(f"HTTP {resp.status_code}")
-        if expect_id is None:
-            return None, dict(resp.headers)
-        data = b""
-        for chunk in resp.iter_content(8192):
-            data += chunk
-            if len(data) > MAX_RESPONSE_BYTES:
-                raise ValueError("response too large")
-        text = data.decode("utf-8", "replace")
-        obj = None
-        if "text/event-stream" in resp.headers.get("Content-Type", ""):
-            for line in text.splitlines():
-                if line.startswith("data:"):
-                    try:
-                        cand = json.loads(line[5:].strip())
-                    except Exception:
-                        continue
-                    if isinstance(cand, dict) and cand.get("id") == expect_id:
-                        obj = cand
-                        break
-        else:
-            cand = json.loads(text)
-            obj = cand if isinstance(cand, dict) else None
-        if not obj:
-            raise ValueError("no JSON-RPC response")
-        if obj.get("error"):
-            raise ValueError(f"server error: {str(obj['error'])[:200]}")
-        return obj, dict(resp.headers)
-    finally:
-        resp.close()
+def _rpc(url: str, headers: Dict, payload: Dict, expect_id: Optional[int] = None, purpose: str = "mcp",
+         deadline: Optional[float] = None) -> Tuple[Optional[Dict], Dict]:
+    left = None if deadline is None else deadline - time.monotonic()
+    if left is not None and left <= 0:
+        raise TimeoutError("the call used up its time budget")
+    total = HTTP_TOTAL_TIMEOUT if left is None else min(HTTP_TOTAL_TIMEOUT, left)
+    resp = http_client.request("POST", url, json=payload, headers=headers, timeout=HTTP_TIMEOUT, total_timeout=total,
+                               max_bytes=MAX_RESPONSE_BYTES, allow_http=False, purpose=purpose, trust="owner", enforce=True)
+    if not 200 <= resp.status < 300:
+        raise ValueError(f"HTTP {resp.status}")
+    rheaders = dict(resp.headers)          # names are lower case
+    if expect_id is None:
+        return None, rheaders
+    text = resp.body.decode("utf-8", "replace")
+    obj = None
+    if "text/event-stream" in rheaders.get("content-type", ""):
+        for line in text.splitlines():
+            if line.startswith("data:"):
+                try:
+                    cand = json.loads(line[5:].strip())
+                except Exception:
+                    continue
+                if isinstance(cand, dict) and cand.get("id") == expect_id:
+                    obj = cand
+                    break
+    else:
+        cand = json.loads(text)
+        obj = cand if isinstance(cand, dict) else None
+    if not obj:
+        raise ValueError("no JSON-RPC response")
+    if obj.get("error"):
+        raise ValueError(f"server error: {str(obj['error'])[:200]}")
+    return obj, rheaders
+
+
+# Refusals that are about WHERE the server is (its URL or what it resolves to); anything else the client refuses is about the request.
+_URL_REFUSALS = {"url", "scheme", "creds", "host", "blocked_metadata", "blocked_link_local", "blocked_other", "private_refused"}
 
 
 def call_tool(target: str, content: str) -> str:
@@ -104,15 +112,13 @@ def call_tool(target: str, content: str) -> str:
             return f"MCP {target}: refused (not allowlisted)"
         server, tool = target.split(".", 1)
         url = servers()[server]
-        if not action_senders._is_public_https_url(url):
-            logger.error("MCP server '%s' is not a public https URL - refused", server)
-            return f"MCP {target}: refused (server URL not allowed)"
+        purpose = "mcp:" + (re.sub(r"[^A-Za-z0-9_-]", "", server)[:40] or "server")
+        deadline = time.monotonic() + CALL_BUDGET
         args = json.loads(content) if (content or "").strip() else {}
         if not isinstance(args, dict):
             return f"MCP {target}: refused (arguments must be a JSON object)"
 
-        headers = {"Content-Type": "application/json",
-                   "Accept": "application/json, text/event-stream"}
+        headers = {"Accept": "application/json, text/event-stream"}      # the client sets Content-Type for the JSON body
         tok = _token(server)
         if tok:
             headers["Authorization"] = f"Bearer {tok}"
@@ -120,21 +126,26 @@ def call_tool(target: str, content: str) -> str:
         init, h = _rpc(url, headers, {
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
-                       "clientInfo": {"name": "ragleap-core", "version": "0.1"}}}, 1)
+                       "clientInfo": {"name": "ragleap-core", "version": "0.1"}}}, 1, purpose, deadline)
         sid = {k.lower(): v for k, v in h.items()}.get("mcp-session-id")
         if sid:
             headers["Mcp-Session-Id"] = sid
         headers["MCP-Protocol-Version"] = ((init or {}).get("result") or {}).get("protocolVersion") or PROTOCOL_VERSION
-        _rpc(url, headers, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+        _rpc(url, headers, {"jsonrpc": "2.0", "method": "notifications/initialized"}, None, purpose, deadline)
         res, _h = _rpc(url, headers, {
             "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-            "params": {"name": tool, "arguments": args}}, 2)
+            "params": {"name": tool, "arguments": args}}, 2, purpose, deadline)
 
         result = (res or {}).get("result") or {}
         parts = [c.get("text", "") for c in (result.get("content") or [])
                  if isinstance(c, dict) and c.get("type") == "text"]
         status = "error" if result.get("isError") else "ok"
         return f"MCP {target}: {status}\n{chr(10).join(parts)}"[:MAX_RESULT_CHARS]
+    except http_client.Refused as e:
+        logger.error("MCP call %s refused by the HTTP client (%s)", target, e.code)
+        if e.code in _URL_REFUSALS:
+            return f"MCP {target}: refused (server URL not allowed)"
+        return f"MCP {target}: refused (request not allowed)"
     except Exception as e:
         logger.error("MCP call %s failed: %s", target, e)
         return f"MCP {target}: failed; see server logs."

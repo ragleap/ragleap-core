@@ -566,7 +566,7 @@ def test_the_module_uses_only_the_standard_library_for_the_connection():
     assert code.count("PROXY_VARIABLES") == 2 and "PROXY_VARIABLES" in note and "proxies=" not in code
 
 
-ALLOWED_USERS = ["core/action_senders.py", "core/api.py", "core/integrations/rest_api.py"]  # api.py: the counters route only; each caller PR adds its file here ON PURPOSE
+ALLOWED_USERS = ["core/action_senders.py", "core/api.py", "core/integrations/rest_api.py", "core/mcp_client.py"]  # api.py: the counters route only; each caller PR adds its file here ON PURPOSE
 
 
 def test_only_the_listed_callers_use_the_client():

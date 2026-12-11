@@ -33,7 +33,6 @@ import logging
 import os
 import re
 import smtplib
-import socket
 from datetime import datetime
 from email.message import EmailMessage
 from typing import Dict, Optional
@@ -60,24 +59,6 @@ def _webhook_targets() -> Dict[str, str]:
         if name and url:
             targets[name] = url
     return targets
-
-
-def _is_public_https_url(url: str) -> bool:
-    """HTTPS only, and every resolved address must be globally routable."""
-    try:
-        p = urlparse(url)
-        if p.scheme != "https" or not p.hostname:
-            return False
-        infos = socket.getaddrinfo(p.hostname, p.port or 443, proto=socket.IPPROTO_TCP)
-        if not infos:
-            return False
-        for info in infos:
-            ip = ipaddress.ip_address(info[4][0].split("%")[0])
-            if not ip.is_global or ip.is_multicast:
-                return False
-        return True
-    except Exception:
-        return False
 
 
 def log_webhook_targets() -> None:

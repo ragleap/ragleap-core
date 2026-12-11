@@ -6,8 +6,10 @@ import json
 
 import pytest
 
+from types import SimpleNamespace
+
+from core import http_client
 from core import mcp_client
-from core import action_senders
 from core.employees import actions
 from core.employees._db import get_connection
 
@@ -17,7 +19,6 @@ def mcp_env(monkeypatch):
     monkeypatch.setenv("MCP_SERVERS", "demo=https://mcp.example.com/mcp,bad.name=https://x.example.com")
     monkeypatch.setenv("MCP_ALLOWED_TOOLS", "demo.lookup,demo.search,nope.x,demo.lookup")
     monkeypatch.setenv("MCP_TOKEN_DEMO", "s3cret")
-    monkeypatch.setattr(action_senders, "_is_public_https_url", lambda u: True)
 
 
 class FakeResp:
@@ -71,7 +72,19 @@ class FakeMCP:
 def fake(monkeypatch):
     def install(overrides=None):
         f = FakeMCP(overrides)
-        monkeypatch.setattr(mcp_client.requests, "post", f.post)
+
+        # The client is replaced by an adapter over the fake server. It keeps the client's contract: one POST, redirects off unless asked,
+        # the size cap enforced (too_large), header names lower case, and the declarations this caller must make (owner, enforce, https only).
+        def request(method, url, *, json=None, headers=None, timeout=None, total_timeout=None, max_bytes=None, max_redirects=0,
+                    allow_http=None, purpose=None, trust=None, enforce=None, **kw):
+            assert method == "POST" and trust == "owner" and enforce is True and allow_http is False, (trust, enforce, allow_http)
+            assert purpose == "mcp:demo" and max_redirects == 0 and total_timeout is not None and total_timeout <= mcp_client.HTTP_TOTAL_TIMEOUT
+            resp = f.post(url, json=json, headers=headers, timeout=timeout, allow_redirects=False, stream=True)
+            body = b"".join(resp.iter_content(8192))
+            if len(body) > max_bytes:
+                raise http_client.Failed("too_large")
+            return SimpleNamespace(status=resp.status_code, headers={k.lower(): v for k, v in resp.headers.items()}, body=body)
+        monkeypatch.setattr(mcp_client.http_client, "request", request)
         return f
     return install
 
@@ -154,11 +167,19 @@ def test_not_allowlisted_is_refused_without_any_http(fake):
     assert f.calls == []
 
 
-def test_non_public_server_is_refused_without_http(fake, monkeypatch):
-    monkeypatch.setattr(action_senders, "_is_public_https_url", lambda u: False)
-    f = fake()
-    assert "refused" in mcp_client.call_tool("demo.lookup", "{}")
-    assert f.calls == []
+@pytest.mark.parametrize("code", ["private_refused", "blocked_metadata", "scheme", "url", "host", "creds"])
+def test_a_server_the_client_refuses_is_refused_as_a_server_url(monkeypatch, code):
+    def refuse(*a, **k):
+        raise http_client.Refused(code)
+    monkeypatch.setattr(mcp_client.http_client, "request", refuse)
+    assert mcp_client.call_tool("demo.lookup", "{}") == "MCP demo.lookup: refused (server URL not allowed)"
+
+
+def test_a_request_the_client_refuses_for_another_reason_is_not_called_a_server_url_problem(monkeypatch):
+    def refuse(*a, **k):
+        raise http_client.Refused("header")
+    monkeypatch.setattr(mcp_client.http_client, "request", refuse)
+    assert mcp_client.call_tool("demo.lookup", "{}") == "MCP demo.lookup: refused (request not allowed)"
 
 
 @pytest.mark.parametrize("bad", ["[1, 2]", '"str"', "42"])
@@ -189,7 +210,7 @@ def test_http_error_server_error_and_oversize_fail_safely(fake):
 def test_network_exception_never_raises(monkeypatch):
     def boom(*a, **k):
         raise ConnectionError("down")
-    monkeypatch.setattr(mcp_client.requests, "post", boom)
+    monkeypatch.setattr(mcp_client.http_client, "request", boom)
     assert "failed" in mcp_client.call_tool("demo.lookup", "{}")
 
 
