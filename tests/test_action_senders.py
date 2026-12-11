@@ -50,7 +50,7 @@ def test_webhook_non_public_addresses_blocked():
     # the real client with DNS faked: nothing is opened (the full address matrix is in tests/test_webhook_http_client.py)
     from core import http_client as hc
     for ip in ("10.0.0.5", "127.0.0.1", "169.254.169.254", "192.168.1.10", "100.64.0.1", "64:ff9b::7f00:1"):
-        with patch.dict(os.environ, ENV), patch.object(a.socket, "getaddrinfo", return_value=_addr(ip)), \
+        with patch.dict(os.environ, ENV), patch.object(hc.socket, "getaddrinfo", return_value=_addr(ip)), \
              patch.object(hc, "_send") as send, patch.object(hc, "_store_increment"):
             assert a.send_webhook("n8n", "hi") is False, ip
         send.assert_not_called()
