@@ -32,11 +32,21 @@ Save it outside the repository. The user and the password come from the environm
         adapter = AriExternalMediaAdapter(rest, events, APP)
 
         async def on_call(call):
-            frames = samples = 0
+            frames = samples = crossings = peak = 0
+            energy = 0.0
+            last = 0
             async for frame in call.audio_in():
                 frames += 1
                 samples += frame.n_samples
+                for x in frame.to_samples():
+                    energy += x * x
+                    peak = max(peak, abs(x))
+                    if (x >= 0) != (last >= 0):
+                        crossings += 1
+                    last = x
+            seconds = samples / 16000
             print("call ended: frames", frames, "samples", samples)
+            print("content: rms", round((energy / max(samples, 1)) ** 0.5), "peak", peak, "tone estimate Hz", round(crossings / 2 / max(seconds, 1e-9)))
             print("endpoint counters", call.counts)
             await adapter.close()
             await events.close()
@@ -63,3 +73,23 @@ Asterisk version and how it was installed; the counters of the endpoint (accepte
 
 ## Safety
 Loopback only. Never run this against a production Asterisk or a carrier trunk. Never put the ARI password in a file of the repository, in a command line (it shows in the process list) or in a log. Emergency calling is never supported.
+
+## First result (2026-12-11, one run, the script as written before the content statistics were added)
+Setup: a laptop under WSL2, Asterisk 22.12.0 built from source on 2026-11-17, Python 3.12.3, websockets 17.4, the repository at commit e796f5a, ARI and HTTP on 127.0.0.1:8088, the call started from the console with: channel originate Local/t@atest/n application Stasis gabarial. The atest context got an extension t that answers, plays PlayTones(440), waits 15 seconds and hangs up. Loopback only.
+
+Observed:
+- REST with basic authentication: 200 with credentials, 401 without.
+- The script connected the event websocket with the credentials in a header only; events arrived, so the upgrade was accepted.
+- During the call (core show channels verbose, 6 seconds in): a UnicastRTP channel in the Stasis application, the Local leg ;1 in the Stasis application, the Local leg ;2 in Wait(15), and one bridge of type stasis (technology simple_bridge) holding two channels.
+- Script: calls_started 1, setup_failed 0, bad_channel_id 0, bad_event 0, remote_ended 1, cleanup_errors 0, stream_ended 0, last error None, ignored_while_busy 1.
+- Endpoint: accepted 750, every other counter 0 (wrong_source 0, remote_not_set 0, queue_full 0); audio_in gave 751 frames and 240000 samples, which is exactly 15.00 seconds at 16 kHz.
+- Afterwards: 0 active channels and no bridge.
+
+Predictions, written before the run, and what happened: REST basic authentication accepted (70 percent): hit. Websocket upgrade accepted with the header alone (60 percent): hit. Start event with channel.id, externalMedia reply with id, variable reply with value, bridge reply with id (85 to 90 percent): hit. The tone reaches us through the bridge (65 percent): hit for the audio flow. wrong_source 0 and remote_not_set under 20 (80 percent): hit. A hang-up of the Local leg ends our call (80 percent): hit. Frames 740 to 750: miss, 751. The same pattern (packets plus one frame, the sample total exact) was seen in the check of the installed 0.1.0 wheel (50 packets, 51 frames); the cause is still unexplained, a guess is the end-of-call flush or the start of the resampler.
+
+Unexpected: ignored_while_busy 1. A guess, not checked: the externalMedia channel enters the Stasis application itself and produces its own start event, which the adapter ignored because a call was in progress. It is harmless in this order of events; it should be counted separately.
+
+What this run does not show: the audio content (240000 samples at the right pace could be silence; the script did not look at it), loss or jitter, a hold or transfer (an SSRC change), sending audio back, a SIP phone, a PBX or a trunk, Python 3.10 with the library version its lower bound is meant for, any other Asterisk version. One run on one machine.
+
+## Second run: content statistics (planned)
+The script above now also prints the level (rms), the peak and an estimate of the tone frequency from zero crossings. Predictions, written before the run: rms between 500 and 15000, estimate between 430 and 450 Hz, frames 751 again, the same counters as the first run. If the content is silence, that is a result: report it and do not work around it.
