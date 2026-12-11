@@ -210,6 +210,69 @@ def _strip_thinking_blocks(text: str) -> str:
     return (text.strip() or NO_ANSWER) if changed else text
 
 
+class _ThinkingStreamFilter:
+    """The streaming twin of _strip_thinking_blocks: feed() it the pieces of a streamed answer and send on what it returns, then send
+    finish(). Text inside a thinking block never comes out, even when a tag is split between two pieces; the start of a possible
+    tag is held back until the next piece shows whether it is one. Text without these tags comes out unchanged and complete.
+    A block that never closes is dropped; if nothing visible was sent at all, finish() returns NO_ANSWER like the non-streaming
+    cleaner. Plain string search, no regular expression, and the held-back text never grows past one tag."""
+    _OPENERS = tuple(f"<{t}>" for t in _THINKING_TAGS)
+
+    def __init__(self):
+        self._buf = ""
+        self._close = None        # the closing tag being waited for; None while the text is visible
+        self._removed = False     # a block has been removed
+        self._sent = False        # something visible has been sent
+
+    def _emit(self, text: str) -> str:
+        if text and not self._sent and self._removed:
+            text = text.lstrip()           # the non-streaming cleaner strips what a removed block leaves in front
+        if text:
+            self._sent = True
+        return text
+
+    def _partial(self, low: str) -> int:
+        """How many characters at the end of `low` could be the start of an opening tag."""
+        for k in range(min(len(low), max(len(o) for o in self._OPENERS) - 1), 0, -1):
+            if any(o.startswith(low[-k:]) for o in self._OPENERS):
+                return k
+        return 0
+
+    def feed(self, piece: str) -> str:
+        self._buf += piece or ""
+        out = []
+        while True:
+            low = self._buf.lower()
+            if self._close is None:
+                hits = [(low.find(o), o) for o in self._OPENERS if o in low]
+                if hits:
+                    a, opener = min(hits)
+                    out.append(self._emit(self._buf[:a]))
+                    self._buf = self._buf[a + len(opener):]
+                    self._close = "</" + opener[1:]
+                    self._removed = True
+                    continue
+                cut = len(self._buf) - self._partial(low)
+                out.append(self._emit(self._buf[:cut]))
+                self._buf = self._buf[cut:]
+                break
+            b = low.find(self._close)
+            if b >= 0:
+                self._buf = self._buf[b + len(self._close):]
+                self._close = None
+                continue
+            self._buf = self._buf[-(len(self._close) - 1):]          # keep only a possible start of the closing tag
+            break
+        return "".join(out)
+
+    def finish(self) -> str:
+        if self._close is not None:
+            self._buf = ""
+            return "" if self._sent else NO_ANSWER
+        text, self._buf = self._emit(self._buf), ""
+        return text
+
+
 class GenerationService:
     """
     Generates a grounded answer using the configured LLM_PROVIDER,
@@ -371,8 +434,8 @@ Respond with EXACTLY one line:
                 text, _u = self._call_provider(
                     cfg, base_prompt + "\n\nApproach: " + hint, TOT_CANDIDATE_TEMPERATURE, max_tokens
                 )
-                text = (text or "").strip()
-                if text:
+                text = _strip_thinking_blocks(text or "").strip()
+                if text and text != NO_ANSWER:          # a candidate cut off while thinking has no answer in it
                     candidates.append(text)
             except Exception as e:
                 logger.warning(f"Tree-of-thought candidate failed (non-fatal): {e}")
@@ -393,9 +456,11 @@ Reply with ONLY the number of the best answer."""
         picked = "default"
         try:
             pick_text, _u = self._call_provider(cfg, pick_prompt, 0.0, TOT_JUDGE_MAX_TOKENS)
-            if not (pick_text or "").strip():
+            pick_text = _strip_thinking_blocks(pick_text or "")      # numbers inside thinking must not decide the pick
+            if not pick_text.strip() or pick_text == NO_ANSWER:
                 pick_text, _u = self._call_provider(cfg, pick_prompt, 0.0, TOT_JUDGE_MAX_TOKENS * 2)
-            m = re.search(r"\d+", pick_text or "")
+                pick_text = _strip_thinking_blocks(pick_text or "")
+            m = re.search(r"\d+", "" if pick_text == NO_ANSWER else pick_text)
             if m and 1 <= int(m.group()) <= len(candidates):
                 idx = int(m.group()) - 1
                 picked = "judge"
@@ -578,11 +643,18 @@ Reply with ONLY the number of the best answer."""
             yielded_anything = False
             result_holder: Dict = {}
             collected: List[str] = []
+            thinking = _ThinkingStreamFilter()
             try:
                 for piece in self._stream_provider(config, prompt, temp, max_tok, result_holder):
-                    yielded_anything = True
                     collected.append(piece)
-                    yield piece
+                    visible = thinking.feed(piece)
+                    if visible:
+                        yielded_anything = True
+                        yield visible
+                tail = thinking.finish()
+                if tail:
+                    yielded_anything = True
+                    yield tail
                 if result_holder.get("finish_reason") in TRUNCATED_FINISH_REASONS:
                     logger.warning(
                         f"Streamed answer truncated (finish_reason={result_holder.get('finish_reason')!r}); "
