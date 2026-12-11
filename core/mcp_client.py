@@ -29,6 +29,12 @@ logger = logging.getLogger(__name__)
 HTTP_TIMEOUT = 20
 HTTP_TOTAL_TIMEOUT = 30    # one request, all of it: DNS, connect, TLS, send, read
 CALL_BUDGET = 60           # the whole call: its three requests together
+MIN_REQUEST_SECONDS = 1.0  # a request that would get less than this of the budget does not start: no socket on a zero or tiny timeout
+
+
+class CallBudgetExhausted(TimeoutError):
+    """The call's shared time budget is used up (less than MIN_REQUEST_SECONDS left) before the next request would start. Its own class and
+    its own result text, so it is not mistaken for a server that timed out."""
 MAX_RESPONSE_BYTES = 256 * 1024
 MAX_RESULT_CHARS = 2000
 PROTOCOL_VERSION = "2025-06-18"
@@ -67,8 +73,8 @@ def _token(server: str) -> str:
 def _rpc(url: str, headers: Dict, payload: Dict, expect_id: Optional[int] = None, purpose: str = "mcp",
          deadline: Optional[float] = None) -> Tuple[Optional[Dict], Dict]:
     left = None if deadline is None else deadline - time.monotonic()
-    if left is not None and left <= 0:
-        raise TimeoutError("the call used up its time budget")
+    if left is not None and left < MIN_REQUEST_SECONDS:
+        raise CallBudgetExhausted("the call used up its time budget")
     total = HTTP_TOTAL_TIMEOUT if left is None else min(HTTP_TOTAL_TIMEOUT, left)
     resp = http_client.request("POST", url, json=payload, headers=headers, timeout=HTTP_TIMEOUT, total_timeout=total,
                                max_bytes=MAX_RESPONSE_BYTES, allow_http=False, purpose=purpose, trust="owner", enforce=True)
@@ -127,6 +133,8 @@ def call_tool(target: str, content: str) -> str:
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
                        "clientInfo": {"name": "ragleap-core", "version": "0.1"}}}, 1, purpose, deadline)
+        # Two lower-casings on purpose, each pinned by its own test: the client already returns lower-case names, and this lookup does not
+        # depend on that (tests/test_mcp_http_client.py: the real client's header names, and a mixed-case answer).
         sid = {k.lower(): v for k, v in h.items()}.get("mcp-session-id")
         if sid:
             headers["Mcp-Session-Id"] = sid
@@ -141,6 +149,9 @@ def call_tool(target: str, content: str) -> str:
                  if isinstance(c, dict) and c.get("type") == "text"]
         status = "error" if result.get("isError") else "ok"
         return f"MCP {target}: {status}\n{chr(10).join(parts)}"[:MAX_RESULT_CHARS]
+    except CallBudgetExhausted:
+        logger.error("MCP call %s: the call time budget (%ss) was used up before the next request", target, CALL_BUDGET)
+        return f"MCP {target}: failed (call time budget used up)"
     except http_client.Refused as e:
         logger.error("MCP call %s refused by the HTTP client (%s)", target, e.code)
         if e.code in _URL_REFUSALS:
