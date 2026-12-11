@@ -110,6 +110,26 @@ class SalesforceConnector(BaseDatabaseConnector):
         return [{k: v for k, v in r.items() if k != 'attributes'} for r in records]
 
 
+# The resource names a CRM connector will read. They are owner-written settings (query_template, set when the data source is created by an
+# admin), so this is not about a model-named value; it is about not handing a raw string to getattr on a vendor SDK, where it would reach
+# attributes that are not resources at all (or other objects the token can read). The lists are also what introspect_schema offers.
+HUBSPOT_OBJECTS = ('contacts', 'companies', 'deals', 'tickets', 'products', 'line_items')
+SHOPIFY_RESOURCES = ('Order', 'Product', 'Customer', 'Variant', 'Collection', 'DraftOrder', 'Fulfillment', 'Refund', 'Transaction')
+
+
+class UnsupportedResource(ValueError):
+    """The configured resource name is not one this connector supports."""
+
+    def __init__(self, connector: str, name: str, supported):
+        super().__init__("%s does not support the resource %r; supported: %s" % (connector, str(name)[:60], ", ".join(supported)))
+
+
+def _checked_resource(connector: str, name: str, supported) -> str:
+    if name not in supported:
+        raise UnsupportedResource(connector, name, supported)
+    return name
+
+
 class HubSpotConnector(BaseDatabaseConnector):
     """
     Connector for HubSpot CRM using the hubspot-api-client library.
@@ -141,9 +161,7 @@ class HubSpotConnector(BaseDatabaseConnector):
         try:
             client = self._get_client()
             object_type = (self.data_source.query_template or 'contacts').strip() or 'contacts'
-            api = getattr(client.crm, object_type, None)
-            if api is None:
-                return []
+            api = getattr(client.crm, _checked_resource("HubSpot", object_type, HUBSPOT_OBJECTS))
             page = api.basic_api.get_page(limit=100)
             return [r.to_dict() for r in (page.results or [])]
         except Exception as e:
@@ -151,7 +169,7 @@ class HubSpotConnector(BaseDatabaseConnector):
             raise
 
     def introspect_schema(self) -> Dict[str, Any]:
-        objects = ['contacts', 'companies', 'deals', 'tickets', 'products', 'line_items']
+        objects = list(HUBSPOT_OBJECTS)
         tables = [{'name': obj, 'label': obj.title(), 'columns': []} for obj in objects]
         return {'tables': tables, 'filtered_count': 0}
 
@@ -203,9 +221,7 @@ class ShopifyConnector(BaseDatabaseConnector):
         try:
             shopify = self._setup_session()
             resource_name = (self.data_source.query_template or 'Order').strip() or 'Order'
-            resource_class = getattr(shopify, resource_name, None)
-            if resource_class is None:
-                return []
+            resource_class = getattr(shopify, _checked_resource("Shopify", resource_name, SHOPIFY_RESOURCES))
             items = resource_class.find(limit=250)
             return [item.to_dict() for item in items]
         except Exception as e:
@@ -213,8 +229,7 @@ class ShopifyConnector(BaseDatabaseConnector):
             raise
 
     def introspect_schema(self) -> Dict[str, Any]:
-        resources = ['Order', 'Product', 'Customer', 'Variant', 'Collection',
-                     'DraftOrder', 'Fulfillment', 'Refund', 'Transaction']
+        resources = list(SHOPIFY_RESOURCES)
         tables = [{'name': r, 'label': r, 'columns': []} for r in resources]
         return {'tables': tables, 'filtered_count': 0}
 
