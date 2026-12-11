@@ -143,7 +143,7 @@ def test_the_three_requests_share_one_budget(monkeypatch):
         return fake(dest, method, send, body, timeout, deadline, max_bytes)
     with patch.object(hc.socket, "getaddrinfo", return_value=_addr(PUBLIC_IP)), patch.object(hc, "_send", slow):
         out = mcp_client.call_tool("demo.lookup", "{}")
-    assert out == "MCP demo.lookup: failed; see server logs."
+    assert out == "MCP demo.lookup: failed (call time budget used up)"
     assert [x["payload"].get("method") for x in seen] == ["initialize", "notifications/initialized"]     # tools/call never starts: 90 s > 60 s
 
 
@@ -205,3 +205,95 @@ def test_the_server_url_comes_only_from_the_owner_setting_and_the_model_text_onl
                 if f.endswith(".py"):
                     text = open(os.path.join(d, f), encoding="utf-8").read()
                     assert 'environ["MCP_SERVERS"] =' not in text and "setdefault(\"MCP_SERVERS\"" not in text and "putenv" not in text, f
+
+
+# ---- the edge of the shared budget (Boardy, after #1829) ----
+
+def _budget_run(monkeypatch, per_request):
+    """A controlled clock for mcp_client only; every fake answer takes `per_request` seconds of the 60 s budget. Returns (result, requests
+    that reached the client, DNS lookups)."""
+    from types import SimpleNamespace
+    now = [0.0]
+    monkeypatch.setattr(mcp_client, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    seen, fake = _server()
+    lookups = []
+
+    def slow(dest, method, send, body, timeout, deadline, max_bytes, truncate=False):
+        now[0] += per_request
+        return fake(dest, method, send, body, timeout, deadline, max_bytes)
+
+    def dns(*a, **k):
+        lookups.append(1)
+        return _addr(PUBLIC_IP)
+    with patch.object(hc.socket, "getaddrinfo", dns), patch.object(hc, "_send", slow):
+        out = mcp_client.call_tool("demo.lookup", "{}")
+    return out, seen, lookups
+
+
+@pytest.mark.parametrize("per_request, started", [(45.0, 2), (30.0, 2), (29.6, 2), (59.5, 1), (60.0, 1)])
+def test_a_third_or_second_request_with_less_than_the_minimum_left_never_opens_a_socket(monkeypatch, per_request, started):
+    out, seen, lookups = _budget_run(monkeypatch, per_request)
+    assert out == "MCP demo.lookup: failed (call time budget used up)"
+    assert len(seen) == started and len(lookups) == started          # no request, and no DNS lookup either, after the budget ran out
+    assert "tools/call" not in [x["payload"].get("method") for x in seen]
+
+
+def test_exactly_the_minimum_left_is_enough_and_the_request_gets_that_much(monkeypatch):
+    out, seen, lookups = _budget_run(monkeypatch, 29.5)           # after two requests 59.0 s are used: 1.0 s left
+    assert out == "MCP demo.lookup: ok\nfound it" and len(seen) == 3
+    real_now = hc.time.monotonic()
+    assert seen[2]["deadline"] - real_now <= 1.5                  # the last request got only the second that was left, not 30 s
+
+
+def test_the_budget_failure_has_its_own_class_and_text_distinct_from_a_timeout_and_a_refusal(monkeypatch):
+    assert issubclass(mcp_client.CallBudgetExhausted, TimeoutError)
+    out, _seen, _ = _budget_run(monkeypatch, 59.5)
+    assert out not in ("MCP demo.lookup: failed; see server logs.", "MCP demo.lookup: refused (server URL not allowed)")
+    assert "time budget" in out
+
+
+# ---- the doubled lower-casing: each line pinned by its own test (Boardy, after #1829) ----
+
+def test_the_real_client_returns_header_names_in_lower_case():
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.0"
+
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            self.send_response(200)
+            self.send_header("Mcp-Session-Id", "abc")
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        r = hc.request("POST", "http://127.0.0.1:%d/" % srv.server_address[1], json={}, allow_http=True, purpose="t", trust="owner")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert r.headers["mcp-session-id"] == "abc" and "Mcp-Session-Id" not in r.headers and all(k == k.lower() for k in r.headers)
+
+
+def test_the_session_id_is_found_even_if_the_client_ever_returned_mixed_case_names(monkeypatch):
+    from types import SimpleNamespace
+    sent = []
+
+    def request(method, url, *, json=None, headers=None, **kw):
+        sent.append(dict(headers))
+        m = json.get("method")
+        if m == "initialize":
+            return SimpleNamespace(status=200, headers={"Mcp-Session-Id": "abc", "Content-Type": "application/json"}, body=__import__("json").dumps(INIT).encode())
+        if m == "notifications/initialized":
+            return SimpleNamespace(status=202, headers={}, body=b"")
+        return SimpleNamespace(status=200, headers={"Content-Type": "application/json"}, body=__import__("json").dumps(CALL).encode())
+    monkeypatch.setattr(mcp_client.http_client, "request", request)
+    assert mcp_client.call_tool("demo.lookup", "{}") == "MCP demo.lookup: ok\nfound it"
+    assert sent[1]["Mcp-Session-Id"] == "abc" and sent[2]["Mcp-Session-Id"] == "abc"
