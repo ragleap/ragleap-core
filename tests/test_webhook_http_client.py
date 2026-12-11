@@ -320,3 +320,78 @@ def test_the_worker_never_sends_a_webhook_so_the_startup_listing_is_only_needed_
     assert out.stdout.split()[-2:] == ["False", "False"], out.stdout
     src = open(os.path.join(root, "core", "queue.py"), encoding="utf-8").read()
     assert src.count("queue.enqueue(") == 2 and "send_webhook" not in src      # run_sync, or the sync itself, nothing else
+
+
+def _static_closure(start, root=None):
+    """Every core / channels module reachable from `start` by import statements ANYWHERE in the source (module level and inside function
+    bodies), read from the files, not by importing them."""
+    import ast
+    root = root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def path_of(mod):
+        p = os.path.join(root, *mod.split("."))
+        if os.path.isfile(p + ".py"):
+            return p + ".py"
+        if os.path.isfile(os.path.join(p, "__init__.py")):
+            return os.path.join(p, "__init__.py")
+        return None
+
+    seen, todo = {}, [start]
+    while todo:
+        mod = todo.pop()
+        if mod in seen or not path_of(mod):
+            continue
+        seen[mod] = path_of(mod)
+        tree = ast.parse(open(seen[mod], encoding="utf-8").read())
+        for n in ast.walk(tree):
+            names = []
+            if isinstance(n, ast.Import):
+                names = [x.name for x in n.names]
+            elif isinstance(n, ast.ImportFrom) and n.module:
+                names = [n.module] + [n.module + "." + x.name for x in n.names]
+            todo.extend(x for x in names if x.startswith(("core", "channels")))
+    return seen
+
+
+def test_the_worker_closure_read_from_source_including_function_bodies_never_reaches_the_sender_or_the_gate():
+    """Boardy (after #1790): the earlier worker test imports the modules and looks at sys.modules, which cannot see an import sitting inside
+    a function body. This one reads the import statements from the source of every module reachable from core.queue, function bodies
+    included, and refuses the webhook sender and the gate anywhere in that closure. It bounds the STATIC import graph; it does not bound
+    importlib, __import__, exec or a module fetched by name, which are refused inside the closure below, nor behaviour of third-party
+    code. These are invariants that cannot silently regress, not a proof about what the worker environment contains."""
+    import ast
+    closure = _static_closure("core.queue")
+    assert "core.queue" in closure and "core.integrations.service" in closure and len(closure) > 10
+    assert "core.action_senders" not in closure and "core.autonomy" not in closure and "core.mcp_client" not in closure, sorted(closure)
+    bad = []
+    for mod, path in closure.items():
+        src = open(path, encoding="utf-8").read()
+        tree = ast.parse(src)
+        # names bound to OUR modules (core / channels); a third-party module such as shopify is looked up by an owner-configured name
+        # in the CRM connector and is not what this guard is about
+        modules = set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.ImportFrom) and (n.module or "").startswith(("core", "channels")):
+                modules |= {a.asname or a.name for a in n.names}
+            elif isinstance(n, ast.Import):
+                modules |= {(a.asname or a.name).split(".")[0] for a in n.names if a.name.startswith(("core", "channels"))}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call):
+                fn = getattr(n.func, "id", getattr(n.func, "attr", ""))
+                if fn in ("import_module", "__import__", "exec", "eval"):
+                    bad.append("%s:%d %s" % (mod, n.lineno, fn))
+                if fn == "getattr" and n.args and isinstance(n.args[0], ast.Name) and n.args[0].id in modules:
+                    bad.append("%s:%d getattr on a module" % (mod, n.lineno))
+    assert not bad, bad
+
+
+def test_the_closure_reader_does_see_a_function_body_import(tmp_path):
+    """A reader that misses what it exists to catch is worse than none: plant a function-body import of the sender in a copy of the
+    queue module and check that the closure walks to it."""
+    (tmp_path / "core").mkdir()
+    (tmp_path / "core" / "__init__.py").write_text("")
+    (tmp_path / "core" / "queue.py").write_text("def run():\n    from core import action_senders\n")
+    (tmp_path / "core" / "action_senders.py").write_text("x = 1\n")
+    assert "core.action_senders" in _static_closure("core.queue", root=str(tmp_path))
+    (tmp_path / "core" / "queue.py").write_text("def run():\n    return 1\n")
+    assert "core.action_senders" not in _static_closure("core.queue", root=str(tmp_path))
