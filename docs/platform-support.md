@@ -1,0 +1,81 @@
+# Platform support: what is tested, and what is not
+
+Last verified: 2026-12-10. This page lists, for the DevOps libraries (`ragleap-observability`, `ragleap-ops`, `ragleap-app-chart`, `ragleap-terraform`, `ragleap-ansible`, `ragleap-trace`), what a CI run has actually proven on which platform, and what has not been tried. A claim without a run behind it is marked "not tested". Gaps are tracked as issues with the label [`not-yet-tested`](https://github.com/ragleap/ragleap-core/labels/not-yet-tested).
+
+Status words: **tested** (a CI run proves it, named below), **partly** (tested, with a stated limit), **not tested** (no run; it may still work).
+
+## 1. Installing the libraries on Linux distributions
+
+The `Distro smoke` workflow (`.github/workflows/distro-smoke.yml`) runs every Thursday and on demand. In one container per distribution it installs the distribution's Python, creates a virtual environment, installs the six libraries from PyPI, imports them, and checks that the installed version, `__version__` and the newest PyPI release agree. Run 48516630225 (2026-12-10) passed on all 11 images. A deliberately broken run (48507658084, asks for a version that does not exist) failed on all 11, so the check can fail.
+
+| Distribution (image) | Python used | Status |
+|---|---|---|
+| Ubuntu 22.04 | 3.10 | tested |
+| Ubuntu 24.04 | 3.12 | tested |
+| Debian 12 | 3.11 | tested |
+| Debian 13 | 3.13 | tested |
+| Kali Linux (rolling) | 3.14 | tested |
+| Parrot Security 7.5 | 3.13 | tested |
+| Fedora 45 | 3.15 | tested |
+| Rocky Linux 9 | 3.12 (installed on top, default is 3.9) | tested |
+| AlmaLinux 9 | 3.12 (installed on top, default is 3.9) | tested |
+| Amazon Linux 2023 | 3.13 (installed on top, default is 3.9) | tested |
+| Arch Linux | 3.14 | tested |
+| Ubuntu Server | same Ubuntu packages as above | not run separately |
+| Linux Mint, Lubuntu | Ubuntu-based | not run separately |
+| Red Hat Enterprise Linux | Rocky and AlmaLinux are the RHEL-compatible stand-ins | not tested on RHEL itself |
+| Puppy Linux | none | not tested, not planned |
+
+What this proves: the packages install and import. What it does not prove: systemd, firewalls, or the Ansible roles on those distributions (section 2).
+
+Two things developers should know, both seen in these runs:
+
+- The libraries need Python 3.10 or newer. Rocky Linux 9, AlmaLinux 9 and Amazon Linux 2023 ship Python 3.9, so install a newer one first (for example `dnf install python3.12`).
+- Ubuntu 24.04, Debian 12 and 13, Kali, Parrot and Arch refuse a plain `pip install` outside a virtual environment (PEP 668). Use `python3 -m venv .venv` and install into it, or use `pipx`.
+
+## 2. Ansible roles (`ragleap-ansible`)
+
+| Host | Status |
+|---|---|
+| Ubuntu 22.04 in a container (`ansible-container-test`) | tested: roles run twice, second run changes nothing |
+| Ubuntu 22.04 and 24.04, GitHub-hosted runners (`ansible-vm-test`, `ansible-vm-firewall-test`) | tested on real hosts; the CPU architecture was not recorded |
+| Debian, Ubuntu derivatives (Mint, Lubuntu, Kali, Parrot) | not tested; the roles use `apt` and `ufw`, so they may work |
+| RHEL family (RHEL, Rocky, AlmaLinux, Fedora, Amazon Linux) | not supported: the roles use `apt` and `ufw`, there are no `dnf` or `firewalld` tasks |
+| Arch Linux | not supported: no `pacman` tasks |
+| Puppy Linux | not a target |
+
+A container cannot run systemd, sshd or a firewall, so those parts can only be proven on a real host or VM. Real hosts other than GitHub-hosted Ubuntu runners have not been tried.
+
+## 3. Kubernetes
+
+| What | Status |
+|---|---|
+| Chart install, chart upgrade and the neo4j backup cronjob on kind with Kubernetes v1.35.8, v1.36.4 and v1.37.0 (single node, node images pinned by digest) | tested (`chart-install-test`, `chart-upgrade-test`, `ops-neo4j-backup-test`) |
+| Velero backup, disaster and restore on kind and k3d, weekly | tested (`velero-test`); the k3d leg uses k3s v1.34.13, a Kubernetes minor that reached end of life on 2026-10-27, to be moved to a supported one |
+| Kubernetes 1.34 and older | no longer tested (1.34 reached end of life on 2026-10-27) |
+| Managed Kubernetes (EKS, GKE, AKS), OpenShift, other distributions | not tested |
+| More than one node, several zones, autoscaling | not tested |
+| k3s installed on a real VM | not tested (the Ansible roles do not install k3s yet) |
+
+## 4. Python versions
+
+| What | Status |
+|---|---|
+| Unit tests of the six libraries on Python 3.10 and 3.12 | tested |
+| Unit tests on 3.11, 3.13, 3.14 and 3.15 | not tested |
+| Installing and importing on 3.10, 3.11, 3.12, 3.13, 3.14 and 3.15 (section 1) | tested |
+
+## 5. Other platforms and CI systems
+
+| What | Status |
+|---|---|
+| Windows and macOS | not tested |
+| arm64 (Apple silicon, AWS Graviton) | not tested |
+| CI on GitHub Actions | used for everything above |
+| Example pipelines for Jenkins and GitLab CI | planned, not started |
+
+The libraries are plain Python packages, so Windows, macOS and arm64 may work, but nothing here proves it.
+
+## How to help
+
+Pick a "not tested" row, run it on your system, and report the result in the matching `not-yet-tested` issue. A passing or failing report is equally useful. This page is updated only from CI runs or reproducible reports.
