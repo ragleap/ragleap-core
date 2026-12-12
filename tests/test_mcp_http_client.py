@@ -297,3 +297,40 @@ def test_the_session_id_is_found_even_if_the_client_ever_returned_mixed_case_nam
     monkeypatch.setattr(mcp_client.http_client, "request", request)
     assert mcp_client.call_tool("demo.lookup", "{}") == "MCP demo.lookup: ok\nfound it"
     assert sent[1]["Mcp-Session-Id"] == "abc" and sent[2]["Mcp-Session-Id"] == "abc"
+
+
+# ---- reason fidelity (Boardy, after #1865): the budget running out DURING a request is the budget ----
+
+def _sleepy_send(exc, delay):
+    import time as _t
+
+    def send(dest, method, headers, body, timeout, deadline, max_bytes, truncate=False):
+        _t.sleep(delay)
+        raise exc
+    return send
+
+
+def test_a_read_cut_short_by_the_shared_budget_is_reported_as_the_budget_not_a_slow_server(monkeypatch):
+    monkeypatch.setattr(mcp_client, "CALL_BUDGET", 0.3)
+    monkeypatch.setattr(mcp_client, "MIN_REQUEST_SECONDS", 0.05)
+    with patch.object(hc.socket, "getaddrinfo", return_value=_addr(PUBLIC_IP)), patch.object(hc, "_send", _sleepy_send(hc.Failed("timeout"), 0.35)):
+        out = mcp_client.call_tool("demo.lookup", "{}")
+    assert out == "MCP demo.lookup: failed (call time budget used up)"
+
+
+def test_a_timeout_while_budget_remains_stays_a_failure_of_that_request(monkeypatch):
+    with patch.object(hc.socket, "getaddrinfo", return_value=_addr(PUBLIC_IP)), patch.object(hc, "_send", _sleepy_send(hc.Failed("timeout"), 0.0)):
+        out = mcp_client.call_tool("demo.lookup", "{}")
+    assert out == "MCP demo.lookup: failed; see server logs."
+
+
+def test_the_request_is_told_the_call_deadline(monkeypatch):
+    seen = []
+    real = hc.request
+
+    def spy(*a, **k):
+        seen.append(k.get("budget_deadline"))
+        return real(*a, **k)
+    monkeypatch.setattr(mcp_client.http_client, "request", spy)
+    out, _ = _run()
+    assert out == "MCP demo.lookup: ok\nfound it" and len(seen) == 3 and len(set(seen)) == 1 and seen[0] is not None

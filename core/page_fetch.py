@@ -232,16 +232,16 @@ def _total_seconds() -> float:
 # What the client refuses or fails with -> the code whose fixed wording is shown. Anything not listed is "failed; see server logs".
 _REFUSAL_CODES = {"private_refused": "non_public", "blocked_metadata": "non_public", "blocked_link_local": "non_public",
                   "blocked_other": "non_public", "scheme": "scheme", "creds": "creds", "host": "host", "url": "host"}
-_FAILURE_CODES = {"no_resolve": "no_resolve", "timeout": "too_slow", "too_large": "too_large"}
+_FAILURE_CODES = {"no_resolve": "no_resolve", "timeout": "too_slow", "too_large": "too_large", "budget": "budget"}
 
 
-def _hop(current: str, left: float, bytes_left: int):
+def _hop(current: str, left: float, bytes_left: int, deadline: float):
     """One request through the shared client. The hostname policy has already run for this URL."""
     try:
         return http_client.request(
             "GET", current, headers={"User-Agent": USER_AGENT, "Accept": "text/html,text/plain,application/json;q=0.9"},
             timeout=min(TIMEOUT, left), total_timeout=left, max_bytes=bytes_left, allow_http=False,
-            purpose="page_fetch", trust="untrusted", enforce=True, return_redirects=True)
+            purpose="page_fetch", trust="untrusted", enforce=True, return_redirects=True, budget_deadline=deadline)
     except http_client.Refused as e:
         raise _Refused(_REFUSAL_CODES.get(e.code, "not_allowed"))
     except http_client.Failed as e:
@@ -263,7 +263,7 @@ def fetch_page(url: str) -> str:
             left = deadline - time.monotonic()
             if left < MIN_HOP_SECONDS:
                 raise _Refused("budget")
-            resp = _hop(current, left, bytes_left)
+            resp = _hop(current, left, bytes_left, deadline)
             bytes_left -= len(resp.body)
             if 300 <= resp.status < 400:
                 location = resp.headers.get("location", "").strip()

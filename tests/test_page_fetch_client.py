@@ -346,3 +346,41 @@ def test_return_redirects_hands_the_redirect_back_only_when_asked():
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+# ---- reason fidelity (Boardy, after #1865) ----
+
+def _sleepy(monkeypatch, exc, delay):
+    import time as _t
+
+    def send(dest, method, headers, body, timeout, deadline, max_bytes, truncate=False):
+        _t.sleep(delay)
+        raise exc
+    monkeypatch.setattr(hc.socket, "getaddrinfo", lambda *a, **k: _addr(PUBLIC))
+    monkeypatch.setattr(hc, "_send", send)
+
+
+def test_a_read_cut_short_by_the_shared_budget_says_the_budget_ran_out(monkeypatch):
+    monkeypatch.setattr(pf, "_total_seconds", lambda: 0.3)
+    monkeypatch.setattr(pf, "MIN_HOP_SECONDS", 0.05)
+    _sleepy(monkeypatch, hc.Failed("timeout"), 0.35)
+    assert pf.fetch_page("https://docs.example.com/x") == "Page fetch: refused (time budget used up)"
+
+
+def test_a_timeout_with_budget_left_says_the_response_was_too_slow(monkeypatch):
+    _sleepy(monkeypatch, hc.Failed("timeout"), 0.0)
+    assert pf.fetch_page("https://docs.example.com/x") == "Page fetch: refused (response too slow)"
+
+
+def test_the_hop_is_told_the_fetch_deadline(monkeypatch):
+    seen = []
+    real = hc.request
+
+    def spy(*a, **k):
+        seen.append(k.get("budget_deadline"))
+        return real(*a, **k)
+    net = Net(monkeypatch)
+    net.script = [_redirect("/a"), _ok(b"x")]
+    monkeypatch.setattr(pf.http_client, "request", spy)
+    pf.fetch_page("https://docs.example.com/x")
+    assert len(seen) == 2 and seen[0] == seen[1] and seen[0] is not None

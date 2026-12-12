@@ -76,8 +76,14 @@ def _rpc(url: str, headers: Dict, payload: Dict, expect_id: Optional[int] = None
     if left is not None and left < MIN_REQUEST_SECONDS:
         raise CallBudgetExhausted("the call used up its time budget")
     total = HTTP_TOTAL_TIMEOUT if left is None else min(HTTP_TOTAL_TIMEOUT, left)
-    resp = http_client.request("POST", url, json=payload, headers=headers, timeout=HTTP_TIMEOUT, total_timeout=total,
-                               max_bytes=MAX_RESPONSE_BYTES, allow_http=False, purpose=purpose, trust="owner", enforce=True)
+    try:
+        resp = http_client.request("POST", url, json=payload, headers=headers, timeout=HTTP_TIMEOUT, total_timeout=total,
+                                   max_bytes=MAX_RESPONSE_BYTES, allow_http=False, purpose=purpose, trust="owner", enforce=True,
+                                   budget_deadline=deadline)
+    except http_client.Failed as e:
+        if e.code == "budget":     # the shared budget ran out DURING this request: say so, not "a slow server"
+            raise CallBudgetExhausted("the call used up its time budget") from None
+        raise
     if not 200 <= resp.status < 300:
         raise ValueError(f"HTTP {resp.status}")
     rheaders = dict(resp.headers)          # names are lower case
