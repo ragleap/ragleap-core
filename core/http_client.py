@@ -94,6 +94,7 @@ POLICY_ENV = "HTTP_PRIVATE_POLICY"
 ALLOW_ENV = "HTTP_PRIVATE_ALLOW"
 
 MAX_URL_CHARS = 2000
+BUDGET_SLACK = 0.05   # seconds: a timeout this close to the caller's budget_deadline is the budget running out
 DEFAULT_TIMEOUT = 15
 DEFAULT_TOTAL_TIMEOUT = 30
 DEFAULT_MAX_BYTES = 1024 * 1024
@@ -154,6 +155,7 @@ REASONS = {
     "connect": "could not connect",
     "tls": "the secure connection could not be set up or verified",
     "timeout": "the destination was too slow",
+    "budget": "the time budget that the caller shares across several requests ran out",
     "too_large": "the response is too large",
     "protocol": "the destination did not answer correctly",
     "redirect_not_followed": "the destination answered with a redirect, which is not followed (use the final address)",
@@ -640,7 +642,7 @@ def _send(dest: Destination, method: str, headers: Dict[str, str], body: Optiona
 def request(method: str, url: str, *, headers=None, json=None, data=None, timeout: float = DEFAULT_TIMEOUT,
             total_timeout: float = DEFAULT_TOTAL_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES,
             max_redirects: int = 0, allow_http: bool = False, purpose: str, trust: str = "untrusted",
-            enforce: bool = False, truncate: bool = False, return_redirects: bool = False) -> Response:
+            enforce: bool = False, truncate: bool = False, return_redirects: bool = False, budget_deadline: Optional[float] = None) -> Response:
     """One checked HTTP request. Raises Refused or Failed; nothing else.
 
     truncate=True is for a caller that has ALREADY SENT something that must not be sent twice (a webhook): an answer longer than max_bytes
@@ -650,6 +652,11 @@ def request(method: str, url: str, *, headers=None, json=None, data=None, timeou
     return_redirects=True (only meaningful with max_redirects=0, the default) hands a 3xx answer back to the caller, headers included,
     instead of failing with redirect_not_followed. It is for a caller that follows redirects ITSELF so that it can apply its own policy to
     every hop (page_fetch: a hostname allow list); the client still checks the address of every request it is asked to make.
+
+    budget_deadline (an absolute time.monotonic() value) is for a caller that spends ONE budget over several requests (the MCP call, the
+    page fetch): total_timeout is then the time left of that budget for this request. When the request times out at or after the
+    budget_deadline the failure is Failed("budget") instead of Failed("timeout"), so the operator and the log describe the failure that
+    happened: the shared budget ran out, not a slow destination. A timeout while budget remains stays "timeout" (the single-request cap).
 
     purpose is a required keyword with no default (a call without it is a TypeError, a blank one is Refused("purpose")): it names the
     caller in the counters and the audit lines. trust: see check_url (default "untrusted"). Redirects are
@@ -674,10 +681,15 @@ def request(method: str, url: str, *, headers=None, json=None, data=None, timeou
         send.setdefault("User-Agent", USER_AGENT)
         send["Accept-Encoding"] = "identity"
         send["Connection"] = "close"
-        if truncate:
-            status, rheaders, rbody, used = _send(dest, method, send, body, timeout, deadline, max_bytes, truncate=True)
-        else:
-            status, rheaders, rbody, used = _send(dest, method, send, body, timeout, deadline, max_bytes)
+        try:
+            if truncate:
+                status, rheaders, rbody, used = _send(dest, method, send, body, timeout, deadline, max_bytes, truncate=True)
+            else:
+                status, rheaders, rbody, used = _send(dest, method, send, body, timeout, deadline, max_bytes)
+        except Failed as e:
+            if e.code == "timeout" and budget_deadline is not None and time.monotonic() >= budget_deadline - BUDGET_SLACK:
+                raise Failed("budget") from None
+            raise
         if status in REDIRECT_STATUSES and max_redirects <= 0:
             if return_redirects:
                 return Response(status, rheaders, rbody, url, used)
