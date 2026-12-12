@@ -1,6 +1,6 @@
 # AI court (design)
 
-Status: **design, plus stage C2 (the forensic checkers, see court-forensics.md)**. Nothing else on this page is built yet except the review panel and the sub-agent runner it extends. The checkers are plain functions that nothing calls yet. The rest, when built, is off by default (`COURT_ENABLED`), built in small stages, and each stage is a reviewed pull request. This page is not a security, legal or compliance claim, and it does not say the court solves cases.
+Status: **design, plus stages C2 and C3 (the forensic checkers and the token budget, see court-forensics.md and court-tokens.md)**. Nothing else on this page is built yet except the review panel and the sub-agent runner it extends. The checkers and the budget code are plain functions that nothing calls yet. The rest, when built, is off by default (`COURT_ENABLED`), built in small stages, and each stage is a reviewed pull request. This page is not a security, legal or compliance claim, and it does not say the court solves cases.
 
 ## What it is for
 
@@ -102,4 +102,4 @@ Solving cases; replacing investigators, courts or experts; access to real forens
 
 ## Stages
 
-Epic #1831. C0 design (this page) #1832; C1 case file and ledger #1833; C2 forensic checkers #1834 (built); C3 token budget and escalation #1835; C4 court run on the runner #1836; C5 observability #1837; C6 experiment kit #1838; C7 real small-model runs #1839; C8 dashboard Court tab #1840; C9 audio, image and video #1844; C10 web research #1845; C11 missing evidence #1846; C12 location and timeline #1847; C13 chain of custody #1848. Safety rules #1841 and #1849; decisions for the maintainers #1842; target #1843.
+Epic #1831. C0 design (this page) #1832; C1 case file and ledger #1833; C2 forensic checkers #1834 (built); C3 token budget and escalation #1835 (built); C4 court run on the runner #1836; C5 observability #1837; C6 experiment kit #1838; C7 real small-model runs #1839; C8 dashboard Court tab #1840; C9 audio, image and video #1844; C10 web research #1845; C11 missing evidence #1846; C12 location and timeline #1847; C13 chain of custody #1848. Safety rules #1841 and #1849; decisions for the maintainers #1842; target #1843.
