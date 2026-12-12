@@ -20,7 +20,7 @@ def test_every_section_is_there_in_order():
 
 
 def test_it_says_it_is_design_only_and_not_a_claim_and_lists_what_is_not_promised():
-    assert "Status: **design, plus stage C2" in DOC and "off by default (`COURT_ENABLED`)" in DOC and "plain functions that nothing calls yet" in DOC
+    assert "Status: **design, plus stages C2 and C3" in DOC and "off by default (`COURT_ENABLED`)" in DOC and "plain functions that nothing calls yet" in DOC
     assert "not a security, legal or compliance claim" in DOC and "does not say the court solves cases" in DOC
     not_promised = DOC.split("## Not promised")[1].split("## Stages")[0]
     for text in ("Solving cases", "a guarantee against wrong verdicts", "results on a real case before the backtests exist"):
