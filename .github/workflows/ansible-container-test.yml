@@ -17,11 +17,18 @@ permissions:
 
 jobs:
   ansible-container-test:
+    name: ansible-container-test (${{ matrix.image }})
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'debian:13']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Docker version
         run: docker version --format 'server {{.Server.Version}}'
-      - name: Run the roles twice in an Ubuntu 22.04 container and check the result
+      - name: Run the roles twice in a ${{ matrix.image }} container and check the result
+        env:
+          IMAGE: ${{ matrix.image }}
         run: bash packages/ragleap-ansible/tests/container_test.sh && echo "ANSIBLE CONTAINER TEST PASSED"
