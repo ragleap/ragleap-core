@@ -640,12 +640,16 @@ def _send(dest: Destination, method: str, headers: Dict[str, str], body: Optiona
 def request(method: str, url: str, *, headers=None, json=None, data=None, timeout: float = DEFAULT_TIMEOUT,
             total_timeout: float = DEFAULT_TOTAL_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES,
             max_redirects: int = 0, allow_http: bool = False, purpose: str, trust: str = "untrusted",
-            enforce: bool = False, truncate: bool = False) -> Response:
+            enforce: bool = False, truncate: bool = False, return_redirects: bool = False) -> Response:
     """One checked HTTP request. Raises Refused or Failed; nothing else.
 
     truncate=True is for a caller that has ALREADY SENT something that must not be sent twice (a webhook): an answer longer than max_bytes
     is cut there and the status stays known (Response.truncated is True) instead of failing, so a delivered request is not reported as
     failed. The default is off: a too-large answer is Failed("too_large").
+
+    return_redirects=True (only meaningful with max_redirects=0, the default) hands a 3xx answer back to the caller, headers included,
+    instead of failing with redirect_not_followed. It is for a caller that follows redirects ITSELF so that it can apply its own policy to
+    every hop (page_fetch: a hostname allow list); the client still checks the address of every request it is asked to make.
 
     purpose is a required keyword with no default (a call without it is a TypeError, a blank one is Refused("purpose")): it names the
     caller in the counters and the audit lines. trust: see check_url (default "untrusted"). Redirects are
@@ -675,6 +679,8 @@ def request(method: str, url: str, *, headers=None, json=None, data=None, timeou
         else:
             status, rheaders, rbody, used = _send(dest, method, send, body, timeout, deadline, max_bytes)
         if status in REDIRECT_STATUSES and max_redirects <= 0:
+            if return_redirects:
+                return Response(status, rheaders, rbody, url, used)
             raise Failed("redirect_not_followed")
         if status not in REDIRECT_STATUSES:
             return Response(status, rheaders, rbody, url, used)

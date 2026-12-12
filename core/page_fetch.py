@@ -4,30 +4,32 @@ Read-only web page fetching for AI Employees (the fetch_page action tool).
 Owner-configured only:
   BROWSER_FETCH_ENABLED=true
   BROWSER_ALLOWED_DOMAINS=docs.example.com,*.wiki.example.org
-    ("*." entries match subdomains only, never the bare domain or a TLD.)
-The model supplies only a URL, and it must pass every check below.
-- https only, port 443, no credentials, no IP literals, host on the allowlist
-- DNS is resolved ONCE; every address must be globally routable; the TCP
-  connection is then made to that exact IP (pinned) with TLS verified against
-  the hostname, so DNS rebinding cannot swap in an internal address
-- redirects are followed manually (max 3) and every hop is re-validated
-- no cookies, no auth headers, fixed User-Agent, identity encoding
-- streamed with a size cap and wall-clock deadline; text/html, text/plain and
-  application/json only; HTML is reduced to visible text (stdlib parser)
-fetch_page never raises. v1: the text goes back to the owner only; it is not
-fed back to the model.
+    A plain entry is an EXACT host: it does not admit subdomains. A "*." entry matches subdomains only (any depth), never the bare
+    domain or a TLD, and is ignored unless BROWSER_ALLOW_WILDCARDS=true is also set; even then it is ignored when its suffix is a known
+    shared-hosting suffix (github.io, pages.dev, amazonaws.com ...: anyone can serve a page there). That list is a tripwire for an owner
+    who did not think about it, not a boundary, and it is not complete: name an exact host when in doubt.
+  BROWSER_MAX_REDIRECTS (default 3, 0 to 10), BROWSER_FETCH_SECONDS (default 30, 5 to 120: ONE deadline for the whole fetch)
+The model supplies only a URL, and it must pass every check below, on EVERY hop:
+- hostname policy (this module, before anything is dialed): https only, port 443, no credentials, no IP literals, host on the allow list
+- address policy (core/http_client.py, trust "untrusted"): DNS is resolved ONCE, the address class is checked (metadata, link-local,
+  private, reserved, embedded-IPv4 forms), and the connection goes to that exact address with TLS verified against the hostname, so DNS
+  rebinding cannot swap in an internal address. A private address is refused unless the owner lists it in HTTP_PRIVATE_ALLOW.
+  The two policies fail with different reasons ("host not on the allowlist" / "host resolves to a non-public address").
+- redirects are followed manually and every hop is re-validated; the time budget and the byte budget are shared by all hops
+- no cookies, no auth headers, fixed User-Agent, identity encoding; text/html, text/plain and application/json only; HTML is reduced
+  to visible text (stdlib parser)
+fetch_page never raises. v1: the text goes back to the owner only; it is not fed back to the model.
 """
 import html.parser
-import http.client
 import ipaddress
 import logging
 import os
 import re
-import socket
-import ssl
 import time
 from typing import List, Tuple
 from urllib.parse import urljoin, urlsplit
+
+from core import http_client
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +41,8 @@ _REASONS = {
     "ip": "ip addresses not allowed", "allowlist": "host not on the allowlist",
     "non_public": "host resolves to a non-public address", "no_resolve": "host did not resolve",
     "redirect": "redirect without a location", "too_large": "response too large",
-    "too_slow": "response too slow",
+    "too_slow": "response too slow", "redirect_limit": "too many redirects",
+    "budget": "time budget used up", "not_allowed": "request not allowed",
 }
 
 
@@ -50,21 +53,53 @@ class _Refused(ValueError):
 
 
 MAX_URL_CHARS = 300
-MAX_REDIRECTS = 3
+MAX_REDIRECTS = 3                 # default of BROWSER_MAX_REDIRECTS
+MAX_REDIRECTS_BOUNDS = (0, 10)
 TIMEOUT = 15
-TOTAL_TIMEOUT = 20
+TOTAL_TIMEOUT = 30                # default of BROWSER_FETCH_SECONDS: ONE deadline for the whole fetch, all hops together
+TOTAL_TIMEOUT_BOUNDS = (5, 120)
+MIN_HOP_SECONDS = 1.0             # a hop that would get less than this of the budget does not start
 MAX_BYTES = 1024 * 1024
 MAX_RESULT_CHARS = 4000
 ALLOWED_TYPES = ("text/html", "text/plain", "application/json")
 USER_AGENT = "Mozilla/5.0 (compatible; RagLeapBot/1.0; +https://github.com/ragleap/ragleap-core)"
 
 
+# Suffixes under which anyone can publish a page: a "*." entry on one of these (or below it) would admit hosts the owner never meant.
+SHARED_HOSTING_SUFFIXES = (
+    "github.io", "githubusercontent.com", "gitlab.io", "pages.dev", "workers.dev", "r2.dev", "amazonaws.com", "cloudfront.net",
+    "herokuapp.com", "vercel.app", "netlify.app", "web.app", "firebaseapp.com", "appspot.com", "blogspot.com", "onrender.com",
+    "azurewebsites.net", "azureedge.net", "cloudapp.azure.com", "fly.dev", "glitch.me", "surge.sh", "repl.co", "replit.app",
+    "ngrok.io", "ngrok-free.app", "trycloudflare.com", "myshopify.com", "wordpress.com", "wixsite.com", "weebly.com", "notion.site",
+)
+_warned_entries = set()
+
+
+def wildcards_enabled() -> bool:
+    return os.environ.get("BROWSER_ALLOW_WILDCARDS", "").strip().lower() == "true"
+
+
+def _warn_once(entry: str, why: str) -> None:
+    if entry not in _warned_entries:
+        _warned_entries.add(entry)
+        logger.warning("BROWSER_ALLOWED_DOMAINS entry %r is ignored: %s", entry[:100], why)
+
+
 def allowed_domains() -> List[str]:
     out = []
     for item in os.environ.get("BROWSER_ALLOWED_DOMAINS", "").split(","):
         item = item.strip().lower().rstrip(".")
-        if item and re.fullmatch(r"(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+", item) and item not in out:
-            out.append(item)
+        if not (item and re.fullmatch(r"(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+", item)) or item in out:
+            continue
+        if item.startswith("*."):
+            suffix = item[2:]
+            if not wildcards_enabled():
+                _warn_once(item, "a wildcard needs BROWSER_ALLOW_WILDCARDS=true; list the exact hosts instead")
+                continue
+            if any(suffix == h or suffix.endswith("." + h) for h in SHARED_HOSTING_SUFFIXES):
+                _warn_once(item, "its suffix is a shared-hosting suffix where anyone can publish a page; list an exact host instead")
+                continue
+        out.append(item)
     return out
 
 
@@ -123,64 +158,7 @@ def validate_url(url: str) -> Tuple[str, str]:
     return host, path
 
 
-def resolve_public(host: str) -> str:
-    """Resolve once; every address must be public. Returns the IP to pin."""
-    infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-    ips = []
-    for info in infos:
-        ip = info[4][0].split("%")[0]
-        a = ipaddress.ip_address(ip)
-        mapped = getattr(a, "ipv4_mapped", None)
-        if mapped is not None:
-            a = mapped
-        if not a.is_global or a.is_multicast:
-            raise _Refused("non_public")
-        ips.append(ip)
-    if not ips:
-        raise _Refused("no_resolve")
-    return ips[0]
-
-
-def _request(host: str, ip: str, path: str) -> Tuple[int, str, str, bytes]:
-    """One GET to the pinned IP. Returns (status, location, content_type, body)."""
-    deadline = time.monotonic() + TOTAL_TIMEOUT
-    raw = socket.create_connection((ip, 443), timeout=TIMEOUT)
-    try:
-        ctx = ssl.create_default_context()
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        tls = ctx.wrap_socket(raw, server_hostname=host)
-    except Exception:
-        raw.close()
-        raise
-    conn = http.client.HTTPSConnection(host, 443, timeout=TIMEOUT)
-    conn.sock = tls
-    try:
-        conn.request("GET", path, headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "text/html,text/plain,application/json;q=0.9",
-            "Accept-Encoding": "identity",
-            "Connection": "close",
-        })
-        resp = conn.getresponse()
-        status = resp.status
-        location = resp.getheader("Location") or ""
-        ctype = (resp.getheader("Content-Type") or "").split(";")[0].strip().lower()
-        if status != 200:
-            return status, location, ctype, b""
-        body = bytearray()
-        while True:
-            chunk = resp.read(8192)
-            if not chunk:
-                break
-            body += chunk
-            if len(body) > MAX_BYTES:
-                raise _Refused("too_large")
-            if time.monotonic() > deadline:
-                raise _Refused("too_slow")
-        return status, location, ctype, bytes(body)
-    finally:
-        conn.close()
-
+# Address policy is NOT here any more: core/http_client.py classifies the resolved address on every hop (docs/http-client.md).
 
 _SKIP = {"script", "style", "noscript", "template", "svg", "iframe", "object", "head"}
 _VOID = {"br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed",
@@ -243,30 +221,67 @@ def html_to_text(markup: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", s).strip()
 
 
+def _max_redirects() -> int:
+    return int(http_client.env_number("BROWSER_MAX_REDIRECTS", MAX_REDIRECTS, MAX_REDIRECTS_BOUNDS))
+
+
+def _total_seconds() -> float:
+    return http_client.env_number("BROWSER_FETCH_SECONDS", TOTAL_TIMEOUT, TOTAL_TIMEOUT_BOUNDS)
+
+
+# What the client refuses or fails with -> the code whose fixed wording is shown. Anything not listed is "failed; see server logs".
+_REFUSAL_CODES = {"private_refused": "non_public", "blocked_metadata": "non_public", "blocked_link_local": "non_public",
+                  "blocked_other": "non_public", "scheme": "scheme", "creds": "creds", "host": "host", "url": "host"}
+_FAILURE_CODES = {"no_resolve": "no_resolve", "timeout": "too_slow", "too_large": "too_large"}
+
+
+def _hop(current: str, left: float, bytes_left: int):
+    """One request through the shared client. The hostname policy has already run for this URL."""
+    try:
+        return http_client.request(
+            "GET", current, headers={"User-Agent": USER_AGENT, "Accept": "text/html,text/plain,application/json;q=0.9"},
+            timeout=min(TIMEOUT, left), total_timeout=left, max_bytes=bytes_left, allow_http=False,
+            purpose="page_fetch", trust="untrusted", enforce=True, return_redirects=True)
+    except http_client.Refused as e:
+        raise _Refused(_REFUSAL_CODES.get(e.code, "not_allowed"))
+    except http_client.Failed as e:
+        if e.code in _FAILURE_CODES:
+            raise _Refused(_FAILURE_CODES[e.code])
+        raise
+
+
 def fetch_page(url: str) -> str:
     try:
         if not enabled():
             return "Page fetch: refused (not enabled)"
+        deadline = time.monotonic() + _total_seconds()      # ONE deadline: DNS, connect, TLS and read of every hop count against it
+        bytes_left = MAX_BYTES                              # and one byte budget (a redirect answer's body counts too)
+        max_redirects = _max_redirects()
         current = (url or "").strip()
-        for _ in range(MAX_REDIRECTS + 1):
-            host, path = validate_url(current)
-            ip = resolve_public(host)
-            status, location, ctype, body = _request(host, ip, path)
-            if 300 <= status < 400:
+        for _ in range(max_redirects + 1):
+            host, path = validate_url(current)              # hostname policy first, before anything is dialed
+            left = deadline - time.monotonic()
+            if left < MIN_HOP_SECONDS:
+                raise _Refused("budget")
+            resp = _hop(current, left, bytes_left)
+            bytes_left -= len(resp.body)
+            if 300 <= resp.status < 400:
+                location = resp.headers.get("location", "").strip()
                 if not location:
                     raise _Refused("redirect")
                 current = urljoin(current, location)
                 continue
-            if status != 200:
-                return f"Page fetch: HTTP {status} from {host}"
+            if resp.status != 200:
+                return f"Page fetch: HTTP {resp.status} from {host}"
+            ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
             if ctype not in ALLOWED_TYPES:
                 return f"Page fetch: refused (content type {ctype or 'unknown'} not allowed)"
-            text = body.decode("utf-8", "replace")
+            text = resp.body.decode("utf-8", "replace")
             if ctype == "text/html":
                 text = html_to_text(text)
             head = f"Page fetch: https://{host}{path[:120]} (HTTP 200)\n"
             return (head + text.strip())[:MAX_RESULT_CHARS]
-        return "Page fetch: refused (too many redirects)"
+        raise _Refused("redirect_limit")
     except _Refused as e:
         return "Page fetch: refused (" + _REASONS.get(e.code, "not allowed") + ")"
     except Exception as e:

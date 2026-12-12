@@ -10,6 +10,7 @@ import os
 # file -> (number of request/check_url calls, trust values: a literal or "<variable>", enforce: True or None (warn by choice), why)
 CALLERS = {
     "core/action_senders.py": (1, {"owner"}, True, "webhook: public-only before, so enforce keeps it no looser"),
+    "core/page_fetch.py": (1, {"untrusted"}, True, "page fetch: the URL is named by the model, so untrusted; the hostname allow list runs before every hop"),
     "core/mcp_client.py": (1, {"owner"}, True, "MCP client: the server URL is owner-configured (MCP_SERVERS); public-only before, so enforce keeps it no looser"),
     "core/integrations/rest_api.py": (2, {"owner", "<variable>"}, None,
                                      "REST connector: warn by choice for the owner-configured endpoint (private APIs are common for Indian SMBs); "
