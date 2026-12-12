@@ -17,6 +17,7 @@ def env(monkeypatch):
     monkeypatch.setenv("BROWSER_FETCH_ENABLED", "true")
     monkeypatch.setenv("BROWSER_ALLOWED_DOMAINS",
                        "docs.example.com, *.wiki.example.org, com, *.org, localhost, *.com")
+    monkeypatch.setenv("BROWSER_ALLOW_WILDCARDS", "true")    # a "*." entry is ignored without it (see tests/test_page_fetch_client.py)
 
 
 # ---- config / allowlist ----
@@ -62,102 +63,6 @@ def test_validate_accepts_and_normalises():
     assert pf.validate_url("https://a.wiki.example.org:443") == ("a.wiki.example.org", "/")
 
 
-# ---- DNS / SSRF ----
-
-def fake_dns(*ips):
-    def f(host, port, type=0, **kw):
-        return [(2, 1, 6, "", (ip, port)) for ip in ips]
-    return f
-
-
-def test_resolve_public_returns_first_ip(monkeypatch):
-    monkeypatch.setattr(pf.socket, "getaddrinfo", fake_dns("93.184.216.34", "93.184.216.35"))
-    assert pf.resolve_public("docs.example.com") == "93.184.216.34"
-
-
-@pytest.mark.parametrize("bad", ["10.0.0.5", "127.0.0.1", "169.254.169.254", "192.168.1.1",
-                                 "172.16.0.9", "100.64.0.1", "0.0.0.0", "::1", "fe80::1",
-                                 "fc00::1", "::ffff:10.0.0.5"])
-def test_resolve_refuses_non_public(monkeypatch, bad):
-    monkeypatch.setattr(pf.socket, "getaddrinfo", fake_dns(bad))
-    with pytest.raises(ValueError):
-        pf.resolve_public("docs.example.com")
-
-
-def test_resolve_refuses_if_any_address_is_private(monkeypatch):
-    monkeypatch.setattr(pf.socket, "getaddrinfo", fake_dns("93.184.216.34", "10.0.0.5"))
-    with pytest.raises(ValueError):
-        pf.resolve_public("docs.example.com")
-    monkeypatch.setattr(pf.socket, "getaddrinfo", fake_dns())
-    with pytest.raises(ValueError):
-        pf.resolve_public("docs.example.com")
-
-
-# ---- _request: pinned IP, SNI, clean headers ----
-
-class FakeSock:
-    def __init__(self, raw=b""):
-        self.raw, self.sent = raw, b""
-
-    def sendall(self, data):
-        self.sent += data
-
-    def makefile(self, *a, **k):
-        return io.BytesIO(self.raw)
-
-    def settimeout(self, t):
-        pass
-
-    def close(self):
-        pass
-
-
-def _resp(body=b"<p>hello</p>", status="200 OK", extra=""):
-    return (f"HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\n{extra}"
-            f"Content-Length: {len(body)}\r\n\r\n").encode() + body
-
-
-def _patch_net(monkeypatch, sock):
-    seen = {}
-
-    def cc(addr, timeout=None):
-        seen["addr"] = addr
-        return object()
-
-    class Ctx:
-        def wrap_socket(self, s, server_hostname=None):
-            seen["sni"] = server_hostname
-            return sock
-
-    monkeypatch.setattr(pf.socket, "create_connection", cc)
-    monkeypatch.setattr(pf.ssl, "create_default_context", lambda: Ctx())
-    return seen
-
-
-def test_request_connects_to_pinned_ip_with_sni_and_clean_headers(monkeypatch):
-    sock = FakeSock(_resp())
-    seen = _patch_net(monkeypatch, sock)
-    status, loc, ctype, body = pf._request("docs.example.com", "93.184.216.34", "/x?y=1")
-    assert seen["addr"] == ("93.184.216.34", 443) and seen["sni"] == "docs.example.com"
-    assert (status, ctype, body) == (200, "text/html", b"<p>hello</p>")
-    assert sock.sent.startswith(b"GET /x?y=1 HTTP/1.1\r\n")
-    assert b"Host: docs.example.com" in sock.sent and b"Accept-Encoding: identity" in sock.sent
-    assert b"Cookie" not in sock.sent and b"Authorization" not in sock.sent
-
-
-def test_request_returns_redirect_location_without_body(monkeypatch):
-    raw = b"HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\nContent-Length: 0\r\n\r\n"
-    _patch_net(monkeypatch, FakeSock(raw))
-    assert pf._request("docs.example.com", "93.184.216.34", "/")[:2] == (302, "/elsewhere")
-
-
-def test_request_enforces_size_cap(monkeypatch):
-    monkeypatch.setattr(pf, "MAX_BYTES", 50)
-    _patch_net(monkeypatch, FakeSock(_resp(b"y" * 200)))
-    with pytest.raises(ValueError):
-        pf._request("docs.example.com", "93.184.216.34", "/")
-
-
 # ---- HTML to text ----
 
 def test_html_to_text_visible_only():
@@ -175,16 +80,28 @@ def test_html_to_text_visible_only():
 
 @pytest.fixture
 def net(monkeypatch):
+    """Stands in for core.http_client.request: one scripted answer per call, and the declarations the caller must make are asserted.
+    Script items: (status, location, content_type, body), or an exception to raise."""
+    from types import SimpleNamespace
+    from core import http_client
     state = {"calls": [], "script": []}
-    monkeypatch.setattr(pf, "resolve_public", lambda host: "93.184.216.34")
 
-    def fake(host, ip, path):
-        state["calls"].append((host, ip, path))
+    def fake(method, url, *, headers=None, timeout=None, total_timeout=None, max_bytes=None, max_redirects=0, allow_http=None,
+             purpose=None, trust=None, enforce=None, return_redirects=None, **kw):
+        assert method == "GET" and trust == "untrusted" and enforce is True and allow_http is False and purpose == "page_fetch"
+        assert return_redirects is True and max_redirects == 0 and total_timeout is not None and max_bytes is not None
+        assert "Cookie" not in (headers or {}) and "Authorization" not in (headers or {})
+        host, path = pf.validate_url(url)       # the hostname policy must already have passed for this very URL
+        state["calls"].append((host, path))
         r = state["script"].pop(0)
         if isinstance(r, Exception):
             raise r
-        return r
-    monkeypatch.setattr(pf, "_request", fake)
+        status, location, ctype, body = r
+        h = {"content-type": ctype} if ctype else {}
+        if location:
+            h["location"] = location
+        return SimpleNamespace(status=status, headers=h, body=body)
+    monkeypatch.setattr(pf.http_client, "request", fake)
     return state
 
 
@@ -193,7 +110,7 @@ def test_happy_path_html(net):
     out = pf.fetch_page("https://docs.example.com/x")
     assert out.startswith("Page fetch: https://docs.example.com/x (HTTP 200)")
     assert "Guide" in out and "Hi there" in out and "x()" not in out
-    assert net["calls"] == [("docs.example.com", "93.184.216.34", "/x")]
+    assert net["calls"] == [("docs.example.com", "/x")]
 
 
 def test_json_and_plain_pass_through(net):
@@ -204,7 +121,7 @@ def test_json_and_plain_pass_through(net):
 def test_redirect_within_allowlist_is_followed(net):
     net["script"] = [(301, "/new", "", b""), (200, "", "text/plain", b"done")]
     assert "done" in pf.fetch_page("https://docs.example.com/old")
-    assert net["calls"][1][2] == "/new"
+    assert net["calls"][1][1] == "/new"
 
 
 @pytest.mark.parametrize("target", ["https://evil.example.net/x", "http://docs.example.com/x",
@@ -221,11 +138,10 @@ def test_too_many_redirects(net):
     assert len(net["calls"]) == 4
 
 
-def test_private_resolution_is_refused_before_connecting(net, monkeypatch):
-    def private(host):
-        raise pf._Refused("non_public")
-    monkeypatch.setattr(pf, "resolve_public", private)
-    assert "refused" in pf.fetch_page("https://docs.example.com/x") and net["calls"] == []
+def test_a_non_public_address_is_refused_with_its_own_wording(net):
+    from core import http_client
+    net["script"] = [http_client.Refused("private_refused")]
+    assert pf.fetch_page("https://docs.example.com/x") == "Page fetch: refused (host resolves to a non-public address)"
 
 
 def test_disabled_or_bad_url_makes_no_request(net, monkeypatch):
@@ -240,7 +156,8 @@ def test_status_content_type_size_and_network_errors(net):
     assert "HTTP 404" in pf.fetch_page("https://docs.example.com/x")
     net["script"] = [(200, "", "application/octet-stream", b"x")]
     assert "refused" in pf.fetch_page("https://docs.example.com/x")
-    net["script"] = [pf._Refused("too_large")]
+    from core import http_client
+    net["script"] = [http_client.Failed("too_large")]
     assert "too large" in pf.fetch_page("https://docs.example.com/x")
     net["script"] = [ConnectionError("down")]
     assert "failed" in pf.fetch_page("https://docs.example.com/x")
@@ -357,18 +274,3 @@ def test_every_refusal_code_has_constant_wording():
     for code, text in pf._REASONS.items():
         assert pf.fetch_page.__module__ and isinstance(text, str) and text
     assert pf._Refused("allowlist").code == "allowlist"
-
-
-def test_request_requires_tls_1_2_or_newer(monkeypatch):
-    import ssl
-    holder = {}
-
-    class Ctx:
-        def wrap_socket(self, s, server_hostname=None):
-            holder["ctx"] = self
-            return FakeSock(_resp())
-
-    monkeypatch.setattr(pf.socket, "create_connection", lambda addr, timeout=None: object())
-    monkeypatch.setattr(pf.ssl, "create_default_context", lambda: Ctx())
-    pf._request("docs.example.com", "93.184.216.34", "/")
-    assert holder["ctx"].minimum_version == ssl.TLSVersion.TLSv1_2
