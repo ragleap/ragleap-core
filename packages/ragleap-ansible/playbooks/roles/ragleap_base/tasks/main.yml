@@ -78,3 +78,6 @@
 - name: Configure the firewall
   ansible.builtin.include_tasks: firewall.yml
   when: ragleap_base_enable_firewall | bool
+
+- name: Break proof, always reports changed
+  ansible.builtin.command: /bin/true

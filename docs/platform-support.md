@@ -1,6 +1,6 @@
 # Platform support: what is tested, and what is not
 
-Last verified: 2026-12-10. This page lists, for the DevOps libraries (`ragleap-observability`, `ragleap-ops`, `ragleap-app-chart`, `ragleap-terraform`, `ragleap-ansible`, `ragleap-trace`), what a CI run has actually proven on which platform, and what has not been tried. A claim without a run behind it is marked "not tested". Gaps are tracked as issues with the label [`not-yet-tested`](https://github.com/ragleap/ragleap-core/labels/not-yet-tested).
+Last verified: 2026-12-12. This page lists, for the DevOps libraries (`ragleap-observability`, `ragleap-ops`, `ragleap-app-chart`, `ragleap-terraform`, `ragleap-ansible`, `ragleap-trace`), what a CI run has actually proven on which platform, and what has not been tried. A claim without a run behind it is marked "not tested". Gaps are tracked as issues with the label [`not-yet-tested`](https://github.com/ragleap/ragleap-core/labels/not-yet-tested).
 
 Status words: **tested** (a CI run proves it, named below), **partly** (tested, with a stated limit), **not tested** (no run; it may still work).
 
@@ -37,9 +37,10 @@ Two things developers should know, both seen in these runs:
 
 | Host | Status |
 |---|---|
-| Ubuntu 22.04 in a container (`ansible-container-test`) | tested: roles run twice, second run changes nothing |
+| Ubuntu 22.04, Ubuntu 24.04, Debian 12 and Debian 13 in containers (`ansible-container-test`) | tested in containers: roles run twice, second run changes nothing; no systemd, sshd reload or firewall enforcement |
 | Ubuntu 22.04 and 24.04, GitHub-hosted runners (`ansible-vm-test`, `ansible-vm-firewall-test`) | tested on real hosts; the CPU architecture was not recorded |
-| Debian, Ubuntu derivatives (Mint, Lubuntu, Kali, Parrot) | not tested; the roles use `apt` and `ufw`, so they may work |
+| Debian 12 and 13, Ubuntu 24.04 on real hosts | not tested: needs a VM; the container tests above do not prove systemd, an sshd reload or firewall enforcement |
+| Ubuntu derivatives (Mint, Lubuntu, Kali, Parrot) | not tested; the roles use `apt` and `ufw`, so they may work |
 | RHEL family (RHEL, Rocky, AlmaLinux, Fedora, Amazon Linux) | not supported: the roles use `apt` and `ufw`, there are no `dnf` or `firewalld` tasks |
 | Arch Linux | not supported: no `pacman` tasks |
 | Puppy Linux | not a target |
