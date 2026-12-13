@@ -897,7 +897,7 @@ def test_turkish_version_and_english_alias():
     assert normalize("birinci", numbers=True) == "birinci"
 
 
-@pytest.mark.parametrize("numbers", ["fr", "TR", ""])
+@pytest.mark.parametrize("numbers", ["FR", "TR", ""])
 def test_unsupported_number_language_is_rejected(numbers):
     with pytest.raises(ValueError, match="unsupported number-normalization language"):
         normalize("hello", numbers=numbers)
@@ -1505,3 +1505,121 @@ def test_run_stt_applies_japanese_and_records_version(tmp_path):
     _, json_path = write_results(tmp_path / "out", "fake", rows, environment_info())
     saved = json.loads(pathlib.Path(json_path).read_text(encoding="utf-8"))
     assert saved["meta"]["normalizer_version"] == "1+numbers-ja.1"
+
+
+# Standard French cardinal rules follow the ICU RBNF source at this exact
+# revision. No fluent French speaker reviewed this contribution.
+# https://github.com/unicode-org/icu/blob/664a72ac0b2d9e2b7682781d339842fce6494fe3/icu4c/source/data/rbnf/fr.txt
+def test_french_cardinals_follow_icu_rules():
+    cases = {
+        "zéro": "0",
+        "un": "1",
+        "deux": "2",
+        "neuf": "9",
+        "dix": "10",
+        "onze": "11",
+        "seize": "16",
+        "dix-sept": "17",
+        "dix-huit": "18",
+        "dix-neuf": "19",
+        "vingt": "20",
+        "vingt et un": "21",
+        "trente-deux": "32",
+        "cinquante-neuf": "59",
+        "soixante": "60",
+        "soixante et un": "61",
+        "soixante-dix": "70",
+        "soixante et onze": "71",
+        "soixante-douze": "72",
+        "soixante-dix-neuf": "79",
+        "quatre-vingts": "80",
+        "quatre-vingt-un": "81",
+        "quatre-vingt-dix": "90",
+        "quatre-vingt-dix-neuf": "99",
+        "cent": "100",
+        "cent un": "101",
+        "deux cents": "200",
+        "deux cent un": "201",
+        "neuf cent quatre-vingt-dix-neuf": "999",
+        "mille": "1000",
+        "mille un": "1001",
+        "deux mille vingt-six": "2026",
+        "cent mille": "100000",
+        "un million": "1000000",
+        "deux millions trois cent mille": "2300000",
+        "un milliard deux millions trois mille quatre": "1002003004",
+        "un billion": "1000000000000",
+        "un billiard": "1000000000000000",
+        (
+            "neuf cent quatre-vingt-dix-neuf billiards "
+            "neuf cent quatre-vingt-dix-neuf billions "
+            "neuf cent quatre-vingt-dix-neuf milliards "
+            "neuf cent quatre-vingt-dix-neuf millions "
+            "neuf cent quatre-vingt-dix-neuf mille "
+            "neuf cent quatre-vingt-dix-neuf"
+        ): "999999999999999999",
+    }
+    for words, expected in cases.items():
+        assert normalize(words, numbers="fr") == expected
+
+
+def test_french_malformed_and_unsupported_forms_are_preserved():
+    for phrase in (
+        "vingt et deux",
+        "soixante onze",
+        "quatre-vingts-un",
+        "deux cents un",
+        "un mille",
+        "zéro mille",
+        "un milliards",
+        "deux million",
+        "deux millions trois millions",
+        "deux milliards trois billions",
+        "millions",
+        "premier",
+        "première",
+        "deuxième",
+        "bonjour",
+    ):
+        assert normalize(phrase, numbers="fr") == normalize(phrase)
+
+
+def test_french_numbers_are_opt_in_versioned_and_preserve_decimal_commas():
+    words = "un million deux cent mille"
+    numeric = "1200000"
+    assert normalize(words) == words
+    assert normalize(words, numbers=False) == words
+    assert normalize("vingt et un", numbers=True) == "vingt et un"
+    assert normalizer_version(numbers="fr") == "1+numbers-fr.1"
+    assert normalizer_version() == "1"
+    assert normalize(words, numbers="fr") == normalize(numeric, numbers="fr")
+    assert normalize("TOTAL : QUATRE-VINGT-DIX-NEUF !", numbers="fr") == "total 99"
+    assert normalize("un deux trois", numbers="fr") == "123"
+    assert normalize("vingt trente", numbers="fr") == "20 30"
+    assert normalize("un livre", numbers="fr") == "1 livre"
+    assert normalize("1,234", numbers="fr") == "1,234"
+    assert wer(words, numeric, numbers="fr") == 0
+    assert cer(words, numeric, numbers="fr") == 0
+
+
+def test_run_stt_applies_french_and_records_version(tmp_path):
+    with wave.open(str(tmp_path / "a.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * 16000)
+    manifest = tmp_path / "m.csv"
+    manifest.write_text(
+        "id,path,reference,language,license,source\n"
+        "a,a.wav,Il a vingt et un ans.,fr,MIT,author-written MIT test\n",
+        encoding="utf-8",
+    )
+    items, problems = load_manifest(manifest)
+    assert problems == []
+
+    rows = run_stt(lambda path, language: "Il a 21 ans.", items, numbers="fr")
+    assert summarize(rows)["fr"]["wer"] == 0
+    assert summarize(rows)["fr"]["cer"] == 0
+    _, json_path = write_results(tmp_path / "out", "fake", rows, environment_info())
+    saved = json.loads(pathlib.Path(json_path).read_text(encoding="utf-8"))
+    assert saved["meta"]["normalizer_version"] == "1+numbers-fr.1"
