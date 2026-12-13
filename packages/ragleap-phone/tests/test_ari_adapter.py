@@ -190,7 +190,7 @@ def test_a_failed_media_channel_request_is_counted_and_nothing_is_cleaned_up():
         assert adapter.counts["setup_failed"] == 1 and adapter.last_error == "ari_request_failed"
         assert "secret" not in repr(adapter.counts) and "secret" not in adapter.last_error
         assert not started.is_set()
-        assert rest.calls == [("create_external_media", "gabarial", "127.0.0.1:40000", "ulaw")]
+        assert rest.calls == [("create_external_media", "gabarial", "127.0.0.1:40000", "ulaw"), ("delete_channel", "1700.1")]
         await finish_run(task, events, adapter)
     asyncio.run(main())
 
@@ -303,7 +303,7 @@ def test_an_error_in_the_call_handler_is_raised_by_run():
         events.put(END)
         with pytest.raises(KeyError):
             await asyncio.wait_for(task, 2)
-        assert rest.calls[-2:] == [("delete_bridge", "bridge-1"), ("delete_channel", "ext-1")]
+        assert rest.calls[-3:] == [("delete_bridge", "bridge-1"), ("delete_channel", "ext-1"), ("delete_channel", "d.1")]
     asyncio.run(main())
 
 
@@ -322,3 +322,16 @@ def test_arguments_are_validated():
         with pytest.raises(ValueError):
             AriExternalMediaAdapter(FakeRest(), object(), **args)
     AriExternalMediaAdapter(FakeRest(), object(), "gabarial", law="alaw", hangup_caller=True, request_timeout=1)
+
+
+def test_the_caller_is_hung_up_by_default_when_our_side_ends():
+    async def main():
+        adapter, rest, events, endpoints, started, on_call = make(finish=True)
+        task = asyncio.create_task(adapter.run(on_call))
+        events.put(start("1700.1"))
+        await asyncio.wait_for(started.wait(), 2)
+        await asyncio.sleep(SETTLE)
+        await finish_run(task, events, adapter)
+        return rest.calls[6:]
+
+    assert asyncio.run(main()) == [("delete_bridge", "bridge-1"), ("delete_channel", "ext-1"), ("delete_channel", "1700.1")]
