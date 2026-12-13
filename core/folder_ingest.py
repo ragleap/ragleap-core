@@ -21,6 +21,7 @@ import threading
 import time
 
 from core import tenant
+from core.failure_warnings import FailureWarnings, repeat_note
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,13 @@ MAX_FAILURES = 3                  # a file that failed this many times is skippe
 
 _lock = threading.Lock()
 _failures = {}
-_warned = set()
+# The cycle must keep running when the runner or the database is down, and a long outage must stay
+# visible without one line per point per cycle: warn once, then re-warn at intervals with a count,
+# and end the episode on the next success at that point (core/failure_warnings.py, #1755). The old
+# warn-once-forever set hid a missing schema behind one early line, and the staging, grant and cycle
+# points warned on every cycle. The interval is an hour, not the helper's 300s: cycles run every
+# 15 minutes, so a persistent failure reminds hourly with a count of cycles.
+_warnings = FailureWarnings(interval_seconds=3600)
 _status = {"last_run": None, "runner": None, "schema_ready": None, "grants": []}
 _by_tenant = {}                   # multi-tenant: the last result list of each tenant (a tenant never sees another's)
 
@@ -93,11 +100,17 @@ def request_stage():
                              timeout=150, allow_redirects=False)
         data = resp.json() if resp.status_code == 200 else None
         if not isinstance(data, dict):
-            logger.warning("folder staging request answered HTTP %s", resp.status_code)
+            warn, count, is_repeat = _warnings.failure("stage")
+            if warn:
+                logger.warning("folder staging request answered HTTP %s%s", resp.status_code,
+                               repeat_note(count, is_repeat))
             return None
+        _warnings.clear("stage")   # the runner answered: the episode ends
         return data
     except Exception as e:
-        logger.warning("folder staging request failed: %s", type(e).__name__)
+        warn, count, is_repeat = _warnings.failure("stage")
+        if warn:
+            logger.warning("folder staging request failed: %s%s", type(e).__name__, repeat_note(count, is_repeat))
         return None
 
 
@@ -325,12 +338,6 @@ def _process_grant(grant, budget) -> dict:
     return st
 
 
-def _warn_once(key, message) -> None:
-    if key not in _warned:
-        _warned.add(key)
-        logger.warning(message)
-
-
 def run_cycle(stage=True) -> dict:
     """One pass over every staged grant. Never raises. stage=False skips asking the runner to refresh first."""
     if not enabled():
@@ -339,28 +346,41 @@ def run_cycle(stage=True) -> dict:
         return {"enabled": True, "busy": True}
     try:
         if not _schema_ready():
-            _warn_once("schema", "folder ingest is on but db/schema.sql has not been applied to this database")
+            warn, count, is_repeat = _warnings.failure("schema")
+            if warn:
+                logger.warning("folder ingest is on but db/schema.sql has not been applied to this database%s",
+                               repeat_note(count, is_repeat))
             _status.update(schema_ready=False)
             _set_grants([])
             return {"enabled": True, "schema_ready": False}
+        _warnings.clear("schema")   # the schema is applied: the episode ends
         _status["schema_ready"] = True
         runner = None
         if stage:
             answer = request_stage()
             runner = "ok" if answer and answer.get("ok") else "error"
-        budget, results = {"left": max_files()}, []
+        budget, results, grant_failed = {"left": max_files()}, [], False
         for grant in list_manifest_grants():
             try:
                 results.append(_process_grant(grant, budget))
             except Exception as e:
-                logger.warning("folder ingest: grant %s failed: %s", grant, type(e).__name__)
+                grant_failed = True
+                warn, count, is_repeat = _warnings.failure("grant")
+                if warn:
+                    logger.warning("folder ingest: grant %s failed: %s%s", grant, type(e).__name__,
+                                   repeat_note(count, is_repeat))
                 results.append({"grant": grant, "state": "error"})
+        if not grant_failed:
+            _warnings.clear("grant")   # every grant processed: the episode ends
         _status.update(last_run=int(time.time()), **({"runner": runner} if stage else {}))
         _set_grants(results)
+        _warnings.clear("cycle")   # the cycle completed: the episode ends
         # Equivalent today (the lock means _status["grants"] was just set by this call); kept so the reply can never carry another tenant's list.
         return dict(_status, grants=_my_grants(), enabled=True)
     except Exception as e:
-        logger.warning("folder ingest cycle failed: %s", type(e).__name__)
+        warn, count, is_repeat = _warnings.failure("cycle")
+        if warn:
+            logger.warning("folder ingest cycle failed: %s%s", type(e).__name__, repeat_note(count, is_repeat))
         return {"enabled": True, "error": "cycle failed"}
     finally:
         _lock.release()
