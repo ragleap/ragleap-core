@@ -216,7 +216,12 @@ async def handle_call(ws):
                         logger.info(f"Voice: answer: {answer[:120]}")
                         await speak_reply(ws, stream_sid, answer, cfg)
                         try:
-                            call_n8n_workflows(channel="voice", message=transcript, ai_reply=answer)
+                            await loop.run_in_executor(
+                                None,
+                                lambda: call_n8n_workflows(
+                                    channel="voice", message=transcript, ai_reply=answer
+                                ),
+                            )
                         except Exception as e:
                             logger.warning(f"n8n workflow trigger failed (non-fatal): {e}")
 
