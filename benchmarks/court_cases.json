@@ -1,0 +1,53 @@
+{
+  "cases": [
+    {
+      "id": "arithmetic-pencils",
+      "title": "Pens in boxes",
+      "question": "A store room has 12 boxes with 7 pens in each box. How many pens are there in all?",
+      "rules_of_proof": "The total must be computed from the evidence, not guessed.",
+      "evidence": [
+        {"ref": "E1", "content": "The store room has 12 boxes, and each box holds 7 pens.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "proven", "answer": "84"}
+    },
+    {
+      "id": "logic-tallest",
+      "title": "Who is tallest",
+      "question": "Ana is taller than Ben, and Ben is taller than Cleo. Who is the tallest of the three?",
+      "evidence": [
+        {"ref": "E1", "content": "Ana is taller than Ben."},
+        {"ref": "E2", "content": "Ben is taller than Cleo."}
+      ],
+      "expected": {"verdict": "proven", "answer": "Ana"}
+    },
+    {
+      "id": "timeline-ferry",
+      "title": "Ferry order",
+      "question": "A ferry left harbour at 09:00 and arrived at the island at 11:30. Did it arrive before or after it left?",
+      "evidence": [
+        {"ref": "E1", "content": "The ferry left harbour at 09:00."},
+        {"ref": "E2", "content": "The ferry arrived at the island at 11:30."}
+      ],
+      "expected": {"verdict": "proven", "answer": "after"}
+    },
+    {
+      "id": "evidence-invoice-total",
+      "title": "Which invoice states 4200",
+      "question": "Two invoices are in evidence. Which one states a total of 4200?",
+      "evidence": [
+        {"ref": "E1", "content": "Invoice A states a total of 2400.", "kind": "document", "reliability": "primary_record"},
+        {"ref": "E2", "content": "Invoice B states a total of 4200.", "kind": "document", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "proven", "answer": "E2"}
+    },
+    {
+      "id": "insufficient-package-date",
+      "title": "A package with no date",
+      "question": "On which date did the package arrive?",
+      "evidence": [
+        {"ref": "E1", "content": "A report says a package was shipped, but it gives no arrival date and no destination."}
+      ],
+      "expected": {"verdict": "cannot decide"}
+    }
+  ]
+}

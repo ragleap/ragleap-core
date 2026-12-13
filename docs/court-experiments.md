@@ -1,0 +1,81 @@
+# Court experiment kit (C6)
+
+Stage C6 of the AI court (issue #1838, see ai-court.md). Plain code in `core/court/experiments.py`: **no network, no database, and no model of its own**. Known-answer cases (`benchmarks/court_cases.json`) are played through an executor the caller passes in, and scored in plain code. The court run (C4, #1836) and real runs (C7, #1839) are not built yet, so until then an executor is a test double or a caller's own wiring — this kit measures whatever is passed to it and does not pretend a fixture is a model. Nothing calls it from the product yet; the command below is the way to run it.
+
+## validate_case
+
+`validate_case(case)` checks one benchmark case and returns it normalised, or `{"ok": false, "error": code}`; it never raises and never changes the caller's dict. A case looks like a case file (see court-ledger.md):
+
+```json
+{"id": "arithmetic-pencils", "title": "Pens in boxes",
+ "question": "12 boxes with 7 pens each: how many pens?",
+ "rules_of_proof": "computed from the evidence", "token_budget": 0,
+ "evidence": [{"content": "12 boxes, 7 pens in each box.", "kind": "record", "reliability": "primary_record"}],
+ "expected": {"verdict": "proven", "answer": "84"}, "metadata": {}}
+```
+
+Rules: `id` is a stable slug of 1 to 64 characters (letters, digits, `-`, `_`, starting with a letter or digit); `title` and `question` are required; `token_budget` is a whole number from 0 to 10000000 as in the ledger. An evidence item needs `content` (up to 50000 characters, never the same twice in one case, as in the ledger) and may say `kind` (a ledger kind) and `reliability` (a ledger tag). A `ref` (`E1`, `E2`, ... as in the ledger) may be given or is assigned the first free number in order; repeats and bad refs are refused. `expected` is required: `verdict` must be one of the court's verdicts and `answer` is an optional string. Unknown fields anywhere are refused, so a misspelled field cannot pass silently.
+
+## validate_cases
+
+`validate_cases(cases)` checks a set: an empty set is refused (`empty_cases`, so an empty suite can never produce a score) and a repeated case id is refused. It returns the cases normalised, in the order given; a run re-sorts them by id.
+
+## load_cases
+
+`load_cases(path)` reads a benchmark file — a JSON list, or `{"cases": [...]}` as in `benchmarks/court_cases.json` — and validates it. Case text is data: it is read as JSON and never run as code. A missing file is `bad_file`, unreadable JSON is `bad_json`.
+
+## cannot_decide_executor
+
+`cannot_decide_executor(case_input, config)` is a deterministic fixture, not a model: it answers `cannot decide` to every case, reports no tokens, and leaves a one-step trace saying no model is configured. It exists so the kit can be run and tested with nothing configured. A run through it scores only the cases whose expected verdict really is `cannot decide` — that is the honest result of not running a model, and the example below shows it rather than hiding it.
+
+## run_experiment
+
+`run_experiment(cases, executor, mode="single_agent", seed=0, config=None)` plays every case in case-id order through `executor(case_input, config)` and returns a machine-readable report (`court_experiment_report`, version 1) with the run configuration recorded. `mode` is `single_agent`, `review_panel` or `full_court`: a label for what the caller's executor stands for, recorded in the report; the kit itself starts no agents. `config` is recorded as given (record `model`, `provider`, `prompt_version` and the like there, so a run by someone else is auditable) except that `mode` and `seed` from the arguments always win.
+
+`case_input` holds the case — id, title, question, rules of proof, token budget, evidence and metadata — **without its expected verdict or answer**, which are never passed to the executor. The executor gets its own copy, so it cannot change the case or the report by mutating what it was shown.
+
+The executor returns a dict with at least `verdict` (one of the court's verdicts). It may also report: `answer` (a string), `claims` (a list of `{"text", "evidence_refs"}`), `tokens_in` and `tokens_out` (whole numbers, 0 or more), `model` and `provider` (strings), and `trace` (anything JSON can write, saved into the report). Scoring, in plain code:
+
+- `correct_verdict`: the verdict is the expected verdict. `correct_answer`: when the case expects an answer, the reported answer matches it exactly after folding case and spacing, or exactly as a number when both sides are numbers (`84` matches `84.0`, `Ana` matches `ana`); meaning is not judged. When the case expects no answer, this is `null` and the case is not counted in the answer score.
+- `unsupported_claims`: the reported claims citing no evidence. `wrong_citations`: the cited evidence ids — from claims, and `[E1]`-style citations in the answer text (read with the tokens module) — that are not evidence in the case.
+- Missing is not zero: tokens or claims an executor did not report stay `null` in its case result, and a run total is `null` unless every scored case reported that field. An empty reported list is a real zero. Scores over an empty denominator are `null`.
+- An executor that raises, or answers outside the contract, is an `error` case (`executor_error` / `bad_executor_response`, the exception message is not kept), counted apart and left out of the accuracy denominators; the run goes on. An error is not scored as a wrong answer.
+
+Reproducibility: cases run in case-id order whatever order they were given in; each case gets a `case_seed` in its config, derived from the run `seed` and the case id (SHA-256, first 8 hex digits), so an executor that wants randomness can use `random.Random(config["case_seed"])` without touching global random state. Same cases, same seed and a deterministic executor give the same report except `duration_ms`, which is measured per case and is never part of the reproducible claim. A seed does not make a real model deterministic across providers, versions or hardware; record the configuration (above) instead of trusting the seed.
+
+## run_comparison
+
+`run_comparison(cases, executors, seed=0, config=None)` runs the same cases once per mode, where `executors` maps a mode name to its executor, under the same seed, and returns the reports in the order `single_agent`, `review_panel`, `full_court`. This is the comparison the roadmap asks for (single agent against review panel against full court); which executor stands behind each label is the caller's wiring until C4 and C7 exist.
+
+## main
+
+`python -m core.court.experiments benchmarks/court_cases.json --seed 1838 --output report.json` runs the bundled cases through `cannot_decide_executor` and prints the report, or writes it with `--output`. With no file it uses the bundled cases. It exits 0 when the run happened and 2 when the cases could not be used; a low score is a result, not a failure.
+
+A genuine run of that command on the bundled cases (the measured total duration is left out; it changes every run):
+
+```json
+{"correct_answers": 0, "answer_accuracy": 0.0, "answer_total": 4,
+ "correct_verdicts": 1, "verdict_accuracy": 0.2,
+ "claims_reported_cases": 5, "unsupported_claims": 0, "wrong_citations": 0,
+ "tokens_reported_cases": 0, "tokens_in_total": null, "tokens_out_total": null, "tokens_total": null,
+ "total": 5, "scored": 5, "errors": 0}
+```
+
+That is 1 of 5 verdicts and 0 of 4 answers for an executor that answers `cannot decide` to everything, with token totals `null` because nothing reported tokens. Failures like these belong in a published result, not filtered out of it.
+
+To measure a real executor, pass it in (for example one built on `tokens.run_ladder`):
+
+```python
+from core.court.experiments import load_cases, run_experiment
+
+report = run_experiment(load_cases("benchmarks/court_cases.json")["cases"], my_executor,
+                        mode="single_agent", seed=1838, config={"model": "...", "provider": "..."})
+```
+
+## Adding a case
+
+Add one object to `benchmarks/court_cases.json` (or your own file): a stable `id` that will not be reused for a different problem, a `question` that can be answered from the `evidence` alone, and an `expected` verdict — plus an exact `answer` only when one string (or one number) is unambiguously right. Prefer cases whose answer is verifiable without judging meaning: exact arithmetic, a deduction, an ordering, which document says what, or too little evidence (`cannot decide`). No personal data, no confidential or copyrighted material, and nothing about real people. The expected answer is stored with the case but never shown to the executor.
+
+## What this does not do
+
+It does not run agents, a review panel or a court (C4), call a model (C7), store traces in a database or show a dashboard (C5, C8), or judge whether a supported claim is actually true — `unsupported` here means only that a claim cited no evidence, as in the ledger. It does not compare meanings, detect a correct answer in different words beyond case, spacing and exact numbers, or test statistical significance. Those limits are the point of the early stages: a measured `cannot decide` is worth more than a confident guess.
