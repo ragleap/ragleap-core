@@ -17,6 +17,7 @@ MUTATIONS = (
     ("scenario_guard", "if scenario not in SCENARIOS:", "if False:", GEN, "test_bad_scenario"),
     ("unseeded_rng", "rng = Random(seed)", "rng = Random()", GEN, "test_repeatable_and_bounded"),
     ("ignored_seed", "rng = Random(seed)", "rng = Random(0)", GEN, "test_repeatable_and_bounded"),
+    ("sequence_guard", "if not isinstance(rows, Sequence):", "if False:", GEN, "test_non_sequence"),
     ("row_cap", "if not 1 <= len(rows) <= STEPS:", "if False:", GEN, "test_row_cap"),
     ("sample_type", "if type(row) is not Sample:", "if False:", GEN, "test_no_label_in_telemetry"),
     ("time_guard", "if type(row.t_s) is not int or not last < row.t_s <= (STEPS - 1) * 60:", "if False:", GEN, "test_bad_time or test_time_order"),

@@ -109,3 +109,13 @@ def test_boundaries_inclusive():
     assert telemetry_csv((Sample(0, 0, 0), Sample(7140, 0.1, 1))) == (
         b"t_s,vibration_m_s,load\n0,0.00000000,0.00000000\n7140,0.10000000,1.00000000\n"
     )
+
+
+def test_non_sequence():
+    sample = Sample(0, 0.01, 0.5)
+    stream = (row for row in (sample,))
+    for rows in (None, 1, stream, {0: sample}, {sample}):
+        with pytest.raises(ValueError, match="telemetry must be a sequence"):
+            telemetry_csv(rows)
+    assert next(stream) == sample  # invalid iterators are not consumed
+    assert telemetry_csv([sample]) == telemetry_csv((sample,))

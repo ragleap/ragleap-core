@@ -60,6 +60,8 @@ def generate(seed: int, scenario: str) -> tuple[tuple[Sample, ...], tuple[Evalua
 
 def telemetry_csv(rows: Sequence[Sample]) -> bytes:
     """Serialize only typed telemetry. No evaluation data or ignored columns."""
+    if not isinstance(rows, Sequence):
+        raise ValueError("telemetry must be a sequence")
     if not 1 <= len(rows) <= STEPS:
         raise ValueError("row count outside allowed range")
     last = -1
