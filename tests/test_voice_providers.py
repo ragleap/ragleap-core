@@ -510,3 +510,48 @@ def test_stt_unrecognized_provider_request_declares_and_carries_the_utterance():
     stt = _stt_requests_from_call(cfg)
     _assert_utterance_arrives(stt[0], payload1, "unrecognized-provider end-of-speech utterance")
     _assert_utterance_arrives(stt[1], payload2, "unrecognized-provider hard-cap utterance")
+
+
+@pytest.mark.parametrize("webhook_fails", [False, True], ids=["workflow-succeeds", "workflow-fails"])
+def test_voice_reply_triggers_matching_workflows_after_speaking(webhook_fails, caplog):
+    """Voice workflows receive the transcript and answer, without blocking a reply on webhook failure."""
+    cfg = _config_from_env(OPENAI_API_KEY="your-openai-key")
+    ws = FakeWS(_stt_events())
+    timeline = []
+
+    async def no_sleep(_seconds):
+        return None
+
+    async def speak(_ws, _stream_sid, text, _cfg):
+        timeline.append(("speak", text))
+
+    def trigger(**kwargs):
+        timeline.append(("workflow", kwargs))
+        if webhook_fails:
+            raise RuntimeError("test webhook failure")
+
+    tools = {"escalate_to_owner": MagicMock(handler=lambda **_kwargs: None)}
+    with patch.object(voice_router, "get_voice_config", return_value=cfg), \
+         patch.object(voice_router.asyncio, "sleep", new=no_sleep), \
+         patch.object(voice_router, "TOOL_REGISTRY", tools), \
+         patch.object(voice_router, "resolve_role", return_value="support"), \
+         patch.object(voice_router, "record_last_reply"), \
+         patch.object(voice_audio, "transcribe_audio", return_value="What are your hours?"), \
+         patch.object(voice_router, "ask", return_value={"answer": "We are open until five."}), \
+         patch.object(voice_router, "speak_reply", side_effect=speak), \
+         patch.object(voice_router, "call_n8n_workflows", side_effect=trigger):
+        asyncio.run(voice_router.handle_call(ws))
+
+    greeting = cfg["custom_greeting"].strip() or f"Hello! Welcome to {cfg['bot_name']}. How can I help you today?"
+    assert timeline == [
+        ("speak", greeting),
+        ("speak", "We are open until five."),
+        ("workflow", {
+            "channel": "voice",
+            "message": "What are your hours?",
+            "ai_reply": "We are open until five.",
+        }),
+    ]
+    assert ws.events == []  # the handler continues through the remaining stop event
+    if webhook_fails:
+        assert "n8n workflow trigger failed (non-fatal)" in caplog.text
