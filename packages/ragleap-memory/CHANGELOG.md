@@ -5,11 +5,52 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-Tests only. No code change, no behaviour change, no new release needed.
+## [0.4.0] - 2026-12-13
+
+Design: #1766. Consolidation with cost caps: groups of old entries of one scope become one summary entry, written by a summarizer function that you provide. Nothing runs by itself and nothing changes unless you ask.
+
+### Behaviour changes (read first)
+- **None for existing calls.** `consolidate` and `restore` are new; every other method behaves as in 0.3.1.
+- A database file opened by 0.4.0 gets two new counter columns in the `usage` table (`consolidated_tokens`, `consolidate_calls`), added in place like the embedding counters in 0.3.0. The schema version stays 3 and the entries table is unchanged, and the released 0.3.1 can still open, search and write to a file that 0.4.0 has consolidated in (checked; it ignores the two columns). `usage()` returns two more keys.
+- `SQLiteStore` and `ShardedStore` have a new option `consolidate_quota_tokens` (off by default).
 
 ### Added
+- **Entries with an expiry date are never consolidated.** An entry that has `expires_at` is left out, so a summary (which has no expiry date) can never keep text alive after the time limit the entry was given.
+- `store.consolidate(scope, summarizer=None, *, dry_run=True, older_than=timedelta(days=30), kinds=("episode",), min_group=5, max_group=30, max_group_tokens=6000, max_groups=10, sources="retire", max_ratio=0.5) -> ConsolidateResult`.
+- **Dry run first.** `dry_run` defaults to `True`: no summarizer call, no write, no audit event, no counter change; it reports the groups found, the tokens it would send, the calls, the guaranteed minimum saving and what remains. A real run needs `dry_run=False` and a summarizer.
+- **The summarizer is your function** (`list of texts -> text`). The library has no provider code and no keys. It only ever receives the texts of one group, as a copy, and a group never mixes scopes or trust levels (so it never sees another tenant's text).
+- **Trust can only go down.** The summary has the exact scope of its sources and the lowest trust among them, never above `model`; it is stored as kind `summary` with source `consolidation`, linked to its sources through `derived_from`, with the highest importance of its sources.
+- **Cost caps.** `consolidate_quota_tokens` (per tenant per UTC day): the tokens of a group are counted before the function is called, a failing call stays counted, and the run stops at the first group that does not fit (`skipped["cap"]`). Per call: `max_groups`, `max_group_tokens`, 2 to 50 entries per group. A summary must have at most `max_ratio` (0.05 to 0.9) of its sources' tokens and fit the entry size limit, else the group is skipped (`not_smaller`, `too_big`).
+- **One transaction per group, with a re-check.** The function is called outside any transaction. Then the sources are checked again (still there, in scope, current, same text); a changed source skips the group (`changed`). A failing audit write rolls the group back.
+- `sources="retire"` (default) hides the sources from search and keeps them (they keep counting towards the quotas, so it does not free space). `sources="delete"` removes them like `forget` (not reversible; call `compact()` to remove traces from the file) and makes room for the summary first.
+- `store.restore(scope, summary_id)` undoes a retired consolidation: the sources become current again and the summary is deleted. It refuses an entry that is not a consolidation summary, a replaced summary, and a summary whose sources were deleted or changed; a wrong scope gets the same `no such entry` as an unknown id.
+- Audit events `memory.consolidate` (summary id, number of sources, mode, tokens in and out) and `memory.restore`: ids and counts only, never text. `ConsolidateResult`, `SummarizerError` and `CONSOLIDATION_SOURCE` are exported.
+- `tests/test_consolidate.py` (127 tests; 723 in total). `scripts/mutation_check.py` has 123 more mutations (355 in total) and accepts a name filter: `consolidate:` runs only the new ones against their tests.
+- Also in this release (tests only, from the earlier Unreleased entry): `tests/test_hostile_tenant.py`, run against both `SQLiteStore` and `ShardedStore`: a foreign id and an unknown id give the same message for `get`, `supersede` and `derived_from`; 19 hostile search queries (FTS5 operators, column filters, `NEAR`, prefixes, quotes, SQL strings, NUL, U+2028) never return another tenant and leave the tables intact; wildcard and injection ids delete nothing; a crafted import file cannot write into, link to or supersede another tenant's entries and cannot raise its own trust; tenant names that differ only in case get separate files; the database, `-wal` and `-shm` files stay `0600` and the shard directory `0700` under umask 022; a tenant-wide scope reads its narrower scopes by design and never the reverse; 6 threads of mixed operations across 4 tenants produce no cross-tenant read, delete or error.
 
-- `tests/test_hostile_tenant.py`, run against both `SQLiteStore` and `ShardedStore`: a foreign id and an unknown id give the same message for `get`, `supersede` and `derived_from`; 19 hostile search queries (FTS5 operators, column filters, `NEAR`, prefixes, quotes, SQL strings, NUL, U+2028) never return another tenant and leave the tables intact; wildcard and injection ids delete nothing; a crafted import file cannot write into, link to or supersede another tenant's entries and cannot raise its own trust; tenant names that differ only in case get separate files; the database, `-wal` and `-shm` files stay `0600` and the shard directory `0700` under umask 022; a tenant-wide scope reads its narrower scopes by design and never the reverse; 6 threads of mixed operations across 4 tenants produce no cross-tenant read, delete or error.
+### Differences from the design in #1766
+- The issue said "no schema change". The daily cap needs two counter columns in `usage`; the entries table is unchanged.
+- The audit events are named `memory.consolidate` and `memory.restore`, like the existing `memory.*` events (the issue said `consolidate.group`).
+- A new skip reason, `entry_too_big`: one entry alone is bigger than `max_group_tokens`. Reaching the daily cap stops the run and is reported in `skipped["cap"]` (it does not raise).
+- The dry run reports the guaranteed minimum saving (the sources minus the largest summary `max_ratio` allows) and also respects the daily cap.
+- `max_ratio` is limited to 0.05 to 0.9, and `kinds` must be a list or tuple of entry kinds.
+- On `ShardedStore` the shard's lock is held while the function runs (as it is for the embedder in `embed_pending`).
+- The design did not say what happens to entries that have an expiry date. They are never consolidated (see Added). A summary has no expiry date, so summarizing them would have let the text outlive its time limit.
+
+### Does not defend
+- **A bad summary.** Summaries are lossy; the function can drop or distort facts. Nothing here measures quality.
+- **Poison that survives summarizing.** A function steered by text inside the entries it reads can write misleading text that then stays. The trust label only stops the summary from being trusted more than its sources; consumers must keep using `min_trust`. There is no human review before sources are retired (a review queue is planned).
+- **A hostile or broken summarizer function** (it is your code): it can write misleading text within the limits, and it receives the texts, so it can send them anywhere.
+- **Delete mode is irreversible**, and deleted text can stay in the file until `compact()`. Retired entries stay readable by anyone with the file (no encryption at rest).
+- Token counts are estimates (3 bytes per token), not a provider's tokens. A crash between the reservation and the write leaves the tokens counted and nothing written.
+- **`forget` and `erase` do not reach a summary.** If an entry that was already consolidated is forgotten or erased, its content can still be inside the summary. To remove the content, forget or erase the summary too. Entries with an expiry date are not consolidated at all.
+- **A group that keeps failing the size rule** (`not_smaller`, `too_big`) is found again by the next run and its tokens are counted again, so it uses the daily cap and can keep newer groups waiting.
+
+### Not verified
+- Consolidation with a real model provider (every test uses a plain function), whether real summaries keep what matters, Windows and macOS.
+
+### Not in 0.4.0
+- Scheduling or background runs, decay or forgetting by importance, merging contradicting facts, a review queue and the agents adapter, a Postgres backend, retrieval-quality benchmarks.
 
 ## [0.3.1] - 2026-11-12
 

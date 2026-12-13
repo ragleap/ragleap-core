@@ -5,7 +5,9 @@ For each mutation below it copies the package to a temp directory, breaks one pr
 copy, and runs the test suite. A mutation is KILLED if a test fails, SURVIVED if every test still
 passes (meaning that protection is not really tested). The real source is never modified.
 
-  python scripts/mutation_check.py
+  python scripts/mutation_check.py                  # every mutation, against the whole test suite
+  python scripts/mutation_check.py 'consolidate:'   # only the consolidation mutations, against their own tests
+  python scripts/mutation_check.py '!consolidate:'  # everything else
 
 Needs ragleap-security importable (installed, or on PYTHONPATH). Exit code 0 only if the unmodified
 suite passes and every mutation is killed. Run from the package directory. A killed mutation shows a
@@ -89,7 +91,7 @@ MUTATIONS = [
     ("import skips the scope check", [(S, '        if not target.covers(sc):\n            raise bad("entry is outside the import scope")', "        if False:\n            raise bad('x')")]),
     ("rescope ignored", [(S, "        if rescope:\n            sc = Scope(", "        if False:\n            sc = Scope(")]),
     ("duplicates not skipped", [(S, "                if skip_duplicates:\n                    existing = db.execute(", "                if False:\n                    existing = db.execute(")]),
-    ("duplicate check ignores the subject", [(S, " AND subject IS ? AND agent IS ?", " AND (subject IS ? OR 1) AND agent IS ?")]),
+    ("duplicate check ignores the subject", [(S, "WHERE tenant = ? AND subject IS ? AND agent IS ? AND session IS ?", "WHERE tenant = ? AND (subject IS ? OR 1) AND agent IS ? AND session IS ?")]),
     ("created_at not kept on import", [(S, 'created=it["created"]).id', "created=None).id")]),
     ("links keep file ids", [(S, "mapped = idmap.get(d)\n                    if mapped is None or", "mapped = idmap.get(d, d)\n                    if mapped is None or")]),
     ("derived links across scopes kept", [(S, " or not sc.covers(scope_of[mapped]):", ":")]),
@@ -121,7 +123,7 @@ MUTATIONS = [
     ('0.3.0: bool accepted as embedding_dim', [(S, 'isinstance(embedding_dim, bool) or not isinstance(embedding_dim, int)', 'not isinstance(embedding_dim, int)')]),
     ('0.3.0: batch size and candidate cap not validated', [(S, 'if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= high:', 'if False:')]),
     ('0.3.0: batch size upper bound removed', [(S, '("embed_batch_size", embed_batch_size, 256)', '("embed_batch_size", embed_batch_size, 10**9)')]),
-    ('0.3.0: embed_quota_tokens not validated', [(S, ',\n                        ("embed_quota_tokens", embed_quota_tokens)):', '):')]),
+    ('0.3.0: embed_quota_tokens not validated', [(S, ',\n                        ("embed_quota_tokens", embed_quota_tokens), ("consolidate_quota_tokens", consolidate_quota_tokens)):', ',\n                        ("consolidate_quota_tokens", consolidate_quota_tokens)):')]),
     ('0.3.0: no embedding config needed for vector features', [(S, '        if self.embedding_model is None:\n            raise InvalidEntryError("this store has no embedding_model and embedding_dim")', '        if False:\n            raise InvalidEntryError("x")')]),
     ('0.3.0: schema version not bumped', [(S, 'SCHEMA_VERSION = 3\n', 'SCHEMA_VERSION = 2\n')]),
     ('0.3.0: migration does not create the vector table', [(S, '            for ddl in _V3_DDL:\n                db.execute(ddl)', '            for ddl in ():\n                db.execute(ddl)')]),
@@ -163,7 +165,7 @@ MUTATIONS = [
     ('0.3.0: embedder tokens not counted', [(S, '" embedded_tokens = embedded_tokens + excluded.embedded_tokens,"', '" embedded_tokens = embedded_tokens,"')]),
     ('0.3.0: the cap never resets (fixed day)', [(S, '        period = self._period(None)\n        with self._tx() as db:\n            if self.embed_quota_tokens is not None:', '        period = "2000-01-01"\n        with self._tx() as db:\n            if self.embed_quota_tokens is not None:')]),
     ('0.3.0: usage hides embedded_tokens', [(S, '"embedded_tokens": row["embedded_tokens"] if row else 0,', '"embedded_tokens": 0,')]),
-    ('0.3.0: usage hides embed_calls', [(S, '"embed_calls": row["embed_calls"] if row else 0}', '"embed_calls": 0}')]),
+    ('0.3.0: usage hides embed_calls', [(S, '"embed_calls": row["embed_calls"] if row else 0,', '"embed_calls": 0,')]),
     ('0.3.0: any search mode accepted', [(S, '        if mode not in SEARCH_MODES:', '        if False:')]),
     ('0.3.0: query_vector accepted in keyword mode', [(S, '            if query_vector is not None:\n                raise InvalidEntryError("query_vector needs mode \'vector\' or \'hybrid\'")', "            if False:\n                raise InvalidEntryError('x')")]),
     ('0.3.0: vector query size not limited', [(S, 'check_size(query, MAX_QUERY_BYTES, "query")', 'pass')]),
@@ -263,18 +265,145 @@ MUTATIONS = [
     ('encrypted file written without its header', [(S, '                    f.write(plan.header_line)', '                    pass')]),
     ('encrypted lines numbered from zero', [(S, 'for i, e in enumerate(entries, 1):', 'for i, e in enumerate(entries, 0):')]),
     ('sharded export drops the encryption options', [(SH, 's.export_file(sc, path, **options))', 's.export_file(sc, path))')]),
+    # --- consolidation (0.4.0, design #1766)
+    ('consolidate: the default is a real run', [(S, 'dry_run: bool = True,\n                    older_than', 'dry_run: bool = False,\n                    older_than')]),
+    ('consolidate: dry_run is not checked', [(S, 'if not isinstance(dry_run, bool):\n            raise InvalidEntryError("dry_run must be True or False")', 'if False:\n            raise InvalidEntryError("dry_run must be True or False")')]),
+    ('consolidate: older_than type is not checked', [(S, 'if not isinstance(older_than, timedelta) or older_than <= timedelta(0)', 'if older_than <= timedelta(0)')]),
+    ('consolidate: older_than zero is allowed', [(S, 'older_than <= timedelta(0) or', 'older_than < timedelta(0) or')]),
+    ('consolidate: older_than upper limit is moved', [(S, 'older_than > timedelta(days=36500)', 'older_than > timedelta(days=36501)')]),
+    ('consolidate: kinds as text is allowed', [(S, 'if isinstance(kinds, str) or not isinstance(kinds, (list, tuple)):', 'if False:')]),
+    ('consolidate: empty kinds are allowed', [(S, 'if not kinds or len(set(kinds)) != len(kinds) or not all(k in KINDS for k in kinds):', 'if len(set(kinds)) != len(kinds) or not all(k in KINDS for k in kinds):')]),
+    ('consolidate: duplicate kinds are allowed', [(S, 'if not kinds or len(set(kinds)) != len(kinds) or not all(k in KINDS for k in kinds):', 'if not kinds or not all(k in KINDS for k in kinds):')]),
+    ('consolidate: unknown kinds are allowed', [(S, 'if not kinds or len(set(kinds)) != len(kinds) or not all(k in KINDS for k in kinds):', 'if not kinds or len(set(kinds)) != len(kinds):')]),
+    ('consolidate: min_group lower bound is moved', [(S, '("min_group", min_group, 2, 50)', '("min_group", min_group, 1, 50)')]),
+    ('consolidate: max_group upper bound is moved', [(S, '("max_group", max_group, 2, 50)', '("max_group", max_group, 2, 51)')]),
+    ('consolidate: max_group_tokens lower bound is moved', [(S, '("max_group_tokens", max_group_tokens, 1, 100000)', '("max_group_tokens", max_group_tokens, 0, 100000)')]),
+    ('consolidate: max_group_tokens upper bound is moved', [(S, '("max_group_tokens", max_group_tokens, 1, 100000)', '("max_group_tokens", max_group_tokens, 1, 100001)')]),
+    ('consolidate: max_groups lower bound is moved', [(S, '("max_groups", max_groups, 1, 100)', '("max_groups", max_groups, 0, 100)')]),
+    ('consolidate: max_groups upper bound is moved', [(S, '("max_groups", max_groups, 1, 100)', '("max_groups", max_groups, 1, 101)')]),
+    ('consolidate: bool counts as an int', [(S, 'if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:', 'if not isinstance(v, int) or not low <= v <= high:')]),
+    ('consolidate: a backwards group range is allowed', [(S, 'if max_group < min_group:\n            raise', 'if False:\n            raise')]),
+    ('consolidate: unknown sources mode is allowed', [(S, 'if sources not in ("retire", "delete"):', 'if False:')]),
+    ('consolidate: max_ratio lower bound is moved', [(S, 'not 0.05 <= max_ratio <= 0.9', 'not 0.0 <= max_ratio <= 0.9')]),
+    ('consolidate: max_ratio upper bound is moved', [(S, 'not 0.05 <= max_ratio <= 0.9', 'not 0.05 <= max_ratio <= 1.0')]),
+    ('consolidate: max_ratio type is not checked', [(S, 'if isinstance(max_ratio, bool) or not isinstance(max_ratio, (int, float)) or', 'if')]),
+    ('consolidate: summarizer type is not checked', [(S, 'if summarizer is not None and not callable(summarizer):', 'if False:')]),
+    ('consolidate: a real run without a summarizer is allowed', [(S, 'if summarizer is None and not dry_run:', 'if False:')]),
+    ('consolidate: the quota option is not checked', [(S, '("embed_quota_tokens", embed_quota_tokens), ("consolidate_quota_tokens", consolidate_quota_tokens)):', '("embed_quota_tokens", embed_quota_tokens)):')]),
+    ('consolidate: the age cut-off is ignored', [(S, 'args = [*params, *kinds, _iso(now - older_than)]', 'args = [*params, *kinds, _iso(now)]')]),
+    ('consolidate: the age boundary includes the cut-off', [(S, 'AND created_at < ?")\n        args', 'AND created_at <= ?")\n        args')]),
+    ('consolidate: superseded entries are eligible', [(S, "AND superseded_by IS NULL AND kind IN ({','.join('?' * len(kinds))})", "AND kind IN ({','.join('?' * len(kinds))})")]),
+    ('consolidate: entries with an expiry date are eligible', [(S, 'AND expires_at IS NULL AND created_at < ?")\n        args', 'AND created_at < ?")\n        args')]),
+    ('consolidate: other kinds are eligible', [(S, 'AND kind IN ({\',\'.join(\'?\' * len(kinds))})"\n                " AND expires_at IS NULL AND created_at < ?")', 'AND kind NOT IN ({\',\'.join(\'?\' * len(kinds))})"\n                " AND expires_at IS NULL AND created_at < ?")')]),
+    ('consolidate: groups are oldest-last', [(S, 'ORDER BY first, tenant, subject, agent, session, trust"', 'ORDER BY first DESC, tenant, subject, agent, session, trust"')]),
+    ('consolidate: entries inside a group are newest-first', [(S, 'AND session IS ? AND trust = ? ORDER BY created_at, rowid LIMIT ?', 'AND session IS ? AND trust = ? ORDER BY created_at DESC, rowid LIMIT ?')]),
+    ('consolidate: groups mix scopes', [(S, 'AND tenant = ? AND subject IS ? AND agent IS ?"', 'AND tenant = ? AND (subject IS ? OR 1 = 1) AND agent IS ?"')]),
+    ('consolidate: groups mix trust levels', [(S, 'AND session IS ? AND trust = ? ORDER BY created_at, rowid LIMIT ?', 'AND session IS ? AND (trust = ? OR 1 = 1) ORDER BY created_at, rowid LIMIT ?')]),
+    ('consolidate: the key ignores the subject', [(S, 'GROUP BY tenant, subject, agent, session, trust ORDER BY first', 'GROUP BY tenant, agent, session, trust ORDER BY first')]),
+    ('consolidate: the key ignores the trust', [(S, 'GROUP BY tenant, subject, agent, session, trust ORDER BY first', 'GROUP BY tenant, subject, agent, session ORDER BY first')]),
+    ('consolidate: a key with exactly min_group entries is skipped', [(S, 'if k["n"] < min_group:', 'if k["n"] <= min_group:')]),
+    ('consolidate: the group count is not limited inside a key', [(S, '                    if len(groups) < max_groups:\n                        groups.append(', '                    if True:\n                        groups.append(')]),
+    ('consolidate: an oversize entry is not counted', [(S, 'bump("entry_too_big")', 'pass')]),
+    ('consolidate: a short chunk is kept', [(S, '            if len(cur) >= min_group:\n                out.append(cur)\n            cur, total = [], 0', '            if len(cur) >= 1:\n                out.append(cur)\n            cur, total = [], 0')]),
+    ('consolidate: a short leftover is kept', [(S, '    if len(cur) >= min_group:\n        out.append(cur)\n    return out, big', '    if len(cur) >= 1:\n        out.append(cur)\n    return out, big')]),
+    ('consolidate: an entry of exactly max_tokens is left out', [(S, 'if r["tokens"] > max_tokens:', 'if r["tokens"] >= max_tokens:')]),
+    ('consolidate: a group may hold one entry too many', [(S, 'if cur and (len(cur) >= max_group or', 'if cur and (len(cur) > max_group or')]),
+    ('consolidate: a group may hold one token too many', [(S, 'or total + r["tokens"] > max_tokens):', 'or total + r["tokens"] >= max_tokens):')]),
+    ('consolidate: the token limit is ignored when cutting', [(S, 'or total + r["tokens"] > max_tokens):', 'or False):')]),
+    ('consolidate: importance is not the highest', [(S, 'max(r["importance"] for r in c)', 'min(r["importance"] for r in c)')]),
+    ('consolidate: a group takes the wrong scope', [(S, 'groups.append(_Group(Scope(k["tenant"], k["subject"], k["agent"], k["session"]), k["trust"],', 'groups.append(_Group(Scope(k["tenant"]), k["trust"],')]),
+    ('consolidate: the dry run is not used', [(S, '        if dry_run:\n            chosen', '        if False:\n            chosen')]),
+    ('consolidate: the dry run ignores the cap', [(S, 'if room is not None and total + g.tokens > room:\n                    bump("cap")\n                    break\n                chosen.append(g)', 'if False:\n                    bump("cap")\n                    break\n                chosen.append(g)')]),
+    ('consolidate: the dry run cap boundary is off', [(S, 'if room is not None and total + g.tokens > room:', 'if room is not None and total + g.tokens >= room:')]),
+    ('consolidate: the dry run reports the wrong saving', [(S, 'sum(g.tokens - _summary_cap(g.tokens, max_ratio) for g in chosen)', 'sum(g.tokens for g in chosen)')]),
+    ('consolidate: the dry run remaining is wrong', [(S, 'remaining=eligible - consumed, dry_run=True, skipped=skipped)', 'remaining=eligible, dry_run=True, skipped=skipped)')]),
+    ('consolidate: the real remaining is wrong', [(S, 'remaining=eligible - consumed, dry_run=False, skipped=skipped)', 'remaining=eligible, dry_run=False, skipped=skipped)')]),
+    ('consolidate: the cap room ignores what was used', [(S, 'room = self.consolidate_quota_tokens - (used["consolidated_tokens"] if used else 0)', 'room = self.consolidate_quota_tokens')]),
+    ('consolidate: the cap is not reserved', [(S, 'self._reserve_consolidate(g.scope.tenant, g.tokens)', 'pass')]),
+    ('consolidate: the cap boundary is off', [(S, '+ tokens > self.consolidate_quota_tokens:', '+ tokens >= self.consolidate_quota_tokens:')]),
+    ('consolidate: the cap is not enforced', [(S, 'if self.consolidate_quota_tokens is not None:\n                row = db.execute("SELECT consolidated_tokens', 'if False:\n                row = db.execute("SELECT consolidated_tokens')]),
+    ('consolidate: the reserved tokens are not counted', [(S, 'consolidated_tokens = consolidated_tokens + excluded.consolidated_tokens,', 'consolidated_tokens = consolidated_tokens + 0,')]),
+    ('consolidate: the calls are not counted', [(S, 'consolidate_calls = consolidate_calls + 1", [tenant, period, tokens])', 'consolidate_calls = consolidate_calls + 0", [tenant, period, tokens])')]),
+    ('consolidate: the cap is counted per day wrongly', [(S, 'row = db.execute("SELECT consolidated_tokens FROM usage WHERE tenant = ? AND period = ?",\n                                 [tenant, period]).fetchone()', 'row = db.execute("SELECT consolidated_tokens FROM usage WHERE tenant = ? AND period <> ?",\n                                 [tenant, period]).fetchone()')]),
+    ('consolidate: the run goes on after the cap', [(S, 'except QuotaExceededError:\n                bump("cap")\n                break', 'except QuotaExceededError:\n                bump("cap")\n                continue')]),
+    ('consolidate: the cap is not reported', [(S, 'bump("cap")\n                break\n            sent', 'break\n            sent')]),
+    ('consolidate: the dry run cap is not reported', [(S, 'bump("cap")\n                    break\n                chosen.append(g)', 'break\n                chosen.append(g)')]),
+    ('consolidate: tokens sent are not counted', [(S, '            sent += g.tokens\n', '')]),
+    ('consolidate: calls are not counted', [(S, '            sent += g.tokens\n            calls += 1\n', '            sent += g.tokens\n')]),
+    ('consolidate: the quota columns are not migrated', [(S, '("embedded_tokens", "embed_calls", "consolidated_tokens", "consolidate_calls")', '("embedded_tokens", "embed_calls")')]),
+    ('consolidate: usage hides the consolidation tokens', [(S, '"consolidated_tokens": row["consolidated_tokens"] if row else 0,', '"consolidated_tokens": 0,')]),
+    ('consolidate: usage hides the consolidation calls', [(S, '"consolidate_calls": row["consolidate_calls"] if row else 0}', '"consolidate_calls": 0}')]),
+    ('consolidate: the summarizer failure is not wrapped', [(S, '        except Exception:\n            raise SummarizerError("the summarizer failed") from None', '        except KeyError:\n            raise SummarizerError("the summarizer failed") from None')]),
+    ('consolidate: the summarizer failure message holds text', [(S, 'raise SummarizerError("the summarizer failed") from None', 'raise SummarizerError("the summarizer failed: " + texts[0]) from None')]),
+    ('consolidate: a non-text result is accepted', [(S, 'if not isinstance(out, str) or not out.strip():', 'if not out.strip():')]),
+    ('consolidate: a blank result is accepted', [(S, 'if not isinstance(out, str) or not out.strip():', 'if not isinstance(out, str):')]),
+    ('consolidate: the summarizer gets the group list itself', [(S, 'out = summarizer(list(texts))', 'out = summarizer(texts)')]),
+    ('consolidate: the size limit is off by one', [(S, 'if len(out.encode("utf-8")) > self.max_text_bytes:', 'if len(out.encode("utf-8")) >= self.max_text_bytes:')]),
+    ('consolidate: the size limit is not checked', [(S, 'if len(out.encode("utf-8")) > self.max_text_bytes:\n                bump("too_big")', 'if False:\n                bump("too_big")')]),
+    ('consolidate: the size reason is not reported', [(S, 'bump("too_big")', 'pass')]),
+    ('consolidate: the ratio boundary is off', [(S, 'if self._estimate(out) > _summary_cap(g.tokens, max_ratio):', 'if self._estimate(out) >= _summary_cap(g.tokens, max_ratio):')]),
+    ('consolidate: the ratio is not checked', [(S, 'if self._estimate(out) > _summary_cap(g.tokens, max_ratio):\n                bump("not_smaller")', 'if False:\n                bump("not_smaller")')]),
+    ('consolidate: the ratio reason is not reported', [(S, 'bump("not_smaller")', 'pass')]),
+    ('consolidate: the summary cap is one too big', [(S, 'return max(1, int(tokens * max_ratio))', 'return max(1, int(tokens * max_ratio) + 1)')]),
+    ('consolidate: the summary cap ignores the ratio', [(S, 'return max(1, int(tokens * max_ratio))', 'return max(1, int(tokens * 0.99))')]),
+    ('consolidate: owner trust is kept', [(S, 'trust = g.trust if trust_rank(g.trust) <= trust_rank("model") else "model"', 'trust = g.trust')]),
+    ('consolidate: trust is raised to owner', [(S, 'trust = g.trust if trust_rank(g.trust) <= trust_rank("model") else "model"', 'trust = "owner"')]),
+    ('consolidate: trust is lowered to untrusted', [(S, 'trust = g.trust if trust_rank(g.trust) <= trust_rank("model") else "model"', 'trust = "untrusted"')]),
+    ('consolidate: the summary has the wrong source', [(S, 'new = self._insert(db, g.scope, out, "summary", CONSOLIDATION_SOURCE, trust', 'new = self._insert(db, g.scope, out, "summary", "api", trust')]),
+    ('consolidate: the summary forgets its sources', [(S, 'g.ids, meta_json)', '[], meta_json)')]),
+    ('consolidate: the summary has no metadata', [(S, '{"sources": len(g.ids), "mode": sources})', '{})')]),
+    ('consolidate: a changed source is not noticed', [(S, 'if len(same) != len(g.ids) or any(same[i]["superseded_by"] is not None or same[i]["text"] != t', 'if len(same) != len(g.ids) or any(False or same[i]["text"] != t')]),
+    ('consolidate: an edited source is not noticed', [(S, 'any(same[i]["superseded_by"] is not None or same[i]["text"] != t', 'any(same[i]["superseded_by"] is not None or False')]),
+    ('consolidate: a missing source is not noticed', [(S, 'if len(same) != len(g.ids) or any(', 'if any(')]),
+    ('consolidate: the re-check ignores the scope', [(S, 'f"SELECT id, text, superseded_by FROM memories WHERE id IN ({marks}) AND {clause}",\n                        [*g.ids, *params]).fetchall()}', 'f"SELECT id, text, superseded_by FROM memories WHERE id IN ({marks}) AND 1 = 1",\n                        g.ids).fetchall()}')]),
+    ('consolidate: a changed group is not reported', [(S, 'except _Changed:\n                bump("changed")', 'except _Changed:\n                pass')]),
+    ('consolidate: a quota refusal is not reported', [(S, 'except QuotaExceededError:\n                bump("quota")', 'except QuotaExceededError:\n                pass')]),
+    ('consolidate: the sources are not retired', [(S, 'db.execute(f"UPDATE memories SET superseded_by = ? WHERE id IN ({marks})", [new.id, *g.ids])', 'pass')]),
+    ('consolidate: the sources are retired to the wrong id', [(S, 'db.execute(f"UPDATE memories SET superseded_by = ? WHERE id IN ({marks})", [new.id, *g.ids])', 'db.execute(f"UPDATE memories SET superseded_by = ? WHERE id IN ({marks})", [g.ids[0], *g.ids])')]),
+    ('consolidate: retire is used even when delete is asked', [(S, '                    if sources == "delete":  #', '                    if False:  #')]),
+    ('consolidate: delete is used even when retire is asked', [(S, '                    if sources == "retire":\n', '                    if sources == "delete":\n')]),
+    ('consolidate: the sources are not deleted', [(S, 'db.execute(f"DELETE FROM memories WHERE id IN ({marks})", g.ids)', 'pass')]),
+    ('consolidate: the summary is written before the sources are deleted', [(S, '                    if sources == "delete":  # first, so that a tenant at its quota has room for the summary\n                        db.execute(f"DELETE FROM memories WHERE id IN ({marks})", g.ids)\n                    new = self._insert(db, g.scope, out, "summary", CONSOLIDATION_SOURCE, trust, g.importance, exp,\n                                       g.ids, meta_json)', '                    new = self._insert(db, g.scope, out, "summary", CONSOLIDATION_SOURCE, trust, g.importance, exp,\n                                       g.ids, meta_json)\n                    if sources == "delete":\n                        db.execute(f"DELETE FROM memories WHERE id IN ({marks})", g.ids)')]),
+    ('consolidate: the group is not audited', [(S, 'self._log("memory.consolidate", scope, {"summary": new.id, "sources": len(g.ids), "mode": sources,\n                                                           "tokens_in": g.tokens, "tokens_out": new.tokens})', 'pass')]),
+    ('consolidate: the audit holds the summary text', [(S, '{"summary": new.id, "sources": len(g.ids), "mode": sources,\n                                                           "tokens_in": g.tokens, "tokens_out": new.tokens}', '{"summary": new.id, "sources": len(g.ids), "mode": sources,\n                                                           "tokens_in": g.tokens, "tokens_out": new.tokens, "text": out}')]),
+    ('consolidate: the audit holds the wrong mode', [(S, '"sources": len(g.ids), "mode": sources,\n                                                           "tokens_in"', '"sources": len(g.ids), "mode": "retire",\n                                                           "tokens_in"')]),
+    ('consolidate: written is not counted', [(S, '            written += 1\n', '')]),
+    ('consolidate: consumed is not counted', [(S, '            consumed += len(g.ids)\n', '')]),
+    ('consolidate: the saving is not counted', [(S, '            saved += g.tokens - new.tokens\n', '')]),
+    ('consolidate: restore accepts any entry', [(S, 'if row["kind"] != "summary" or row["source"] != CONSOLIDATION_SOURCE:', 'if False:')]),
+    ('consolidate: restore accepts any summary', [(S, 'if row["kind"] != "summary" or row["source"] != CONSOLIDATION_SOURCE:', 'if row["kind"] != "summary":')]),
+    ('consolidate: restore accepts any consolidation source entry', [(S, 'if row["kind"] != "summary" or row["source"] != CONSOLIDATION_SOURCE:', 'if row["source"] != CONSOLIDATION_SOURCE:')]),
+    ('consolidate: restore accepts a replaced summary', [(S, 'if row["superseded_by"] is not None:\n                raise InvalidEntryError("the summary was replaced")', 'if False:\n                raise InvalidEntryError("the summary was replaced")')]),
+    ('consolidate: restore accepts deleted sources', [(S, 'if not ids or retired != len(ids):', 'if not ids:')]),
+    ('consolidate: restore accepts a summary without sources', [(S, 'if not ids or retired != len(ids):', 'if retired != len(ids):')]),
+    ('consolidate: restore counts sources retired elsewhere', [(S, 'f"SELECT COUNT(*) FROM memories WHERE id IN ({marks}) AND superseded_by = ?",\n                                 [*ids, summary_id]).fetchone()[0] if ids else 0', 'f"SELECT COUNT(*) FROM memories WHERE id IN ({marks}) AND superseded_by IS NOT NULL",\n                                 ids).fetchone()[0] if ids else 0')]),
+    ('consolidate: restore does not free the sources', [(S, 'db.execute(f"UPDATE memories SET superseded_by = NULL WHERE id IN ({marks}) AND superseded_by = ?",\n                       [*ids, summary_id])', 'pass')]),
+    ('consolidate: restore frees sources of other summaries', [(S, 'UPDATE memories SET superseded_by = NULL WHERE id IN ({marks}) AND superseded_by = ?",\n                       [*ids, summary_id])', 'UPDATE memories SET superseded_by = NULL WHERE id IN ({marks}) AND superseded_by = ?",\n                       [*ids, summary_id]) if False else db.execute(f"UPDATE memories SET superseded_by = NULL WHERE superseded_by IS NOT NULL")')]),
+    ('consolidate: restore keeps the summary', [(S, 'db.execute("DELETE FROM memories WHERE id = ?", [summary_id])\n            self._log("memory.restore"', 'self._log("memory.restore"')]),
+    ('consolidate: restore is not audited', [(S, 'self._log("memory.restore", scope, {"summary": summary_id, "sources": len(ids)})', 'pass')]),
+    ('consolidate: restore returns a wrong count', [(S, '        return len(ids)\n\n    def export', '        return len(ids) + 1\n\n    def export')]),
+    ('consolidate: restore ignores the scope', [(S, 'row = self._visible(db, scope, summary_id)\n            if row["kind"] != "summary"', 'row = db.execute("SELECT * FROM memories WHERE id = ?", [summary_id]).fetchone()\n            if row is None:\n                raise NotFoundError("no such entry")\n            if row["kind"] != "summary"')]),
+    ('consolidate: the result is not frozen', [(M, '@dataclass(frozen=True)\nclass ConsolidateResult:', '@dataclass\nclass ConsolidateResult:')]),
+    ('consolidate: the source name is another word', [(M, 'CONSOLIDATION_SOURCE = "consolidation"', 'CONSOLIDATION_SOURCE = "consolidated"')]),
+    ('consolidate: the summarizer error is not a store error', [(M, 'class SummarizerError(MemoryStoreError):', 'class SummarizerError(Exception):')]),
+    ('consolidate: sharded consolidate drops the summarizer', [(SH, 'lambda s, sc: s.consolidate(sc, summarizer, **kw))', 'lambda s, sc: s.consolidate(sc, None, **kw))')]),
+    ('consolidate: sharded consolidate drops the options', [(SH, 'lambda s, sc: s.consolidate(sc, summarizer, **kw))', 'lambda s, sc: s.consolidate(sc, summarizer))')]),
+    ('consolidate: sharded restore uses the wrong id', [(SH, 'lambda s, sc: s.restore(sc, summary_id))', 'lambda s, sc: s.restore(sc, str(sc)))')]),
 ]
 
 
 TEST_TIMEOUT_SECONDS = 180
 WORKERS = 4
+PREFIX = sys.argv[1] if len(sys.argv) > 1 else ""
+CONSOLIDATE_TESTS = ("tests/test_consolidate.py",)
 
 
 def run_tests(root: Path) -> bool:
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1",
                PYTHONPATH=os.pathsep.join(p for p in (str(root / "src"), os.environ.get("PYTHONPATH", "")) if p))
     try:
-        r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", str(root / "tests")],
+        r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
+                            *([str(root / f) for f in CONSOLIDATE_TESTS] if PREFIX.startswith("consolidate:") else [str(root / "tests")])],
                            cwd=root, env=env, capture_output=True, text=True, timeout=TEST_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         return False  # a mutation that hangs the suite is detected, so it counts as killed
@@ -282,6 +411,14 @@ def run_tests(root: Path) -> bool:
 
 
 def main() -> int:
+    global MUTATIONS
+    if PREFIX.startswith("!"):
+        MUTATIONS = [m for m in MUTATIONS if not m[0].startswith(PREFIX[1:])]
+    else:
+        MUTATIONS = [m for m in MUTATIONS if m[0].startswith(PREFIX)]
+    if not MUTATIONS:
+        print("no mutation name starts with", repr(PREFIX))
+        return 2
     survivors = []
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp) / "base"

@@ -54,6 +54,40 @@ class EmbedResult:
     dry_run: bool = False
 
 
+class SummarizerError(MemoryStoreError):
+    """The summarizer function failed or returned something unusable. The message never contains entry text."""
+
+
+# The `source` of every entry that consolidate() writes (together with kind "summary").
+CONSOLIDATION_SOURCE = "consolidation"
+
+
+@dataclass(frozen=True)
+class ConsolidateResult:
+    """What consolidate did (or, with dry_run=True, would do).
+
+    groups: groups of old entries that were (or would be) summarized, one summarizer call each.
+    consumed: source entries retired or deleted. written: summaries stored (0 in a dry run).
+    tokens_sent: estimated tokens given to the summarizer. calls: summarizer calls.
+    tokens_saved: estimated tokens no longer searchable minus the tokens of the summaries. In a dry run it is the
+    guaranteed minimum (the sources minus the largest summary max_ratio allows). With sources="retire" the stored
+    size does not shrink: retired entries stay in the file and still count towards the quotas.
+    remaining: eligible entries that were not consumed. skipped: counts by reason: "cap" (the daily
+    consolidate_quota_tokens would be passed), "not_smaller" (the summary was not small enough), "too_big" (the
+    summary is longer than the entry limit), "changed" (a source changed while the summarizer ran), "quota" (the
+    tenant's entry or token quota has no room for the summary), "entry_too_big" (one entry alone is bigger than
+    max_group_tokens)."""
+    groups: int
+    consumed: int
+    written: int
+    tokens_sent: int
+    calls: int
+    tokens_saved: int
+    remaining: int
+    dry_run: bool
+    skipped: Dict[str, int] = field(default_factory=dict)
+
+
 class NotFoundError(MemoryStoreError):
     """No such entry, or it is not visible to the scope that asked. The two cases look the same."""
 

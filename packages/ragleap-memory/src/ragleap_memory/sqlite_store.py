@@ -17,16 +17,17 @@ import sys
 import threading
 import uuid
 from array import array
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from operator import mul
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence
 
 from ragleap_security import (AuditLog, LimitError, Scope, check_json_shape, check_size, require_scope)
 
 from . import exportcrypto
-from .model import (ID_RE, KINDS, SOURCE_RE, TRUSTS, EmbedderError, EmbedResult, InvalidEntryError, MemoryEntry,
-                    MemoryStoreError, ImportResult, NotFoundError, QuotaExceededError, SearchHit, estimate_tokens,
-                    trust_rank)
+from .model import (CONSOLIDATION_SOURCE, ID_RE, KINDS, SOURCE_RE, TRUSTS, ConsolidateResult, EmbedderError, EmbedResult,
+                    InvalidEntryError, MemoryEntry, MemoryStoreError, ImportResult, NotFoundError, QuotaExceededError,
+                    SearchHit, SummarizerError, estimate_tokens, trust_rank)
 
 SCHEMA_VERSION = 3
 MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,63}\Z")
@@ -158,6 +159,48 @@ def _row_to_entry(row: sqlite3.Row) -> MemoryEntry:
 
 
 
+class _Changed(Exception):
+    """A source of a group changed while the summarizer ran (internal)."""
+
+
+@dataclass
+class _Group:
+    """Old entries of ONE exact scope and ONE trust level that are summarized together."""
+    scope: Scope
+    trust: str
+    ids: List[str]
+    texts: List[str]
+    tokens: int
+    importance: float
+
+
+def _chunks(rows: Sequence[Any], min_group: int, max_group: int, max_tokens: int) -> "tuple[List[List[Any]], int]":
+    """Split rows (oldest first) into groups of min_group to max_group entries with at most max_tokens estimated
+    tokens each. A short leftover stays unconsolidated; an entry that alone is bigger than max_tokens is left out
+    and counted. Returns (groups, number of entries left out because of their size)."""
+    out: List[List[Any]] = []
+    cur: List[Any] = []
+    total = big = 0
+    for r in rows:
+        if r["tokens"] > max_tokens:
+            big += 1
+            continue
+        if cur and (len(cur) >= max_group or total + r["tokens"] > max_tokens):
+            if len(cur) >= min_group:
+                out.append(cur)
+            cur, total = [], 0
+        cur.append(r)
+        total += r["tokens"]
+    if len(cur) >= min_group:
+        out.append(cur)
+    return out, big
+
+
+def _summary_cap(tokens: int, max_ratio: float) -> int:
+    """The most estimated tokens a summary of `tokens` tokens may have."""
+    return max(1, int(tokens * max_ratio))
+
+
 def _read_export(stream: Any, max_entries: int, max_bytes: int) -> List["tuple[int, Any]"]:
     """Read and check the header and the lines of an export file. Returns (line number, parsed object)."""
     total = 0
@@ -205,9 +248,10 @@ class SQLiteStore:
                  token_estimator: Optional[Callable[[str], int]] = None,
                  embedder: Optional[Callable[[List[str]], Any]] = None, embedding_model: Optional[str] = None,
                  embedding_dim: Optional[int] = None, embed_quota_tokens: Optional[int] = None,
-                 embed_batch_size: int = 64, max_vector_candidates: int = 5000):
+                 embed_batch_size: int = 64, max_vector_candidates: int = 5000,
+                 consolidate_quota_tokens: Optional[int] = None):
         for name, q in (("quota_entries", quota_entries), ("quota_tokens", quota_tokens),
-                        ("embed_quota_tokens", embed_quota_tokens)):
+                        ("embed_quota_tokens", embed_quota_tokens), ("consolidate_quota_tokens", consolidate_quota_tokens)):
             if q is not None and (isinstance(q, bool) or not isinstance(q, int) or q < 1):
                 raise InvalidEntryError(f"{name} must be a positive int or None")
         if token_estimator is not None and not callable(token_estimator):
@@ -230,6 +274,7 @@ class SQLiteStore:
         self.quota_entries = quota_entries
         self.quota_tokens = quota_tokens
         self.embed_quota_tokens = embed_quota_tokens
+        self.consolidate_quota_tokens = consolidate_quota_tokens
         self._embedder = embedder
         self.embedding_model = embedding_model
         self.embedding_dim = embedding_dim
@@ -300,7 +345,7 @@ class SQLiteStore:
                 db.execute("INSERT INTO tenant_totals(tenant, entries, tokens)"
                            " SELECT tenant, COUNT(*), SUM(tokens) FROM memories GROUP BY tenant")
             usage_cols = {r["name"] for r in db.execute("PRAGMA table_info(usage)")}
-            for col in ("embedded_tokens", "embed_calls"):
+            for col in ("embedded_tokens", "embed_calls", "consolidated_tokens", "consolidate_calls"):
                 if col not in usage_cols:
                     db.execute(f"ALTER TABLE usage ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
             for ddl in _V3_DDL:
@@ -535,12 +580,15 @@ class SQLiteStore:
         with self._lock:
             n, stored = self._db.execute(f"SELECT COUNT(*), COALESCE(SUM(tokens), 0) FROM memories WHERE {clause}",
                                          params).fetchone()
-            row = self._db.execute("SELECT served_tokens, searches, embedded_tokens, embed_calls FROM usage"
-                                   " WHERE tenant = ? AND period = ?", [scope.tenant, period]).fetchone()
+            row = self._db.execute("SELECT served_tokens, searches, embedded_tokens, embed_calls, consolidated_tokens,"
+                                   " consolidate_calls FROM usage WHERE tenant = ? AND period = ?",
+                                   [scope.tenant, period]).fetchone()
         return {"entries": n, "stored_tokens": stored, "period": period,
                 "served_tokens": row["served_tokens"] if row else 0, "searches": row["searches"] if row else 0,
                 "embedded_tokens": row["embedded_tokens"] if row else 0,
-                "embed_calls": row["embed_calls"] if row else 0}
+                "embed_calls": row["embed_calls"] if row else 0,
+                "consolidated_tokens": row["consolidated_tokens"] if row else 0,
+                "consolidate_calls": row["consolidate_calls"] if row else 0}
 
     # -- embeddings (0.3.0) ------------------------------------------------------------------------
 
@@ -757,6 +805,204 @@ class SQLiteStore:
                            [*ids, *params]).rowcount
             self._log("memory.forget", scope, {"count": n})
         return n
+
+    # -- consolidation (0.4.0) ---------------------------------------------------------------------
+
+    def _reserve_consolidate(self, tenant: str, tokens: int) -> None:
+        """Count one summarizer call and its tokens on the tenant's UTC day BEFORE the summarizer is called, and
+        refuse if that would take the tenant over consolidate_quota_tokens. A call that then fails stays counted."""
+        period = self._period(None)
+        with self._tx() as db:
+            if self.consolidate_quota_tokens is not None:
+                row = db.execute("SELECT consolidated_tokens FROM usage WHERE tenant = ? AND period = ?",
+                                 [tenant, period]).fetchone()
+                if (row["consolidated_tokens"] if row else 0) + tokens > self.consolidate_quota_tokens:
+                    raise QuotaExceededError("consolidation quota reached for this tenant today")
+            db.execute("INSERT INTO usage(tenant, period, served_tokens, searches, consolidated_tokens, consolidate_calls)"
+                       " VALUES (?, ?, 0, 0, ?, 1) ON CONFLICT(tenant, period) DO UPDATE SET"
+                       " consolidated_tokens = consolidated_tokens + excluded.consolidated_tokens,"
+                       " consolidate_calls = consolidate_calls + 1", [tenant, period, tokens])
+
+    @staticmethod
+    def _call_summarizer(summarizer: Callable[[List[str]], str], texts: List[str]) -> str:
+        try:
+            out = summarizer(list(texts))
+        except Exception:
+            raise SummarizerError("the summarizer failed") from None
+        if not isinstance(out, str) or not out.strip():
+            raise SummarizerError("the summarizer returned an unusable result")
+        return out
+
+    def consolidate(self, scope: Scope, summarizer: Optional[Callable[[List[str]], str]] = None, *, dry_run: bool = True,
+                    older_than: timedelta = timedelta(days=30), kinds: Sequence[str] = ("episode",), min_group: int = 5,
+                    max_group: int = 30, max_group_tokens: int = 6000, max_groups: int = 10, sources: str = "retire",
+                    max_ratio: float = 0.5) -> ConsolidateResult:
+        """Turn groups of old entries into one summary entry each, under hard cost caps.
+
+        Nothing changes unless you pass dry_run=False AND a summarizer: a dry run calls nothing, writes nothing and
+        reports what would happen. The summarizer is YOUR function, list of texts -> text; the library has no
+        provider code and no keys, and where the function sends the texts is up to it. It only ever receives the
+        texts of one group, and a group never mixes scopes or trust levels. The summary gets the exact scope of its
+        sources and the lowest trust among them, never above "model" (a function wrote it, not the owner).
+
+        Eligible: kind in `kinds`, not superseded, without an expiry date (an entry with `expires_at` is never
+        consolidated: its summary would outlive it), older than `older_than`, oldest first. A group has
+        min_group to max_group entries and at most max_group_tokens estimated tokens; at most max_groups groups per
+        call. If consolidate_quota_tokens is set, the tokens of a group are counted on the tenant's UTC day before
+        the summarizer is called (a failing call stays counted) and the run stops at the cap. A summary must have at
+        most max_ratio of its sources' tokens and fit the entry size limit, else the group is skipped.
+
+        sources="retire" (default) hides the sources from search but keeps them (restore() undoes it); it does NOT
+        free space. sources="delete" removes them like forget() does (not reversible; call compact() to remove
+        traces from the file). Each group is written in one transaction after a re-check of its sources."""
+        scope = require_scope(scope)
+        if not isinstance(dry_run, bool):
+            raise InvalidEntryError("dry_run must be True or False")
+        if not isinstance(older_than, timedelta) or older_than <= timedelta(0) or older_than > timedelta(days=36500):
+            raise InvalidEntryError("older_than must be a positive timedelta of at most 36500 days")
+        if isinstance(kinds, str) or not isinstance(kinds, (list, tuple)):
+            raise InvalidEntryError("kinds must be a list of entry kinds")
+        kinds = list(kinds)
+        if not kinds or len(set(kinds)) != len(kinds) or not all(k in KINDS for k in kinds):
+            raise InvalidEntryError("kinds must be a non-empty list of different entry kinds")
+        for name, v, low, high in (("min_group", min_group, 2, 50), ("max_group", max_group, 2, 50),
+                                   ("max_group_tokens", max_group_tokens, 1, 100000), ("max_groups", max_groups, 1, 100)):
+            if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
+                raise InvalidEntryError(f"{name} must be an int from {low} to {high}")
+        if max_group < min_group:
+            raise InvalidEntryError("max_group must not be smaller than min_group")
+        if sources not in ("retire", "delete"):
+            raise InvalidEntryError("sources must be 'retire' or 'delete'")
+        if isinstance(max_ratio, bool) or not isinstance(max_ratio, (int, float)) or not 0.05 <= max_ratio <= 0.9:
+            raise InvalidEntryError("max_ratio must be a number from 0.05 to 0.9")
+        if summarizer is not None and not callable(summarizer):
+            raise InvalidEntryError("summarizer must be callable")
+        if summarizer is None and not dry_run:
+            raise InvalidEntryError("consolidating needs a summarizer function")
+        now = self._clock()
+        clause, params = _scope_clause(scope)
+        base = (f"FROM memories WHERE {clause} AND superseded_by IS NULL AND kind IN ({','.join('?' * len(kinds))})"
+                " AND expires_at IS NULL AND created_at < ?")
+        args = [*params, *kinds, _iso(now - older_than)]
+        groups: List[_Group] = []
+        skipped: Dict[str, int] = {}
+
+        def bump(reason: str) -> None:
+            skipped[reason] = skipped.get(reason, 0) + 1
+
+        with self._lock:
+            eligible = self._db.execute("SELECT COUNT(*) " + base, args).fetchone()[0]
+            keys = self._db.execute(
+                "SELECT tenant, subject, agent, session, trust, COUNT(*) AS n, MIN(created_at) AS first " + base
+                + " GROUP BY tenant, subject, agent, session, trust ORDER BY first, tenant, subject, agent, session, trust",
+                args).fetchall()
+            for k in keys:
+                if len(groups) >= max_groups:
+                    break
+                if k["n"] < min_group:
+                    continue
+                rows = self._db.execute(
+                    "SELECT id, text, tokens, importance " + base + " AND tenant = ? AND subject IS ? AND agent IS ?"
+                    " AND session IS ? AND trust = ? ORDER BY created_at, rowid LIMIT ?",
+                    [*args, k["tenant"], k["subject"], k["agent"], k["session"], k["trust"],
+                     (max_groups - len(groups)) * max_group]).fetchall()
+                chunks, big = _chunks(rows, min_group, max_group, max_group_tokens)
+                for _ in range(big):
+                    bump("entry_too_big")
+                for c in chunks:
+                    if len(groups) < max_groups:
+                        groups.append(_Group(Scope(k["tenant"], k["subject"], k["agent"], k["session"]), k["trust"],
+                                             [r["id"] for r in c], [r["text"] for r in c], sum(r["tokens"] for r in c),
+                                             max(r["importance"] for r in c)))
+            room = None
+            if self.consolidate_quota_tokens is not None:
+                used = self._db.execute("SELECT consolidated_tokens FROM usage WHERE tenant = ? AND period = ?",
+                                        [scope.tenant, self._period(None)]).fetchone()
+                room = self.consolidate_quota_tokens - (used["consolidated_tokens"] if used else 0)
+        if dry_run:
+            chosen: List[_Group] = []
+            total = 0
+            for g in groups:
+                if room is not None and total + g.tokens > room:
+                    bump("cap")
+                    break
+                chosen.append(g)
+                total += g.tokens
+            consumed = sum(len(g.ids) for g in chosen)
+            return ConsolidateResult(groups=len(chosen), consumed=consumed, written=0, tokens_sent=total, calls=len(chosen),
+                                     tokens_saved=sum(g.tokens - _summary_cap(g.tokens, max_ratio) for g in chosen),
+                                     remaining=eligible - consumed, dry_run=True, skipped=skipped)
+        assert summarizer is not None
+        written = consumed = sent = calls = saved = 0
+        for g in groups:
+            try:
+                self._reserve_consolidate(g.scope.tenant, g.tokens)
+            except QuotaExceededError:
+                bump("cap")
+                break
+            sent += g.tokens
+            calls += 1
+            out = self._call_summarizer(summarizer, g.texts)
+            if len(out.encode("utf-8")) > self.max_text_bytes:
+                bump("too_big")
+                continue
+            if self._estimate(out) > _summary_cap(g.tokens, max_ratio):
+                bump("not_smaller")
+                continue
+            trust = g.trust if trust_rank(g.trust) <= trust_rank("model") else "model"
+            marks = ",".join("?" * len(g.ids))
+            try:
+                with self._tx() as db:
+                    same = {r["id"]: r for r in db.execute(
+                        f"SELECT id, text, superseded_by FROM memories WHERE id IN ({marks}) AND {clause}",
+                        [*g.ids, *params]).fetchall()}
+                    if len(same) != len(g.ids) or any(same[i]["superseded_by"] is not None or same[i]["text"] != t
+                                                      for i, t in zip(g.ids, g.texts)):
+                        raise _Changed()
+                    _, exp, meta_json = self._validate_new(g.scope, out, "summary", CONSOLIDATION_SOURCE, trust,
+                                                           g.importance, None, {"sources": len(g.ids), "mode": sources})
+                    if sources == "delete":  # first, so that a tenant at its quota has room for the summary
+                        db.execute(f"DELETE FROM memories WHERE id IN ({marks})", g.ids)
+                    new = self._insert(db, g.scope, out, "summary", CONSOLIDATION_SOURCE, trust, g.importance, exp,
+                                       g.ids, meta_json)
+                    if sources == "retire":
+                        db.execute(f"UPDATE memories SET superseded_by = ? WHERE id IN ({marks})", [new.id, *g.ids])
+                    self._log("memory.consolidate", scope, {"summary": new.id, "sources": len(g.ids), "mode": sources,
+                                                           "tokens_in": g.tokens, "tokens_out": new.tokens})
+            except _Changed:
+                bump("changed")
+                continue
+            except QuotaExceededError:
+                bump("quota")
+                continue
+            written += 1
+            consumed += len(g.ids)
+            saved += g.tokens - new.tokens
+        return ConsolidateResult(groups=len(groups), consumed=consumed, written=written, tokens_sent=sent, calls=calls,
+                                 tokens_saved=saved, remaining=eligible - consumed, dry_run=False, skipped=skipped)
+
+    def restore(self, scope: Scope, summary_id: str) -> int:
+        """Undo a consolidation whose sources were only retired: the sources become current again and the summary
+        is deleted. Returns the number of sources restored. Refuses an entry that is not a consolidation summary, a
+        summary that was replaced, and a summary whose sources were deleted or changed."""
+        scope = require_scope(scope)
+        with self._tx() as db:
+            row = self._visible(db, scope, summary_id)
+            if row["kind"] != "summary" or row["source"] != CONSOLIDATION_SOURCE:
+                raise InvalidEntryError("not a consolidation summary")
+            if row["superseded_by"] is not None:
+                raise InvalidEntryError("the summary was replaced")
+            ids = json.loads(row["derived_from"])
+            marks = ",".join("?" * len(ids))
+            retired = db.execute(f"SELECT COUNT(*) FROM memories WHERE id IN ({marks}) AND superseded_by = ?",
+                                 [*ids, summary_id]).fetchone()[0] if ids else 0
+            if not ids or retired != len(ids):
+                raise InvalidEntryError("the sources of this summary are no longer all retired (deleted or changed)")
+            db.execute(f"UPDATE memories SET superseded_by = NULL WHERE id IN ({marks}) AND superseded_by = ?",
+                       [*ids, summary_id])
+            db.execute("DELETE FROM memories WHERE id = ?", [summary_id])
+            self._log("memory.restore", scope, {"summary": summary_id, "sources": len(ids)})
+        return len(ids)
 
     def export(self, scope: Scope) -> List[Dict[str, Any]]:
         """Every entry `scope` can see (superseded and expired ones too) as plain dicts."""
