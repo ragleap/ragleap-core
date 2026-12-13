@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from ragleap_security import Scope, require_scope
 
-from .model import EmbedResult, ImportResult, InvalidEntryError, MemoryEntry, SearchHit
+from .model import ConsolidateResult, EmbedResult, ImportResult, InvalidEntryError, MemoryEntry, SearchHit
 from .sqlite_store import SQLiteStore
 
 
@@ -107,6 +107,14 @@ class ShardedStore:
 
     def embed_pending(self, scope: Scope, **kw: Any) -> EmbedResult:
         return self._run(scope, lambda s, sc: s.embed_pending(sc, **kw))
+
+    def consolidate(self, scope: Scope, summarizer: Any = None, **kw: Any) -> ConsolidateResult:
+        """Consolidate inside the shard of `scope.tenant` (see SQLiteStore.consolidate). The shard's lock is held while
+        the summarizer function runs, as it is for embed_pending and the embedder."""
+        return self._run(scope, lambda s, sc: s.consolidate(sc, summarizer, **kw))
+
+    def restore(self, scope: Scope, summary_id: str) -> int:
+        return self._run(scope, lambda s, sc: s.restore(sc, summary_id))
 
     def supersede(self, scope: Scope, old_id: str, text: str, **kw: Any) -> MemoryEntry:
         return self._run(scope, lambda s, sc: s.supersede(sc, old_id, text, **kw))

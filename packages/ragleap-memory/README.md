@@ -2,12 +2,13 @@
 
 Durable, tenant-scoped long-term memory for LLM applications. Alpha. **Not independently audited**: see `docs/threat-model.md` for exactly what is and is not defended. Single-tenant use is simply one fixed `Scope`.
 
-## What is in 0.3.1
+## What is in 0.4.0
 
 - `SQLiteStore`: one SQLite file (or memory), FTS5 keyword search, no server. Needs SQLite built with FTS5; the store refuses to start without it.
 - Every call takes a `Scope` (from ragleap-security) and is filtered by it inside the SQL. A tenant-wide scope sees its whole tenant; a narrower scope sees only its own subject, agent and session.
 - Typed entries (`episode`, `fact`, `summary`) with a trust label (`untrusted`, `model`, `owner`). New entries default to `untrusted`.
 - `supersede` for facts that change (history is kept), `forget`, `export`, `erase` (removes the text from the file), `sweep_expired`, and an optional `AuditLog` that records operations without entry text.
+- New in 0.4.0: **consolidation with cost caps**: groups of old entries become one summary entry, written by a summarizer function that you provide, with a dry run first, a per-tenant daily cap and `restore` to undo. See below. A 0.3.1 database file is opened as it is (two counter columns are added in place).
 - New in 0.3.1: **encrypted export and import** of a memory file with a key, a key ring or a passphrase, through ragleap-security. Optional extra `crypto`. See below. No schema change.
 - New in 0.3.0: optional **vector and hybrid search** over vectors your own embedder produces, with a per-tenant daily cap on embedding. Opt-in; keyword search stays the default. See below. A 0.2.0 database file is migrated in place on first open.
 - New in 0.2.0: a **token budget** on search (`max_tokens`), **usage counters** and **quotas** per tenant, `ShardedStore` (one SQLite file per tenant), and **download and upload** of a memory (`export_file`, `import_file`). See below. Read the behaviour changes in `CHANGELOG.md` before upgrading: a 0.1.0 file is migrated in place on first open.
@@ -103,6 +104,28 @@ Import is still the single safe path: the lines are decrypted and then go throug
 
 **What this does not do.** It protects the export **file**, not the SQLite database. The header shows how many entries there are, and line lengths show roughly how long each entry is. Anyone who holds the key can read and forge a file, and an old file put back in place of a newer one is not noticed. A decrypted file is still untrusted input. See `docs/threat-model.md` row 16.
 
+## Consolidation (0.4.0)
+
+A long-lived memory grows. `consolidate` turns groups of old entries of one scope into one summary entry. **The summarizer is your function** (`list of texts -> text`): the library has no provider code and no keys, and where the function sends the texts is up to it.
+
+```python
+from datetime import timedelta
+
+report = store.consolidate(Scope("acme"))                      # a dry run (the default): calls nothing, writes nothing
+result = store.consolidate(Scope("acme"), my_summarizer, dry_run=False, older_than=timedelta(days=30))
+store.restore(Scope("acme"), summary_id)                      # undo, while the sources were only retired
+```
+
+- **Dry run first.** Nothing changes unless you pass `dry_run=False` and a function. The dry run shows the groups, the tokens it would send and the calls.
+- **Groups never mix scopes or trust levels**, and the function only receives the texts of one group. The summary gets the exact scope of its sources and the lowest trust among them, never above `model`; keep using `min_trust`.
+- **Cost caps.** `SQLiteStore(..., consolidate_quota_tokens=N)` counts the tokens of a group per tenant per UTC day before the function is called (a failing call stays counted) and stops the run at the cap. Also per call: `max_groups`, `max_group_tokens`, and a summary must be at most `max_ratio` of its sources.
+- **`sources="retire"` (default)** hides the old entries but keeps them; it does not free space. **`sources="delete"`** removes them (not reversible; `compact()` removes the traces).
+- Each group is written in one transaction after the sources are checked again; the audit log holds ids and counts, never text.
+- **Entries with an expiry date (`expires_at`) are never consolidated**, so a summary cannot outlive the time limit of the text it was made from.
+- **`forget` and `erase` do not reach a summary.** If an entry that was already consolidated is forgotten or erased, its content can still be inside the summary; forget or erase the summary too.
+
+A summary can drop or distort facts, and a function steered by text in the entries can write misleading text that then stays. Nothing here measures summary quality. See `docs/threat-model.md` rows 17 to 19.
+
 ## One file per tenant (0.2.0)
 
 ```python
@@ -121,6 +144,6 @@ pytest
 python scripts/mutation_check.py   # breaks one protection at a time; every mutation must be killed
 ```
 
-## Not in 0.3.1
+## Not in 0.4.0
 
-A faster or approximate vector index, consolidation and retention policies, importance-based ranking, Postgres, encryption at rest, a review queue and the ragleap-agents adapter are planned (issue #900). Search quality, keyword or vector, has not been measured on any benchmark.
+A faster or approximate vector index, scheduled or automatic consolidation, retention and decay policies, importance-based ranking, Postgres, encryption at rest, a review queue and the ragleap-agents adapter are planned (issue #900). Search quality, keyword or vector, has not been measured on any benchmark.
