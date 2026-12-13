@@ -22,6 +22,7 @@ import re
 import time
 from typing import Dict, List, Optional, Tuple
 
+from core import egress_scope
 from core import http_client
 
 logger = logging.getLogger(__name__)
@@ -119,6 +120,9 @@ def call_tool(target: str, content: str) -> str:
     """Call one allowlisted MCP tool. Returns a result string; never raises."""
     target = (target or "").strip()
     try:
+        if egress_scope.not_default_tenant():      # MCP_SERVERS is one global list (core/egress_scope.py)
+            logger.error("MCP call %s refused: %s", target, egress_scope.NOT_FOR_THIS_TENANT)
+            return f"MCP {target}: refused ({egress_scope.NOT_FOR_THIS_TENANT})"
         if target not in allowed_targets():
             logger.error("MCP target '%s' is not in MCP_ALLOWED_TOOLS - refused", target)
             return f"MCP {target}: refused (not allowlisted)"

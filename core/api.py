@@ -145,6 +145,8 @@ async def lifespan(app: FastAPI):
         await asyncio.to_thread(vector_dims.ensure_all, _embedding.configured_dimensions())
     except Exception as e:
         logger.warning("Vector size check skipped: %s", type(e).__name__)
+    from core import egress_scope as _egress_scope
+    _egress_scope.check_startup()       # tenants in use + a global outbound setting populated: the app does not start (core/egress_scope.py)
     try:
         from core import action_senders as _senders
         _senders.log_webhook_targets()

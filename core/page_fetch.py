@@ -29,6 +29,7 @@ import time
 from typing import List, Tuple
 from urllib.parse import urljoin, urlsplit
 
+from core import egress_scope
 from core import http_client
 
 logger = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ _REASONS = {
     "non_public": "host resolves to a non-public address", "no_resolve": "host did not resolve",
     "redirect": "redirect without a location", "too_large": "response too large",
     "too_slow": "response too slow", "redirect_limit": "too many redirects",
-    "budget": "time budget used up", "not_allowed": "request not allowed",
+    "budget": "time budget used up", "tenant": egress_scope.NOT_FOR_THIS_TENANT, "not_allowed": "request not allowed",
 }
 
 
@@ -254,6 +255,8 @@ def fetch_page(url: str) -> str:
     try:
         if not enabled():
             return "Page fetch: refused (not enabled)"
+        if egress_scope.not_default_tenant():
+            raise _Refused("tenant")
         deadline = time.monotonic() + _total_seconds()      # ONE deadline: DNS, connect, TLS and read of every hop count against it
         bytes_left = MAX_BYTES                              # and one byte budget (a redirect answer's body counts too)
         max_redirects = _max_redirects()
