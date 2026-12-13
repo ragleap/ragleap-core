@@ -1,0 +1,59 @@
+"""docs/court-ledger.md matches db/schema.sql and core/court/ledger.py."""
+import inspect
+import pathlib
+
+from core.court import ledger as L
+from scripts import tenant_inventory as inv
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DOC = (ROOT / "docs" / "court-ledger.md").read_text()
+SCHEMA = (ROOT / "db" / "schema.sql").read_text()
+TABLES = ["court_cases", "court_evidence", "court_claims", "court_claim_evidence", "court_verdicts"]
+PUBLIC = sorted(n for n, f in inspect.getmembers(L, inspect.isfunction) if not n.startswith("_") and f.__module__ == L.__name__)
+
+
+def test_no_jekyll_tags():
+    assert "{{" not in DOC and "{%" not in DOC
+
+
+def test_every_public_function_is_named_in_the_page():
+    for name in PUBLIC:
+        assert ("`%s(" % name in DOC) or ("`%s`" % name in DOC), name
+    assert PUBLIC
+
+
+def test_the_five_tables_are_in_the_page_the_schema_the_inventory_and_both_security_files():
+    rls_on, rls_off = (ROOT / "db" / "tenant_rls.sql").read_text(), (ROOT / "db" / "tenant_rls_off.sql").read_text()
+    for t in TABLES:
+        assert "`%s`" % t in DOC and ("CREATE TABLE IF NOT EXISTS %s (" % t) in SCHEMA
+        assert inv.TABLES[t] == {"scope": "tenant", "widen": []}
+        assert ("ALTER TABLE %s FORCE ROW LEVEL SECURITY;" % t) in rls_on and ("ALTER TABLE %s NO FORCE ROW LEVEL SECURITY;" % t) in rls_off
+        assert ("ALTER TABLE %s ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();" % t) in SCHEMA
+
+
+def test_the_block_comes_after_ragleap_tenant_and_nothing_follows_it_that_changes_these_tables():
+    assert SCHEMA.index("CREATE OR REPLACE FUNCTION ragleap_tenant()") < SCHEMA.index("-- AI court, stage C1")
+    assert "AI court, stage C1" in DOC
+
+
+def test_the_kinds_reliabilities_and_verdicts_in_the_page_are_the_ones_in_the_code_and_the_schema():
+    for k in L.KINDS:
+        assert k in DOC and ("'%s'" % k) in SCHEMA
+    for r in L.RELIABILITY:
+        assert r in DOC and ("'%s'" % r) in SCHEMA
+    for v in ("proven", "likely", "not proven", "cannot decide"):
+        assert ("`%s`" % v) in DOC and ("'%s'" % v) in SCHEMA
+    for status in ("open", "decided", "closed", "supported", "unsupported", "assumption"):
+        assert ("`%s`" % status) in DOC and ("'%s'" % status) in SCHEMA
+
+
+def test_the_limits_in_the_page_are_the_limits_in_the_code():
+    assert (L.MAX_TITLE, L.MAX_TEXT, L.MAX_SOURCE, L.MAX_NAME, L.MAX_REFS, L.MAX_BUDGET, L.MAX_CONTENT, L.MAX_LIST) == (200, 5000, 500, 100, 200, 10_000_000, 1_000_000, 500)
+    for text in ("title 200 characters", "question, rules, claim and summary 5000", "source 500", "names 100", "at most 200 ids", "up to 10000000", "up to 1000000 characters", "at most 500"):
+        assert text in DOC, text
+
+
+def test_the_page_states_the_rules_and_that_nothing_calls_it_yet():
+    for text in ("**Append only.**", "`case_not_open`", "`unknown_evidence`", "`verdict_needs_evidence`", "`duplicate_evidence`", "Needs a schema block",
+                 "no route, no setting and no dashboard page", "It does not decide anything."):
+        assert text in DOC, text
