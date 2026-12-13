@@ -86,7 +86,7 @@ from collections import namedtuple
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlsplit
 
-from core import audit
+from core import audit, tenant
 
 logger = logging.getLogger(__name__)
 
@@ -512,7 +512,10 @@ def check_url(url: str, *, purpose: str, allow_http: bool = False, trust: str = 
                 ips.append(ip)
         if not ips:
             raise Failed("no_resolve")
-    policy = private_policy() if (trust == "owner" and not enforce) else "enforce"
+    # A resolved tenant other than the default one never gets the warn policy or the global HTTP_PRIVATE_ALLOW list: both are the
+    # operator's, for the operator's own network (core/egress_scope.py).
+    non_default = tenant.current_tenant() != tenant.DEFAULT_TENANT
+    policy = private_policy() if (trust == "owner" and not enforce and not non_default) else "enforce"
     private = []
     for ip in ips:
         klass, code = classify(ip)
@@ -523,7 +526,7 @@ def check_url(url: str, *, purpose: str, allow_http: bool = False, trust: str = 
             private.append(ip)
     klass = "private" if private else "public"
     if private:
-        listed = _private_allowed(host, private)
+        listed = (not non_default) and _private_allowed(host, private)
         if listed or policy == "warn":
             _audit_private(host, purpose, policy, "private_allowed" if listed else "private_warn", trust)
         else:

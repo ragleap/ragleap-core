@@ -40,6 +40,7 @@ from urllib.parse import quote, urlparse
 
 import requests
 
+from core import egress_scope
 from core import http_client
 
 logger = logging.getLogger(__name__)
@@ -92,6 +93,9 @@ def log_webhook_targets() -> None:
 
 def send_webhook(target: str, content: str) -> bool:
     try:
+        if egress_scope.not_default_tenant():      # WEBHOOK_TARGETS is one global list (core/egress_scope.py)
+            logger.error("Webhook send refused: %s", egress_scope.NOT_FOR_THIS_TENANT)
+            return False
         name = (target or "").strip()
         url = _webhook_targets().get(name)
         if not url:
