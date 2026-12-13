@@ -685,3 +685,64 @@ ALTER TABLE http_destination_counters ADD COLUMN IF NOT EXISTS tenant_id TEXT NO
 CREATE UNIQUE INDEX IF NOT EXISTS http_destination_counters_key_uidx ON http_destination_counters (tenant_id, caller, host, reason, trust);
 -- Owner's statement that a REST data source returns everything in one answer (the connector otherwise fails when the API signals more pages).
 ALTER TABLE data_sources ADD COLUMN IF NOT EXISTS single_page BOOLEAN NOT NULL DEFAULT false;
+
+-- AI court, stage C1 (docs/ai-court.md): the case file and the evidence ledger. Additive and idempotent. Apply AFTER ragleap_tenant() exists
+-- (the multi-tenant groundwork block above). Evidence and claims are never updated or deleted by the application (a case is frozen once decided);
+-- only erasing a tenant removes them, through the foreign keys. Nothing reads these tables unless the court code is used.
+CREATE TABLE IF NOT EXISTS court_cases (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title TEXT NOT NULL,
+    question TEXT NOT NULL,
+    rules_of_proof TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'decided', 'closed')),
+    token_budget INTEGER NOT NULL DEFAULT 0 CHECK (token_budget >= 0),
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE court_cases ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+CREATE TABLE IF NOT EXISTS court_evidence (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    case_id UUID NOT NULL REFERENCES court_cases(id) ON DELETE CASCADE,
+    ref TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'document' CHECK (kind IN ('document', 'web', 'audio', 'image', 'video', 'record', 'other')),
+    source TEXT NOT NULL DEFAULT '',
+    content_sha256 TEXT NOT NULL,
+    reliability TEXT NOT NULL DEFAULT 'unknown' CHECK (reliability IN ('primary_record', 'official_report', 'reputable_report', 'forum', 'unknown')),
+    content TEXT NOT NULL DEFAULT '',
+    added_by TEXT NOT NULL DEFAULT '',
+    added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (case_id, ref)
+);
+ALTER TABLE court_evidence ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+CREATE TABLE IF NOT EXISTS court_claims (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    case_id UUID NOT NULL REFERENCES court_cases(id) ON DELETE CASCADE,
+    ref TEXT NOT NULL,
+    agent TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('supported', 'unsupported', 'assumption')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (case_id, ref)
+);
+ALTER TABLE court_claims ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+CREATE TABLE IF NOT EXISTS court_claim_evidence (
+    claim_id UUID NOT NULL REFERENCES court_claims(id) ON DELETE CASCADE,
+    evidence_id UUID NOT NULL REFERENCES court_evidence(id) ON DELETE CASCADE,
+    PRIMARY KEY (claim_id, evidence_id)
+);
+ALTER TABLE court_claim_evidence ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+CREATE TABLE IF NOT EXISTS court_verdicts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    case_id UUID NOT NULL UNIQUE REFERENCES court_cases(id) ON DELETE CASCADE,
+    verdict TEXT NOT NULL CHECK (verdict IN ('proven', 'likely', 'not proven', 'cannot decide')),
+    summary TEXT NOT NULL DEFAULT '',
+    votes JSONB NOT NULL DEFAULT '[]'::jsonb,
+    dissent JSONB NOT NULL DEFAULT '[]'::jsonb,
+    evidence_refs JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE court_verdicts ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+CREATE INDEX IF NOT EXISTS court_evidence_case_idx ON court_evidence (case_id);
+CREATE INDEX IF NOT EXISTS court_claims_case_idx ON court_claims (case_id);
+CREATE INDEX IF NOT EXISTS court_claim_evidence_evidence_idx ON court_claim_evidence (evidence_id);
