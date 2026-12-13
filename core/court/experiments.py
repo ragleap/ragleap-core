@@ -8,7 +8,8 @@ call). Every function returns a plain dict with "ok" and never raises on bad inp
 The rules the kit keeps for itself:
 - a case looks like a case file (see ledger.py): a question, rules of proof, a token budget and evidence
   items (E1, E2 ... with kind and reliability); the expected verdict and answer are kept apart from the
-  case and are never passed to the executor;
+  case and are never passed to the executor, and neither is the case's metadata, which is benchmark-side
+  bookkeeping only;
 - verdicts are the court's (`tokens.VERDICTS`); an expected answer is compared exactly after folding case
   and spacing, or exactly as a number (`forensics.parse_number`) when both sides are numbers; nothing here
   judges meaning;
@@ -72,7 +73,11 @@ def _case_id_ok(value):
 
 
 def _ref_ok(ref):
-    return isinstance(ref, str) and 1 < len(ref) <= 12 and ref[:1] == "E" and ref[1:].isdigit() and ref[1:] == str(int(ref[1:])) and int(ref[1:]) > 0
+    # canonical ASCII only: E followed by a positive number with no leading zero. str.isdigit() also accepts
+    # characters like "\u00b2" (superscript two) that int() then refuses with ValueError, so the digits are
+    # checked by hand against "0"-"9" and int() never sees untrusted text here.
+    return (isinstance(ref, str) and 1 < len(ref) <= 12 and ref[:1] == "E" and ref[1] != "0"
+            and all("0" <= c <= "9" for c in ref[1:]))
 
 
 def _ref_sort(refs):
@@ -329,7 +334,7 @@ def run_experiment(cases, executor, mode="single_agent", seed=0, config=None):
     for case in sorted(checked["cases"], key=lambda c: c["id"]):
         case_input = {"id": case["id"], "title": case["title"], "question": case["question"],
                       "rules_of_proof": case["rules_of_proof"], "token_budget": case["token_budget"],
-                      "evidence": copy.deepcopy(case["evidence"]), "metadata": copy.deepcopy(case["metadata"])}
+                      "evidence": copy.deepcopy(case["evidence"])}    # no expected, no metadata: benchmark-side only
         case_config = copy.deepcopy(run_config)
         case_config["case_seed"] = _case_seed(seed, case["id"])
         start = time.perf_counter()
@@ -352,25 +357,6 @@ def run_experiment(cases, executor, mode="single_agent", seed=0, config=None):
             "mode": mode, "seed": seed, "config": run_config,
             "executor": {"name": getattr(executor, "__name__", None) or type(executor).__name__},
             "cases": results, "summary": _summary(results)}
-
-
-def run_comparison(cases, executors, seed=0, config=None):
-    """The same cases under several modes: `executors` maps a mode ("single_agent", "review_panel", "full_court") to
-    its executor. Reports come back in MODES order, each with the same seed. Which executor stands behind a mode is
-    the caller's choice; until C4 and C7 this is the comparison papers are written with, not a court."""
-    if not isinstance(executors, dict) or not executors or any(m not in MODES for m in executors):
-        return _fail("bad_mode")
-    if not _whole(seed):
-        return _fail("bad_seed")
-    reports = []
-    for mode in MODES:
-        if mode not in executors:
-            continue
-        report = run_experiment(cases, executors[mode], mode=mode, seed=seed, config=config)
-        if not report["ok"]:
-            return report
-        reports.append(report)
-    return {"ok": True, "kind": "court_experiment_comparison", "version": REPORT_VERSION, "seed": seed, "reports": reports}
 
 
 def main(argv=None):

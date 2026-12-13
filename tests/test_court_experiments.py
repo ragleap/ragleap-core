@@ -84,6 +84,9 @@ def test_case_ids_must_be_stable_slugs(case_id):
     (make_case(evidence=[{"content": "x", "reliability": "sure"}]), "bad_evidence"),
     (make_case(evidence=[{"content": "x", "ref": "E0"}]), "bad_evidence_ref"),
     (make_case(evidence=[{"content": "x", "ref": "E01"}]), "bad_evidence_ref"),
+    (make_case(evidence=[{"content": "x", "ref": "E\u00b2"}]), "bad_evidence_ref"),   # superscript two: isdigit() but not int()-able, and not ASCII
+    (make_case(evidence=[{"content": "x", "ref": "E\u0663"}]), "bad_evidence_ref"),   # Arabic-Indic digit three
+    (make_case(evidence=[{"content": "x", "ref": "E\uff11"}]), "bad_evidence_ref"),   # fullwidth digit one
     (make_case(evidence=[{"ref": "E1", "content": "x"}, {"ref": "E1", "content": "y"}]), "bad_evidence_ref"),
     (make_case(evidence=[{"content": "same"}, {"content": "same"}]), "duplicate_evidence"),
     (make_case(metadata={"when": object()}), "bad_metadata"),
@@ -160,12 +163,14 @@ def test_verdict_and_answer_scoring_folds_case_and_spacing_and_reads_numbers_exa
     executor = scripted({
         "case-a": {"verdict": "proven", "answer": "  ANA "},
         "case-b": {"verdict": "likely", "answer": "84.0"},
+        "case-c": {"verdict": "proven", "answer": "1,000"},
     })
-    report = x.run_experiment([make_case("case-a"), make_case("case-b", answer="84")], executor)
+    report = x.run_experiment([make_case("case-a"), make_case("case-b", answer="84"), make_case("case-c", answer="1000")], executor)
     verdicts = {c["case_id"]: c for c in report["cases"]}
     assert verdicts["case-a"]["correct_verdict"] and verdicts["case-a"]["correct_answer"]
     assert not verdicts["case-b"]["correct_verdict"] and verdicts["case-b"]["correct_answer"]   # likely is not proven, 84.0 is 84
-    assert report["summary"]["verdict_accuracy"] == 0.5 and report["summary"]["answer_accuracy"] == 1.0
+    assert verdicts["case-c"]["correct_answer"]                                                  # 1,000 is 1000
+    assert report["summary"]["verdict_accuracy"] == 2 / 3 and report["summary"]["answer_accuracy"] == 1.0
 
 
 def test_a_missing_answer_is_wrong_not_an_error_and_no_expected_answer_is_not_scored():
@@ -280,6 +285,25 @@ def test_the_same_seed_reproduces_the_same_answers_whatever_the_global_random_st
     assert other["cases"][0]["trace"][0]["case_seed"] != seeds[0]
 
 
+def test_unicode_refs_and_answers_are_refused_or_scored_never_raised_on():
+    for ref in ("E\u00b2", "E\u0663", "E\uff11"):
+        assert x.validate_case(make_case(evidence=[{"ref": ref, "content": "x"}]))["error"] == "bad_evidence_ref"
+    bad_claims = scripted({"case-a": {"verdict": "proven", "answer": "Ana", "claims": [{"text": "t", "evidence_refs": ["E\u00b2"]}]}})
+    result = x.run_experiment([make_case()], bad_claims)["cases"][0]
+    assert result["status"] == "error" and result["error"] == "bad_executor_response"
+    odd_answer = scripted({"case-a": {"verdict": "proven", "answer": "\u00b2"}})
+    result = x.run_experiment([make_case(answer="84")], odd_answer)["cases"][0]
+    assert result["status"] == "scored" and result["correct_answer"] is False
+
+
+def test_benchmark_metadata_never_reaches_the_executor():
+    case = make_case(metadata={"expected_answer": "Ana", "dataset_note": "benchmark-only"})
+    executor = scripted({"case-a": {"verdict": "proven", "answer": "Ana"}})
+    x.run_experiment([case], executor)
+    shown = executor.seen[0][0]
+    assert "metadata" not in shown and "benchmark-only" not in json.dumps(shown)
+
+
 def test_the_fixture_executor_is_honest_about_scoring_nothing_but_cannot_decide():
     bundled = x.load_cases(ROOT / "benchmarks" / "court_cases.json")["cases"]
     report = x.run_experiment(bundled, x.cannot_decide_executor, seed=1838)
@@ -289,15 +313,16 @@ def test_the_fixture_executor_is_honest_about_scoring_nothing_but_cannot_decide(
     assert all(c["trace"] == [{"step": "fixture_executor", "reason": "no model configured"}] for c in report["cases"])
 
 
-def test_a_comparison_runs_each_mode_with_the_same_seed_in_mode_order():
-    always = lambda answer: (lambda i, c: {"verdict": "proven", "answer": answer})
-    comparison = x.run_comparison([make_case()], {"full_court": always("Ben"), "single_agent": always("Ana")}, seed=3)
-    assert comparison["ok"] and [r["mode"] for r in comparison["reports"]] == ["single_agent", "full_court"]
-    assert [r["seed"] for r in comparison["reports"]] == [3, 3]
-    assert comparison["reports"][0]["summary"]["answer_accuracy"] == 1.0
-    assert comparison["reports"][1]["summary"]["answer_accuracy"] == 0.0
-    assert x.run_comparison([make_case()], {})["error"] == "bad_mode"
-    assert x.run_comparison([make_case()], {"panel": always("Ana")})["error"] == "bad_mode"
+def test_each_mode_is_one_run_experiment_call_with_the_same_cases_and_seed():
+    # Comparing modes is the caller's loop over run_experiment (one mode per call) until C4/C7 give the
+    # labels real executors; the recorded mode/seed are what make the two reports comparable.
+    single = scripted({"case-a": {"verdict": "proven", "answer": "Ana", "model": "small"}})
+    full = scripted({"case-a": {"verdict": "proven", "answer": "Ben", "model": "panel"}})
+    first = x.run_experiment([make_case()], single, mode="single_agent", seed=3)
+    second = x.run_experiment([make_case()], full, mode="full_court", seed=3)
+    assert (first["mode"], first["seed"], first["summary"]["answer_accuracy"]) == ("single_agent", 3, 1.0)
+    assert (second["mode"], second["seed"], second["summary"]["answer_accuracy"]) == ("full_court", 3, 0.0)
+    assert x.run_experiment([make_case()], single, mode="panel")["error"] == "bad_mode"
 
 
 def test_the_cli_runs_the_bundled_cases_and_refuses_a_missing_file(tmp_path):

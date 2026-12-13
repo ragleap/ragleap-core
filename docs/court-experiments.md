@@ -32,7 +32,7 @@ Rules: `id` is a stable slug of 1 to 64 characters (letters, digits, `-`, `_`, s
 
 `run_experiment(cases, executor, mode="single_agent", seed=0, config=None)` plays every case in case-id order through `executor(case_input, config)` and returns a machine-readable report (`court_experiment_report`, version 1) with the run configuration recorded. `mode` is `single_agent`, `review_panel` or `full_court`: a label for what the caller's executor stands for, recorded in the report; the kit itself starts no agents. `config` is recorded as given (record `model`, `provider`, `prompt_version` and the like there, so a run by someone else is auditable) except that `mode` and `seed` from the arguments always win.
 
-`case_input` holds the case — id, title, question, rules of proof, token budget, evidence and metadata — **without its expected verdict or answer**, which are never passed to the executor. The executor gets its own copy, so it cannot change the case or the report by mutating what it was shown.
+`case_input` holds the case — id, title, question, rules of proof, token budget and evidence — **without its expected verdict or answer**, which are never passed to the executor. The executor also never sees the case's `metadata`: that is benchmark-side bookkeeping (where a case came from, how hard it is meant to be), validated and kept with the case, but not execution input, so nothing benchmark-only can leak into a run. The executor gets its own copy, so it cannot change the case or the report by mutating what it was shown. Comparing the three modes is the caller's loop — one `run_experiment` call per mode with the same cases and seed — until C4 and C7 give the mode labels real executors.
 
 The executor returns a dict with at least `verdict` (one of the court's verdicts). It may also report: `answer` (a string), `claims` (a list of `{"text", "evidence_refs"}`), `tokens_in` and `tokens_out` (whole numbers, 0 or more), `model` and `provider` (strings), and `trace` (anything JSON can write, saved into the report). Scoring, in plain code:
 
@@ -42,10 +42,6 @@ The executor returns a dict with at least `verdict` (one of the court's verdicts
 - An executor that raises, or answers outside the contract, is an `error` case (`executor_error` / `bad_executor_response`, the exception message is not kept), counted apart and left out of the accuracy denominators; the run goes on. An error is not scored as a wrong answer.
 
 Reproducibility: cases run in case-id order whatever order they were given in; each case gets a `case_seed` in its config, derived from the run `seed` and the case id (SHA-256, first 8 hex digits), so an executor that wants randomness can use `random.Random(config["case_seed"])` without touching global random state. Same cases, same seed and a deterministic executor give the same report except `duration_ms`, which is measured per case and is never part of the reproducible claim. A seed does not make a real model deterministic across providers, versions or hardware; record the configuration (above) instead of trusting the seed.
-
-## run_comparison
-
-`run_comparison(cases, executors, seed=0, config=None)` runs the same cases once per mode, where `executors` maps a mode name to its executor, under the same seed, and returns the reports in the order `single_agent`, `review_panel`, `full_court`. This is the comparison the roadmap asks for (single agent against review panel against full court); which executor stands behind each label is the caller's wiring until C4 and C7 exist.
 
 ## main
 
