@@ -2,8 +2,11 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq python3 python3-pip >/dev/null
-python3 -m pip install -q "ansible-core>=2.16,<2.17"
+apt-get install -y -qq python3 python3-venv python3-pip >/dev/null
+# A virtual environment: newer Debian and Ubuntu refuse a plain pip install outside one (PEP 668).
+python3 -m venv /opt/ansible-venv
+export PATH=/opt/ansible-venv/bin:$PATH
+pip install -q "ansible-core>=2.16,<2.17"
 cd /pkg
 KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA test@example"
 run() {
