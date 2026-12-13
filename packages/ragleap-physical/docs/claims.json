@@ -1018,6 +1018,39 @@
     }
    ],
    "note": "REAL, Python 3.10.12, Linux: the 14 new tests fail on the code before this change (9 failed, 5 passed) and pass with it; seven deliberate breaks, one per place that was changed, are each caught by a named test; the parser fuzzing harness (default tier, seeds 1 to 3) reported 4 plain-data findings before and reports 0 now; with the fix removed from the CSV parser the same fuzzer run exits with code 1. Not covered: the feed's own protocol checks, which keep their plain ValueError."
+  },
+  {
+   "id": "C65",
+   "claim": "Negative result: the trend score had lower overall precision, recall and F1 and more false positives than the fixed score, despite three fewer missed positive samples in progressive wear.",
+   "where": "benchmarks/synthetic_bearing_maintenance/EXPERIMENT.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "benchmarks/synthetic_bearing_maintenance/test_pinned_results.py::test_held_out_counts_and_thresholds_are_pinned"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/synthetic_bearing_maintenance/test_pinned_results.py::test_scenario_counts_are_pinned"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/synthetic_bearing_maintenance/test_pinned_results.py::test_the_negative_result_sentence_is_true"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/synthetic_bearing_maintenance/test_pinned_results.py::test_the_tables_in_experiment_md_match_the_report"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/synthetic_bearing_maintenance/test_predictors.py::test_complete_report_reconciles"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/synthetic_bearing_maintenance/test_predictors.py::test_predictor_inputs_and_label_independence"
+    }
+   ],
+   "note": "REAL, Linux, Python 3.10.12, run by the maintainers on main after the benchmark was merged: the held-out counts and thresholds equal the contributor's table for both methods (the contributor reported the same on Windows with Python 3.12.10 and on Linux with Python 3.13.5); four tests in test_pinned_results.py pin the counts, the per-scenario counts, the sentence quoted here and the tables in EXPERIMENT.md, and each of five deliberate breaks is caught by a named test; the contributor's own break-check scripts detected 16 of 16 predictor mutations and 15 of 15 generator mutations. Scope: invented simulation-only data, one generator, five scenarios, development seeds 0 to 9 and held-out seeds 100 to 129 (150 runs); metrics are micro-aggregated sample counts, not confidence intervals; no claim about real equipment, costs or waste. Limit: the window of 8 samples and the forecast of 5 steps are fixed in the code and how they were chosen is not documented (the contributor was asked)."
   }
  ]
 }
