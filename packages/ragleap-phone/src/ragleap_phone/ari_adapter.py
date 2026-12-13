@@ -4,7 +4,7 @@ It holds the sequence and the failure rules and nothing else. The HTTP requests 
 iterator of event dicts), so no HTTP or websocket library is needed here and the tests use fakes. For each caller that enters the Stasis
 application it starts one RtpMediaEndpoint, creates the externalMedia channel with the endpoint's address, reads the address and port
 that Asterisk reports, calls expect_remote() with them and bridges the caller with the media channel. A hang-up event ends the call; the
-bridge and the media channel are deleted at the end (the caller's own channel only when the operator asks). One call at a time.
+bridge and the media channel are deleted at the end, and so is the caller's own channel unless the operator passes hangup_caller=False (the caller would otherwise stay on a silent line when our side ends first, which the SIP test showed). One call at a time.
 The event shapes (StasisStart, StasisEnd, ChannelDestroyed with a channel id) were taken from memory and secondary sources and are not
 verified against Asterisk. Never run against Asterisk. Ids from events are checked against a strict character set before use; errors
 become short codes and counters, never the text of an exception, a URL or a credential. close() only marks the adapter closed: the
@@ -92,7 +92,7 @@ class AriExternalMediaAdapter(Adapter):
     name = "asterisk-externalmedia"
     capabilities = Capabilities("ari-externalmedia", ("ulaw", "alaw"), (16000,), False, True, 1)
 
-    def __init__(self, rest, events, app, law="ulaw", hangup_caller=False, request_timeout=5.0, endpoint_factory=None):
+    def __init__(self, rest, events, app, law="ulaw", hangup_caller=True, request_timeout=5.0, endpoint_factory=None):
         if not isinstance(app, str) or _APP.fullmatch(app) is None:
             raise ValueError("app must be 1 to 64 letters, digits, '_' or '-'")
         if law not in ("ulaw", "alaw"):

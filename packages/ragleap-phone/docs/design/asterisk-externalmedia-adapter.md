@@ -20,7 +20,7 @@ Not tested: the externalMedia route itself, ARI, a hang-up from the signalling s
 3. On the event for a caller entering the application: create the externalMedia channel with external_host set to the endpoint's IP address and port, the format matching the endpoint's law (ulaw or alaw), and the application name.
 4. Read UNICASTRTP_LOCAL_ADDRESS and UNICASTRTP_LOCAL_PORT of the new channel through ARI (see the section ARI requests) and call expect_remote() with them.
 5. Put the caller and the external media channel in a bridge. Audio now flows through the endpoint's call object.
-6. When Asterisk reports that the caller left, end our call object (hangup() ends our media only). When our call ends by timeout or by the application, delete the external media channel and then end the caller's channel only if the operator asked for that.
+6. When Asterisk reports that the caller left, end our call object (hangup() ends our media only). When our call ends by timeout or by the application, delete the external media channel and then end the caller's channel too, unless the operator passes hangup_caller=False (decided 2026-12-13: the default is True; in the SIP test the caller stayed up on a silent line after our side ended by its idle timeout; not re-run since the change).
 
 ## ARI requests (read in secondary sources on 2026-12-08)
 - Credentials: an ARI user is defined in ari.conf, and the same credentials serve the REST interface and the websocket [read, Asterisk documentation on broadcast channels].
@@ -50,6 +50,7 @@ The Python standard library has no websocket client. Options, none chosen: an op
 - Emergency calling is never supported. The adapter does no signalling of its own.
 
 ## Open questions
+- DTMF from a SIP caller: Asterisk consumed the telephone-event packets in the SIP test (inferred, not checked), so digits would have to come from ARI events (ChannelDtmfReceived, shape from memory). Mapping them to dtmf events on the call is planned, not built; it needs the digit validated, the existing rate limit and backlog, and a decision whether digits from callers are accepted at all (they have no integrity, never for PINs).
 - The REST half and the event stream half of the ARI client are written (ari_client.py, ari_events.py); the event stream needs the optional extra ari. Run 18 times against Asterisk 22.12.0 on one laptop (see the runbook); the event shapes seen were as assumed; the other versions are untried. The event shapes the core assumes (StasisStart, StasisEnd and ChannelDestroyed carrying a channel id) come from memory and secondary sources.
 - Whether the adapter is a module of this package (as an optional extra) or a separate package.
 - Several calls: the endpoint carries one call, so each call needs its own endpoint and port.
