@@ -103,6 +103,15 @@ def test_ac7_admit_verdict_says_the_bench_comes_from_the_caller_and_cannot_be_pr
         assert text in part, text
 
 
+def test_stored_votes_are_described_as_stored_as_given_not_as_exactly_the_counted_votes():
+    sentence = "Every stored vote is one the bench counted; each is stored as given, extra keys and the verdict word included."
+    assert sentence in _section(DOC, "admit_verdict")
+    assert "exactly the votes" not in DOC
+    doc = " ".join((P.admit_verdict.__doc__ or "").split())
+    assert sentence in doc
+    assert "exactly the votes" not in doc
+
+
 # ---------------------------------------------------------------- only the gates write to the ledger (AC-1, AC-2)
 
 WRITERS = {"add_claim", "record_verdict"}
@@ -112,7 +121,7 @@ REVIEWED_CALLERS = {}  # file path (from the repository root) -> reason it may c
 
 
 def _writer_refs(source, path):
-    """(path, line) for every reference to a ledger writer in this source: x.add_claim, add_claim, an import of it, or the string "add_claim"."""
+    """(path, line) for every reference to a ledger writer in this source: x.add_claim, add_claim, an import of it, a star import from the ledger, or the string "add_claim"."""
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
@@ -124,7 +133,8 @@ def _writer_refs(source, path):
         elif isinstance(node, ast.Name) and node.id in WRITERS:
             hits.append((path, node.lineno))
         elif isinstance(node, ast.ImportFrom):
-            hits.extend((path, node.lineno) for a in node.names if a.name in WRITERS)
+            star_from_ledger = node.module is not None and (node.module == "ledger" or node.module.endswith(".ledger"))
+            hits.extend((path, node.lineno) for a in node.names if a.name in WRITERS or (a.name == "*" and star_from_ledger))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in WRITERS:
             hits.append((path, node.lineno))
     return hits
@@ -171,11 +181,14 @@ def test_ac1_the_finder_catches_every_form_and_passes_a_module_that_only_uses_le
     forms = {"attribute": "from core.court import ledger as L\nL.add_claim('c', 'x')\n",
              "name": "def f(add_claim):\n    return add_claim('c', 'x')\n",
              "import": "from core.court.ledger import record_verdict as rv\nrv('c', 'proven')\n",
-             "string": "from core.court import ledger\ngetattr(ledger, \"add_claim\")('c', 'x')\n"}
+             "string": "from core.court import ledger\ngetattr(ledger, \"add_claim\")('c', 'x')\n",
+             "star import": "from core.court.ledger import *\n",
+             "relative star import": "from .ledger import *\n"}
     for form, source in forms.items():
         assert _writer_refs(source, "core/court/bad.py"), form
     plain_import = _writer_refs("from core.court.ledger import add_claim\n", "core/court/bad.py")
     assert plain_import == [("core/court/bad.py", 1)]
+    assert _writer_refs("from core.court import ledger\nfrom core.court.tokens import *\n", "core/court/ok.py") == []
     experiments = (ROOT / "core" / "court" / "experiments.py").read_text()
     assert "ledger" in experiments and _writer_refs(experiments, "core/court/experiments.py") == []
 

@@ -118,7 +118,8 @@ def admit_verdict(case_id, verdict, summary="", votes=None, bench_size=None, bas
     - If the evidence was changed in the database after it was added, only "cannot decide" is allowed.
     - "not proven" and "cannot decide" need no bench or basis, but if votes are given they must agree.
     - Every vote must be one the bench rule counts: an entry that is not a dict, has no judge name, repeats a judge or comes after
-      `bench_size` judges blocks the verdict ("votes_not_counted"), so the votes stored are exactly the votes counted.
+      `bench_size` judges blocks the verdict ("votes_not_counted"). Every stored vote is one the bench counted; each is stored as given,
+      extra keys and the verdict word included. An unknown word is counted as "cannot decide" but stored as written.
     The votes and the bench size come from the caller, and a judge is only a name: this checks that the votes add up, but it cannot
     prove that the judges were independent. The court run (C4, #1836) must tie each vote to a separate agent run in the proof log (#1882)."""
     case = ledger.get_case(case_id)
