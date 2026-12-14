@@ -121,7 +121,7 @@ def test_the_api_calls_and_the_token_refresh_both_go_through_the_client(monkeypa
     rows = GoogleSheetsConnector(_ds(sa_json)).fetch_data()
     assert rows == [{"name": "a", "qty": 1}, {"name": "b", "qty": 2}]
     hosts = [s["host"] for s in net.sends]
-    assert "oauth2.googleapis.com" in hosts and "sheets.googleapis.com" in hosts and set(hosts) <= {"oauth2.googleapis.com", "sheets.googleapis.com"}
+    assert set(hosts) == {"oauth2.googleapis.com", "sheets.googleapis.com"}
     token = [s for s in net.sends if s["host"] == "oauth2.googleapis.com"][0]
     assert token["method"] == "POST" and b"assertion=" in token["body"]
     api = [s for s in net.sends if s["host"] == "sheets.googleapis.com"]
