@@ -1,6 +1,6 @@
 # Court experiment kit (C6)
 
-Stage C6 of the AI court (issue #1838, see ai-court.md). Plain code in `core/court/experiments.py`: **no network, no database, and no model of its own**. Known-answer cases (`benchmarks/court_cases.json`) are played through an executor the caller passes in, and scored in plain code. The court run (C4, #1836) and real runs (C7, #1839) are not built yet, so until then an executor is a test double or a caller's own wiring — this kit measures whatever is passed to it and does not pretend a fixture is a model. Nothing calls it from the product yet; the command below is the way to run it.
+Stage C6 of the AI court (issue #1838, see ai-court.md). Plain code in `core/court/experiments.py`: **no network, no database, and no model of its own**. Known-answer cases (`benchmarks/court_cases.json`) are played through an executor the caller passes in, and scored in plain code. The court run (C4, #1836) and real runs (C7, #1839) are not built yet, so until then an executor is a test double or a caller's own wiring — this kit measures whatever is passed to it and does not pretend a fixture is a model. The five bundled cases are examples for running the kit, not a published result and not a claim about any model. Nothing calls it from the product yet; the command below is the way to run it.
 
 ## validate_case
 
