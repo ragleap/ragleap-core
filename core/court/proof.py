@@ -117,6 +117,8 @@ def admit_verdict(case_id, verdict, summary="", votes=None, bench_size=None, bas
       "assumption_as_proof", a claim without evidence as "claim_without_evidence"). The evidence recorded with the verdict is the evidence those claims cite.
     - If the evidence was changed in the database after it was added, only "cannot decide" is allowed.
     - "not proven" and "cannot decide" need no bench or basis, but if votes are given they must agree.
+    - Every vote must be one the bench rule counts: an entry that is not a dict, has no judge name, repeats a judge or comes after
+      `bench_size` judges blocks the verdict ("votes_not_counted"), so the votes stored are exactly the votes counted.
     The votes and the bench size come from the caller, and a judge is only a name: this checks that the votes add up, but it cannot
     prove that the judges were independent. The court run (C4, #1836) must tie each vote to a separate agent run in the proof log (#1882)."""
     case = ledger.get_case(case_id)
@@ -134,6 +136,15 @@ def admit_verdict(case_id, verdict, summary="", votes=None, bench_size=None, bas
         else:
             if strong and bench_size < MIN_BENCH:
                 violations.append({"code": "bench_too_small", "size": bench_size, "needed": MIN_BENCH})
+            skipped, judges = 0, set()
+            for vote in votes if isinstance(votes, (list, tuple)) else []:      # the same entries tokens.bench_state skips
+                judge = vote.get("judge") if isinstance(vote, dict) else None
+                if not isinstance(judge, str) or not judge or judge in judges or len(judges) >= bench_size:
+                    skipped += 1
+                    continue
+                judges.add(judge)
+            if skipped:
+                violations.append({"code": "votes_not_counted", "count": skipped})      # what is stored must be what was counted
             state = tokens.bench_state(votes, bench_size)
             if not state["decided"]:
                 violations.append({"code": "bench_not_decided", "pending": state.get("pending")})

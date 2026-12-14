@@ -14,7 +14,7 @@ SRC = inspect.getsource(P)
 PUBLIC = sorted(n for n, f in inspect.getmembers(P, inspect.isfunction) if not n.startswith("_") and f.__module__ == P.__name__)
 CODES = ["calculation_invalid", "calculation_wrong", "unverified_number", "quote_ref_not_cited", "quote_not_found", "evidence_too_big_to_check",
          "votes_required", "bad_bench_size", "bench_too_small", "bench_not_decided", "verdict_contradicts_votes", "basis_required", "unknown_claim",
-         "assumption_as_proof", "claim_without_evidence", "evidence_changed", "verdict_without_supported_claim", "verdict_without_evidence"]
+         "assumption_as_proof", "claim_without_evidence", "evidence_changed", "verdict_without_supported_claim", "verdict_without_evidence", "votes_not_counted"]
 
 
 def test_no_jekyll_tags():
