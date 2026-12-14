@@ -56,20 +56,6 @@
    "kind": "http",
    "optional_not_in_lock": []
   },
-  "google_sheets": {
-   "module": "crm_connectors.py",
-   "imports": [
-    "gspread",
-    "google"
-   ],
-   "libraries": {
-    "gspread": "6.2.1",
-    "google-auth": "2.62.0"
-   },
-   "route": "planned: gspread Client(session=...) with the same adapter",
-   "kind": "http",
-   "optional_not_in_lock": []
-  },
   "stripe": {
    "module": "crm_connectors.py",
    "imports": [
@@ -174,6 +160,19 @@
    },
    "optional_not_in_lock": [],
    "how": "Salesforce(..., session=http_adapter.new_session('salesforce', default_seconds=60)): the login, the token refresh and every query use that session, so they go through the shared client (core/http_adapter.py); a refusal of the client is not swallowed by the connector"
+  },
+  "google_sheets": {
+   "module": "crm_connectors.py",
+   "imports": [
+    "gspread",
+    "google"
+   ],
+   "libraries": {
+    "gspread": "6.2.1",
+    "google-auth": "2.62.0"
+   },
+   "optional_not_in_lock": [],
+   "how": "gspread.authorize(None, session=http_adapter.google_session(creds, 'google_sheets', default_seconds=60)): the API calls and the token refresh (google-auth's private auth request) both use sessions mounted on the shared-client adapter"
   }
  }
 }

@@ -254,6 +254,11 @@ class GoogleSheetsConnector(BaseDatabaseConnector):
     query_template stores the worksheet name (default: first sheet).
     """
 
+    # Every Google call (the API calls and the token refresh) goes through the shared HTTP client by way of this session
+    # (core/http_adapter.py google_session): https only, address checks, no proxy, 20 MiB answer cap, 60 s per request (gspread sets none).
+    SESSION_PURPOSE = "google_sheets"
+    REQUEST_SECONDS = 60
+
     def _get_client(self):
         try:
             import gspread
@@ -269,7 +274,8 @@ class GoogleSheetsConnector(BaseDatabaseConnector):
         creds_dict = _json.loads(creds_json)
         scopes = ['https://spreadsheets.google.com/feeds', 'https://www.googleapis.com/auth/drive']
         creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
-        return gspread.authorize(creds)
+        session = http_adapter.google_session(creds, self.SESSION_PURPOSE, default_seconds=self.REQUEST_SECONDS)
+        return gspread.authorize(None, session=session)
 
     def test_connection(self) -> Tuple[bool, str]:
         try:

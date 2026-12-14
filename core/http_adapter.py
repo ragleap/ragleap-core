@@ -38,6 +38,7 @@ from core import http_client
 MAX_SECONDS = 60          # the largest timeout (seconds, connect plus read) a library may ask for
 MAX_BYTES = 20 * 1024 * 1024
 _DROPPED_HEADERS = ("content-length", "connection", "accept-encoding")
+_GOOGLE_DEFAULT_TIMEOUT = 120      # google-auth's own default for a request; a test pins it against the installed library
 
 
 class AdapterUnsupported(RuntimeError):
@@ -134,6 +135,24 @@ def new_session(purpose: str, max_bytes: int = MAX_BYTES, default_seconds: Optio
     """A new requests.Session that already sends through the shared client. Connector code under core/integrations uses this instead of
     importing `requests` itself (the egress baseline and the boundary scan keep requests out of those files)."""
     return mount(requests.Session(), purpose, max_bytes, default_seconds)
+
+
+def google_session(credentials, purpose: str, max_bytes: int = MAX_BYTES, default_seconds: Optional[float] = None):
+    """A google-auth AuthorizedSession whose API calls AND token refresh both go through the shared client (for gspread: pass it as
+    `session=` with `None` credentials). google-auth refreshes a token with a second, private request object; without this, the refresh (which
+    sends the signed assertion to the token endpoint named in the credentials) would bypass the client. google-auth asks for its own default
+    of 120 s on that request, which is above MAX_SECONDS, so ONLY that default is applied as default_seconds (or MAX_SECONDS); any other value
+    the library passes explicitly is judged by the adapter like everywhere else (above MAX_SECONDS it is refused)."""
+    from google.auth.transport.requests import AuthorizedSession, Request
+
+    limit = default_seconds or MAX_SECONDS
+
+    class _Request(Request):
+        def __call__(self, url, method="GET", body=None, headers=None, timeout=_GOOGLE_DEFAULT_TIMEOUT, **kwargs):
+            return super().__call__(url, method, body, headers, timeout=limit if timeout == _GOOGLE_DEFAULT_TIMEOUT else timeout, **kwargs)
+
+    token_session = new_session(purpose, max_bytes, default_seconds)
+    return mount(AuthorizedSession(credentials, auth_request=_Request(token_session)), purpose, max_bytes, default_seconds)
 
 
 def mount(session, purpose: str, max_bytes: int = MAX_BYTES, default_seconds: Optional[float] = None):
