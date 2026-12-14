@@ -29,12 +29,12 @@ Optional: `OFFICE_FILES_DIR` sets the folder for the files. The default is a pri
 ## What it never does
 
 - Excel: a cell that starts with `=`, `+`, `-` or `@` is stored as plain text. No formula is ever created.
-- No hyperlinks, no images, no external links and no macros in any format.
+- No hyperlinks, external images, external links or macros. Word sales charts are generated locally from up to 12 validated period/amount pairs; no image files, URLs or image bytes are accepted.
 - It does not read your documents, and it does not send the file anywhere.
 
 ## Outline formats
 
-    docx  kind, title, blocks (heading, paragraph, bullets, table)
+    docx  kind, title, blocks (heading, paragraph, bullets, table, sales_chart)
     xlsx  kind, sheets (name, rows)
     pptx  kind, slides (title, bullets)
 
@@ -42,4 +42,4 @@ Example for a table: a block with type table and rows as a list of lists of text
 
 ## Not done yet
 
-Spell check with changes shown for approval, report templates and charts are later steps.
+General-purpose image embedding and other chart types are not supported.

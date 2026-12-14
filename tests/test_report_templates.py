@@ -8,6 +8,7 @@ from core import permissions as perm
 from core import report_templates as rt
 
 FULL = {
+    "sales-report": {"title": "Sales", "summary": ["Net sales: 12.00 USD"], "periods": ["2026-01 | 12.00"], "notes": ["Latest period may be incomplete."]},
     "meeting-notes": {"title": "Kickoff", "date": "1 Dec", "attendees": "Ann\nBob", "decisions": ["Go"], "actions": "Ann: plan"},
     "weekly-status": {"week": "1 to 5 Dec", "done": "A\nB", "next": "C", "risks": ""},
     "project-summary": {"project": "Apollo", "goal": "Ship", "status": "On track", "next_steps": "One\nTwo"},
