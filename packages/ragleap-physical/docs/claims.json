@@ -1051,6 +1051,63 @@
     }
    ],
    "note": "REAL, Linux, Python 3.10.12, run by the maintainers on main after the benchmark was merged: the held-out counts and thresholds equal the contributor's table for both methods (the contributor reported the same on Windows with Python 3.12.10 and on Linux with Python 3.13.5); four tests in test_pinned_results.py pin the counts, the per-scenario counts, the sentence quoted here and the tables in EXPERIMENT.md, and each of five deliberate breaks is caught by a named test; the contributor's own break-check scripts detected 16 of 16 predictor mutations and 15 of 15 generator mutations. Scope: invented simulation-only data, one generator, five scenarios, development seeds 0 to 9 and held-out seeds 100 to 129 (150 runs); metrics are micro-aggregated sample counts, not confidence intervals; no claim about real equipment, costs or waste. Limit: the window of 8 samples and the forecast of 5 steps are fixed in the code and how they were chosen is not documented (the contributor was asked)."
+  },
+  {
+   "id": "C66",
+   "claim": "The MCP server ignores spaces and tabs around the values of the MCP-Protocol-Version, Mcp-Method and Mcp-Name headers, and it refuses a stateless request that lacks the protocol version or the client capabilities in its `_meta` with error -32602 and HTTP 400",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_stateless_envelope.py::test_header_values_may_have_spaces_and_tabs_around_them"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_stateless_envelope.py::test_discover_without_the_stateless_meta_is_invalid_params"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_stateless_envelope.py::test_a_request_marked_stateless_by_its_header_alone_is_invalid_params"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_stateless_envelope.py::test_client_capabilities_are_required_and_must_be_an_object"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_stateless_envelope.py::test_over_http_a_stateless_request_without_meta_gets_400"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_stateless_envelope.py::test_a_padded_wrong_value_is_still_refused"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_stateless_envelope.py::test_a_handshake_era_request_stays_as_it_was"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_stateless_envelope.py::test_the_order_of_the_refusals_is_unchanged"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_modern.py::test_modern_http_header_rules"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_mcp_modern.py::test_legacy_requests_are_answered_exactly_as_before"
+    }
+   ],
+   "note": "REAL, Python 3.10.12, Linux: the 8 new tests in tests/test_mcp_stateless_envelope.py: 5 fail on the code before this change and 3 pass (they guard what must stay), and all 8 pass with it; five deliberate breaks are each caught by a named test; the tests of the official Python SDK client (legacy, auto and pinned modes) pass in the venv with mcp 2.3.0; in the alpha conformance run 7 failing checks disappear and none appears. Not tested: a client that sends clientCapabilities of a wrong shape other than the cases in the tests."
+  },
+  {
+   "id": "C67",
+   "claim": "Conformance measurement, not a conformance claim: the official MCP conformance suite (@modelcontextprotocol/conformance 0.1.16, and 0.2.0-alpha.12 as an informative run) was run against the server at the observe level on 2026-12-14. The stable version exits with code 0 in 7 of 32 server scenarios and the alpha in 18 of 65",
+   "where": "CHANGELOG.md",
+   "status": "limitation",
+   "evidence": [],
+   "note": "REAL, 2026-12-14, Linux, server Python 3.10.12, Node v24.22.1, observe level (the propose tool is not listed), loopback, a fresh server for each scenario, 60 s limit per scenario, no timeout and no server traceback in either run. Before the change (release package tree 13d25fe184d2): stable 7 of 32, alpha 17 of 65 scenarios with exit code 0, 103 failing alpha and stable checks in all. After the change: stable 7 of 32, alpha 18 of 65, 96 failing checks in all. The alpha is an informative run: it was published after the specification date and may differ from the final suite."
   }
  ]
 }
