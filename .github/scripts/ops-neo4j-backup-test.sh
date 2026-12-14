@@ -29,6 +29,17 @@ stop() { echo "STOP: $*"; exit 1; }
 record() { RESULTS+=("$1"); echo "$1"; }
 ok() { PASSES=$((PASSES + 1)); record "PASS  $1"; }
 bad() { FAILS=$((FAILS + 1)); record "FAIL  $1"; }
+pull_with_retry() {
+  local image="$1" attempt=1 delay=5
+  until docker pull "$image"; do
+    if [ "$attempt" -ge 6 ]; then stop "could not pull $image after $attempt attempts"; fi
+    echo "image pull failed; retrying $image in ${delay}s (attempt $((attempt + 1))/6)"
+    sleep "$((delay + RANDOM % 5))"
+    attempt=$((attempt + 1))
+    delay=$((delay * 2))
+    [ "$delay" -le 60 ] || delay=60
+  done
+}
 
 if [ "${GITHUB_ACTIONS:-}" != "true" ] && [ "${FORCE:-}" != "1" ]; then
   stop "not on a GitHub runner. A kind cluster needs several GB of disk and memory. Set FORCE=1 to run anyway."
@@ -68,6 +79,7 @@ count_in() { # file fixed-string -> number of occurrences
 echo "== preflight"
 [ -n "${KIND_NODE_IMAGE:-}" ] || stop "KIND_NODE_IMAGE is not set"
 for c in kubectl curl awk; do command -v "$c" >/dev/null || stop "$c not found"; done
+command -v docker >/dev/null || stop "docker not found"
 if ! command -v kind >/dev/null; then
   echo "kind not preinstalled; downloading v0.33.0"
   curl -sLo /tmp/kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
@@ -103,7 +115,9 @@ NEO_USER=${AUTH%%/*}
 NEO_PW=${AUTH#*/}
 
 echo "== cluster"
+pull_with_retry busybox:1.36
 kind create cluster --name "$CL" --image "$KIND_NODE_IMAGE" --wait 180s
+kind load docker-image busybox:1.36 --name "$CL"
 K8S_VER=$(kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.kubeletVersion}')
 echo "kubernetes $K8S_VER"
 
