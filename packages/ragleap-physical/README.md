@@ -22,7 +22,7 @@ lives in the bridge, in one place. The model cannot change the limits.
   report positions, everything is refused. A two-link arm model (built-in stand-in and MuJoCo) exercises it.
 - A simulated machine tool (tool wear): the AI can only adjust a tool offset, in micrometres, inside an envelope (range,
   step size, minimum gap between changes). Changing the tool is a human action and is not a command. It is a model with
-  invented numbers and says nothing about a real machine.
+  invented numbers and says nothing about a real machine. See the [tool offset glossary](docs/industry/tool-offset-glossary.md).
 - Hardened after independent review (see the CHANGELOG): stricter input and prediction checks, no self-approval.
 - A three-joint arm model (MuJoCo XML in `examples/robots/`, plus a built-in stand-in), an offline ROS 2 observe-only mock that
   needs no ROS install, and a repeatability experiment in `benchmarks/` (exact replay within one installed environment;
