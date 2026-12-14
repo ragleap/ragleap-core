@@ -52,7 +52,7 @@ def test_failure_logs_one_hint_and_falls_back(monkeypatch, caplog):
 
     monkeypatch.setattr(language, "detect", fail)
     monkeypatch.setattr(language, "LANGUAGE_MODEL", "auto")
-    monkeypatch.setattr(language, "_warned_download", False)
+    language._warnings.clear("download")
     with caplog.at_level("WARNING"):
         assert language.language_detector._fasttext_detect("x") == (language.DEFAULT_LANGUAGE, 0.0)
         language.language_detector._fasttext_detect("y")

@@ -9,6 +9,8 @@ import logging
 import math
 from collections import Counter
 from fast_langdetect import detect
+
+from core.failure_warnings import FailureWarnings, repeat_note
 logger = logging.getLogger(__name__)
 DEFAULT_LANGUAGE = os.environ.get("DEFAULT_LANGUAGE", "en")
 CONFIDENCE_THRESHOLD = float(os.environ.get("LANGUAGE_DETECTION_CONFIDENCE_THRESHOLD", "0.7"))
@@ -38,7 +40,12 @@ def _model_setting(raw):
 # lite: only the small model that ships inside the package, so nothing is ever downloaded (offline installs).
 # full: the large model only.
 LANGUAGE_MODEL = _model_setting(os.environ.get("LANGUAGE_DETECTION_MODEL"))
-_warned_download = False
+# A model that cannot be downloaded must keep detection answering on the fallback without
+# flooding the log on every query, and a long outage must stay visible: warn once, then
+# re-warn at intervals with a count, and end the episode on the next successful detection
+# (core/failure_warnings.py, #1914). The old warn-once-forever flag hid a long outage
+# behind one early line, and a recovery followed by a new failure never warned at all.
+_warnings = FailureWarnings()
 
 NGRAM_MIN = 2
 NGRAM_MAX = 5
@@ -374,13 +381,16 @@ class LanguageDetector:
 
             language = self._normalize_language_code(language)
 
+            _warnings.clear("download")   # the model answered: the episode ends
             return (language, float(confidence))
         except Exception as exc:
-            global _warned_download
-            if not _warned_download:
-                _warned_download = True
+            warn, count, is_repeat = _warnings.failure("download")
+            if warn:
+                # Exception type only, never its text: a download error can carry
+                # URLs and filesystem paths (core/failure_warnings.py).
                 logger.warning("Language detection model unavailable (%s); using the simpler fallback. "
-                               "On installs without internet set LANGUAGE_DETECTION_MODEL=lite.", str(exc)[:120])
+                               "On installs without internet set LANGUAGE_DETECTION_MODEL=lite.%s",
+                               type(exc).__name__, repeat_note(count, is_repeat))
             return (DEFAULT_LANGUAGE, 0.0)
 
     def detect_language(self, text: str, fallback: str = None) -> tuple[str, float]:
