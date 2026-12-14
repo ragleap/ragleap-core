@@ -71,12 +71,12 @@ A container cannot run systemd, sshd or a firewall, so those parts can only be p
 | What | Status |
 |---|---|
 | Windows and macOS (the six DevOps libraries listed above) | not tested |
-| Windows and macOS (`ragleap-physical`, separate from the six libraries) | Tested in [CI run 49081308370](https://github.com/ragleap/ragleap-core/actions/runs/49081308370): Windows with Python 3.11 and 3.13; macOS with 3.10 and 3.13. |
+| Windows and macOS (`ragleap-physical`, separate from the six libraries) | One informative CI run (not repeated), [run 49081308370](https://github.com/ragleap/ragleap-core/actions/runs/49081308370): Windows with Python 3.11 and 3.13; macOS with 3.10 and 3.13. |
 | arm64 (Apple silicon, AWS Graviton) | not tested |
 | CI on GitHub Actions | used for everything above |
 | Example pipelines for Jenkins and GitLab CI | planned, not started |
 
-The `ragleap-physical` jobs are informational, not release gates. The package install and test steps passed in all four jobs in the linked run. This does not verify the other libraries, the full application, or general arm64 support.
+The `ragleap-physical` jobs are informational, not release gates. In the linked run the package install and test steps passed in all four jobs (Windows: 1111 passed, 26 skipped, 1 expected failure and 1 unexpected pass; macOS: 1119 passed, 19 skipped and 1 expected failure). The unexpected pass on Windows is a console test that is allowed to fail on hosted Windows: it fails in some runs and passed in this one (see issue #1336 and the limitation text in the package changelog). This does not verify the other libraries, the full application, or general arm64 support.
 
 ## How to help
 
