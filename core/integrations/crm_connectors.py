@@ -10,6 +10,7 @@ import logging
 from datetime import date
 from typing import Dict, Any, Tuple, List
 
+from core import http_adapter
 from core.integrations.base import BaseDatabaseConnector
 
 logger = logging.getLogger(__name__)
@@ -26,12 +27,18 @@ class SalesforceConnector(BaseDatabaseConnector):
     Option C: connection_string stores JSON with instance_url + access_token
     """
 
+    # Every Salesforce call (the login, the token refresh, the queries) goes through the shared HTTP client by way of this session
+    # (core/http_adapter.py): https only, address checks, no proxy, 20 MiB answer cap, and a 60 s limit per request (the library sets none).
+    SESSION_PURPOSE = "salesforce"
+    REQUEST_SECONDS = 60
+
     def _get_client(self):
         try:
             from simple_salesforce import Salesforce
         except ImportError:
             raise ImportError("simple_salesforce not installed. Run: pip install simple-salesforce")
 
+        session = http_adapter.new_session(self.SESSION_PURPOSE, default_seconds=self.REQUEST_SECONDS)
         try:
             import json as _json
             creds = _json.loads(self.data_source.connection_string or '{}')
@@ -42,8 +49,10 @@ class SalesforceConnector(BaseDatabaseConnector):
             if username and password:
                 return Salesforce(
                     username=username, password=password,
-                    security_token=security_token, domain=domain
+                    security_token=security_token, domain=domain, session=session
                 )
+        except http_adapter.REFUSALS:
+            raise   # a refusal of the shared client names what happened; do not turn it into the "requires username+password" message below
         except Exception:
             pass
 
@@ -58,7 +67,7 @@ class SalesforceConnector(BaseDatabaseConnector):
             except Exception:
                 pass
         if instance_url and access_token:
-            return Salesforce(instance_url=instance_url, session_id=access_token)
+            return Salesforce(instance_url=instance_url, session_id=access_token, session=session)
 
         raise ValueError(
             "Salesforce requires username+password in connection_string JSON "

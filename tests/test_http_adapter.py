@@ -351,3 +351,26 @@ def test_the_answer_cap_reaches_the_client_as_given(net):
     net.script.append((200, {}, b"ok"))
     ha.SharedClientAdapter("t", max_bytes=777).send(requests.Request("GET", "https://api.example.com/x").prepare())
     assert net.sends[0]["max_bytes"] == 777
+
+
+# ---- default_seconds and new_session (C2) ----
+
+def test_the_default_timeout_applies_when_the_library_asks_for_none_and_an_explicit_one_wins(net):
+    net.script += [(200, {}, b"a"), (200, {}, b"b")]
+    s = ha.new_session("t", default_seconds=45)
+    s.get("https://api.example.com/x")
+    assert net.sends[0]["timeout"] == 45
+    s.get("https://api.example.com/x", timeout=7)
+    assert net.sends[1]["timeout"] == 7
+
+
+@pytest.mark.parametrize("bad", [0, -1, 61, "30", True, float("nan")])
+def test_a_default_timeout_that_cannot_be_honoured_is_refused_at_construction(bad):
+    with pytest.raises(ValueError):
+        ha.SharedClientAdapter("t", default_seconds=bad)
+
+
+def test_new_session_is_a_mounted_session_and_the_refusals_tuple_names_both_kinds():
+    s = ha.new_session("t")
+    assert len(s.adapters) == 2 and all(isinstance(a, ha.SharedClientAdapter) for a in s.adapters.values()) and s.trust_env is False
+    assert ha.REFUSALS == (hc.HttpClientError, ha.AdapterUnsupported)
