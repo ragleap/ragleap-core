@@ -61,7 +61,10 @@ def parse_number(text) -> Fraction | None:
         return None
     if "e" in s.lower():
         mantissa, _, exp = s.lower().partition("e")
-        if not exp.lstrip("+-").isdigit() or abs(int(exp)) > 30:
+        # one optional sign, then decimal digits only: str.isdigit() also accepts superscripts, and int() raises on those
+        if not exp[1:].isdecimal() if exp[:1] in ("+", "-") else not exp.isdecimal():
+            return None
+        if abs(int(exp)) > 30:
             return None
         try:
             return Fraction(mantissa) * Fraction(10) ** int(exp)
@@ -365,7 +368,10 @@ def find_quote(quote, document, min_ratio: float = 0.9) -> dict:
 
 def numbers_in(text) -> list:
     """Every number written in the text as (value, start, end), read by hand (no regular expression).
-    Handles 1,234,567 and 12.5 and a leading minus. The digits of a name such as S12 (an evidence id) are not figures; a number inside brackets is."""
+    Handles 1,234,567 and 12.5 and a leading minus. The digits of a name such as S12 (an evidence id) are not figures; a number inside brackets is.
+    Digits of any script are read (Arabic-Indic, full-width ...), so a figure cannot be hidden by writing it in other digits. Superscript,
+    subscript and circled digits are read the same way when they stand alone, but not after a letter or a digit (m2 written with a superscript
+    two, or 10 to the power 2, is a unit or an exponent, not a figure)."""
     s = _text(text)
     out, i, n = [], 0, len(s)
     while i < n:
@@ -377,20 +383,32 @@ def numbers_in(text) -> list:
             while i < n and (s[i].isalnum() or s[i] == "_"):
                 i += 1
             continue
+        if not ch.isdecimal():
+            # a superscript, subscript or circled digit: skipped after a digit, otherwise read through its digit value
+            j = i
+            while j < n and s[j].isdigit() and not s[j].isdecimal():
+                j += 1
+            if not (i and s[i - 1].isdigit()):
+                value = Fraction(int("".join(str(unicodedata.digit(c)) for c in s[i:j])))
+                if i and s[i - 1] == "-" and (i < 2 or not s[i - 2].isalnum()):
+                    value = -value
+                out.append((value, i, j))
+            i = j
+            continue
         j, digits = i, []
         while j < n:
             c = s[j]
-            if c.isdigit():
+            if c.isdecimal():
                 digits.append(c)
                 j += 1
-            elif c == "," and len(s[j + 1:j + 4]) == 3 and s[j + 1:j + 4].isdigit() and not s[j + 4:j + 5].isdigit():
+            elif c == "," and len(s[j + 1:j + 4]) == 3 and s[j + 1:j + 4].isdecimal() and not s[j + 4:j + 5].isdecimal():
                 j += 1
             else:
                 break
-        if j + 1 < n and s[j] == "." and s[j + 1].isdigit():
+        if j + 1 < n and s[j] == "." and s[j + 1].isdecimal():
             digits.append(".")
             j += 1
-            while j < n and s[j].isdigit():
+            while j < n and s[j].isdecimal():
                 digits.append(s[j])
                 j += 1
         value = Fraction("".join(digits))
