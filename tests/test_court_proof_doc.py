@@ -1,10 +1,13 @@
-"""docs/court-proof.md names every violation the gates can give, and only those."""
+"""docs/court-proof.md names every violation the gates can give, and only those. No database needed."""
+import ast
 import inspect
+import os
 import pathlib
 
 from core.court import proof as P
 
-DOC = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "court-proof.md").read_text()
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DOC = (ROOT / "docs" / "court-proof.md").read_text()
 SRC = inspect.getsource(P)
 PUBLIC = sorted(n for n, f in inspect.getmembers(P, inspect.isfunction) if not n.startswith("_") and f.__module__ == P.__name__)
 CODES = ["calculation_invalid", "calculation_wrong", "unverified_number", "quote_ref_not_cited", "quote_not_found", "evidence_too_big_to_check",
@@ -48,3 +51,89 @@ def test_the_page_says_nothing_calls_it_yet_and_what_it_does_not_do():
     assert "Nothing calls them yet" in DOC and "They do not judge whether a claim is true." in DOC
     for error in ("blocked", "unknown_evidence", "bad_assumption", "bad_calculations", "bad_quotes"):
         assert ("`%s`" % error) in DOC or error in DOC
+
+
+# ---------------------------------------------------------------- only the gates write to the ledger (AC-1, AC-2)
+
+WRITERS = {"add_claim", "record_verdict"}
+ALLOWED = {"core/court/ledger.py", "core/court/proof.py"}
+SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "site-packages", "__pycache__", ".tox", ".mypy_cache", ".pytest_cache"}
+REVIEWED_CALLERS = {}  # file path (from the repository root) -> reason it may call the ledger writers directly
+
+
+def _writer_refs(source, path):
+    """(path, line) for every reference to a ledger writer in this source: x.add_claim, add_claim, an import of it, or the string "add_claim"."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return []                                    # the compile check in CI covers syntax
+    hits = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in WRITERS:
+            hits.append((path, node.lineno))
+        elif isinstance(node, ast.Name) and node.id in WRITERS:
+            hits.append((path, node.lineno))
+        elif isinstance(node, ast.ImportFrom):
+            hits.extend((path, node.lineno) for a in node.names if a.name in WRITERS)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in WRITERS:
+            hits.append((path, node.lineno))
+    return hits
+
+
+def _python_files():
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        rel_dir = pathlib.Path(dirpath).relative_to(ROOT)
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not (rel_dir == pathlib.Path(".") and d == "tests")
+                       and not (pathlib.Path(dirpath, d) / "pyvenv.cfg").exists()]
+        for name in filenames:
+            if name.endswith(".py"):
+                yield (rel_dir / name).as_posix()
+
+
+def _callers():
+    hits = []
+    for rel in _python_files():
+        if rel in ALLOWED or rel in REVIEWED_CALLERS:
+            continue
+        try:
+            source = (ROOT / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        hits.extend(_writer_refs(source, rel))
+    return hits
+
+
+def _message(hits):
+    where = ", ".join("%s:%d" % h for h in hits)
+    return ("%s refers to ledger.add_claim / ledger.record_verdict. Court code must go through proof.admit_claim / proof.admit_verdict, "
+            "which run the proof rules. If a direct call is really needed, list the file in REVIEWED_CALLERS in tests/test_court_proof_doc.py "
+            "with a reason." % where)
+
+
+def test_ac1_only_the_proof_gates_call_the_ledger_writers():
+    walked = set(_python_files())
+    assert {"core/court/proof.py", "core/court/experiments.py"} <= walked, "the walk must reach the court code"
+    hits = _callers()
+    assert not hits, _message(hits)
+
+
+def test_ac1_the_finder_catches_every_form_and_passes_a_module_that_only_uses_ledger_constants():
+    forms = {"attribute": "from core.court import ledger as L\nL.add_claim('c', 'x')\n",
+             "name": "def f(add_claim):\n    return add_claim('c', 'x')\n",
+             "import": "from core.court.ledger import record_verdict as rv\nrv('c', 'proven')\n",
+             "string": "from core.court import ledger\ngetattr(ledger, \"add_claim\")('c', 'x')\n"}
+    for form, source in forms.items():
+        assert _writer_refs(source, "core/court/bad.py"), form
+    plain_import = _writer_refs("from core.court.ledger import add_claim\n", "core/court/bad.py")
+    assert plain_import == [("core/court/bad.py", 1)]
+    experiments = (ROOT / "core" / "court" / "experiments.py").read_text()
+    assert "ledger" in experiments and _writer_refs(experiments, "core/court/experiments.py") == []
+
+
+def test_ac2_the_allow_list_is_empty_and_the_message_says_where_and_what_to_do():
+    assert REVIEWED_CALLERS == {}
+    hits = _writer_refs("x = 1\nfrom core.court import ledger\nledger.record_verdict('c', 'proven')\n", "core/court/run.py")
+    msg = _message(hits)
+    assert "core/court/run.py:3" in msg
+    assert "go through proof.admit_claim / proof.admit_verdict" in msg
+    assert "REVIEWED_CALLERS" in msg

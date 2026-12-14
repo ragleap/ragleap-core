@@ -253,7 +253,8 @@ def verify_integrity(case_id):
 
 def add_claim(case_id, text, evidence_refs=(), agent="", role="", assumption=False):
     """Add a claim to an open case. Status: "assumption" if marked so; else "supported" if it cites evidence; else "unsupported".
-    A citation of an id that does not exist in this case refuses the whole claim."""
+    A citation of an id that does not exist in this case refuses the whole claim.
+    Court code must call proof.admit_claim instead: calling this directly skips the proof rules (figures, quotes, calculations)."""
     cid = _uuid(case_id)
     if not cid:
         return _fail("bad_id")
@@ -319,7 +320,8 @@ def list_claims(case_id):
 
 def record_verdict(case_id, verdict, summary="", votes=(), dissent=(), evidence_refs=()):
     """Record the verdict of an open case and mark it decided. "proven" and "likely" need at least one supported claim and at least one
-    cited evidence id that exists in the case; otherwise the only honest verdicts are "not proven" and "cannot decide"."""
+    cited evidence id that exists in the case; otherwise the only honest verdicts are "not proven" and "cannot decide".
+    Court code must call proof.admit_verdict instead: calling this directly skips the proof rules (bench, basis, changed evidence)."""
     cid = _uuid(case_id)
     if not cid:
         return _fail("bad_id")

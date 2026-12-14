@@ -57,3 +57,15 @@ def test_the_page_states_the_rules_and_that_nothing_calls_it_yet():
     for text in ("**Append only.**", "`case_not_open`", "`unknown_evidence`", "`verdict_needs_evidence`", "`duplicate_evidence`", "Needs a schema block",
                  "no route, no setting and no dashboard page", "It does not decide anything."):
         assert text in DOC, text
+
+
+def test_ac3_the_ledger_writers_point_to_the_proof_gates():
+    assert "proof.admit_claim" in (L.add_claim.__doc__ or "")
+    assert "proof.admit_verdict" in (L.record_verdict.__doc__ or "")
+
+
+def test_ac4_the_page_says_only_the_proof_gates_call_the_writers():
+    text = ("`add_claim` and `record_verdict` are called only by the proof gates (court-proof.md). "
+            "Other code must use `admit_claim` and `admit_verdict`; a test fails if it does not.")
+    assert text in DOC
+    assert DOC.index("- `record_verdict(") < DOC.index(text) < DOC.index("## What it does not do")

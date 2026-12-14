@@ -38,6 +38,8 @@ Every function returns a dict with `ok` and never raises; a database problem is 
 - `record_verdict(case_id, verdict, summary="", votes=(), dissent=(), evidence_refs=())`: verdicts are `proven`, `likely`, `not proven`, `cannot decide`.
 - `case_file(case_id)`: the case, evidence (without text), claims and verdict, as plain data: what a human report is made from.
 
+`add_claim` and `record_verdict` are called only by the proof gates (court-proof.md). Other code must use `admit_claim` and `admit_verdict`; a test fails if it does not.
+
 Limits: title 200 characters; question, rules, claim and summary 5000; source 500; names 100; at most 200 ids in one call; token budget up to 10000000.
 
 ## What it does not do
