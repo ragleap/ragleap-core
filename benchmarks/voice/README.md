@@ -145,6 +145,7 @@ Limits specific to this measurement:
 - The sentences are easier than real-world text (no digits, no Latin letters in Indic text).
 - 20 sentences per language, one run, one voice per system. Differences between languages are partly noise.
 - Naturalness, emotion quality and voice similarity were not measured. They need human listeners (naturalness, emotion) and consented reference recordings (voice similarity).
+- A privacy-conscious, exploratory protocol for naturalness and target-emotion ratings is in [listening-panel-protocol.md](listening-panel-protocol.md), with a blank [CSV rating sheet](listening-panel-rating-sheet.csv). It reports no listening results and does not measure voice similarity.
 - Speeds are not like-for-like: different libraries, different torch versions (Chatterbox) and no optimisation (Parler is slower than real time at defaults; its documentation describes faster inference modes that were not tested). GPU only; CPU speed and time to first audio were not measured.
 - Kokoro's Hindi path uses the GPLv3 espeak-ng package according to its model card; it was installed from the OS package manager for this measurement only.
 - `colab_tts_roundtrip.py` was assembled from three cells that were each run successfully. The combined script has not been run end to end as one piece.
