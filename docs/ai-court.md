@@ -94,7 +94,31 @@ Every step is a trace row: case, agent, role, tool or checker called, tokens in 
 
 ## Responsible use
 
-Tools like this can locate private people, expose victims or support mass surveillance. Use only on material the user may lawfully use. See #1849 for the rules to settle before any release.
+Tools like this can expose victims or enable surveillance. The following is a
+proposed release checklist for #1849, extending #1841. It does not describe
+enforced controls. Do not enable public use while any item is unresolved.
+
+- **Permitted material.** Require the operator to document the permitted
+  purpose and authority to use the evidence. Public availability alone is not
+  authorization. Prohibit covert tracking of private individuals and mass
+  surveillance.
+- **Private by default.** Keep sensitive cases and their exports private by
+  default. Limit access to authorized case participants; redact unnecessary
+  identifying details, especially for victims, witnesses and minors.
+- **Human sign-off before disclosure.** Withhold any output that identifies a
+  person or reveals their whereabouts until an authorized human reviews the
+  evidence, redactions and intended audience. No approval means no disclosure.
+  Sign-off does not override prohibited uses. Never label a named person guilty.
+- **Accountability without a second evidence store.** Use access-controlled audit
+  records for who requested what, when, and who approved or denied disclosure.
+  Record restricted case and request references rather than copying raw evidence
+  or sensitive prompts into general logs.
+- **Retention and deletion.** Require a documented retention and deletion
+  schedule per customer, covering evidence, derived data, exports, audit records
+  and backups. Document legal holds and when expired data is removed.
+- **Output notice and release review.** Put a plain notice on every output:
+  "Research aid, not a finding of fact." Require qualified legal review for each
+  country of use and verification of the controls before public release.
 
 ## Not promised
 
