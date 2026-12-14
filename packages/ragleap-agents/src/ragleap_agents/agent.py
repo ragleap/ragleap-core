@@ -256,6 +256,56 @@ class Agent:
 
     # ---- public ----
 
+    def fingerprint(self) -> str:
+        """Return a versioned digest of the current approval-relevant configuration."""
+        active: set[int] = set()
+        memo: dict[int, str] = {}
+
+        def digest(value: Any) -> str:
+            canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+        def policy_flags(policy: ToolPolicy) -> dict[str, bool]:
+            return {"taints": policy.taints, "outbound": policy.outbound, "requires_approval": policy.requires_approval}
+
+        def describe(agent: Agent) -> str:
+            ident = id(agent)
+            if ident in active:
+                raise ValueError("cyclic agent delegation")
+            if ident in memo:
+                return memo[ident]
+            active.add(ident)
+            try:
+                entries: list[dict[str, Any]] = []
+                for name, tool in sorted(agent.tools.items()):
+                    entry: dict[str, Any] = {
+                        "name": name,
+                        "parameters": digest(tool.parameters),
+                        "policy": policy_flags(agent.policy.for_tool(name)),
+                    }
+                    if tool.name != name:
+                        entry["tool_name"] = tool.name
+                        entry["handler_policy"] = policy_flags(agent.policy.for_tool(tool.name))
+                    if isinstance(tool, DelegateTool):
+                        entry["nested_approval"] = tool.nested_approval
+                        entry["children"] = {key: describe(child) for key, child in sorted(tool.children.items())}
+                    entries.append(entry)
+                result = digest({
+                    "version": "v1",
+                    "mode": agent.policy.mode,
+                    "plan_approval": agent.policy.plan_approval,
+                    "prompt_style": agent.prompt_style,
+                    "allow_model_activation": agent.allow_model_activation,
+                    "max_steps": agent.policy.max_steps,
+                    "tools": entries,
+                })
+                memo[ident] = result
+                return result
+            finally:
+                active.remove(ident)
+
+        return describe(self)
+
     def run(self, task: str, *, scope: Optional[Scope] = None, tainted: bool = False,
             skills: Optional[List[str]] = None) -> RunResult:
         """Run one task. tainted=True starts the run already tainted: every outbound tool needs
@@ -295,8 +345,10 @@ class Agent:
             "skills": [],
             "mode": self.policy.mode,
             "plan": None,
+            "fp": self.fingerprint(),
         }
-        self._audit(state, "run.start", tainted=tainted, task_bytes=len(state["task"].encode("utf-8")))
+        self._audit(state, "run.start", tainted=tainted, task_bytes=len(state["task"].encode("utf-8")),
+                    fp=state["fp"][:12])
         try:
             if not state["task"].strip() or not self.tools:
                 return self._finish(state, "stopped", "no_task_or_tools", use_llm=False)
@@ -340,10 +392,34 @@ class Agent:
         approved = decisions[call_id]
         if not isinstance(approved, bool):
             raise ResumeError("a decision must be True or False")
+        self._check_approval_fingerprint(state)
         if pending.get("via"):
             return self._resume_nested(state, pending, approved, scope)
         self._claim(self, state)
         return self._apply_decision(state, pending, approved)
+
+    def _check_approval_fingerprint(self, state: Dict[str, Any]) -> None:
+        """Check the owned run before claim; only legacy states lack a fingerprint."""
+        if "fp" not in state:
+            self._audit_fingerprint_event(state, "resume.unchecked")
+            return
+        stored = state["fp"]
+        if not isinstance(stored, str) or re.fullmatch(r"[a-f0-9]{64}", stored) is None:
+            raise ResumeError("unknown run" if state.get("scope") is not None else "the stored run state is invalid")
+        try:
+            matches = hmac.compare_digest(stored, self.fingerprint())
+        except (TypeError, ValueError, RecursionError):
+            matches = False
+        if not matches:
+            self._audit_fingerprint_event(state, "resume.refused", reason="agent_changed")
+            raise ResumeError("the agent changed since the run was paused")
+
+    def _audit_fingerprint_event(self, state: Dict[str, Any], event: str, **data: Any) -> None:
+        """Record only scope, a short run identifier, and fixed event metadata."""
+        if self.audit is not None:
+            key = state.get("scope")
+            self.audit.append(event, {"run_id_prefix": state["run_id"][:12], **data},
+                              Scope.parse(key) if key else None)
 
     def _claim(self, agent: "Agent", state: Dict[str, Any]) -> None:
         """Move a run out of awaiting_approval, atomically where the store can: a second resume() is refused."""
@@ -402,6 +478,8 @@ class Agent:
                                    "sig": dele.get("sig"), "status": "rejected", "forced_approval": False, "observation": "",
                                    "executed_before_pause": entries})
             return self._finish(state, "rejected", "rejected", use_llm=False)
+        for agent, st, _ in chain:
+            agent._check_approval_fingerprint(st)
         levels = [(self, state, pending)] + chain
         for agent, st, _ in reversed(levels):  # deepest first
             self._claim(agent, st)
