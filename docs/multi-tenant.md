@@ -103,7 +103,7 @@ The only module that talks to Redis is `core/queue.py`; `tests/test_tenant_redis
 
 Neo4j Community has one database, so with `MULTI_TENANT_ENABLED` on a tenant other than `default` gets its own node labels: `Document__acme` and `Entity__acme` instead of `Document` and `Entity`. Every Cypher text in `core/graph.py` is written with the tokens `__DOC__` and `__ENT__`, and `GraphService._run` puts in the current tenant's labels, so a query of one tenant cannot match a node of another. Relationships are only made between nodes of one tenant. The `default` tenant, and a deployment with the flag off, keep the plain labels: existing graph data needs no migration and its queries are unchanged. The tenant id is checked (a-z, 0-9, dash) before it is put into a label, because a label cannot be a query parameter. `tests/test_tenant_graph.py` fails if a literal label is written into a query.
 
-Limits: tested with a stand-in driver that records the Cypher text, not against a real Neo4j. One Neo4j server is still shared (one password, one memory pool); a deleted tenant's labelled nodes are removed by the tenant erase step (stage 6), which does not exist yet.
+The stand-in driver tests check Cypher text; `tests/test_tenant_graph_real.py` adds opt-in Neo4j 5 integration coverage of writes, lookup, traversal, document deletion and tenant erasure. Run it against a **disposable test graph**, never a live graph. Set `RAGLEAP_TEST_NEO4J_URI` (for example `bolt://localhost:7687`), `RAGLEAP_TEST_NEO4J_USER` (defaults to `neo4j`) and `RAGLEAP_TEST_NEO4J_PASSWORD` in the test environment, then run `python -m pytest tests/test_tenant_graph_real.py -v`. With no test URI it skips; a configured connection failure fails the test. To exercise the complete tenant erase path, also configure `DATABASE_URL` for a disposable PostgreSQL database with `db/schema.sql` applied (name ending in `_test` outside CI). One Neo4j server is still shared (one password, one memory pool); passing these tests does not establish server-level isolation.
 
 ## Audit and metrics (outside store 5)
 
@@ -171,7 +171,7 @@ Operator only (the owner of the `default` tenant), like the other `/tenants` rou
 - **What is kept, on purpose:** a table with an "append-only" delete trigger (the signed agent run starts) refuses every delete, so its rows stay and the proof says so (`retained`). They hold ids, a role name, a depth and signatures, no content.
 - **What the operator must still do:** remove the host folder grants named `<tenant>__*` and their staged files; backups taken earlier still hold the data until they expire; queued sync jobs for the tenant fail by themselves.
 
-Limits: not tested against a real Neo4j; one request erases everything, there is no dry run (export first, and the confirm phrase is the guard); the proof is returned once and the audit log gets one `tenant.erased` line with the number of rows (the request itself is in the operator's audit trail). `tests/test_tenant_data.py` and `tests/test_tenant_data_rls.py` (the restricted `ragleap_app` role) cover it.
+Limits: the real Neo4j integration test is opt-in (see Knowledge graph above); one request erases everything, there is no dry run (export first, and the confirm phrase is the guard); the proof is returned once and the audit log gets one `tenant.erased` line with the number of rows (the request itself is in the operator's audit trail). `tests/test_tenant_data.py` and `tests/test_tenant_data_rls.py` (the restricted `ragleap_app` role) cover it.
 
 ## WhatsApp and Discord (outside store 6, second part)
 
