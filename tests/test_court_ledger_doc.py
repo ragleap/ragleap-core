@@ -69,3 +69,9 @@ def test_ac4_the_page_says_only_the_proof_gates_call_the_writers():
             "Other code must use `admit_claim` and `admit_verdict`; a test fails if it does not.")
     assert text in DOC
     assert DOC.index("- `record_verdict(") < DOC.index(text) < DOC.index("## What it does not do")
+
+
+def test_ac6_the_page_says_supported_is_not_proof():
+    short = '"Supported" means the claim cites evidence that exists; it does not mean the evidence proves the claim (see court-proof.md).'
+    rule = [line for line in DOC.splitlines() if line.startswith("- **A claim must cite evidence that exists in its own case.**")]
+    assert len(rule) == 1 and short in rule[0]

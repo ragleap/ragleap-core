@@ -3,11 +3,13 @@ import ast
 import inspect
 import os
 import pathlib
+import re
 
 from core.court import proof as P
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOC = (ROOT / "docs" / "court-proof.md").read_text()
+AI_COURT = (ROOT / "docs" / "ai-court.md").read_text()
 SRC = inspect.getsource(P)
 PUBLIC = sorted(n for n, f in inspect.getmembers(P, inspect.isfunction) if not n.startswith("_") and f.__module__ == P.__name__)
 CODES = ["calculation_invalid", "calculation_wrong", "unverified_number", "quote_ref_not_cited", "quote_not_found", "evidence_too_big_to_check",
@@ -51,6 +53,54 @@ def test_the_page_says_nothing_calls_it_yet_and_what_it_does_not_do():
     assert "Nothing calls them yet" in DOC and "They do not judge whether a claim is true." in DOC
     for error in ("blocked", "unknown_evidence", "bad_assumption", "bad_calculations", "bad_quotes"):
         assert ("`%s`" % error) in DOC or error in DOC
+
+
+def _section(doc, heading):
+    """The text under '## heading' up to the next '## ' heading."""
+    start = doc.index("## %s\n" % heading) + len("## %s\n" % heading)
+    nxt = doc.find("\n## ", start)
+    return doc[start:] if nxt < 0 else doc[start:nxt]
+
+
+# ---------------------------------------------------------------- what "supported" means (AC-5, AC-6)
+
+def test_ac5_the_page_says_what_supported_means_and_what_it_does_not():
+    headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
+    assert 'What "supported" means' in headings
+    assert headings.index('What "supported" means') < headings.index("What the gates do not do")
+    part = _section(DOC, 'What "supported" means')
+    for text in ('A claim is "supported" when it cites evidence ids that exist in the case.',          # (i)
+                 "It does not mean that the evidence proves the claim.",                                # (iii)
+                 "A figure passes if it appears anywhere in any cited item",                            # (iv)
+                 "#1932",
+                 "A quotation written in the claim is checked only if it is listed in `quotes`.",       # (v)
+                 "The status in the ledger does not record whether a claim came through the gate."):    # (vi)
+        assert text in part, text
+    assert "checked against that evidence" in part                                                     # (ii)
+    assert "critics" in part and "bench" in part                                                       # (iii) whose judgement it is
+
+
+def test_ac6_ai_court_page_carries_the_short_form_of_supported():
+    short = '"Supported" means the claim cites evidence that exists; it does not mean the evidence proves the claim (see court-proof.md).'
+    assert short in _section(AI_COURT, "The evidence ledger")
+
+
+def test_decision4_ai_court_page_says_an_unknown_evidence_id_is_refused_not_stored():
+    part = _section(AI_COURT, "The evidence ledger")
+    assert "with an id that does not exist, is stored as" not in part
+    assert not re.search(r"does not exist[^.;\n]*stored as", part), "an unknown evidence id is refused, not stored"
+    assert re.search(r"does not exist[^.;\n]*refused|refused[^.;\n]*does not exist", part), "say that a claim citing an id that does not exist is refused"
+
+
+# ---------------------------------------------------------------- the bench is taken on trust (AC-7)
+
+def test_ac7_admit_verdict_says_the_bench_comes_from_the_caller_and_cannot_be_proven_independent():
+    doc = P.admit_verdict.__doc__ or ""
+    assert "#1836" in doc and "#1882" in doc and "independent" in doc
+    part = _section(DOC, "admit_verdict")
+    for text in ("The votes and the bench size come from the caller, and a judge is only a name.",
+                 "it cannot prove that the judges were independent.", "#1836", "#1882"):
+        assert text in part, text
 
 
 # ---------------------------------------------------------------- only the gates write to the ledger (AC-1, AC-2)

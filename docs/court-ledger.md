@@ -23,7 +23,7 @@ Kinds: document, web, audio, image, video, record, other. Reliability: primary_r
 - **Append only.** The application never updates or deletes evidence, claims, citations or verdicts. The only changes to a row are a case's status (to `closed` or `decided`). Erasing a tenant removes everything through the foreign keys.
 - **A case with a verdict, or closed, is frozen:** no more evidence, claims or verdicts (`case_not_open`).
 - **Evidence keeps its fingerprint.** `verify_integrity` recomputes every SHA-256 and lists the items whose text no longer matches.
-- **A claim must cite evidence that exists in its own case.** A citation of an unknown id (or of an id from another case) refuses the whole claim (`unknown_evidence`) and uses up no number. A claim with no evidence is stored as `unsupported`; one marked as an assumption is stored as `assumption`. Neither can support a verdict.
+- **A claim must cite evidence that exists in its own case.** A citation of an unknown id (or of an id from another case) refuses the whole claim (`unknown_evidence`) and uses up no number. A claim with no evidence is stored as `unsupported`; one marked as an assumption is stored as `assumption`. Neither can support a verdict. "Supported" means the claim cites evidence that exists; it does not mean the evidence proves the claim (see court-proof.md).
 - **"No conclusion without evidence."** A verdict of `proven` or `likely` needs at least one supported claim and at least one cited evidence id; every cited id must exist. `not proven` and `cannot decide` need neither. Otherwise `verdict_needs_evidence`.
 - **Tenants.** Every query names the tenant as well as relying on row-level security; another tenant's case is `not_found`.
 

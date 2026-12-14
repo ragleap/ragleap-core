@@ -25,9 +25,10 @@ A case file holds: the question; the rules of proof (what counts as established)
 ## The evidence ledger
 
 - Append-only. Every claim made by any agent cites evidence ids.
-- A claim with no evidence, or with an id that does not exist, is stored as **unsupported** and cannot be used for a verdict.
+- A claim with no evidence is stored as **unsupported** and cannot be used for a verdict. A claim citing an id that does not exist is refused.
 - A claim made only from a web page or a document is marked as coming from untrusted content (taint rules of the sub-agent runner apply).
 - A figure in a claim must appear in the evidence or be computed by a checker.
+- "Supported" means the claim cites evidence that exists; it does not mean the evidence proves the claim (see court-proof.md).
 
 ## Roles
 

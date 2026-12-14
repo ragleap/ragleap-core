@@ -41,6 +41,8 @@ def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), age
     - Every figure written in the claim must be in the evidence it cites, or be the claimed result of a calculation that checked out.
       A figure nothing supports blocks the claim (even a claim with no evidence at all).
     - `quotes`: [{"ref": "E1", "quote": "..."}]. A quote must be in that evidence item (which the claim must cite); otherwise it blocks the claim.
+    - Limits: a figure passes if it appears anywhere in any cited item (the sign is ignored; tightening this is #1932), and a
+      quotation written in the claim is checked only if it is listed in `quotes`.
     - An assumption (assumption=True) skips these checks because it is stored as an assumption and can never support a verdict.
     Returns the ledger's answer plus "checks": what was verified, for the log."""
     case = ledger.get_case(case_id)
@@ -114,7 +116,9 @@ def admit_verdict(case_id, verdict, summary="", votes=None, bench_size=None, bas
     - They also need `basis`: the claims the verdict rests on. Each must exist and be "supported" (an assumption is refused as
       "assumption_as_proof", a claim without evidence as "claim_without_evidence"). The evidence recorded with the verdict is the evidence those claims cite.
     - If the evidence was changed in the database after it was added, only "cannot decide" is allowed.
-    - "not proven" and "cannot decide" need no bench or basis, but if votes are given they must agree."""
+    - "not proven" and "cannot decide" need no bench or basis, but if votes are given they must agree.
+    The votes and the bench size come from the caller, and a judge is only a name: this checks that the votes add up, but it cannot
+    prove that the judges were independent. The court run (C4, #1836) must tie each vote to a separate agent run in the proof log (#1882)."""
     case = ledger.get_case(case_id)
     if not case["ok"]:
         return case

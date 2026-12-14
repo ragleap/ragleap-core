@@ -25,11 +25,24 @@ These are the doors a claim or a verdict goes through before it reaches the ledg
 - **A basis made of supported claims.** `proven` and `likely` need `basis`, the claims the verdict rests on (`basis_required`). An unknown claim is `unknown_claim`; an assumption is `assumption_as_proof`; a claim without evidence is `claim_without_evidence`. The evidence recorded with the verdict is the evidence those claims cite, not what the caller says.
 - **Changed evidence stops everything but "cannot decide".** If any evidence no longer matches its fingerprint, every other verdict is blocked (`evidence_changed`).
 - `not proven` and `cannot decide` need no bench or basis; if votes are given they must agree with the verdict. A verdict is final: the case is then frozen.
+- **The bench is taken on trust.** The votes and the bench size come from the caller, and a judge is only a name. The gate checks that the votes add up; it cannot prove that the judges were independent. The court run (C4, #1836) must tie each vote to a separate agent run in the proof log (#1882).
 - On success the result carries `dissent` and `basis`.
 
 ## audit_case
 
 `audit_case(case_id)` looks at a whole case for things that should never be there: evidence changed since it was added (`evidence_changed`), and a `proven` or `likely` verdict with no supported claim or no evidence (`verdict_without_supported_claim`, `verdict_without_evidence`). It also counts claims by status. An empty list of problems means only that none of these were found.
+
+## What "supported" means
+
+A claim is "supported" when it cites evidence ids that exist in the case. When the claim came through `admit_claim`, its figures and the quotes and calculations it listed were also checked against that evidence.
+
+It does not mean that the evidence proves the claim. Whether the evidence really leads to what the claim says is a judgement, and it belongs to the critics and the bench.
+
+Three limits to know:
+
+- A figure passes if it appears anywhere in any cited item (the sign is ignored). The check does not look at where the figure stands or what it measures. Tightening this is #1932.
+- A quotation written in the claim is checked only if it is listed in `quotes`.
+- The status in the ledger does not record whether a claim came through the gate. A test keeps other code in this repository from writing claims any other way (court-ledger.md).
 
 ## What the gates do not do
 
