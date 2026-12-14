@@ -26,8 +26,10 @@ SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26")
 MODERN_PROTOCOLS = ("2026-07-28",)
 META_VERSION = "io.modelcontextprotocol/protocolVersion"
 META_SERVER_INFO = "io.modelcontextprotocol/serverInfo"
+META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
 HEADER_MISMATCH = -32020
 UNSUPPORTED_VERSION = -32022
+INVALID_PARAMS = -32602
 MAX_BODY = 64 * 1024
 SERVER_NAME = "ragleap-physical"
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -81,18 +83,39 @@ def _modern_error(msg_id: Any, code: int, message: str, status: int, data: Optio
     return status, {"jsonrpc": "2.0", "id": msg_id, "error": err}
 
 
+def _hv(headers: Any, name: str) -> Any:
+    """A header value without the spaces and tabs that HTTP allows around it (RFC 9110); None when the header is absent."""
+    value = headers.get(name) if headers is not None else None
+    return value.strip(" \t") if isinstance(value, str) else value
+
+
+def _missing_meta_keys(params: Any) -> list:
+    """The required keys of the stateless ``_meta`` that are absent or of the wrong type (clientInfo is optional)."""
+    meta = params.get("_meta") if isinstance(params, dict) else None
+    meta = meta if isinstance(meta, dict) else {}
+    missing: list = []
+    if not isinstance(meta.get(META_VERSION), str):
+        missing.append(META_VERSION)
+    if not isinstance(meta.get(META_CAPABILITIES), dict):
+        missing.append(META_CAPABILITIES)
+    return missing
+
+
 def _handle_modern(tools: PhysicalTools, msg_id: Any, method: str, params: Any, version: Any, headers: Any) -> Tuple[int, dict]:
     """A stateless request of MODERN_PROTOCOLS. ``headers`` are the HTTP request headers; their checks run only when they are given."""
-    if headers is not None and headers.get("MCP-Protocol-Version") != version:
+    if headers is not None and _hv(headers, "MCP-Protocol-Version") != version:
         return _modern_error(msg_id, HEADER_MISMATCH, "the MCP-Protocol-Version header is missing or differs from _meta", 400)
     if version not in MODERN_PROTOCOLS:
         return _modern_error(msg_id, UNSUPPORTED_VERSION, "unsupported protocol version", 400,
                              {"supported": list(MODERN_PROTOCOLS + SUPPORTED_PROTOCOLS), "requested": version if isinstance(version, str) else ""})
     if headers is not None:
-        if headers.get("Mcp-Method") != method:
+        if _hv(headers, "Mcp-Method") != method:
             return _modern_error(msg_id, HEADER_MISMATCH, "the Mcp-Method header is missing or differs from the method", 400)
-        if method == "tools/call" and not (isinstance(params.get("name"), str) and headers.get("Mcp-Name") == params.get("name")):
+        if method == "tools/call" and not (isinstance(params.get("name"), str) and _hv(headers, "Mcp-Name") == params.get("name")):
             return _modern_error(msg_id, HEADER_MISMATCH, "the Mcp-Name header is missing or differs from the tool name", 400)
+    missing = _missing_meta_keys(params)
+    if missing:
+        return _modern_error(msg_id, INVALID_PARAMS, "invalid params: missing or invalid " + ", ".join(missing) + " in _meta", 400)
     result: dict
     if method == "server/discover":
         result = {"resultType": "complete", "supportedVersions": list(MODERN_PROTOCOLS), "capabilities": {"tools": {}},
@@ -122,6 +145,9 @@ def dispatch_message(tools: PhysicalTools, msg: Any, headers: Any = None) -> Tup
         meta = params.get("_meta") if isinstance(params, dict) else None
         if isinstance(meta, dict) and META_VERSION in meta:
             return _handle_modern(tools, msg["id"], msg["method"], params, meta[META_VERSION], headers)
+        if msg["method"] == "server/discover" or _hv(headers, "MCP-Protocol-Version") in MODERN_PROTOCOLS:
+            missing = _missing_meta_keys(params)
+            return _modern_error(msg["id"], INVALID_PARAMS, "invalid params: missing or invalid " + ", ".join(missing) + " in _meta", 400)
     return 200, handle_message(tools, msg)
 
 
