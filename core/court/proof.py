@@ -64,7 +64,7 @@ def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), age
     if not got["ok"]:
         return ledger.add_claim(case_id, text, evidence_refs, agent=agent, role=role, assumption=assumption)      # the ledger says why
     texts = got["texts"]
-    unknown = sorted({r for r in refs if r not in texts}, key=lambda r: int(r[1:]) if r[1:].isdigit() else 0)
+    unknown = sorted({r for r in refs if r not in texts}, key=lambda r: int(r[1:]))  # every ref was checked by the ledger: E and ASCII digits
     if unknown:
         return _fail("unknown_evidence", unknown=unknown)
     violations, checks, verified = [], [], []

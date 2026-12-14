@@ -30,7 +30,7 @@ Rules for every function: it takes plain data and returns a plain dict with `ok`
 
 ## numbers_in
 
-`numbers_in(text)` reads every figure by hand: `1,234,567`, `12.5`, a leading minus. The digits of a name such as `S12` (an evidence id) are not figures; a number inside brackets is.
+`numbers_in(text)` reads every figure by hand: `1,234,567`, `12.5`, a leading minus. The digits of a name such as `S12` (an evidence id) are not figures; a number inside brackets is. Digits of any script are read (Arabic-Indic, full-width and so on), so a figure cannot be hidden by writing it in other digits. A superscript, subscript or circled digit that stands alone is read as a figure; after a letter or a digit it is a unit or an exponent (`50 m` with a superscript two, or 10 with a superscript two) and is not.
 
 ## check_numbers
 

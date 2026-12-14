@@ -56,7 +56,8 @@ def _text(value, limit, name, required=False):
 
 
 def _ref_ok(ref, letter):
-    return isinstance(ref, str) and len(ref) <= 12 and ref[:1] == letter and ref[1:].isdigit() and ref[1:] == str(int(ref[1:])) and int(ref[1:]) > 0
+    # ASCII digits only, no leading zero: str.isdigit() accepts superscripts and int() raises on them (a figure that must never raise)
+    return isinstance(ref, str) and 1 < len(ref) <= 12 and ref[0] == letter and ref[1] != "0" and all(c in "0123456789" for c in ref[1:])
 
 
 def _run(work):
