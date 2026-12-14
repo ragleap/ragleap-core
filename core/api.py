@@ -152,6 +152,7 @@ async def lifespan(app: FastAPI):
         _senders.log_webhook_targets()
     except Exception:
         logger.warning("webhook targets could not be listed")
+    _egress_scope.log_outside_client_sources()      # data source types that dial from inside a vendor library (names and counts only)
     scheduler = AsyncIOScheduler()
     # Only the leader process (one per database) runs the jobs; see core/scheduler_leader.py
     scheduler.add_job(scheduler_leader.leader_only(_sync_job), "interval", minutes=5)

@@ -86,3 +86,35 @@ def check_startup() -> None:
 def not_default_tenant() -> bool:
     """True when the RESOLVED tenant is not the default one (the flag MULTI_TENANT_ENABLED is deliberately not consulted)."""
     return tenant.current_tenant() != tenant.DEFAULT_TENANT
+
+
+def log_outside_client_sources() -> None:
+    """At startup: which data source TYPES are configured that make their own network calls outside the shared HTTP client (the vendor
+    library or database driver dials by itself; core/integrations/outside_client.py). Type names and counts ONLY: never a name,
+    endpoint, connection string or any other field. Best effort: it never stops the start. Limit: it counts what the startup connection
+    can read (with row-level security on, that is the default tenant's rows), and a type being listed says nothing about where it points."""
+    try:
+        from core.integrations.outside_client import OUTSIDE_SHARED_CLIENT
+        from core import db
+        conn = db.connect(os.environ.get("DATABASE_URL", "postgresql://ragleap:ragleap@localhost:5432/ragleap_core"))
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT source_type, count(*) FROM data_sources GROUP BY 1 ORDER BY 1")
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        total = 0
+        kinds = 0
+        for source_type, n in rows:
+            kind = OUTSIDE_SHARED_CLIENT.get(source_type)
+            if kind is None:
+                continue
+            safe = "".join(c for c in str(source_type) if c.isalnum() or c in "_.-")[:40]
+            logger.info("data sources of type %s: %d; %s, outside the shared HTTP client", safe, int(n), kind)
+            total += int(n)
+            kinds += 1
+        if total:
+            logger.warning("%d data source(s) of %d type(s) make their own network calls outside the shared HTTP client "
+                           "(see docs/http-client.md); its address checks do not apply to them", total, kinds)
+    except Exception:
+        logger.warning("data sources outside the shared HTTP client could not be listed")
