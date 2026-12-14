@@ -257,7 +257,12 @@ class Agent:
     # ---- public ----
 
     def fingerprint(self) -> str:
-        """Return a versioned digest of the current approval-relevant configuration."""
+        """Return a versioned digest of the current approval-relevant configuration.
+
+        This covers tool names, parameter schemas, policy flags and delegation
+        configuration. It does not hash Python tool handlers or their dependencies.
+        A code deployment must make its own decision about pending approvals.
+        """
         active: set[int] = set()
         memo: dict[int, str] = {}
 
@@ -399,7 +404,13 @@ class Agent:
         return self._apply_decision(state, pending, approved)
 
     def _check_approval_fingerprint(self, state: Dict[str, Any]) -> None:
-        """Check the owned run before claim; only legacy states lack a fingerprint."""
+        """Check the owned run before claim against trusted server-side state."""
+        # Agent.run writes fp for every new run; a missing fp is accepted only
+        # for backward compatibility with pre-fingerprint records. The Agent
+        # and trusted host code write StateStore records, not callers or model
+        # output. The host must keep the store (including custom adapters and
+        # the SQLite file) writable only by trusted code. The digest does not
+        # authenticate stored records or compensate for an untrusted writer.
         if "fp" not in state:
             self._audit_fingerprint_event(state, "resume.unchecked")
             return
