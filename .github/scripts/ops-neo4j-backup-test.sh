@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Test of the neo4j backup cronjob (packages/ragleap-ops/k8s/neo4j-backup-cronjob.yaml) on a throwaway kind cluster.
-# It applies the real manifests, writes a marker row to Neo4j and triggers the cronjob twice:
+# It applies the real manifests, writes a marker row to Neo4j and triggers the cronjob twice, then restores the good
+# dump into a separate fresh Neo4j instance and verifies that the marker is present:
 #   leg 1: a normal backup. Neo4j must go to 0 replicas and come back to 1, a non-empty neo4j.dump must exist
 #          in the backup volume and the marker must still be there after Neo4j restarts.
 #   leg 2: a backup whose dump fails on purpose (dump of a database that does not exist). Neo4j must still
 #          come back to 1 replica. This is the gap the scale-up-watcher sidecar was added to close.
-# Not covered: restoring a dump, a cluster with more than one node, the Helm chart (the cronjob is not in it).
+# Not covered: a cluster with more than one node, the Helm chart (the cronjob is not in it).
 # Optional KUBECTL_IMAGE (for example alpine/kubectl:1.37.2) replaces both kubectl images in a temp copy of the
 # manifest, so a candidate image can be tested without changing the file.
 # Meant for a GitHub runner. It refuses to run elsewhere unless FORCE=1.
@@ -14,7 +15,7 @@ set -euo pipefail
 CL=ops-neo4j-backup-test
 NS=ragleap-core
 CJ=ragleap-neo4j-backup
-EXPECTED=11
+EXPECTED=15
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 K8S=$ROOT/packages/ragleap-ops/k8s
@@ -117,6 +118,12 @@ cypher_retry() {
   return 1
 }
 marker_count() { cypher_retry "MATCH (n:BackupTestMarker) RETURN count(n) AS c" | tail -1 | tr -d '[:space:]'; }
+restored_marker_count() {
+  kubectl -n "$NS" exec backup-restore -c neo4j -- \
+    cypher-shell -u "$NEO_USER" -p "$NEO_PW" \
+    "MATCH (n:BackupTestMarker {id: 'ops-neo4j-backup-test'}) RETURN count(n) AS c" \
+    2>/dev/null | tail -1 | tr -d '[:space:]'
+}
 
 poll_start() { # logfile: one line per second, "<epoch> <spec.replicas>"
   : > "$1"
@@ -194,6 +201,127 @@ D=$( { kubectl -n "$NS" logs backup-check 2>/dev/null | grep '/neo4j.dump$' || t
 if [ "$D" -ge 1 ]; then ok "leg 1: a non-empty neo4j.dump exists in the backup volume"; else bad "leg 1: no non-empty neo4j.dump in the backup volume"; fi
 M=$(marker_count || true)
 if [ "$M" = "1" ]; then ok "leg 1: marker row survived the restart"; else bad "leg 1: marker row missing after the restart (got '${M}')"; fi
+
+echo "== restore leg: load the good dump into a fresh Neo4j instance"
+kubectl -n "$NS" delete pod backup-restore --ignore-not-found --wait=true >/dev/null
+kubectl -n "$NS" apply -f - <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: backup-restore
+  namespace: ragleap-core
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 7474
+    runAsGroup: 7474
+    fsGroup: 7474
+  initContainers:
+    - name: reject-missing-dump
+      image: neo4j:5-community
+      command: ["sh", "-ec"]
+      args:
+        - |
+          if neo4j-admin database load neo4j --from-path=/empty-dump --overwrite-destination=true >/tmp/negative-restore.log 2>&1; then
+            cat /tmp/negative-restore.log
+            echo "ERROR: Neo4j accepted an empty dump directory"
+            exit 1
+          fi
+          cat /tmp/negative-restore.log
+          echo "NEGATIVE CONTROL PASSED: empty dump was rejected"
+      volumeMounts:
+        - name: negative-data
+          mountPath: /data
+        - name: negative-dump
+          mountPath: /empty-dump
+    - name: restore-dump
+      image: neo4j:5-community
+      command: ["sh", "-ec"]
+      args:
+        - |
+          dump_file=$(find /backups -type f -name neo4j.dump -print -quit)
+          [ -n "$dump_file" ] || { echo "no neo4j.dump found in the backup volume"; exit 1; }
+          dump_dir=${dump_file%/*}
+          echo "Loading dump archive $dump_file"
+          neo4j-admin database load neo4j --from-path="$dump_dir" --overwrite-destination=true
+          echo "RESTORE PASSED: loaded $dump_file"
+      volumeMounts:
+        - name: backup-data
+          mountPath: /backups
+          readOnly: true
+        - name: restore-data
+          mountPath: /data
+  containers:
+    - name: neo4j
+      image: neo4j:5-community
+      securityContext:
+        allowPrivilegeEscalation: false
+      envFrom:
+        - secretRef:
+            name: ragleap-neo4j-secret
+      env:
+        - name: NEO4J_PLUGINS
+          value: "[]"
+      ports:
+        - containerPort: 7474
+        - containerPort: 7687
+      volumeMounts:
+        - name: restore-data
+          mountPath: /data
+        - name: restore-logs
+          mountPath: /logs
+        - name: restore-run
+          mountPath: /var/lib/neo4j/run
+        - name: restore-tmp
+          mountPath: /tmp
+      readinessProbe:
+        httpGet:
+          path: /
+          port: 7474
+        initialDelaySeconds: 10
+        periodSeconds: 10
+        failureThreshold: 10
+  volumes:
+    - name: backup-data
+      persistentVolumeClaim:
+        claimName: ragleap-backup-data
+    - name: restore-data
+      emptyDir: {}
+    - name: negative-data
+      emptyDir: {}
+    - name: negative-dump
+      emptyDir: {}
+    - name: restore-logs
+      emptyDir: {}
+    - name: restore-run
+      emptyDir: {}
+    - name: restore-tmp
+      emptyDir: {}
+YAML
+if kubectl -n "$NS" wait --for=condition=Ready pod/backup-restore --timeout=420s; then
+  ok "restore leg: fresh Neo4j instance became ready"
+else
+  bad "restore leg: fresh Neo4j instance did not become ready"; diag
+fi
+NEGATIVE_LOG=$(kubectl -n "$NS" logs pod/backup-restore -c reject-missing-dump --pod-running-timeout=10s 2>&1 || true)
+printf '%s\n' "$NEGATIVE_LOG" | tail -12
+if grep -Fq 'No matching archives found' <<< "$NEGATIVE_LOG" &&
+  grep -Fq 'NEGATIVE CONTROL PASSED: empty dump was rejected' <<< "$NEGATIVE_LOG"; then
+  ok "restore leg: Neo4j rejected the missing dump"
+else
+  bad "restore leg: missing-dump negative control did not prove rejection"
+fi
+RESTORE_LOG=$(kubectl -n "$NS" logs pod/backup-restore -c restore-dump --pod-running-timeout=10s 2>&1 || true)
+printf '%s\n' "$RESTORE_LOG" | tail -12
+if grep -Fq 'RESTORE PASSED: loaded' <<< "$RESTORE_LOG"; then
+  ok "restore leg: neo4j-admin loaded the generated dump"
+else
+  bad "restore leg: neo4j-admin did not report a successful load"
+fi
+M=$(restored_marker_count || true)
+if [ "$M" = "1" ]; then ok "restore leg: marker row exists in fresh Neo4j"; else bad "restore leg: marker row missing from fresh Neo4j (got '${M}')"; fi
 
 echo "== leg 2: the dump fails on purpose"
 kubectl -n "$NS" delete job bk-ok --ignore-not-found --wait=true >/dev/null
