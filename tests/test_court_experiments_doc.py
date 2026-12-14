@@ -19,7 +19,7 @@ def test_every_public_function_has_a_section_and_nothing_else_does():
     heads = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     named = sorted({n for h in heads for n in h.replace(" and ", " ").split() if n in PUBLIC})
     assert named == PUBLIC, (named, PUBLIC)
-    assert PUBLIC == ["cannot_decide_executor", "load_cases", "main", "run_experiment", "validate_case", "validate_cases"]
+    assert PUBLIC == ["cannot_decide_executor", "compare_reports", "load_cases", "main", "run_experiment", "validate_case", "validate_cases"]
 
 
 def test_the_example_on_the_page_is_the_bundled_fixture_run():

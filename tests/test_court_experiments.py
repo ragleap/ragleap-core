@@ -334,6 +334,95 @@ def test_the_cli_runs_the_bundled_cases_and_refuses_a_missing_file(tmp_path):
     assert x.main(["--output", str(out)]) == 0                                          # the default path finds the bundled cases
 
 
+# ---------------------------------------------------------------- comparing saved reports
+
+def two_reports(before_out, after_out):
+    cases = [make_case("case-a"), make_case("case-b", answer="84")]
+    before = x.run_experiment(cases, scripted(before_out), mode="single_agent", seed=1)
+    after = x.run_experiment(cases, scripted(after_out), mode="full_court", seed=1)
+    return before, after
+
+
+def test_compare_reports_shows_improved_worsened_and_unchanged_per_case():
+    before, after = two_reports(
+        {"case-a": {"verdict": "cannot decide"}, "case-b": {"verdict": "proven", "answer": "84", "tokens_in": 10, "tokens_out": 5}},
+        {"case-a": {"verdict": "proven", "answer": "Ana", "tokens_in": 20, "tokens_out": 5}, "case-b": RuntimeError("down")})
+    compared = x.compare_reports(before, after)
+    assert compared["ok"] and compared["before"] == {"mode": "single_agent", "seed": 1} and compared["after"]["mode"] == "full_court"
+    by_id = {d["case_id"]: d for d in compared["cases"]}
+    assert by_id["case-a"]["outcome"] == "improved" and by_id["case-a"]["verdict_changed"] and by_id["case-a"]["answer_changed"]
+    assert by_id["case-b"]["outcome"] == "worsened" and by_id["case-b"]["correct_after"] is None     # correct becoming an error counts as worsened
+    summary = compared["summary"]
+    assert summary["improved"] == 1 and summary["worsened"] == 1 and summary["unchanged"] == 0
+    assert summary["verdict_accuracy_before"] == 0.5 and summary["verdict_accuracy_after"] == 1.0 and summary["verdict_accuracy_delta"] == 0.5
+    assert summary["errors_before"] == 0 and summary["errors_after"] == 1
+    assert summary["tokens_total_before"] is None and summary["tokens_total_delta"] is None            # before did not report tokens for every case
+
+
+def test_identical_reports_compare_as_all_unchanged_with_zero_deltas():
+    before, _ = two_reports({"case-a": {"verdict": "proven", "answer": "Ana", "tokens_in": 3, "tokens_out": 2},
+                             "case-b": {"verdict": "proven", "answer": "84", "tokens_in": 4, "tokens_out": 1}}, {})
+    same = x.run_experiment([make_case("case-a"), make_case("case-b", answer="84")],
+                            scripted({"case-a": {"verdict": "proven", "answer": "Ana", "tokens_in": 3, "tokens_out": 2},
+                                      "case-b": {"verdict": "proven", "answer": "84", "tokens_in": 4, "tokens_out": 1}}), seed=9)
+    compared = x.compare_reports(before, same)
+    assert compared["summary"]["unchanged"] == 2 and compared["summary"]["verdict_accuracy_delta"] == 0.0
+    assert compared["summary"]["tokens_total_before"] == 10 and compared["summary"]["tokens_total_delta"] == 0
+    assert all(not d["verdict_changed"] and not d["answer_changed"] for d in compared["cases"])
+
+
+def test_compare_reports_refuses_reports_of_different_suites():
+    before, after = two_reports({"case-a": {"verdict": "proven", "answer": "Ana"}, "case-b": {"verdict": "proven", "answer": "84"}}, {})
+    other = x.run_experiment([make_case("case-a"), make_case("case-c")], scripted({"case-a": {"verdict": "proven", "answer": "Ana"}, "case-c": {"verdict": "proven", "answer": "Ana"}}))
+    refused = x.compare_reports(before, other)
+    assert refused["error"] == "case_mismatch" and refused["only_before"] == ["case-b"] and refused["only_after"] == ["case-c"]
+    tampered = copy.deepcopy(after)
+    tampered["cases"][0]["expected_answer"] = "something else"                                     # same ids, different expected answer: a different suite version
+    assert x.compare_reports(before, tampered)["error"] == "case_mismatch"
+
+
+@pytest.mark.parametrize("bad", [None, "report", {"ok": False, "error": "empty_cases"}, {"ok": True, "kind": "other", "version": 1, "mode": "single_agent", "seed": 0, "cases": []}])
+def test_compare_reports_refuses_malformed_reports_with_the_side_named(bad):
+    good, _ = two_reports({"case-a": {"verdict": "proven", "answer": "Ana"}, "case-b": {"verdict": "proven", "answer": "84"}}, {})
+    assert x.compare_reports(bad, good) == {"ok": False, "error": "bad_report", "side": "before"}
+    assert x.compare_reports(good, bad)["side"] == "after"
+    dup = copy.deepcopy(good)
+    dup["cases"].append(copy.deepcopy(dup["cases"][0]))
+    assert x.compare_reports(good, dup)["error"] == "bad_report"
+
+
+def test_compare_reports_recomputes_scores_so_an_edited_summary_cannot_move_it():
+    before, after = two_reports({"case-a": {"verdict": "cannot decide"}, "case-b": {"verdict": "proven", "answer": "1"}},
+                                {"case-a": {"verdict": "proven", "answer": "Ana"}, "case-b": {"verdict": "proven", "answer": "84"}})
+    after = copy.deepcopy(after)
+    after["summary"]["verdict_accuracy"] = 0.0                                                  # edited in the file; the comparison must use the per-case results
+    assert x.compare_reports(before, after)["summary"]["verdict_accuracy_after"] == 1.0
+
+
+def test_compare_reports_does_not_change_the_reports_it_was_given():
+    before, after = two_reports({"case-a": {"verdict": "proven", "answer": "Ana"}, "case-b": {"verdict": "proven", "answer": "84"}},
+                                {"case-a": {"verdict": "proven", "answer": "Ben"}, "case-b": {"verdict": "proven", "answer": "84"}})
+    frozen = copy.deepcopy((before, after))
+    compared = x.compare_reports(before, after)
+    assert (before, after) == frozen
+    assert compared["cases"][0]["outcome"] == "unchanged" and compared["cases"][0]["answer_changed"]     # same verdict, different answer: unchanged outcome, changed answer
+
+
+def test_the_cli_compares_two_saved_report_files(tmp_path):
+    before, after = two_reports({"case-a": {"verdict": "cannot decide"}, "case-b": {"verdict": "proven", "answer": "84"}},
+                                {"case-a": {"verdict": "proven", "answer": "Ana"}, "case-b": {"verdict": "proven", "answer": "84"}})
+    paths = []
+    for name, report in (("before.json", before), ("after.json", after)):
+        path = tmp_path / name
+        path.write_text(json.dumps(report), encoding="utf-8")
+        paths.append(str(path))
+    out = tmp_path / "diff.json"
+    assert x.main(["--compare", paths[0], paths[1], "--output", str(out)]) == 0
+    compared = json.loads(out.read_text(encoding="utf-8"))
+    assert compared["kind"] == "court_experiment_comparison" and compared["summary"]["improved"] == 1
+    assert x.main(["--compare", paths[0], str(tmp_path / "missing.json")]) == 2
+
+
 def test_the_module_reuses_the_courts_verdicts_and_is_plain_code():
     assert x.VERDICTS == t.VERDICTS == ("proven", "likely", "not proven", "cannot decide")
     src = (ROOT / "core" / "court" / "experiments.py").read_text(encoding="utf-8")
