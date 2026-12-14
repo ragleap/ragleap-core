@@ -10,7 +10,7 @@ import time
 
 from core import language
 
-SECRET = "poisoned-download-url-with-token"
+POISONED_TEXT = "poisoned-download-url-with-token"
 
 
 def _reset(monkeypatch):
@@ -36,7 +36,7 @@ def _warnings(caplog):
 
 def _broken(monkeypatch):
     def fail(*a, **k):
-        raise RuntimeError(SECRET)
+        raise RuntimeError(POISONED_TEXT)
 
     monkeypatch.setattr(language, "detect", fail)
 
@@ -80,6 +80,6 @@ def test_warning_names_the_exception_type_never_its_text(caplog, monkeypatch):
     _broken(monkeypatch)
     language.language_detector._fasttext_detect("x")
     (line,) = _warnings(caplog)
-    assert SECRET not in line
+    assert POISONED_TEXT not in line
     assert "RuntimeError" in line
     assert "LANGUAGE_DETECTION_MODEL=lite" in line
