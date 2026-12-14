@@ -266,7 +266,7 @@ pip install ragleap-optimizer
 uv add ragleap-optimizer
 ```
 
-Or run the full self-hosted app (channels, the AI Office dashboard, Docker Compose) — see [Quickstart](#quickstart) below. Browse every package at [packages.ragleap.com](https://packages.ragleap.com). Try it hands-on with the runnable scripts in [examples/](examples/) — `01_ingest_and_query.py` (upload a document, ask a question via the API) and `02_test_channel_directly.py` (test channel answering logic without real bot credentials).
+Or run the full self-hosted app (channels, the AI Office dashboard, Docker Compose) — see [Quickstart](#quickstart) below. Browse every package at [packages.ragleap.com](https://packages.ragleap.com). Try it hands-on with the runnable scripts in [examples/](examples/) — `01_ingest_and_query.py` (upload a document, ask a question via the API), `02_test_channel_directly.py` (test channel answering logic without real bot credentials), and `03_ai_employees_and_team.py` (list AI employee roles and query with a specific role, `auto` routing, or `team` mode).
 
 ## If a RAG chatbot answers questions, RagLeap runs your business
 
@@ -446,9 +446,10 @@ docker compose up --build -d
 
 Requirements: Docker, Docker Compose, and either a Gemini API key (the default) or a local Ollama setup with no key (use `ragleap launch --ollama`, or set `EMBEDDING_PROVIDER=ollama` for embeddings). For chat you can use Gemini or any of the 20 providers listed under [Supported LLM Providers](#supported-llm-providers-byok), including a local Ollama model and any OpenAI-compatible endpoint.
 
-**Try it in 30 seconds** — with the stack running, see [examples/](examples/) for two runnable scripts:
+**Try it in 30 seconds** — with the stack running, see [examples/](examples/) for three runnable scripts:
 - `examples/01_ingest_and_query.py` — upload a document and ask a question via the API. The installer put an API key in your `.env` file: set it first as `RAGLEAP_API_KEY` (bash: `export RAGLEAP_API_KEY=...`, PowerShell: `$env:RAGLEAP_API_KEY = "..."`) and run `pip install requests`
 - `examples/02_test_channel_directly.py` — test the WhatsApp/Telegram/Discord answering logic without real bot credentials
+- `examples/03_ai_employees_and_team.py` — list AI employee roles and ask questions as a specific role, with `auto` routing, or in `team` mode
 
 The AI Office dashboard has no chat screen yet. To ask a question without writing code, use `python3 skills/ragleap/scripts/ragleap_client.py ask "your question"` (see [Use RagLeap from a coding agent](#use-ragleap-from-a-coding-agent-read-only-plugin) for the settings it reads), or one of the chat channels.
 
