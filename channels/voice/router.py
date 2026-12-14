@@ -23,6 +23,7 @@ from core.chat import ask
 from core.employees.feedback import record_last_reply
 from core.employees.channel_roles import resolve_role
 from core.employees.tools import TOOL_REGISTRY
+from core.workflows import call_n8n_workflows
 from channels.voice import audio as voice_audio
 from channels.voice.config import get_voice_config
 
@@ -214,6 +215,15 @@ async def handle_call(ws):
 
                         logger.info(f"Voice: answer: {answer[:120]}")
                         await speak_reply(ws, stream_sid, answer, cfg)
+                        try:
+                            await loop.run_in_executor(
+                                None,
+                                lambda: call_n8n_workflows(
+                                    channel="voice", message=transcript, ai_reply=answer
+                                ),
+                            )
+                        except Exception as e:
+                            logger.warning(f"n8n workflow trigger failed (non-fatal): {e}")
 
                     ai_speaking = False
                     processing = False
