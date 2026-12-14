@@ -17,7 +17,8 @@ cardinal normalization (version "1+numbers-id.1"); `numbers="pt-BR"` selects Bra
 Portuguese cardinals (version "1+numbers-pt-BR.1"), and `numbers="hi"` selects Hindi
 cardinals (version "1+numbers-hi.2"), and `numbers="zh"` selects Mandarin Chinese
 cardinals (version "1+numbers-zh.1"); `numbers="ja"` selects Japanese kanji
-cardinals (version "1+numbers-ja.1"). Record normalizer_version(numbers)
+cardinals (version "1+numbers-ja.1"); `numbers="fr"` selects standard French
+cardinals (version "1+numbers-fr.1"). Record normalizer_version(numbers)
 next to every result measured with any option. Decimal digits of any script
 become ASCII digits with all number options. Other language strings raise ValueError;
 values other than booleans or strings raise TypeError.
@@ -90,6 +91,12 @@ values other than booleans or strings raise TypeError.
   ("1,200" -> "1200"). Spanish, German, Italian, Indonesian, and Brazilian
   Portuguese retain it between digits so a decimal comma ("1,234") cannot
   silently become the integer 1234; decimals are not otherwise interpreted.
+- French cardinal number words become digits: "soixante et onze" -> "71",
+  "quatre-vingt-dix-neuf" -> "99", and "un million deux cent mille" ->
+  "1200000". Standard French (`fr`) spellings from zéro through the CLDR
+  billiard (10**15) scale are supported; French Canadian forms, ordinals,
+  dates, fractions, currency and inflections are outside scope. This
+  context-free option can convert the article "un" in ordinary prose.
 
 Not covered: spoken decimals ("three point five"), dates, currency-specific handling,
 years read in pairs, dialect and unrelated inflected forms. The Turkish and
@@ -115,6 +122,7 @@ NUMBERS_HI_VERSION = "numbers-hi.2"
 NUMBERS_MS_VERSION = "numbers-ms.1"
 NUMBERS_ZH_VERSION = "numbers-zh.1"
 NUMBERS_JA_VERSION = "numbers-ja.1"
+NUMBERS_FR_VERSION = "numbers-fr.1"
 
 _APOSTROPHES = {"'", "\u2019", "\u02bc"}
 
@@ -151,12 +159,12 @@ def _number_mode(numbers):
         return None
     if numbers is True:
         return "en"
-    if numbers in ("en", "tr", "es", "de", "it", "id", "pt-BR", "hi", "ms", "zh", "ja"):
+    if numbers in ("en", "tr", "es", "de", "it", "id", "pt-BR", "hi", "ms", "zh", "ja", "fr"):
         return numbers
     if isinstance(numbers, str):
         raise ValueError(f"unsupported number-normalization language: {numbers!r}")  # noqa: TRY004
     raise TypeError(
-        "numbers must be False, True, 'en', 'tr', 'es', 'de', 'it', 'id', 'pt-BR', 'hi', 'ms', 'zh', or 'ja'"
+        "numbers must be False, True, 'en', 'tr', 'es', 'de', 'it', 'id', 'pt-BR', 'hi', 'ms', 'zh', 'ja', or 'fr'"
     )
 
 
@@ -169,7 +177,8 @@ def normalizer_version(numbers=False):
                "es": NUMBERS_ES_VERSION, "de": NUMBERS_DE_VERSION,
                "it": NUMBERS_IT_VERSION, "id": NUMBERS_ID_VERSION,
                "pt-BR": NUMBERS_PT_BR_VERSION, "hi": NUMBERS_HI_VERSION,
-               "ms": NUMBERS_MS_VERSION, "zh": NUMBERS_ZH_VERSION, "ja": NUMBERS_JA_VERSION}[mode]
+               "ms": NUMBERS_MS_VERSION, "zh": NUMBERS_ZH_VERSION, "ja": NUMBERS_JA_VERSION,
+               "fr": NUMBERS_FR_VERSION}[mode]
     return NORMALIZER_VERSION + "+" + version
 
 
@@ -226,13 +235,13 @@ def normalize(text, numbers=False):
             return value
 
         text = _HI_NUMBER_SEQUENCE.sub(normalize_hindi_group, text)
-    if mode is not None and mode not in ("es", "de", "it", "id", "pt-BR", "hi", "ms"):
+    if mode is not None and mode not in ("es", "de", "it", "id", "pt-BR", "hi", "ms", "fr"):
         text = _THOUSANDS_SEPARATOR.sub("", text)
     out = []
     for index, ch in enumerate(text):
         if ch in _APOSTROPHES:
             continue
-        if (mode in ("de", "it", "id", "pt-BR") and ch == ","
+        if (mode in ("de", "it", "id", "pt-BR", "fr") and ch == ","
                 and index > 0 and index + 1 < len(text)
                 and unicodedata.category(text[index - 1]) == "Nd"
                 and unicodedata.category(text[index + 1]) == "Nd"):
@@ -291,6 +300,9 @@ def normalize(text, numbers=False):
         words = numbers_to_digits(words)
     elif mode == "ja":
         from .numbers_ja import numbers_to_digits
+        words = numbers_to_digits(words)
+    elif mode == "fr":
+        from .numbers_fr import numbers_to_digits
         words = numbers_to_digits(words)
     return " ".join(words)
 
