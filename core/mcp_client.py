@@ -35,7 +35,11 @@ MIN_REQUEST_SECONDS = 1.0  # a request that would get less than this of the budg
 
 class CallBudgetExhausted(TimeoutError):
     """The call's shared time budget is used up (less than MIN_REQUEST_SECONDS left) before the next request would start. Its own class and
-    its own result text, so it is not mistaken for a server that timed out."""
+    its own result text, so it is not mistaken for a server that timed out. numbers (seconds, built here) is for the log line only."""
+
+    def __init__(self, msg: str = "", numbers: str = ""):
+        super().__init__(msg)
+        self.numbers = numbers
 MAX_RESPONSE_BYTES = 256 * 1024
 MAX_RESULT_CHARS = 2000
 PROTOCOL_VERSION = "2025-06-18"
@@ -75,7 +79,8 @@ def _rpc(url: str, headers: Dict, payload: Dict, expect_id: Optional[int] = None
          deadline: Optional[float] = None) -> Tuple[Optional[Dict], Dict]:
     left = None if deadline is None else deadline - time.monotonic()
     if left is not None and left < MIN_REQUEST_SECONDS:
-        raise CallBudgetExhausted("the call used up its time budget")
+        raise CallBudgetExhausted("the call used up its time budget", "spent %.2f s of %s s; %.2f s left, the next request needs %.1f s"
+                                  % (CALL_BUDGET - left, CALL_BUDGET, max(0.0, left), MIN_REQUEST_SECONDS))
     total = HTTP_TOTAL_TIMEOUT if left is None else min(HTTP_TOTAL_TIMEOUT, left)
     try:
         resp = http_client.request("POST", url, json=payload, headers=headers, timeout=HTTP_TIMEOUT, total_timeout=total,
@@ -83,7 +88,8 @@ def _rpc(url: str, headers: Dict, payload: Dict, expect_id: Optional[int] = None
                                    budget_deadline=deadline)
     except http_client.Failed as e:
         if e.code == "budget":     # the shared budget ran out DURING this request: say so, not "a slow server"
-            raise CallBudgetExhausted("the call used up its time budget") from None
+            spent = CALL_BUDGET - (deadline - time.monotonic()) if deadline is not None else 0.0
+            raise CallBudgetExhausted("the call used up its time budget", "spent %.2f s of %s s; %s" % (spent, CALL_BUDGET, e.detail or "")) from None
         raise
     if not 200 <= resp.status < 300:
         raise ValueError(f"HTTP {resp.status}")
@@ -159,8 +165,8 @@ def call_tool(target: str, content: str) -> str:
                  if isinstance(c, dict) and c.get("type") == "text"]
         status = "error" if result.get("isError") else "ok"
         return f"MCP {target}: {status}\n{chr(10).join(parts)}"[:MAX_RESULT_CHARS]
-    except CallBudgetExhausted:
-        logger.error("MCP call %s: the call time budget (%ss) was used up before the next request", target, CALL_BUDGET)
+    except CallBudgetExhausted as e:
+        logger.error("MCP call %s: the call time budget (%ss) was used up (%s)", target, CALL_BUDGET, e.numbers)
         return f"MCP {target}: failed (call time budget used up)"
     except http_client.Refused as e:
         logger.error("MCP call %s refused by the HTTP client (%s)", target, e.code)

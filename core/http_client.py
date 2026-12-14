@@ -94,7 +94,10 @@ POLICY_ENV = "HTTP_PRIVATE_POLICY"
 ALLOW_ENV = "HTTP_PRIVATE_ALLOW"
 
 MAX_URL_CHARS = 2000
-BUDGET_SLACK = 0.05   # seconds: a timeout this close to the caller's budget_deadline is the budget running out
+# BUDGET_SLACK is a POLICY CHOICE, not a measurement: nobody measured how late a timeout fires after its deadline. 0.05 s is the margin we
+# decided to accept: a timeout that fires this close to (or after) the caller's budget_deadline is called "the budget ran out". The numbers
+# in the error detail (budget left, time this request ran) let an operator judge a slow chain without trusting that choice.
+BUDGET_SLACK = 0.05
 DEFAULT_TIMEOUT = 15
 DEFAULT_TOTAL_TIMEOUT = 30
 DEFAULT_MAX_BYTES = 1024 * 1024
@@ -163,10 +166,15 @@ REASONS = {
 
 
 class HttpClientError(Exception):
-    def __init__(self, code: str):
-        super().__init__(REASONS.get(code, code))
+    """code picks the fixed text in REASONS (that text is what an operator is shown). detail is optional and is built by this module from
+    NUMBERS ONLY (seconds), never from library or server text; it only reaches str(error), so logs carry it and fixed result texts do not."""
+
+    def __init__(self, code: str, detail: Optional[str] = None):
+        text = REASONS.get(code, code)
+        super().__init__(text if not detail else "%s (%s)" % (text, detail))
         self.code = code
-        self.reason = REASONS.get(code, code)
+        self.reason = text
+        self.detail = detail
 
 
 class Refused(HttpClientError):
@@ -675,7 +683,8 @@ def request(method: str, url: str, *, headers=None, json=None, data=None, timeou
             hdrs["Content-Type"] = "application/json"
     elif data is not None:
         body = data.encode("utf-8") if isinstance(data, str) else bytes(data)
-    deadline = time.monotonic() + total_timeout
+    started = time.monotonic()
+    deadline = started + total_timeout
     hops = 0
     while True:
         _note_proxy_variables()
@@ -690,8 +699,11 @@ def request(method: str, url: str, *, headers=None, json=None, data=None, timeou
             else:
                 status, rheaders, rbody, used = _send(dest, method, send, body, timeout, deadline, max_bytes)
         except Failed as e:
-            if e.code == "timeout" and budget_deadline is not None and time.monotonic() >= budget_deadline - BUDGET_SLACK:
-                raise Failed("budget") from None
+            if e.code == "timeout" and budget_deadline is not None:
+                now = time.monotonic()
+                if now >= budget_deadline - BUDGET_SLACK:
+                    raise Failed("budget", "over the budget by %.2f s; this request ran %.2f s" % (max(0.0, now - budget_deadline), now - started)) from None
+                raise Failed("timeout", "budget left %.2f s; this request ran %.2f s" % (budget_deadline - now, now - started)) from None
             raise
         if status in REDIRECT_STATUSES and max_redirects <= 0:
             if return_redirects:

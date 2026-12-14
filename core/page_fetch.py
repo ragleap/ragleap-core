@@ -236,7 +236,7 @@ _REFUSAL_CODES = {"private_refused": "non_public", "blocked_metadata": "non_publ
 _FAILURE_CODES = {"no_resolve": "no_resolve", "timeout": "too_slow", "too_large": "too_large", "budget": "budget"}
 
 
-def _hop(current: str, left: float, bytes_left: int, deadline: float):
+def _hop(current: str, left: float, bytes_left: int, deadline: float, hop: int = 0, total: float = 0.0):
     """One request through the shared client. The hostname policy has already run for this URL."""
     try:
         return http_client.request(
@@ -247,6 +247,9 @@ def _hop(current: str, left: float, bytes_left: int, deadline: float):
         raise _Refused(_REFUSAL_CODES.get(e.code, "not_allowed"))
     except http_client.Failed as e:
         if e.code in _FAILURE_CODES:
+            if e.code in ("timeout", "budget"):     # numbers only: what was spent so far and which hop this was
+                logger.warning("Page fetch hop %d: %s (spent %.2f s of %.0f s; %s)", hop + 1, e.code,
+                               total - (deadline - time.monotonic()), total, e.detail or "no detail")
             raise _Refused(_FAILURE_CODES[e.code])
         raise
 
@@ -261,12 +264,15 @@ def fetch_page(url: str) -> str:
         bytes_left = MAX_BYTES                              # and one byte budget (a redirect answer's body counts too)
         max_redirects = _max_redirects()
         current = (url or "").strip()
-        for _ in range(max_redirects + 1):
+        total = deadline - time.monotonic()
+        for hop in range(max_redirects + 1):
             host, path = validate_url(current)              # hostname policy first, before anything is dialed
             left = deadline - time.monotonic()
             if left < MIN_HOP_SECONDS:
+                logger.warning("Page fetch hop %d: budget (spent %.2f s of %.0f s; %.2f s left, a hop needs %.1f s)", hop + 1,
+                               total - left, total, max(0.0, left), MIN_HOP_SECONDS)
                 raise _Refused("budget")
-            resp = _hop(current, left, bytes_left, deadline)
+            resp = _hop(current, left, bytes_left, deadline, hop, total)
             bytes_left -= len(resp.body)
             if 300 <= resp.status < 400:
                 location = resp.headers.get("location", "").strip()
