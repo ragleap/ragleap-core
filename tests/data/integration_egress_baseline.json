@@ -1,15 +1,178 @@
 {
-  "version": 1,
-  "note": "LEGACY exceptions, not permission. Connector code under core/integrations must use HostServices (a later phase) instead of the network, the environment or a subprocess. These entries are today's uses; they are to be removed in Phase 2. The list can only shrink: the test also fails when an entry is no longer needed. It lists DIRECT HTTP callers only (modules that call requests themselves); calls made inside vendor libraries (Shopify, HubSpot, Salesforce, Google Sheets, database drivers) are not in it and are not covered by the shared HTTP client.",
-  "legacy_connectors": {
-    "airtable_connector.py": ["requests"],
-    "notion_connector.py": ["requests"],
-    "razorpay_connector.py": ["requests"],
-    "slack_connector.py": ["requests"],
-    "woocommerce_connector.py": ["requests"]
+ "version": 1,
+ "note": "LEGACY exceptions, not permission. Connector code under core/integrations must use HostServices (a later phase) instead of the network, the environment or a subprocess. These entries are today's uses; they are to be removed in Phase 2. The list can only shrink: the test also fails when an entry is no longer needed. It lists DIRECT HTTP callers only (modules that call requests themselves); calls made inside vendor libraries (Shopify, HubSpot, Salesforce, Google Sheets, database drivers) are not in it and are not covered by the shared HTTP client. Key outside_shared_client lists, per connector TYPE, the vendor-library connectors that are outside the shared client and this baseline, with the library versions pinned in requirements.lock and the route status (see core/integrations/outside_client.py); on_shared_client and no_network classify the rest, and legacy_connectors above covers the direct requests callers.",
+ "legacy_connectors": {
+  "airtable_connector.py": [
+   "requests"
+  ],
+  "notion_connector.py": [
+   "requests"
+  ],
+  "razorpay_connector.py": [
+   "requests"
+  ],
+  "slack_connector.py": [
+   "requests"
+  ],
+  "woocommerce_connector.py": [
+   "requests"
+  ]
+ },
+ "host_side": {
+  "base.py": {
+   "os.environ": [
+    "ADDON_ENCRYPTION_KEY"
+   ]
   },
-  "host_side": {
-    "base.py": {"os.environ": ["ADDON_ENCRYPTION_KEY"]},
-    "service.py": {"os.environ": ["DATABASE_URL"]}
+  "service.py": {
+   "os.environ": [
+    "DATABASE_URL"
+   ]
   }
+ },
+ "outside_shared_client": {
+  "shopify": {
+   "module": "crm_connectors.py",
+   "imports": [
+    "shopify"
+   ],
+   "libraries": {
+    "ShopifyAPI": "12.7.0",
+    "pyactiveresource": "2.2.2"
+   },
+   "route": "none: the only transport seam is pyactiveresource Connection._urlopen -> urllib.request.urlopen, which is not a supported hook; left outside on purpose (Boardy agreed), the hole is made visible here",
+   "kind": "http",
+   "optional_not_in_lock": []
+  },
+  "hubspot": {
+   "module": "crm_connectors.py",
+   "imports": [
+    "hubspot"
+   ],
+   "libraries": {
+    "hubspot-api-client": "12.0.0"
+   },
+   "route": "planned: HubSpot(api_factory=...) with a replaced rest_client",
+   "kind": "http",
+   "optional_not_in_lock": []
+  },
+  "salesforce": {
+   "module": "crm_connectors.py",
+   "imports": [
+    "simple_salesforce"
+   ],
+   "libraries": {
+    "simple-salesforce": "1.12.10"
+   },
+   "route": "planned: Salesforce(session=requests.Session) with an adapter that delegates to the shared client",
+   "kind": "http",
+   "optional_not_in_lock": []
+  },
+  "google_sheets": {
+   "module": "crm_connectors.py",
+   "imports": [
+    "gspread",
+    "google"
+   ],
+   "libraries": {
+    "gspread": "6.2.1",
+    "google-auth": "2.62.0"
+   },
+   "route": "planned: gspread Client(session=...) with the same adapter",
+   "kind": "http",
+   "optional_not_in_lock": []
+  },
+  "stripe": {
+   "module": "crm_connectors.py",
+   "imports": [
+    "stripe"
+   ],
+   "libraries": {
+    "stripe": "16.0.0"
+   },
+   "route": "not assessed yet",
+   "kind": "http",
+   "optional_not_in_lock": []
+  },
+  "bigquery": {
+   "module": "bigquery_connector.py",
+   "imports": [
+    "google"
+   ],
+   "libraries": {},
+   "route": "not assessed yet; the library is not in requirements.lock (lazy import, installed by the owner if used)",
+   "kind": "http",
+   "optional_not_in_lock": [
+    "google-cloud-bigquery"
+   ]
+  },
+  "gmail": {
+   "module": "gmail_connector.py",
+   "imports": [
+    "google",
+    "googleapiclient"
+   ],
+   "libraries": {},
+   "route": "not assessed yet; googleapiclient is not in requirements.lock (lazy import)",
+   "kind": "http",
+   "optional_not_in_lock": [
+    "google-api-python-client"
+   ]
+  },
+  "snowflake": {
+   "module": "snowflake_connector.py",
+   "imports": [
+    "snowflake"
+   ],
+   "libraries": {},
+   "route": "not assessed yet; the library is not in requirements.lock (lazy import)",
+   "kind": "http",
+   "optional_not_in_lock": [
+    "snowflake-connector-python"
+   ]
+  },
+  "mysql": {
+   "module": "sql_connectors.py",
+   "imports": [
+    "pymysql"
+   ],
+   "libraries": {
+    "PyMySQL": "1.2.3"
+   },
+   "route": "none: database wire protocol, not HTTP; the answer is the isolated host (Boardy Phase 3)",
+   "kind": "driver",
+   "optional_not_in_lock": []
+  },
+  "postgresql": {
+   "module": "sql_connectors.py",
+   "imports": [
+    "psycopg2"
+   ],
+   "libraries": {
+    "psycopg2-binary": "2.9.13"
+   },
+   "route": "none: database wire protocol, not HTTP; the answer is the isolated host (Boardy Phase 3)",
+   "kind": "driver",
+   "optional_not_in_lock": []
+  },
+  "mongodb": {
+   "module": "mongodb.py",
+   "imports": [
+    "pymongo",
+    "bson"
+   ],
+   "libraries": {
+    "pymongo": "4.19.0"
+   },
+   "route": "none: database wire protocol, not HTTP; the answer is the isolated host (Boardy Phase 3)",
+   "kind": "driver",
+   "optional_not_in_lock": []
+  }
+ },
+ "on_shared_client": [
+  "rest_api"
+ ],
+ "no_network": [
+  "csv"
+ ]
 }
