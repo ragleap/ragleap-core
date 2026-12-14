@@ -6,13 +6,14 @@ visible in one place, in the startup log (core/egress_scope.log_outside_client_s
 
 KIND_HTTP: the library speaks HTTP(S) itself; a route through the shared client is possible, planned or not, per connector.
 KIND_DRIVER: a database driver; it opens its own connection to the owner-configured host (not HTTP; the real answer is the isolated host).
-Limit, stated: this lists what a data source of that TYPE does; it says nothing about where the owner pointed it.
+A connector that has moved onto the requests adapter (core/http_adapter.py) leaves this list and is recorded under through_adapter in the
+baseline file (Salesforce first). Limit, stated: this lists what a data source of that TYPE does; it says nothing about where the owner pointed it.
 """
 KIND_HTTP = "own HTTP(S) calls inside the vendor library"
 KIND_DRIVER = "database driver, own connection to the configured host"
 
 OUTSIDE_SHARED_CLIENT = {
-    "shopify": KIND_HTTP, "hubspot": KIND_HTTP, "salesforce": KIND_HTTP, "google_sheets": KIND_HTTP, "stripe": KIND_HTTP,
+    "shopify": KIND_HTTP, "hubspot": KIND_HTTP, "google_sheets": KIND_HTTP, "stripe": KIND_HTTP,
     "bigquery": KIND_HTTP, "gmail": KIND_HTTP, "snowflake": KIND_HTTP,
     "mysql": KIND_DRIVER, "postgresql": KIND_DRIVER, "mongodb": KIND_DRIVER,
 }

@@ -22,6 +22,7 @@ from core.integrations.outside_client import KIND_DRIVER, KIND_HTTP, OUTSIDE_SHA
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BASE = json.loads((ROOT / "tests" / "data" / "integration_egress_baseline.json").read_text(encoding="utf-8"))
 OUT = BASE["outside_shared_client"]
+THROUGH = BASE["through_adapter"]          # vendor-library connectors whose session is mounted on core/http_adapter.py
 INTEG = ROOT / "core" / "integrations"
 
 
@@ -58,6 +59,8 @@ def test_every_connector_type_has_exactly_one_place():
         found = []
         if t in OUT:
             found.append("outside")
+        if t in THROUGH:
+            found.append("through_adapter")
         if t in BASE["on_shared_client"]:
             found.append("on_shared_client")
         if t in BASE["no_network"]:
@@ -66,18 +69,18 @@ def test_every_connector_type_has_exactly_one_place():
             found.append("legacy_requests")
         places[t] = found
     assert all(len(v) == 1 for v in places.values()), {t: v for t, v in places.items() if len(v) != 1}
-    stale = (set(OUT) | set(BASE["on_shared_client"]) | set(BASE["no_network"])) - set(factory.CONNECTOR_MAP)
+    stale = (set(OUT) | set(THROUGH) | set(BASE["on_shared_client"]) | set(BASE["no_network"])) - set(factory.CONNECTOR_MAP)
     assert not stale, "classified but not a connector type any more: %s" % sorted(stale)
 
 
 def test_an_outside_entry_names_the_file_of_its_connector_class():
-    for t, e in OUT.items():
+    for t, e in {**OUT, **THROUGH}.items():
         assert pathlib.Path(inspect.getfile(factory.CONNECTOR_MAP[t])).name == e["module"], t
 
 
 def test_the_pinned_versions_are_the_ones_in_the_lock_file():
     lock = _lock()
-    for t, e in OUT.items():
+    for t, e in {**OUT, **THROUGH}.items():
         for lib, version in e["libraries"].items():
             assert lock.get(re.sub(r"[-_.]+", "-", lib).lower()) == version, (
                 "%s: %s is pinned at %s in requirements.lock; look at the route entry of '%s' in the baseline before changing this" %
@@ -88,7 +91,7 @@ def test_the_pinned_versions_are_the_ones_in_the_lock_file():
 
 def test_a_vendor_import_that_is_not_classified_fails_and_the_declared_ones_are_still_used():
     declared = {}
-    for t, e in OUT.items():
+    for t, e in {**OUT, **THROUGH}.items():
         declared.setdefault(e["module"], set()).update(e["imports"])
     allowed_everywhere = set(sys.stdlib_module_names) | {"core", "requests", "cryptography"}   # requests: the legacy list (boundary scan)
     for f in sorted(INTEG.glob("*.py")):

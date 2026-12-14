@@ -62,10 +62,16 @@ def _seconds(timeout) -> Optional[float]:
 
 
 class SharedClientAdapter(BaseAdapter):
-    def __init__(self, purpose: str, max_bytes: int = MAX_BYTES):
+    def __init__(self, purpose: str, max_bytes: int = MAX_BYTES, default_seconds: Optional[float] = None):
+        """default_seconds is the timeout used when the library asks for none (most do not: requests then waits for ever). None leaves the
+        client's own limits (15 s per step, 30 s in all); a number is the most one request may take, at most MAX_SECONDS."""
         super().__init__()
+        if default_seconds is not None and (isinstance(default_seconds, bool) or not isinstance(default_seconds, (int, float))
+                                            or not 0 < default_seconds <= MAX_SECONDS):
+            raise ValueError("default_seconds must be a number above 0 and at most %d" % MAX_SECONDS)
         self.purpose = purpose
         self.max_bytes = max_bytes
+        self.default_seconds = default_seconds
 
     def send(self, request, stream=False, timeout=None, verify=True, cert=None, proxies=None):
         if stream:
@@ -77,6 +83,8 @@ class SharedClientAdapter(BaseAdapter):
         if cert:
             raise AdapterUnsupported("a client certificate")
         seconds = _seconds(timeout)
+        if seconds is None:
+            seconds = self.default_seconds
         body = request.body
         if body is not None and not isinstance(body, (bytes, bytearray, str)):
             raise AdapterUnsupported("a streamed request body")
@@ -116,10 +124,22 @@ def _response(resp, request, elapsed: float):
     return out
 
 
-def mount(session, purpose: str, max_bytes: int = MAX_BYTES):
+# What a connector must NOT swallow: the client's own refusals and failures and this adapter's refusals. They say what really happened
+# (a private address, a plain-http URL, a timeout, an unsupported setting); catching them with a broad `except Exception` turns them into
+# a misleading message (Boardy: one reason per cause).
+REFUSALS = (http_client.HttpClientError, AdapterUnsupported)
+
+
+def new_session(purpose: str, max_bytes: int = MAX_BYTES, default_seconds: Optional[float] = None):
+    """A new requests.Session that already sends through the shared client. Connector code under core/integrations uses this instead of
+    importing `requests` itself (the egress baseline and the boundary scan keep requests out of those files)."""
+    return mount(requests.Session(), purpose, max_bytes, default_seconds)
+
+
+def mount(session, purpose: str, max_bytes: int = MAX_BYTES, default_seconds: Optional[float] = None):
     """Make `session` send everything through the shared client: both prefixes get the adapter and no default adapter is left, and the
     environment (proxy variables, netrc, CA bundle variables) is not consulted, since the client has its own rules. Returns the session."""
-    adapter = SharedClientAdapter(purpose, max_bytes)
+    adapter = SharedClientAdapter(purpose, max_bytes, default_seconds)
     session.adapters.clear()
     session.mount("https://", adapter)
     session.mount("http://", adapter)
