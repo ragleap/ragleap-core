@@ -1,0 +1,64 @@
+"""docs/court-prooflog.md says what core/court/prooflog.py and the table court_log do: functions, kinds, limits, error codes, columns."""
+import inspect
+import pathlib
+import re
+
+from core.court import ledger as L
+from core.court import prooflog as G
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DOC = (ROOT / "docs" / "court-prooflog.md").read_text()
+SRC = inspect.getsource(G)
+SCHEMA = (ROOT / "db" / "schema.sql").read_text()
+PUBLIC = sorted(n for n, f in inspect.getmembers(G, inspect.isfunction) if not n.startswith("_") and f.__module__ == G.__name__)
+CODES = ["bad_id", "bad_kind", "bad_agent", "bad_tokens", "bad_payload", "payload_too_big", "not_found", "bad_range", "bad_head", "bad_length",
+         "chain_broken", "length_mismatch", "head_mismatch", "bad_result", "database"]
+FROM_LEDGER = {"bad_agent", "database"}      # written by the ledger's helpers, which this module uses
+
+
+def test_no_jekyll_tags():
+    assert "{{" not in DOC and "{%" not in DOC
+
+
+def test_every_function_has_its_own_heading():
+    assert PUBLIC == sorted(["append", "canonical", "log_gate_result", "read", "record_digest", "replay", "report", "verify"])
+    headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
+    for name in PUBLIC:
+        assert name in headings, name
+
+
+def test_error_codes_match_in_both_directions():
+    for code in CODES:
+        assert ("`%s`" % code) in DOC, code
+    written_here = set(re.findall(r'_fail\("([a-z_]+)"', SRC))
+    assert written_here == set(CODES) - FROM_LEDGER
+    assert '"bad_" + name' in inspect.getsource(L._text) and '"database"' in inspect.getsource(L._run)
+
+
+def test_the_record_kinds_and_the_columns_are_the_ones_in_the_code_and_the_schema():
+    assert G.KINDS == ("case", "evidence", "message", "check", "refusal", "budget", "spawn", "vote", "verdict", "human", "note")
+    for kind in G.KINDS:
+        assert ("`%s`" % kind) in DOC, kind
+    block = SCHEMA[SCHEMA.index("CREATE TABLE IF NOT EXISTS court_log"):]
+    block = block[:block.index(");")]
+    columns = re.findall(r"^\s+([a-z_]+) [A-Z]", block, flags=re.M)
+    assert columns == ["id", "case_id", "seq", "prev_digest", "digest", "kind", "agent", "payload", "tokens", "created_at"]
+    for column in columns + ["tenant_id"]:
+        assert ("`%s`" % column) in DOC, column
+    assert "-- AI court, stage C1b" in SCHEMA and "-- AI court, stage C1b" in DOC
+    assert "The table `court_log` has the columns" in DOC
+
+
+def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
+    assert (G.MAX_PAYLOAD, G.MAX_DEPTH, G.MAX_AGENT, G.MAX_READ, G.VERSION, L.MAX_BUDGET) == (20000, 8, 100, 1000, 1, 10_000_000)
+    assert "at most 20000 characters and at most 8 levels deep" in DOC
+    assert "At most 20000 characters in a payload, 8 levels of nesting, 100 characters in an agent name, 10000000 tokens in one record and 1000 records in one read." in DOC
+    assert "at most 100 characters" in DOC and "at most 1000 at a time" in DOC
+
+
+def test_the_page_says_what_the_chain_does_not_show():
+    assert "library only, nothing calls it yet" in DOC
+    assert "unless someone who controls the database recomputes every digest after the change" in DOC
+    assert "only be shown to be missing against a head digest and a length that were written down somewhere else" in DOC
+    assert "The log does not show that a record is true." in DOC
+    assert "never says that a named person is guilty" in DOC

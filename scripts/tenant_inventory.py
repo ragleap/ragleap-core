@@ -46,6 +46,7 @@ TABLES = {
     "court_claims": {"scope": "tenant", "widen": []},
     "court_claim_evidence": {"scope": "tenant", "widen": []},
     "court_verdicts": {"scope": "tenant", "widen": []},
+    "court_log": {"scope": "tenant", "widen": []},
 }
 
 # Data that is not in these tables. Each needs a tenant part too (see core/tenant.py scoped_key and folder_name).
