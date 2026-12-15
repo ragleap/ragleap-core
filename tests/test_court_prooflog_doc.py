@@ -3,6 +3,8 @@ import inspect
 import pathlib
 import re
 
+import pytest
+
 from core.court import ledger as L
 from core.court import prooflog as G
 
@@ -62,3 +64,38 @@ def test_the_page_says_what_the_chain_does_not_show():
     assert "only be shown to be missing against a head digest and a length that were written down somewhere else" in DOC
     assert "The log does not show that a record is true." in DOC
     assert "never says that a named person is guilty" in DOC
+
+
+def section(name):
+    """The text of the page under the heading `## name`, up to the next `## ` heading."""
+    start = DOC.index("\n## %s\n" % name) + len("\n## %s\n" % name)
+    end = DOC.find("\n## ", start)
+    return DOC[start:] if end < 0 else DOC[start:end]
+
+
+# ---------------------------------------------------------------- #1882 PR A, commit 1: which functions never raise (AC-10)
+
+def test_ac10_the_page_says_which_functions_never_raise():
+    assert "Every function returns a dictionary with `ok` and never raises." not in DOC
+    assert "`append`, `read`, `verify`, `log_gate_result` and `report` return a dictionary with `ok` and never raise." in DOC
+    assert "`replay` returns a dictionary of counts and never raises." in DOC
+    assert "`canonical` and `record_digest` return text; `canonical` raises `ValueError` or `TypeError` for a value that JSON cannot hold." in DOC
+
+
+def test_ac10_the_docstrings_say_which_functions_never_raise():
+    assert "Every function returns a plain dict" not in G.__doc__
+    assert "never raises" in G.replay.__doc__
+    with pytest.raises(ValueError):                    # the documented behaviour of canonical
+        G.canonical({"a": float("nan")})
+
+
+def test_ac10_the_page_and_the_docstring_state_the_known_limit_of_never_raising():
+    assert ("One known limit: a payload nested thousands of levels deep, which `append` cannot write but someone writing to the table directly "
+            "could, may still make `read` and `report` raise on some Python versions.") in DOC
+    assert "nested thousands of levels deep" in G.__doc__ and "may still make read and report raise on some Python versions" in G.__doc__
+
+
+def test_ac10_the_page_says_a_gate_result_is_written_whole_or_not_at_all():
+    part = section("log_gate_result")
+    assert "The records of one result are written together or not at all." in part
+    assert "A result whose `checks` or `violations` is not a list is refused with `bad_result`." in part

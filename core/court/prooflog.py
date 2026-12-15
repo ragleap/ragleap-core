@@ -1,8 +1,12 @@
 """The proof log of the AI court (#1882, table court_log in db/schema.sql, rules in docs/ai-court.md).
 
 A case's log is a chain of records: each record holds the SHA-256 of the one before it, so a record that is changed, removed from the middle or
-put in the wrong place breaks the chain and verify() says where. Every function returns a plain dict with "ok" and never raises (a database
-problem is {"ok": False, "error": "database"}). Every query names the tenant, as in the ledger.
+put in the wrong place breaks the chain and verify() says where. append, read, verify, log_gate_result and report return a plain dict with
+"ok" and never raise (a database problem is {"ok": False, "error": "database"}). One known limit: a payload nested thousands of levels deep,
+which append cannot write but someone writing to the table directly could, may still make read and report raise on some Python versions.
+replay returns a dict of counts and never raises. canonical
+and record_digest return text, and canonical raises ValueError or TypeError for a value that JSON cannot hold. Every query names the tenant,
+as in the ledger.
 
 What the chain does and does not show: it shows that the records were not changed after they were written, unless someone who controls the
 database recomputes every digest after the change. The last records can only be shown to be missing against a head digest (and a length) that
@@ -65,41 +69,60 @@ def _stamp(moment) -> str:
     return moment.astimezone(timezone.utc).isoformat()
 
 
+def _prepare(kind, agent, payload, tokens):
+    """Every check of one record, before any database call: ((kind, agent, payload text, tokens), None) or (None, the refusal)."""
+    if kind not in KINDS:
+        return None, _fail("bad_kind")
+    who, err = ledger._text(agent, MAX_AGENT, "agent")
+    if err:
+        return None, err
+    if isinstance(tokens, bool) or not isinstance(tokens, int) or not 0 <= tokens <= ledger.MAX_BUDGET:
+        return None, _fail("bad_tokens")
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict) or not _shallow(payload):
+        return None, _fail("bad_payload")
+    try:
+        text = canonical(payload)
+    except (TypeError, ValueError):
+        return None, _fail("bad_payload")
+    if len(text) > MAX_PAYLOAD:
+        return None, _fail("payload_too_big")
+    return (kind, who, text, tokens), None
+
+
+def _write(cur, cid, items):
+    """Add prepared records to the case's log in one transaction: the case row is locked once (two writers wait in a line, so seq has no
+    gaps), the last record is read once, and each record points to the one written before it."""
+    if not ledger._case_row(cur, cid, lock=True):
+        return _fail("not_found")
+    cur.execute("SELECT seq, digest FROM court_log WHERE case_id = %s AND tenant_id = ragleap_tenant() ORDER BY seq DESC LIMIT 1", (cid,))
+    last = cur.fetchone()
+    seq, prev = (last[0], last[1]) if last else (0, GENESIS)
+    written = []
+    for kind, who, text, tokens in items:
+        seq += 1
+        now = datetime.now(timezone.utc)
+        digest = record_digest(prev, cid, seq, kind, who, text, tokens, _stamp(now))
+        cur.execute("INSERT INTO court_log (case_id, seq, prev_digest, digest, kind, agent, payload, tokens, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (cid, seq, prev, digest, kind, who, text, tokens, now))
+        written.append({"seq": seq, "digest": digest})
+        prev = digest
+    return {"ok": True, "records": written}
+
+
 def append(case_id, kind, agent="", payload=None, tokens=0) -> dict:
     """Add one record to the case's log (any case, also a decided or closed one: the verdict and later sign-offs belong in the log)."""
     cid = ledger._uuid(case_id)
     if not cid:
         return _fail("bad_id")
-    if kind not in KINDS:
-        return _fail("bad_kind")
-    who, err = ledger._text(agent, MAX_AGENT, "agent")
+    item, err = _prepare(kind, agent, payload, tokens)
     if err:
         return err
-    if isinstance(tokens, bool) or not isinstance(tokens, int) or not 0 <= tokens <= ledger.MAX_BUDGET:
-        return _fail("bad_tokens")
-    if payload is None:
-        payload = {}
-    if not isinstance(payload, dict) or not _shallow(payload):
-        return _fail("bad_payload")
-    try:
-        text = canonical(payload)
-    except (TypeError, ValueError):
-        return _fail("bad_payload")
-    if len(text) > MAX_PAYLOAD:
-        return _fail("payload_too_big")
-
-    def work(cur):
-        if not ledger._case_row(cur, cid, lock=True):          # the lock on the case row puts two writers in a line, so seq has no gaps
-            return _fail("not_found")
-        cur.execute("SELECT seq, digest FROM court_log WHERE case_id = %s AND tenant_id = ragleap_tenant() ORDER BY seq DESC LIMIT 1", (cid,))
-        last = cur.fetchone()
-        seq, prev = (last[0] + 1, last[1]) if last else (1, GENESIS)
-        now = datetime.now(timezone.utc)
-        digest = record_digest(prev, cid, seq, kind, who, text, tokens, _stamp(now))
-        cur.execute("INSERT INTO court_log (case_id, seq, prev_digest, digest, kind, agent, payload, tokens, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                    (cid, seq, prev, digest, kind, who, text, tokens, now))
-        return {"ok": True, "seq": seq, "digest": digest}
-    return ledger._run(work)
+    done = ledger._run(lambda cur: _write(cur, cid, [item]))
+    if not done["ok"]:
+        return done
+    return {"ok": True, "seq": done["records"][0]["seq"], "digest": done["records"][0]["digest"]}
 
 
 def _rows(cid, after, limit):
@@ -168,49 +191,71 @@ def verify(case_id, expected_head=None, expected_length=None) -> dict:
 
 def log_gate_result(case_id, agent, subject, result) -> dict:
     """Write down what proof.admit_claim or proof.admit_verdict answered: one "check" record for each check that ran, or one "refusal" record
-    with the violation codes. `subject` names what was checked (for example "C3" or "verdict")."""
+    with the violation codes. `subject` names what was checked (for example "C3" or "verdict"). The records of one result are written in one
+    transaction, after every one of them was checked, so they are all written or none is. A result whose "checks" or "violations" is there
+    but is not a list is refused with bad_result."""
+    cid = ledger._uuid(case_id)
+    if not cid:
+        return _fail("bad_id")
     if not isinstance(result, dict):
         return _fail("bad_result")
     subject = subject if isinstance(subject, str) and len(subject) <= 100 else ""
-    seqs = []
+    found = result.get("checks") if result.get("ok") else result.get("violations")
+    if found is not None and not isinstance(found, (list, tuple)):
+        return _fail("bad_result")
     if result.get("ok"):
         todo = [("check", {"checker": str(c.get("kind", ""))[:60], "subject": subject, "ok": True, "detail": {k: v for k, v in c.items() if k != "kind"}})
-                for c in (result.get("checks") or []) if isinstance(c, dict)]
+                for c in (found or []) if isinstance(c, dict)]
         if not todo:
             todo = [("check", {"checker": "none", "subject": subject, "ok": True, "detail": {}})]
     else:
-        codes = [str(v.get("code", ""))[:60] for v in (result.get("violations") or []) if isinstance(v, dict)] or [str(result.get("error", "unknown"))[:60]]
+        codes = [str(v.get("code", ""))[:60] for v in (found or []) if isinstance(v, dict)] or [str(result.get("error", "unknown"))[:60]]
         todo = [("refusal", {"gate": "proof", "subject": subject, "codes": codes[:50]})]
+    items = []
     for kind, payload in todo:
-        done = append(case_id, kind, agent, payload)
-        if not done["ok"]:
-            return done
-        seqs.append(done["seq"])
-    return {"ok": True, "seqs": seqs}
+        item, err = _prepare(kind, agent, payload, 0)
+        if err:
+            return err
+        items.append(item)
+    done = ledger._run(lambda cur: _write(cur, cid, items))
+    if not done["ok"]:
+        return done
+    return {"ok": True, "seqs": [r["seq"] for r in done["records"]]}
 
 
 # ---------------------------------------------------------------- replay and the report
 
+def _codes(value) -> list:
+    """Refusal codes as a list of text: a list as it is (at most 50, each at most 60 characters), one text as a list of one, anything else as none."""
+    if isinstance(value, str):
+        value = [value]
+    return [str(x)[:60] for x in value[:50]] if isinstance(value, list) else []
+
+
 def replay(records) -> dict:
-    """What happened, from a list of records returned by read() (pure code: no database). Counts, tokens, refusals, checks, votes and the verdict."""
+    """What happened, from a list of records returned by read() (pure code: no database). Counts, tokens, refusals, checks, votes and the verdict.
+    It never raises: a record that is not a dict is skipped, a kind that is not text is counted as "unknown", refusal codes come back as a list
+    of text and a verdict basis that is not a list as an empty list."""
     by_kind, tokens, refusals, checks, votes, verdict, agents, missing = {}, 0, [], [], [], None, set(), []
     for r in records if isinstance(records, list) else []:
         if not isinstance(r, dict):
             continue
-        kind = r.get("kind")
-        p = r.get("payload") if isinstance(r.get("payload"), dict) else {}
+        kind, payload = r.get("kind"), r.get("payload")
+        kind = kind if isinstance(kind, str) else "unknown"
+        p = payload if isinstance(payload, dict) else {}
         by_kind[kind] = by_kind.get(kind, 0) + 1
         tokens += r.get("tokens") if isinstance(r.get("tokens"), int) else 0
         if isinstance(r.get("agent"), str) and r["agent"]:
             agents.add(r["agent"])
         if kind == "refusal":
-            refusals.append({"seq": r.get("seq"), "gate": p.get("gate", ""), "subject": p.get("subject", ""), "codes": p.get("codes", [])})
+            refusals.append({"seq": r.get("seq"), "gate": p.get("gate", ""), "subject": p.get("subject", ""), "codes": _codes(p.get("codes"))})
         elif kind == "check":
             checks.append({"seq": r.get("seq"), "checker": p.get("checker", ""), "subject": p.get("subject", ""), "ok": p.get("ok") is True})
         elif kind == "vote":
             votes.append({"seq": r.get("seq"), "judge": p.get("judge", r.get("agent", "")), "verdict": p.get("verdict", ""), "reason": p.get("reason", "")})
         elif kind == "verdict":
-            verdict = {"seq": r.get("seq"), "verdict": p.get("verdict", ""), "basis": p.get("basis", [])}
+            basis = p.get("basis")
+            verdict = {"seq": r.get("seq"), "verdict": p.get("verdict", ""), "basis": basis if isinstance(basis, list) else []}
         if isinstance(p.get("missing"), list):
             missing.extend(str(m)[:300] for m in p["missing"][:50])
     return {"records": sum(by_kind.values()), "by_kind": by_kind, "tokens": tokens, "agents": sorted(agents),
@@ -219,6 +264,11 @@ def replay(records) -> dict:
 
 def _line(text, width=300):
     return " ".join(str(text).split())[:width]
+
+
+def _entries(value) -> list:
+    """A JSON value of the case file table as a list of entries: a list as it is, None as no entry, anything else as one entry."""
+    return [] if value is None else value if isinstance(value, list) else [value]
 
 
 def report(case_id) -> dict:
@@ -251,11 +301,11 @@ def report(case_id) -> dict:
     out += ["", "WHAT WAS CHECKED (%d checks)" % len(state["checks"])]
     out += ["  record %s: %s on %s: %s" % (c["seq"], _line(c["checker"], 60), _line(c["subject"] or "-", 100), "passed" if c["ok"] else "did not pass") for c in state["checks"]] or ["  none recorded"]
     out += ["", "WHAT WAS REFUSED (%d)" % len(state["refusals"])]
-    out += ["  record %s: %s refused %s: %s" % (r["seq"], _line(r["gate"] or "gate", 60), _line(r["subject"] or "-", 100), _line(", ".join(str(x) for x in r["codes"]), 500)) for r in state["refusals"]] or ["  nothing was refused"]
+    out += ["  record %s: %s refused %s: %s" % (r["seq"], _line(r["gate"] or "gate", 60), _line(r["subject"] or "-", 100), _line(", ".join(r["codes"]) or "no codes recorded", 500)) for r in state["refusals"]] or ["  nothing was refused"]
     v = f["verdict"]
     out += ["", "VOTES AND DISSENT"]
-    out += ["  vote: " + _line(json.dumps(x, sort_keys=True, default=str)) for x in (v["votes"] if v else [])] or ["  no votes recorded in the case file"]
-    out += ["  dissent: " + _line(json.dumps(x, sort_keys=True, default=str)) for x in (v["dissent"] if v else [])]
+    out += ["  vote: " + _line(json.dumps(x, sort_keys=True, default=str)) for x in (_entries(v["votes"]) if v else [])] or ["  no votes recorded in the case file"]
+    out += ["  dissent: " + _line(json.dumps(x, sort_keys=True, default=str)) for x in (_entries(v["dissent"]) if v else [])]
     out += ["", "RESULT"]
     if v:                                                       # the table only holds the four verdict words
         out += ["  On the evidence in this case file the result is: " + v["verdict"] + ".", "  " + _line(v["summary"], 1000) if v["summary"] else "  No summary was written.",

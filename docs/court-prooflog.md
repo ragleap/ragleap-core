@@ -1,6 +1,6 @@
 # AI court: the proof log
 
-Status: **library only, nothing calls it yet** (issue #1882, part of the AI court, see ai-court.md). This page describes `core/court/prooflog.py` and the table `court_log`. It is plain code: no network, no files and no model. Every function returns a dictionary with `ok` and never raises. A refusal comes back as `{"ok": False, "error": code}`.
+Status: **library only, nothing calls it yet** (issue #1882, part of the AI court, see ai-court.md). This page describes `core/court/prooflog.py` and the table `court_log`. It is plain code: no network, no files and no model. `append`, `read`, `verify`, `log_gate_result` and `report` return a dictionary with `ok` and never raise. One known limit: a payload nested thousands of levels deep, which `append` cannot write but someone writing to the table directly could, may still make `read` and `report` raise on some Python versions. A refusal comes back as `{"ok": False, "error": code}`. `replay` returns a dictionary of counts and never raises. `canonical` and `record_digest` return text; `canonical` raises `ValueError` or `TypeError` for a value that JSON cannot hold.
 
 ## What it is for
 
@@ -44,11 +44,11 @@ Payload conventions that `replay` and `report` read: a `check` has `checker`, `s
 
 ## log_gate_result
 
-`log_gate_result(case_id, agent, subject, result)` writes down what `proof.admit_claim` or `proof.admit_verdict` answered: one `check` record for each check that ran, or one `refusal` record with the violation codes.
+`log_gate_result(case_id, agent, subject, result)` writes down what `proof.admit_claim` or `proof.admit_verdict` answered: one `check` record for each check that ran, or one `refusal` record with the violation codes. The records of one result are written together or not at all. Every record is checked before anything is written, and all of them are written in one transaction, so a payload that is refused or a database failure halfway leaves the log as it was. A result whose `checks` or `violations` is not a list is refused with `bad_result`. Entries in the list that are not objects are skipped.
 
 ## replay
 
-`replay(records)` is plain code over a list from `read`: counts by kind, tokens, agents, checks, refusals, votes, the verdict and what is missing.
+`replay(records)` is plain code over a list from `read`: counts by kind, tokens, agents, checks, refusals, votes, the verdict and what is missing. A kind that is not text is counted as `unknown`. Refusal codes come back as a list of text (one text becomes a list of one, anything else no codes), and a verdict basis that is not a list comes back empty.
 
 ## report
 

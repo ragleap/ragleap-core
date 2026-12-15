@@ -431,3 +431,29 @@ def test_a_database_failure_while_checking_the_chain_is_reported_as_such(monkeyp
     cid = filled(1)
     monkeypatch.setattr(G, "verify", lambda case_id: {"ok": False, "error": "database"})
     assert G.report(cid) == {"ok": False, "error": "database"}
+
+
+# ---------------------------------------------------------------- #1882 PR A, commit 1: nothing raises, a gate result is written whole or not at all
+
+def test_ac3_a_refusal_whose_codes_are_not_a_list_does_not_break_the_report():
+    cid = case()
+    assert G.append(cid, "refusal", "x", {"codes": 5})["ok"]
+    first, second = G.report(cid), G.report(cid)
+    assert first["ok"] is True and second["ok"] is True and "no codes recorded" in second["text"]
+
+
+def test_ac7_a_gate_result_with_one_refused_payload_writes_nothing():
+    cid = case()
+    result = {"ok": True, "checks": [{"kind": "quote", "found": 1}, {"kind": "numbers", "x": float("nan")}]}
+    assert G.log_gate_result(cid, "a", "C1", result) == {"ok": False, "error": "bad_payload"}
+    assert G.verify(cid) == {"ok": True, "length": 0, "head": G.GENESIS}
+
+
+def test_ac8_a_gate_result_is_written_in_one_transaction(monkeypatch):
+    cid = case()
+    real, runs = L._run, []
+    monkeypatch.setattr(L, "_run", lambda work: runs.append(1) or real(work))
+    result = {"ok": True, "checks": [{"kind": "quote", "found": 1}, {"kind": "numbers", "checked": 2}, {"kind": "dates", "checked": 3}]}
+    assert G.log_gate_result(cid, "a", "C1", result) == {"ok": True, "seqs": [1, 2, 3]} and len(runs) == 1
+    v = G.verify(cid)
+    assert v["ok"] is True and v["length"] == 3
