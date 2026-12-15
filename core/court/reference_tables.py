@@ -37,3 +37,25 @@ def lookup(name, version, key) -> dict:
             del metadata["values"]
             return {"ok": True, "table": metadata, "key": key, "exact": exact, "unit": unit}
     return {"ok": False, "error": "unknown_reference_key"}
+
+
+def validate_replay_record(record: object) -> dict:
+    """Resolve a saved lookup again and refuse mismatches without mutating the record."""
+    if type(record) is not dict or record.keys() != {"ok", "table", "key", "exact", "unit"}:
+        return {"ok": False, "error": "bad_reference_record"}
+    table = record["table"]
+    if (
+        record["ok"] is not True
+        or type(table) is not dict
+        or table.keys() != {"name", "version", "source", "source_date"}
+        or any(type(value) is not str or not 1 <= len(value) <= 240 for value in table.values())
+        or any(type(record[key]) is not str or not 1 <= len(record[key]) <= 80
+               for key in ("key", "exact", "unit"))
+    ):
+        return {"ok": False, "error": "bad_reference_record"}
+    expected = lookup(table["name"], table["version"], record["key"])
+    if not expected["ok"]:
+        return expected
+    if record != expected:
+        return {"ok": False, "error": "reference_record_mismatch"}
+    return expected
