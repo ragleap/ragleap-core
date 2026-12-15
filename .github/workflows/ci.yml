@@ -122,6 +122,12 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      neo4j:
+        image: neo4j:5
+        env:
+          NEO4J_AUTH: neo4j/testpassword123
+        ports:
+          - 7687:7687
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -142,6 +148,24 @@ jobs:
           DATABASE_URL: postgresql://ragleap:ragleap@localhost:5432/ragleap_core
         run: |
           python -m pytest tests/ -v
+      - name: Wait for core Neo4j integration service
+        run: |
+          for i in {1..30}; do
+            if python -c "from neo4j import GraphDatabase; d = GraphDatabase.driver('bolt://localhost:7687', auth=('neo4j', 'testpassword123')); d.verify_connectivity(); d.close()" 2>/dev/null; then
+              echo "Neo4j is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Neo4j failed to become ready"
+          exit 1
+      - name: Real Neo4j tenant graph integration tests
+        env:
+          DATABASE_URL: postgresql://ragleap:ragleap@localhost:5432/ragleap_core
+          RAGLEAP_TEST_NEO4J_URI: bolt://localhost:7687
+          RAGLEAP_TEST_NEO4J_USER: neo4j
+          RAGLEAP_TEST_NEO4J_PASSWORD: testpassword123
+        run: python -m pytest tests/test_tenant_graph_real.py -v
       - name: Docker file-grant tests
         env:
           DATABASE_URL: postgresql://ragleap:ragleap@localhost:5432/ragleap_core
