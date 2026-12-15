@@ -746,3 +746,20 @@ ALTER TABLE court_verdicts ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFA
 CREATE INDEX IF NOT EXISTS court_evidence_case_idx ON court_evidence (case_id);
 CREATE INDEX IF NOT EXISTS court_claims_case_idx ON court_claims (case_id);
 CREATE INDEX IF NOT EXISTS court_claim_evidence_evidence_idx ON court_claim_evidence (evidence_id);
+
+-- AI court, stage C1b (docs/court-prooflog.md): the proof log, a hash chain of what happened in a case. Additive and idempotent. Apply AFTER the court tables above.
+-- Records are only added by the application; erasing a tenant removes them through the foreign key. Nothing reads this table unless the court code is used.
+CREATE TABLE IF NOT EXISTS court_log (
+    id BIGSERIAL PRIMARY KEY,
+    case_id UUID NOT NULL REFERENCES court_cases(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL CHECK (seq >= 1),
+    prev_digest TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    agent TEXT NOT NULL DEFAULT '',
+    payload TEXT NOT NULL DEFAULT '{}',
+    tokens INTEGER NOT NULL DEFAULT 0 CHECK (tokens >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (case_id, seq)
+);
+ALTER TABLE court_log ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
