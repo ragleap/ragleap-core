@@ -5,6 +5,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 ### Added
+- Opt-in Telugu (`numbers="te"`, normalizer version `1+numbers-te.1`) cardinal normalization for Telugu-script forms from సున్నా (0) through 99 కోట్లు (999,999,999), covering closed 21-99 compounds, `నూట`/`వందల` hundreds, and Indian scales (`వేయి`, `లక్ష`, `కోటి`) while preserving malformed scale sequences, ordinals, fractions, and collectives. Context-free normalization may convert ordinary uses of `ఒక`. This option is off by default and was not applied to published benchmark tables.
 - Opt-in French (`numbers="fr"`, normalizer version `1+numbers-fr.1`) cardinal normalization for standard `fr` forms from zéro through the CLDR billiard (10**15) scale. Includes the soixante/ quatre-vingt forms and preserves malformed scale sequences. French Canadian forms, ordinals, dates, fractions, currency and inflections are excluded. The context-free normalizer may convert ordinary uses of `un`. Rules follow [ICU French RBNF at the cited revision](https://github.com/unicode-org/icu/blob/664a72ac0b2d9e2b7682781d339842fce6494fe3/icu4c/source/data/rbnf/fr.txt); no fluent French speaker reviewed this contribution. This option is off by default and was not applied to published benchmark tables.
 
 ## [0.4.2] - 2026-12-01
