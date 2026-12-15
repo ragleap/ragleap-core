@@ -2,7 +2,7 @@
 
 import unittest
 
-from core.court.pack_arithmetic import compare_counts, reconcile_minor_units
+from core.court.pack_arithmetic import compare_counts, compare_recorded_items, reconcile_minor_units
 
 
 class CountTest(unittest.TestCase):
@@ -68,3 +68,39 @@ class TotalsTest(unittest.TestCase):
                 self.assertEqual(
                     reconcile_minor_units(entries, expected, unit), {"ok": False, "error": error}
                 )
+
+
+class RecordMatchingTest(unittest.TestCase):
+    def test_matched_unpaired_and_stable_order(self):
+        left = [
+            {"record_id": "d", "minor_units": 0},
+            {"record_id": "b", "minor_units": 150},
+            {"record_id": "a", "minor_units": 2},
+        ]
+        right = [
+            {"record_id": "c", "minor_units": 2},
+            {"record_id": "b", "minor_units": 100},
+            {"record_id": "a", "minor_units": 2},
+        ]
+        out = compare_recorded_items(left, right, "USD")
+        assert out == compare_recorded_items(left[::-1], right[::-1], "USD")
+        assert out["matched_count"] == 2
+        assert out["unpaired_left"] == ["d"]
+        assert out["unpaired_right"] == ["c"]
+        assert out["differences"] == [{"record_id": "b", "left_minus_right_minor_units": 50}]
+
+    def test_duplicates_rejected_not_silently_overwritten(self):
+        row = {"record_id": "a", "minor_units": 2}
+        assert compare_recorded_items([row, row], [], "USD") == {
+            "ok": False, "error": "duplicate_record_id",
+        }
+
+    def test_bad_record_shapes_fail_closed(self):
+        for row in [
+            {"record_id": " a", "minor_units": 2},
+            {"record_id": "a", "minor_units": True},
+            {"record_id": "a", "minor_units": 2, "unknown": 0},
+        ]:
+            assert compare_recorded_items([row], [], "USD") == {
+                "ok": False, "error": "invalid_record",
+            }
