@@ -5,6 +5,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- `FakeHydraulicRotaryActuatorAdapter` is a simulation-only pressure-and-flow model with `T = P × D` output-torque capacity and `ω = Q ÷ D` speed. It moves only through the existing Bridge and envelope, whose position limits are in radians and `force_max` is compared to output torque in N·m. The model, assumptions, tests, adapter conformance case and public API snapshot are added; no real fluid system is modeled.
 - Conformance measurement, not a conformance claim: the official MCP conformance suite (@modelcontextprotocol/conformance 0.1.16, and 0.2.0-alpha.12 as an informative run) was run against the server at the observe level on 2026-12-14. The stable version exits with code 0 in 7 of 32 server scenarios and the alpha in 18 of 65. The other scenarios test features the server does not implement (resources, prompts, sampling, elicitation, logging, completion, progress, tasks, input_required) or are listed here. Some scenarios pass only because they check the shape of a tool result (an unknown tool gives a well-formed error result). Differences that are not defects: the server refuses any request that carries an Origin header unless it is in allowed_origins (the suite expects a loopback origin to be accepted), and its -32022 list names the handshake versions as well as 2026-07-28 (one alpha check on that list fails and the reason is not understood).
 
 ### Fixed
