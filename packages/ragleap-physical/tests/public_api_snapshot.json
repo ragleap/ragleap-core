@@ -1713,6 +1713,21 @@
          "has_default": true,
          "kind": "KEYWORD_ONLY",
          "name": "shift_end_h"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "tariff_peak_start_h"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "tariff_peak_end_h"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "tariff_peak_multiplier"
         }
        ]
       },
