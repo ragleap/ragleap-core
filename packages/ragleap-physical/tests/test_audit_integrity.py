@@ -158,7 +158,7 @@ def test_verify_audit_rejects_malformed_inputs():
 
 def test_concurrent_stop_preserves_audit_chain_integrity():
     import threading
-    from ragleap_physical.errors import SafetyStop
+    from ragleap_physical.errors import EnvelopeViolation, SafetyStop
 
     sink = []
     sink_lock = threading.Lock()
@@ -179,6 +179,10 @@ def test_concurrent_stop_preserves_audit_chain_integrity():
             bridge.apply(p)
         except SafetyStop:
             pass
+        except EnvelopeViolation as exc:
+            # If stop() halts the adapter right before advance() runs, advance() makes no progress.
+            if exc.code != "no_progress":
+                errors.append(exc)
         except Exception as exc:  # pragma: no cover - unexpected failure
             errors.append(exc)
 
