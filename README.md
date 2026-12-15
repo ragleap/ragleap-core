@@ -64,7 +64,7 @@ English · [Afrikaans](readmes/README.af.md) · [العربية](readmes/README.
 
 </div>
 
-RagLeap Core is the open-source engine behind RagLeap — the open-source, self-hosted AI employee platform: AI employees that ask before they act. They answer from your own documents on your own server, with no vendor lock-in.
+RagLeap Core is the open-source engine behind RagLeap — a self-hosted AI employee platform: AI employees that ask before they act. They answer from your own documents on your own server, with no vendor lock-in.
 
 **50 role-based AI Employees:** 9 core generalist roles (AI Manager, Secretary, CEO, Sales, Support, HR, Finance, Marketing, Operations) plus 37 vertical-specific global roles (Recruiter, Real Estate Agent, Legal Intake, Healthcare Intake, Insurance Agent, and more), plus an AI Researcher that cites its sources and a three-role review panel (Critic, Judge, Panel Chair) — full list in [`core/employees/defaults.py`](core/employees/defaults.py).
 
@@ -282,7 +282,8 @@ This repo is honest about being early. Status words used here: Released, Pre-alp
 |---|---|
 | AI employees, approval gate, audit log | Released. An approval is bound to the exact action (since v0.13.10). |
 | Scheduled check-ins | Released, opt-in. |
-| Sub-agents, review panel, Office files, sales analysis, spelling and report templates | Released in v0.13.13, all off by default. Unit tests and CI only; not run in production. |
+| Sub-agents | Released, off by default; hardened in v0.13.12 to v0.13.14. Real parallel spawning does not exist yet. |
+| Review panel, Office files, sales analysis, spelling proposals, report templates | Released in v0.13.13, all off by default. Unit tests and CI only; not run in production. |
 | Computer control | Experimental, off by default, not independently reviewed. Read-only folder grants only. |
 | Voice (`ragleap-voice`) | Pre-alpha. One model is verified against the project rules; the others are unverified. |
 | Phone (`ragleap-phone`) | Pre-alpha media library. Never tried on a real network or PBX. Not a phone product. |
