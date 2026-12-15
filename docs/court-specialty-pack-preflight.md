@@ -19,3 +19,8 @@ private by default. Do not register a pack before the safety rules (#1999),
 expert sign-off (#1996), and test-case approval (#2000/#1842) are in place.
 
 Local test: `PYTHONPATH=tests:. python -m unittest test_court_pack_arithmetic`.
+
+The accounting starter can also compare two small lists of supplied record IDs.
+It rejects duplicate IDs on the same side, keeps unpaired IDs visible, and
+reports exact differences without interpreting them. It does not authenticate
+an invoice, infer that the lists cover the same period, or identify a person.
