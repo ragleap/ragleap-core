@@ -296,3 +296,226 @@ def test_ac8_a_database_failure_in_the_middle_of_a_gate_result_writes_nothing(db
     result = {"ok": True, "checks": [{"kind": "quote", "found": 1}, {"kind": "numbers", "checked": 2}, {"kind": "dates", "checked": 3}]}
     assert G.log_gate_result(CID, "a", "C1", result) == {"ok": False, "error": "database"}
     assert db.rows == []
+
+
+# ================================================================ commit 2: the report is built from one read of the log
+
+EXPLAIN = ("  This shows that no record in the middle was changed, removed or moved. It does not show that the last records are all there, "
+           "or that the whole chain was not rewritten: for that, compare this head and length with a copy kept outside the database.")
+
+
+def _warning(table, seq, log):
+    return ("WARNING: THE CASE FILE TABLE AND THE LOG DISAGREE ABOUT THE RESULT. Table: %s. Log record %d: %s. The log's result is shown below."
+            % (table, seq, log))
+
+
+# ---------------------------------------------------------------- AC-11: one read
+
+def test_ac11_the_report_reads_the_log_once_and_describes_the_rows_it_read(db, monkeypatch):
+    _, d1 = db.record("note", "clerk", {"i": 1})
+    calls = []
+    monkeypatch.setattr(G, "verify", lambda *a, **_k: calls.append(a) or {"ok": True, "length": 99, "head": "f" * 64})
+    db.after_select = lambda: db.record("refusal", "adv", {"gate": "proof", "subject": "C9", "codes": ["fabricated_quote"]})
+    r = report(db)
+    assert db.selects == 1 and calls == []
+    assert len(db.rows) == 2                                    # the other writer did add its record
+    assert r["length"] == 1 and r["head"] == d1
+    assert "LOG: 1 records, head %s." % d1 in r["text"]
+    assert "WHAT WAS REFUSED (0)" in r["text"] and "fabricated_quote" not in r["text"]
+
+
+# ---------------------------------------------------------------- AC-12: the LOG line
+
+def test_ac12_the_log_line_says_what_was_checked_and_what_was_not(db):
+    db.record("note", "clerk", {"i": 1})
+    _, head = db.record("note", "clerk", {"i": 2})
+    text = report(db)["text"]
+    assert "LOG: 2 records, head %s. The chain is consistent with itself.\n%s\n" % (head, EXPLAIN) in text
+    assert "chain intact" not in text
+    # the broken-chain line is unchanged
+    seq, prev, digest, kind, agent, _, tokens, at = db.rows[0]
+    db.rows[0] = (seq, prev, digest, kind, agent, '{"i":9}', tokens, at)
+    r = report(db)
+    assert "THE CHAIN IS BROKEN at record 1 (digest). Do not rely on this report." in r["text"]
+    assert "consistent with itself" not in r["text"] and "chain intact" not in r["text"]
+    assert r["length"] is None and r["head"] is None
+
+
+# ---------------------------------------------------------------- AC-13 to AC-16: the result
+
+def test_ac13_the_result_comes_from_the_log(db):
+    db.record("note", "clerk")
+    n, _ = db.record("verdict", "chief", {"verdict": "proven", "basis": ["C1"]})
+    db.file = case_file(status="decided", verdict=table_verdict("proven"))
+    r = report(db)
+    text = r["text"]
+    assert "On the evidence in this case file the result is: proven." in text
+    assert "Source: log record %d, covered by the chain." % n in text
+    assert "The case file table says the same." in text
+    assert r["result"] == "proven" and r["result_source"] == "log" and r["mismatch"] is False
+
+
+def test_ac14_a_table_that_disagrees_with_the_log_is_flagged_and_the_log_wins(db):
+    db.record("note", "clerk")
+    n, _ = db.record("verdict", "chief", {"verdict": "proven", "basis": ["C1"]})
+    db.record("vote", "j1", {"verdict": "proven"})
+    db.file = case_file(status="decided", verdict=table_verdict("not proven", summary="Not enough."))
+    r = report(db)
+    lines = lines_of(r["text"])
+    warning = _warning("not proven", n, "proven")
+    at = [i for i, l in enumerate(lines) if l.strip() == warning]
+    assert len(at) == 2, at
+    assert lines[at[0] - 1] == EXPLAIN and lines[at[0] - 2].startswith("LOG: ")
+    assert at[1] > lines.index("RESULT")
+    assert "the result is: proven." in r["text"] and "the result is: not proven" not in r["text"]
+    assert r["result"] == "proven" and r["result_source"] == "log" and r["mismatch"] is True
+
+
+def test_ac15_a_result_only_in_the_table_is_labelled(db):
+    db.record("note", "clerk")
+    db.file = case_file(status="decided", verdict=table_verdict("likely", summary="It fits."))
+    r = report(db)
+    assert "On the evidence in this case file the result is: likely." in r["text"]
+    assert "Source: the case file table only. No verdict record is in the log, so the chain does not cover this result." in r["text"]
+    assert "WARNING" not in r["text"]
+    assert r["result"] == "likely" and r["result_source"] == "case_file" and r["mismatch"] is False
+
+
+def test_ac15_a_result_only_in_the_log_says_the_table_holds_none(db):
+    n, _ = db.record("verdict", "chief", {"verdict": "cannot decide"})
+    r = report(db)
+    assert "On the evidence in this case file the result is: cannot decide." in r["text"]
+    assert "Source: log record %d, covered by the chain." % n in r["text"] and "The case file table holds no result." in r["text"]
+    assert r["result"] == "cannot decide" and r["result_source"] == "log" and r["mismatch"] is False
+
+
+def test_ac15_no_result_anywhere(db):
+    db.record("note", "clerk")
+    r = report(db)
+    assert "No result has been recorded. The case is not decided." in r["text"]
+    assert "result" in r and r["result"] is None and r["result_source"] is None
+
+
+@pytest.mark.parametrize("word", ["guilty", 5, None, ""], ids=["guilty", "number", "none", "empty"])
+def test_ac16_a_verdict_record_without_one_of_the_four_results_is_never_shown_as_the_result(db, word):
+    db.record("note", "clerk")
+    n, _ = db.record("verdict", "chief", {"verdict": word})
+    db.file = case_file(status="decided", verdict=table_verdict("likely"))
+    r = report(db)
+    text = r["text"]
+    assert "Log record %d is a verdict record that does not hold one of the four results." % n in text
+    assert "On the evidence in this case file the result is: likely." in text
+    assert "Source: the case file table only. No usable verdict record is in the log, so the chain does not cover this result." in text
+    assert "No verdict record is in the log" not in text
+    assert "guilty" not in text.lower() and "the result is: None" not in text and "the result is: 5" not in text and "the result is: ." not in text
+    assert r["result"] == "likely" and r["result_source"] == "case_file" and r["mismatch"] is True
+
+
+def test_ac16_of_several_verdict_records_the_last_one_is_used(db):
+    db.record("verdict", "chief", {"verdict": "likely"})
+    n, _ = db.record("verdict", "chief", {"verdict": "proven"})
+    r = report(db)
+    assert "The log holds 2 verdict records; the last one is shown." in r["text"]
+    assert "the result is: proven." in r["text"] and "Source: log record %d, covered by the chain." % n in r["text"]
+    assert r["result"] == "proven" and r["result_source"] == "log"
+
+
+@pytest.mark.parametrize("table", ["likely", None], ids=["table-result", "no-table"])
+def test_ac16_a_last_verdict_record_that_is_not_usable_is_not_said_to_be_shown(db, table):
+    db.record("verdict", "chief", {"verdict": "proven"})
+    n, _ = db.record("verdict", "chief", {"verdict": "banana"})
+    db.file = case_file(verdict=table_verdict(table) if table else None)
+    r = report(db)
+    text = r["text"]
+    assert "The log holds 2 verdict records; the last one does not hold one of the four results." in text
+    assert "the last one is shown" not in text and "banana" not in text and "the result is: proven" not in text
+    assert "Log record %d is a verdict record that does not hold one of the four results." % n in text
+    assert "No verdict record is in the log" not in text
+    assert ("Source: the case file table only. No usable verdict record is in the log, so the chain does not cover this result." in text) == bool(table)
+    assert r["result"] == table and r["result_source"] == ("case_file" if table else None) and r["mismatch"] is True
+
+
+# ---------------------------------------------------------------- a broken chain vouches for nothing (AC-13, AC-14, AC-17)
+
+def _tamper(db, seq, payload):
+    """Change the payload of a stored record and leave its digest, as someone with access to the table could."""
+    row = list(db.rows[seq - 1])
+    row[5] = G.canonical(payload)
+    db.rows[seq - 1] = tuple(row)
+
+
+@pytest.mark.parametrize("table", ["proven", "not proven", None], ids=["differs", "same", "no-table"])
+def test_a_broken_chain_is_never_said_to_cover_the_result_or_the_votes(db, table):
+    db.record("vote", "j1", {"judge": "j1", "verdict": "proven", "reason": "r"})
+    n, _ = db.record("verdict", "chief", {"verdict": "proven"})
+    _tamper(db, n, {"verdict": "not proven"})
+    db.file = case_file(status="decided", verdict=table_verdict(table) if table else None)
+    r = report(db)
+    text = r["text"]
+    assert "THE CHAIN IS BROKEN at record %d (digest). Do not rely on this report." % n in text
+    # the heading of the table's votes says "not covered by the chain", which stays true; nothing else may use the words
+    assert text.count("(not covered by the chain)") == 1
+    assert "covered by the chain" not in text.replace("(not covered by the chain)", "")
+    assert "  Source: log record %d. The chain is broken, so the log does not vouch for this record." % n in lines_of(text)
+    assert "  From the log (the chain is broken):" in lines_of(text)
+    assert "The log's result is shown below." not in text
+    warning = ("WARNING: THE CASE FILE TABLE AND THE LOG DISAGREE ABOUT THE RESULT. Table: proven. Log record %d: not proven. "
+               "The chain is broken, so neither is confirmed by the log." % n)
+    assert text.count(warning) == (2 if table == "proven" else 0) and r["mismatch"] is (table == "proven")
+    assert r["chain_ok"] is False and r["length"] is None and r["head"] is None
+    assert r["result"] == "not proven" and r["result_source"] == "log"
+
+
+def test_chain_ok_is_true_for_an_unbroken_chain(db):
+    assert report(db)["chain_ok"] is True                       # an empty log
+    db.record("verdict", "chief", {"verdict": "proven"})
+    r = report(db)
+    assert r["chain_ok"] is True and r["length"] == 1 and "The chain is broken" not in r["text"] and "the chain is broken" not in r["text"]
+
+
+# ---------------------------------------------------------------- AC-17: votes
+
+def _vote_blocks(text):
+    lines = lines_of(text)
+    a = next(i for i, l in enumerate(lines) if l.strip() == "From the log (covered by the chain):")
+    b = next(i for i, l in enumerate(lines) if l.strip() == "From the case file table (not covered by the chain):")
+    c = lines.index("RESULT")
+    assert a < b < c
+    return [l for l in lines[a + 1:b] if l.strip()], [l for l in lines[b + 1:c] if l.strip()]
+
+
+def test_ac17_votes_come_from_the_log_and_a_differing_vote_is_marked(db):
+    s1, _ = db.record("vote", "j1", {"judge": "j1", "verdict": "proven", "reason": "the lease says so"})
+    s2, _ = db.record("vote", "j2", {"judge": "j2", "verdict": "likely", "reason": "one page is missing"})
+    db.record("verdict", "chief", {"verdict": "proven"})
+    text = report(db)["text"]
+    from_log, from_table = _vote_blocks(text)
+    assert len(from_log) == 2, from_log
+    assert re.search(r"\b%d\b" % s1, from_log[0]) and "j1" in from_log[0] and "proven" in from_log[0] and "the lease says so" in from_log[0]
+    assert "(differs from the result)" not in from_log[0]
+    assert re.search(r"\b%d\b" % s2, from_log[1]) and "j2" in from_log[1] and "likely" in from_log[1] and "one page is missing" in from_log[1]
+    assert " (differs from the result)" in from_log[1]
+    assert [l.strip() for l in from_table] == ["no votes recorded in the case file"]
+
+
+def test_ac17_table_votes_are_listed_in_their_own_block(db):
+    db.file = case_file(verdict=table_verdict("likely", votes=[{"judge": "j1", "verdict": "likely"}], dissent=[{"judge": "j2", "verdict": "proven"}]))
+    from_log, from_table = _vote_blocks(report(db)["text"])
+    assert [l.strip() for l in from_log] == ["no vote records in the log"]
+    assert [l.strip() for l in from_table] == ['vote: {"judge": "j1", "verdict": "likely"}', 'dissent: {"judge": "j2", "verdict": "proven"}']
+
+
+def test_ac17_a_vote_word_that_is_not_one_of_the_four_is_not_printed(db):
+    db.record("vote", "j1", {"judge": "j1", "verdict": "banana"})
+    from_log, _ = _vote_blocks(report(db)["text"])
+    assert len(from_log) == 1 and "a value that is not one of the four results" in from_log[0] and "banana" not in from_log[0]
+
+
+# ---------------------------------------------------------------- AC-18: table data is labelled
+
+def test_ac18_table_data_is_labelled_as_not_covered_by_the_chain(db):
+    db.file = case_file(evidence=[evidence()], claims=[claim()], verdict=table_verdict("likely", summary="The lease is not in the file."))
+    text = report(db)["text"]
+    assert "EVIDENCE (1 items, from the case file, not covered by the log chain; the text is in the case file, the report shows its fingerprint)" in text
+    assert "CLAIMS (1, from the case file, not covered by the log chain)" in text
+    assert "Summary (from the case file, not covered by the log chain): The lease is not in the file." in text

@@ -155,6 +155,21 @@ def read(case_id, after=0, limit=200) -> dict:
     return {"ok": True, "records": [_record(r) for r in got["rows"]]}
 
 
+def _chain(cid, rows) -> dict:
+    """The chain check over rows already read (pure code): {"ok": True, "length", "head"} or the chain_broken refusal."""
+    prev = GENESIS
+    for n, row in enumerate(rows, start=1):
+        seq, row_prev, digest, kind, agent, text, tokens, created = row
+        if seq != n:                                           # (rows come in ascending order of a unique number, so a wrong seq is always a larger one)
+            return _fail("chain_broken", seq=n, problem="gap")
+        if row_prev != prev:
+            return _fail("chain_broken", seq=n, problem="prev")
+        if digest != record_digest(prev, cid, seq, kind, agent, text, tokens, _stamp(created)):
+            return _fail("chain_broken", seq=n, problem="digest")
+        prev = digest
+    return {"ok": True, "length": len(rows), "head": prev}
+
+
 def verify(case_id, expected_head=None, expected_length=None) -> dict:
     """Recompute the whole chain. {"ok": True, "length", "head"} or {"ok": False, "error": "chain_broken", "seq", "problem"} where problem is
     "gap" (a record is missing or out of place), "prev" (it does not point to the one before) or "digest" (its content was changed).
@@ -169,22 +184,14 @@ def verify(case_id, expected_head=None, expected_length=None) -> dict:
     got = _rows(cid, 0, 0)
     if not got["ok"]:
         return got
-    prev = GENESIS
-    for n, row in enumerate(got["rows"], start=1):
-        seq, row_prev, digest, kind, agent, text, tokens, created = row
-        if seq != n:                                           # (rows come in ascending order of a unique number, so a wrong seq is always a larger one)
-            return _fail("chain_broken", seq=n, problem="gap")
-        if row_prev != prev:
-            return _fail("chain_broken", seq=n, problem="prev")
-        if digest != record_digest(prev, cid, seq, kind, agent, text, tokens, _stamp(created)):
-            return _fail("chain_broken", seq=n, problem="digest")
-        prev = digest
-    length = len(got["rows"])
-    if expected_length is not None and expected_length != length:
-        return _fail("length_mismatch", length=length, expected=expected_length)
-    if expected_head is not None and expected_head != prev:
-        return _fail("head_mismatch", head=prev)
-    return {"ok": True, "length": length, "head": prev}
+    chain = _chain(cid, got["rows"])
+    if not chain["ok"]:
+        return chain
+    if expected_length is not None and expected_length != chain["length"]:
+        return _fail("length_mismatch", length=chain["length"], expected=expected_length)
+    if expected_head is not None and expected_head != chain["head"]:
+        return _fail("head_mismatch", head=chain["head"])
+    return chain
 
 
 # ---------------------------------------------------------------- what the court's gates say, for the log
@@ -271,10 +278,60 @@ def _entries(value) -> list:
     return [] if value is None else value if isinstance(value, list) else [value]
 
 
+def _word(value):
+    """A verdict word when it is one of the four results, else None."""
+    return value if isinstance(value, str) and value in ledger.VERDICTS else None
+
+
+NOT_ONE_OF_THE_FOUR = "a value that is not one of the four results"
+
+
+def _result(state, table, chain_ok) -> dict:
+    """The result the report shows: the last verdict record of the log when it holds one of the four results, else the case file table's
+    result with a note that the chain does not cover it. The table's result is compared with the log's. With a broken chain the
+    log's result is still the one shown, but nothing says that the log vouches for it. "notes" come before the result line, "says" after it."""
+    rec, count = state["verdict"], state["by_kind"].get("verdict", 0)
+    log_word = _word(rec["verdict"]) if rec else None
+    table_word = _word(table.get("verdict")) if table else None
+    out = {"result": None, "source": None, "mismatch": False, "warning": None, "notes": [], "says": []}
+    if count > 1:
+        out["notes"].append("The log holds %d verdict records; the last one %s." % (count, "is shown" if log_word else "does not hold one of the four results"))
+    if rec and not log_word:
+        out["mismatch"] = True
+        out["notes"].append("Log record %s is a verdict record that does not hold one of the four results." % _line(rec["seq"], 20))
+    if log_word:
+        out.update(result=log_word, source="log")
+        out["says"].append(("Source: log record %s, covered by the chain." if chain_ok else
+                            "Source: log record %s. The chain is broken, so the log does not vouch for this record.") % _line(rec["seq"], 20))
+        if table is None:
+            out["says"].append("The case file table holds no result.")
+        elif table_word == log_word:
+            out["says"].append("The case file table says the same.")
+        else:
+            out["mismatch"] = True
+            out["warning"] = ("WARNING: THE CASE FILE TABLE AND THE LOG DISAGREE ABOUT THE RESULT. Table: %s. Log record %s: %s. %s"
+                              % (table_word or NOT_ONE_OF_THE_FOUR, _line(rec["seq"], 20), log_word,
+                                 "The log's result is shown below." if chain_ok else "The chain is broken, so neither is confirmed by the log."))
+    elif table_word:
+        out.update(result=table_word, source="case_file")
+        out["says"].append("Source: the case file table only. No %sverdict record is in the log, so the chain does not cover this result." % ("usable " if rec else ""))
+    elif table is not None:
+        out["notes"].append("The case file table holds %s." % NOT_ONE_OF_THE_FOUR)
+    return out
+
+
 def report(case_id) -> dict:
     """A plain-language report a person can read: the question, the evidence, the claims, what was checked and by which checker, what was
     refused, the votes and any dissent, the result, what is missing, and the state of the log. The result is worded about the evidence and
-    never says that a named person is guilty."""
+    never says that a named person is guilty.
+
+    The log is read once (one statement, so one snapshot): the length, the head, the result and the votes all describe the records that were
+    read. The case file is read just before the log; its evidence, claims, summary and votes are table data that the chain does not cover,
+    and the report says so. A table result that differs from the log's is flagged in capitals and the log's is shown. Besides "text",
+    "length" and "head" the answer holds "chain_ok", "result", "result_source" ("log", "case_file" or None) and "mismatch".
+
+    When the chain is broken, "chain_ok" is False and "length" and "head" are None. The log then vouches for none of its records, and "result"
+    must not be relied on."""
     cid = ledger._uuid(case_id)
     if not cid:
         return _fail("bad_id")
@@ -284,36 +341,56 @@ def report(case_id) -> dict:
     got = _rows(cid, 0, 0)
     if not got["ok"]:
         return got
-    chain = verify(cid)
-    if not chain["ok"] and chain.get("error") == "database":
-        return chain
+    chain = _chain(cid, got["rows"])
     state = replay([_record(r) for r in got["rows"]])
-    case = f["case"]
+    case, v = f["case"], f["verdict"] if isinstance(f["verdict"], dict) else None
+    res = _result(state, v, chain["ok"])
     out = ["AI COURT REPORT: " + _line(case["title"], 200), "",
-           "Question: " + _line(case["question"], 1000), "Case status: " + case["status"]]
-    out += ["", "LOG: " + (("%d records, head %s, chain intact" % (chain["length"], chain["head"])) if chain["ok"]
-                           else "THE CHAIN IS BROKEN at record %s (%s). Do not rely on this report." % (chain.get("seq"), chain.get("problem")))]
-    out += ["", "EVIDENCE (%d items; the text is in the case file, the report shows its fingerprint)" % len(f["evidence"])]
-    out += ["  %s  %s, %s, source: %s, sha256 %s" % (e["ref"], e["kind"], e["reliability"], _line(e["source"] or "not stated", 120), e["sha256"]) for e in f["evidence"]]
-    out += ["", "CLAIMS (%d)" % len(f["claims"])]
+           "Question: " + _line(case["question"], 1000), "Case status: " + _line(case["status"], 60), ""]
+    if chain["ok"]:
+        out += ["LOG: %d records, head %s. The chain is consistent with itself." % (chain["length"], chain["head"]),
+                "  This shows that no record in the middle was changed, removed or moved. It does not show that the last records are all there, "
+                "or that the whole chain was not rewritten: for that, compare this head and length with a copy kept outside the database."]
+    else:
+        out += ["LOG: THE CHAIN IS BROKEN at record %s (%s). Do not rely on this report." % (chain.get("seq"), chain.get("problem"))]
+    out += [res["warning"]] if res["warning"] else []
+    out += ["", "EVIDENCE (%d items, from the case file, not covered by the log chain; the text is in the case file, the report shows its fingerprint)" % len(f["evidence"])]
+    out += ["  %s  %s, %s, source: %s, sha256 %s" % (_line(e["ref"], 20), _line(e["kind"], 60), _line(e["reliability"], 60), _line(e["source"] or "not stated", 120),
+                                                     _line(e["sha256"], 64)) for e in f["evidence"]]
+    out += ["", "CLAIMS (%d, from the case file, not covered by the log chain)" % len(f["claims"])]
     for c in f["claims"]:
-        out.append("  %s [%s] by %s: %s  (evidence: %s)" % (c["ref"], c["status"], _line(c["agent"] or "unknown", 100), _line(c["text"]), ", ".join(c["evidence"]) or "none"))
+        out.append("  %s [%s] by %s: %s  (evidence: %s)" % (_line(c["ref"], 20), _line(c["status"], 60), _line(c["agent"] or "unknown", 100), _line(c["text"]),
+                                                          _line(", ".join(str(x) for x in c["evidence"]) or "none", 300)))
     out += ["", "WHAT WAS CHECKED (%d checks)" % len(state["checks"])]
-    out += ["  record %s: %s on %s: %s" % (c["seq"], _line(c["checker"], 60), _line(c["subject"] or "-", 100), "passed" if c["ok"] else "did not pass") for c in state["checks"]] or ["  none recorded"]
+    out += ["  record %s: %s on %s: %s" % (_line(c["seq"], 20), _line(c["checker"], 60), _line(c["subject"] or "-", 100), "passed" if c["ok"] else "did not pass")
+            for c in state["checks"]] or ["  none recorded"]
     out += ["", "WHAT WAS REFUSED (%d)" % len(state["refusals"])]
-    out += ["  record %s: %s refused %s: %s" % (r["seq"], _line(r["gate"] or "gate", 60), _line(r["subject"] or "-", 100), _line(", ".join(r["codes"]) or "no codes recorded", 500)) for r in state["refusals"]] or ["  nothing was refused"]
-    v = f["verdict"]
-    out += ["", "VOTES AND DISSENT"]
-    out += ["  vote: " + _line(json.dumps(x, sort_keys=True, default=str)) for x in (_entries(v["votes"]) if v else [])] or ["  no votes recorded in the case file"]
-    out += ["  dissent: " + _line(json.dumps(x, sort_keys=True, default=str)) for x in (_entries(v["dissent"]) if v else [])]
+    out += ["  record %s: %s refused %s: %s" % (_line(r["seq"], 20), _line(r["gate"] or "gate", 60), _line(r["subject"] or "-", 100), _line(", ".join(r["codes"]) or "no codes recorded", 500))
+            for r in state["refusals"]] or ["  nothing was refused"]
+    out += ["", "VOTES AND DISSENT", "  From the log (%s):" % ("covered by the chain" if chain["ok"] else "the chain is broken")]
+    for x in state["votes"]:
+        word = _word(x["verdict"])
+        differs = " (differs from the result)" if res["source"] == "log" and word != res["result"] else ""
+        out.append("    record %s: %s voted %s%s: %s" % (_line(x["seq"], 20), _line(x["judge"] or "unknown", 100), word or NOT_ONE_OF_THE_FOUR, differs,
+                                                       _line(x["reason"] or "no reason given")))
+    out += [] if state["votes"] else ["    no vote records in the log"]
+    out += ["  From the case file table (not covered by the chain):"]
+    out += ["    vote: " + _line(json.dumps(x, sort_keys=True, default=str)) for x in (_entries(v["votes"]) if v else [])] or ["    no votes recorded in the case file"]
+    out += ["    dissent: " + _line(json.dumps(x, sort_keys=True, default=str)) for x in (_entries(v["dissent"]) if v else [])]
     out += ["", "RESULT"]
-    if v:                                                       # the table only holds the four verdict words
-        out += ["  On the evidence in this case file the result is: " + v["verdict"] + ".", "  " + _line(v["summary"], 1000) if v["summary"] else "  No summary was written.",
-                "  This describes the evidence. It is not a finding about the guilt of any person."]
+    out += ["  " + res["warning"]] if res["warning"] else []
+    out += ["  " + line for line in res["notes"]]
+    if res["result"]:
+        out += ["  On the evidence in this case file the result is: " + res["result"] + "."] + ["  " + line for line in res["says"]]
+        if v:
+            out += ["  Summary (from the case file, not covered by the log chain): " + _line(v["summary"], 1000) if v.get("summary") else "  No summary was written."]
+        out += ["  This describes the evidence. It is not a finding about the guilt of any person."]
     else:
         out += ["  No result has been recorded. The case is not decided."]
     out += ["", "WHAT IS MISSING"]
-    out += ["  " + _line(m) for m in state["missing"]] or ["  nothing was recorded as missing" + ("; with a result of 'cannot decide' that usually means the list was not written down" if v and v["verdict"] == "cannot decide" else "")]
+    out += ["  " + _line(m) for m in state["missing"]] or ["  nothing was recorded as missing" + ("; with a result of 'cannot decide' that usually means the list was not written down"
+                                                                                                if res["result"] == "cannot decide" else "")]
     out += ["", "TOKENS USED (as logged): %d" % state["tokens"],
             "This report is a record of how the case was handled. It is a research aid and not a finding of fact."]
-    return {"ok": True, "text": "\n".join(out) + "\n", "length": chain.get("length"), "head": chain.get("head")}
+    return {"ok": True, "text": "\n".join(out) + "\n", "length": chain.get("length"), "head": chain.get("head"),
+            "chain_ok": chain["ok"], "result": res["result"], "result_source": res["source"], "mismatch": res["mismatch"]}

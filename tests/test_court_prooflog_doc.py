@@ -99,3 +99,32 @@ def test_ac10_the_page_says_a_gate_result_is_written_whole_or_not_at_all():
     part = section("log_gate_result")
     assert "The records of one result are written together or not at all." in part
     assert "A result whose `checks` or `violations` is not a list is refused with `bad_result`." in part
+
+
+# ---------------------------------------------------------------- #1882 PR A, commit 2: what the report is built from (AC-19)
+
+def test_ac19_the_page_says_what_the_report_is_built_from():
+    part = section("report")
+    for sentence in ("The log is read once, and the length and the head in the report are those of the records it shows.",
+                     "The result and the votes are taken from the log.",
+                     "Evidence, claims, the summary and the votes in the case file are table data: the chain does not cover them, and the report says so.",
+                     "If the case file's result differs from the log's, the report says so in capitals and shows the log's.",
+                     "A result that is only in the case file is shown with a note that the chain does not cover it.",
+                     '"Consistent with itself" means that no record in the middle was changed, removed or moved. It does not mean that the last '
+                     "records are all there or that the chain was not rewritten as a whole.",
+                     "just before the log"):
+        assert sentence in part, sentence
+    for key in ("text", "length", "head", "chain_ok", "result", "result_source", "mismatch"):
+        assert "`%s`" % key in part, key
+    assert "`result_source` (`log`, `case_file` or `None`)" in part
+
+
+def test_ac19_the_page_and_the_docstring_say_what_a_broken_chain_means_for_the_result():
+    part = section("report")
+    for sentence in ("When the chain is broken, `chain_ok` is `False` and `length` and `head` are `None`.",
+                     "`result` still holds the word that was found, but it must not be relied on.",
+                     "the report says that no usable verdict record is in the log"):
+        assert sentence in part, sentence
+    doc = " ".join(G.report.__doc__.split())
+    assert 'When the chain is broken, "chain_ok" is False and "length" and "head" are None.' in doc
+    assert '"result" must not be relied on' in doc

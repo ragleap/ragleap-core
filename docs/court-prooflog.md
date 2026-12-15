@@ -40,7 +40,7 @@ Payload conventions that `replay` and `report` read: a `check` has `checker`, `s
 
 ## verify
 
-`verify(case_id, expected_head=None, expected_length=None)` recomputes the whole chain. It returns the length and the head digest, or `chain_broken` with the record number and the problem: `gap` (a record is missing or out of place), `prev` (it does not point to the one before) or `digest` (its content was changed). With `expected_head` and `expected_length` a removed last record or a rewritten chain is found too.
+`verify(case_id, expected_head=None, expected_length=None)` recomputes the whole chain. It returns the length and the head digest, or `chain_broken` with the record number and the problem: `gap` (a record is missing or out of place), `prev` (it does not point to the one before) or `digest` (its content was changed). With `expected_head` and `expected_length` a removed last record or a rewritten chain is found too. The report uses the same check on the records it read.
 
 ## log_gate_result
 
@@ -53,6 +53,14 @@ Payload conventions that `replay` and `report` read: a `check` has `checker`, `s
 ## report
 
 `report(case_id)` is a plain-language report for a person: the question, the evidence (with its fingerprint, not its text), the claims, what was checked and by which checker, what was refused, votes and dissent, the result, what is missing, the tokens used and the state of the log. A broken chain is said at the top. The result is worded about the evidence and never says that a named person is guilty.
+
+The log is read once, and the length and the head in the report are those of the records it shows. The result and the votes are taken from the log. The result is the last `verdict` record when it holds one of the four results, and each `vote` record is listed, marked when it differs from that result. Evidence, claims, the summary and the votes in the case file are table data: the chain does not cover them, and the report says so. If the case file's result differs from the log's, the report says so in capitals and shows the log's. A result that is only in the case file is shown with a note that the chain does not cover it. A verdict record whose word is not one of the four results is never shown as the result. If the last verdict record is like that, the report says that no usable verdict record is in the log and shows the case file's result, if there is one; it does not go back to an earlier verdict record.
+
+When the chain is broken, `chain_ok` is `False` and `length` and `head` are `None`. The report then does not say that the chain covers the result or the votes, and a difference between the case file and the log is reported without saying which one is right. `result` still holds the word that was found, but it must not be relied on.
+
+"Consistent with itself" means that no record in the middle was changed, removed or moved. It does not mean that the last records are all there or that the chain was not rewritten as a whole. For that, compare the head and the length with a copy kept outside the database.
+
+The report is as of the moment it was read; the case file is read just before the log, so run it again if the case was being written at that moment. It returns `text`, `length`, `head` (both `None` for a broken chain), `chain_ok` (`True` or `False`), `result`, `result_source` (`log`, `case_file` or `None`) and `mismatch`.
 
 ## Error codes
 
