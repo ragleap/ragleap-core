@@ -519,3 +519,142 @@ def test_ac18_table_data_is_labelled_as_not_covered_by_the_chain(db):
     assert "EVIDENCE (1 items, from the case file, not covered by the log chain; the text is in the case file, the report shows its fingerprint)" in text
     assert "CLAIMS (1, from the case file, not covered by the log chain)" in text
     assert "Summary (from the case file, not covered by the log chain): The lease is not in the file." in text
+
+
+# ================================================================ commit 3: wording and control characters
+
+REMOVED = ["\x00", "\x1b", "\x7f", "\x9b", "​", "‎", "‏", "؜", "‪", "‫", "‬", "‭", "‮",
+           "⁦", "⁧", "⁨", "⁩", "﻿", "­", "\ud800"]
+
+
+def _clean(text):
+    """True when no character the report must not print is in the text (newlines separate the lines)."""
+    bad = [c for c in text if c != "\n" and (unicodedata.category(c) in ("Cc", "Cs") or c in REMOVED)]
+    return bad
+
+
+# ---------------------------------------------------------------- AC-20: _line
+
+def test_ac20_line_removes_a_terminal_escape_and_a_right_to_left_override():
+    assert G._line("ok\x1b[31m ‮evil") == "ok[31m evil"
+    # what stays as it was: white space becomes one space, the width holds, letters with accents, other scripts and the joiners stay
+    for space in ("\n", "\t", " ", "　", "\x85", "\r\n  "):
+        assert G._line("a" + space + "b") == "a b", repr(space)
+    assert G._line("x" * 400) == "x" * 300 and G._line("x" * 400, 10) == "x" * 10
+    assert G._line("café Ελλάδα 東京 مرحبا ñ") == "café Ελλάδα 東京 مرحبا ñ"
+    assert G._line("a‌b‍c") == "a‌b‍c"                      # zero-width non-joiner and joiner are kept
+
+
+@pytest.mark.parametrize("ch", REMOVED, ids=["U+%04X" % ord(c) for c in REMOVED])
+def test_ac20_line_removes_control_and_format_characters(ch):
+    assert G._line("a" + ch + "b") == "ab"
+    assert G._line(("a" + ch) * 50, 10) == "a" * 10                             # removed before the cut to the width
+
+
+def test_ac20_no_control_or_format_character_reaches_the_report(db):
+    odd = "x\x1b[31m‮y"
+    db.file = case_file(title="title " + odd, question="question " + odd, status="open" + odd,
+                        evidence=[evidence(source="source " + odd, kind="document" + odd, reliability="primary" + odd)],
+                        claims=[claim(text="claim " + odd, agent="agent " + odd, status="supported" + odd)],
+                        verdict=table_verdict("likely", summary="summary " + odd, votes=[{"note": odd}], dissent=[{"note": odd}]))
+    db.record("check", "a", {"checker": "checker " + odd, "subject": "subject " + odd, "ok": True})
+    db.record("refusal", "a", {"gate": "gate " + odd, "subject": "C2", "codes": ["code " + odd]})
+    db.record("vote", "j1", {"judge": "judge " + odd, "verdict": "likely", "reason": "reason " + odd})
+    db.record("note", "clerk", {"missing": ["missing " + odd]})
+    text = report(db)["text"]
+    assert _clean(text) == []
+    for word in ("title", "question", "source", "claim", "agent", "summary", "checker", "subject", "code", "reason", "missing"):
+        assert word + " x[31my" in text, word
+
+
+# ---------------------------------------------------------------- AC-21: guilt wording is withheld
+
+SPELLINGS = ["guilty", "GUILTY", "not guilty", "ｇｕｉｌｔｙ", "gui​lty",
+             "gui\u034flty", "gui\ufe0flty", "g\ufe00uilty", "g\u00failty", "gu\u0301ilty", "gui\u20ddlty", "gui\u200clty", "gui\u200dlty"]
+SPELLING_IDS = ["lower", "upper", "not", "full-width", "zero-width-space", "grapheme-joiner", "variation-selector-16", "variation-selector-1",
+                "accent", "combining-accent", "enclosing-circle", "zero-width-non-joiner", "zero-width-joiner"]
+FIELDS = ["summary", "claim text", "evidence source", "agent name", "checker", "subject", "refusal code", "vote reason", "judge name",
+          "table vote", "table dissent", "missing item"]
+
+
+def _place(db, field, text):
+    """Put the text in one field of the case file or the log; everything else is plain."""
+    ev, cl, v = [evidence()], [claim()], table_verdict("likely", summary="The lease is not in the file.")
+    if field == "summary":
+        v["summary"] = text
+    elif field == "claim text":
+        cl = [claim(text=text)]
+    elif field == "evidence source":
+        ev = [evidence(source=text)]
+    elif field == "agent name":
+        cl = [claim(agent=text)]
+    elif field == "table vote":
+        v["votes"] = [{"judge": "j1", "note": text}]
+    elif field == "table dissent":
+        v["dissent"] = [{"judge": "j2", "note": text}]
+    elif field == "checker":
+        db.record("check", "a", {"checker": text, "subject": "C1", "ok": True})
+    elif field == "subject":
+        db.record("check", "a", {"checker": "numbers", "subject": text, "ok": True})
+    elif field == "refusal code":
+        db.record("refusal", "a", {"gate": "proof", "subject": "C1", "codes": [text]})
+    elif field == "vote reason":
+        db.record("vote", "j1", {"judge": "j1", "verdict": "likely", "reason": text})
+    elif field == "judge name":
+        db.record("vote", "j1", {"judge": text, "verdict": "likely", "reason": "r"})
+    elif field == "missing item":
+        db.record("note", "clerk", {"missing": [text]})
+    db.file = case_file(status="decided", evidence=ev, claims=cl, verdict=v)
+
+
+def _folded(text):
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if unicodedata.category(c) not in ("Mn", "Me", "Cf")).casefold()
+
+
+def _withheld_line(n):
+    return "1 text was withheld because of its wording." if n == 1 else "%d texts were withheld because of their wording." % n
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS, ids=SPELLING_IDS)
+@pytest.mark.parametrize("field", FIELDS)
+def test_ac21_a_stored_text_with_guilt_wording_is_withheld(db, field, spelling):
+    stored = "Jane Roe is %s of arson." % spelling
+    _place(db, field, stored)
+    r = report(db)
+    text = r["text"]
+    assert "Jane Roe" not in text and spelling not in text and WITHHELD in text
+    rest = [l for l in lines_of(text.replace(FIXED_GUILT_SENTENCE, "")) if not l.startswith(("AI COURT REPORT:", "Question:"))]
+    assert "guilt" not in _folded("\n".join(rest))
+    assert isinstance(r["withheld"], int) and r["withheld"] >= 1
+    assert log_block(text)[-1].strip() == _withheld_line(r["withheld"])
+
+
+@pytest.mark.parametrize("count,line", [(1, "  1 text was withheld because of its wording."), (2, "  2 texts were withheld because of their wording.")])
+def test_ac21_the_number_of_withheld_texts_is_said_in_the_log_part(db, count, line):
+    db.record("note", "clerk", {"missing": ["guilty"] * count})
+    r = report(db)
+    assert r["withheld"] == count and log_block(r["text"])[-1] == line
+
+
+def test_ac21_the_check_does_not_change_the_text_that_is_printed(db):
+    kept = "Jos\u00e9 sent a heart \u2764\ufe0f and a\u0301 to \uff21"
+    db.file = case_file(verdict=table_verdict("likely", summary=kept))
+    r = report(db)
+    assert kept in r["text"] and r["withheld"] == 0
+
+
+@pytest.mark.parametrize("where", ["title", "question"])
+def test_ac21_the_title_and_the_question_are_printed_even_with_the_word(db, where):
+    asked = "Is Jane Roe guilty of arson?"
+    db.file = case_file(**{where: asked + "\x1b"})
+    r = report(db)
+    assert ("AI COURT REPORT: " if where == "title" else "Question: ") + asked in r["text"]
+    assert WITHHELD not in r["text"] and r["withheld"] == 0
+
+
+def test_ac21_a_text_without_the_word_is_printed_and_nothing_is_withheld(db):
+    db.file = case_file(verdict=table_verdict("likely", summary="The lease is not in the file."))
+    r = report(db)
+    assert "The lease is not in the file." in r["text"] and WITHHELD not in r["text"]
+    assert r["withheld"] == 0 and "withheld because" not in r["text"]
+    assert FIXED_GUILT_SENTENCE in r["text"] and "guilty" not in r["text"].lower()

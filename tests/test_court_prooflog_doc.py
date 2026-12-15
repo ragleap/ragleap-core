@@ -63,7 +63,6 @@ def test_the_page_says_what_the_chain_does_not_show():
     assert "unless someone who controls the database recomputes every digest after the change" in DOC
     assert "only be shown to be missing against a head digest and a length that were written down somewhere else" in DOC
     assert "The log does not show that a record is true." in DOC
-    assert "never says that a named person is guilty" in DOC
 
 
 def section(name):
@@ -128,3 +127,26 @@ def test_ac19_the_page_and_the_docstring_say_what_a_broken_chain_means_for_the_r
     doc = " ".join(G.report.__doc__.split())
     assert 'When the chain is broken, "chain_ok" is False and "length" and "head" are None.' in doc
     assert '"result" must not be relied on' in doc
+
+
+# ---------------------------------------------------------------- #1882 PR A, commit 3: the wording check and its limits (AC-22)
+
+WITHHELD = "[withheld: this text uses wording the report does not print]"
+
+
+def test_ac22_the_page_says_what_the_wording_check_does_and_does_not_do():
+    assert "never says that a named person is guilty" not in DOC
+    part = section("report")
+    for sentence in ("`%s`" % WITHHELD,
+                     "This is a keyword check for one English word family. It does not know who is named, and other words and other languages pass.",
+                     "It does not make a report fit to publish: the wording rules and the human sign-off are #1841.",
+                     "accents, and invisible format characters or combining marks inside the word do not hide it.",
+                     "Look-alike letters from other alphabets are not caught",
+                     "`withheld`"):
+        assert sentence in part, sentence
+
+
+def test_ac22_the_report_docstring_says_what_the_wording_check_does_and_does_not_do():
+    doc = G.report.__doc__
+    assert "never says that a named person is guilty" not in doc
+    assert "keyword check" in doc and "#1841" in doc and WITHHELD in doc and "look-alike letters from other alphabets pass" in doc
