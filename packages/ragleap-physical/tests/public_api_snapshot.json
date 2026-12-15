@@ -1071,6 +1071,7 @@
     "FakeArm3Adapter",
     "FakeArmAdapter",
     "FakeEnergySiteAdapter",
+    "FakeHydraulicRotaryActuatorAdapter",
     "FakeJointAdapter",
     "FakeMTConnectAdapter",
     "FakeMachineToolAdapter",
@@ -1713,6 +1714,192 @@
          "has_default": true,
          "kind": "KEYWORD_ONLY",
          "name": "shift_end_h"
+        }
+       ]
+      },
+      "advance": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "to_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "apply": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        }
+       ]
+      },
+      "clear_stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "dry_run": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "target"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "command"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "value"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "until_sim_time_s"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "max_steps"
+        }
+       ]
+      },
+      "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "simulated": {
+       "kind": "property"
+      },
+      "stop": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "targets": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      }
+     }
+    },
+    "FakeHydraulicRotaryActuatorAdapter": {
+     "abstract": [],
+     "bases": [
+      "Adapter"
+     ],
+     "kind": "class",
+     "members": {
+      "TARGET": {
+       "kind": "constant",
+       "type": "str"
+      },
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "seed"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "pressure_pa"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "flow_m3_s"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "displacement_m3_per_rad"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "dt_s"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "position_rad"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "position_min_rad"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "position_max_rad"
         }
        ]
       },
