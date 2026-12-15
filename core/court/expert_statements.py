@@ -47,3 +47,42 @@ class DeclaredExpertStatement:
             return {"ok": False, "error": "review_scope_mismatch"}
         return {"ok": True, "record": asdict(self), "provenance": "operator_declared",
                 "credential_verified": False, "signature_verified": False}
+
+
+@dataclass(frozen=True, slots=True)
+class CaseExpertStatements:
+    """In-memory snapshot of unverified declarations for one synthetic case."""
+
+    case_id: str
+    statements: tuple[DeclaredExpertStatement, ...] = ()
+
+    def __post_init__(self):
+        if not _valid_text(self.case_id, 36):
+            raise ValueError("bad_case_id")
+        try:
+            canonical_case_id = str(UUID(self.case_id))
+        except ValueError as error:
+            raise ValueError("bad_case_id") from error
+        if canonical_case_id != self.case_id:
+            raise ValueError("bad_case_id")
+        if type(self.statements) is not tuple or len(self.statements) > 1000:
+            raise ValueError("bad_statements")
+        for statement in self.statements:
+            if type(statement) is not DeclaredExpertStatement:
+                raise ValueError("bad_statement")
+            if statement.case_id != self.case_id:
+                raise ValueError("statement_case_mismatch")
+
+    def with_statement(self, statement: DeclaredExpertStatement) -> "CaseExpertStatements":
+        """Append without changing prior snapshots or overwriting earlier statements."""
+        return CaseExpertStatements(self.case_id, self.statements + (statement,))
+
+    def views_for_reviewed_result(self, case_id: str, result_sha256: str) -> tuple[dict, ...]:
+        """Return exact-result declaration views for local review; never a release decision."""
+        if type(case_id) is not str or case_id != self.case_id or type(result_sha256) is not str:
+            return ()
+        return tuple(
+            statement.view_for_reviewed_result(case_id, result_sha256)
+            for statement in self.statements
+            if statement.result_sha256 == result_sha256
+        )
