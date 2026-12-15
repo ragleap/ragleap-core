@@ -11,3 +11,8 @@ no runtime fetch. Existing checkers and the proof log are not connected yet.
 Example: `lookup("si-prefix-scale", "1", "milli")` returns exact `1/1000` with
 unit `1` (a dimensionless multiplier), a version, source and source date.
 This table does not validate the dimensions or precision of a case input.
+
+Pass the complete original lookup result to `validate_replay_record` to
+check a saved reference against the pinned value and metadata. It rejects
+altered quantities, units or source metadata and never falls back to a newer
+version. This checks a lookup record, not the authority of an evidence item.
