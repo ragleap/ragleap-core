@@ -2,7 +2,7 @@ from fractions import Fraction
 
 import pytest
 
-from core.court.reference_tables import lookup
+from core.court.reference_tables import lookup, validate_replay_record
 
 
 @pytest.mark.parametrize("key,expected", [("kilo", 1000), ("centi", Fraction(1, 100)), ("milli", Fraction(1, 1000))])
@@ -33,3 +33,28 @@ def test_mutation_cannot_change_snapshot():
     result = lookup("si-prefix-scale", "1", "kilo")
     result["table"]["source"] = "changed"
     assert lookup("si-prefix-scale", "1", "kilo")["table"]["source"].startswith("https://doi.org/")
+
+
+def test_replay_uses_the_saved_exact_version_and_detaches_result():
+    original = lookup("si-prefix-scale", "1", "milli")
+    checked = validate_replay_record(original)
+    assert checked == original
+    assert checked["table"] is not original["table"]
+
+
+@pytest.mark.parametrize(("part", "value"), [
+    ("exact", "1/100"), ("unit", "m"), ("key", "kilo"),
+    ("source", "https://example.invalid/changed"), ("source_date", "2025"),
+])
+def test_replay_refuses_edited_metadata_or_values(part, value):
+    record = lookup("si-prefix-scale", "1", "milli")
+    where = record["table"] if part in ("source", "source_date") else record
+    where[part] = value
+    assert validate_replay_record(record) == {"ok": False, "error": "reference_record_mismatch"}
+
+
+def test_no_unknown_version_or_bad_record_fallback():
+    record = lookup("si-prefix-scale", "1", "milli")
+    record["table"]["version"] = "later"
+    assert validate_replay_record(record) == {"ok": False, "error": "unknown_table_version"}
+    assert validate_replay_record({"table": []}) == {"ok": False, "error": "bad_reference_record"}
