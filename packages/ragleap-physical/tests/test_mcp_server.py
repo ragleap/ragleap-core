@@ -121,6 +121,23 @@ def test_http_rejections():
         assert post(base, rpc("ping"))[0] == 200
 
 
+def test_http_rejects_malformed_json_rpc_envelopes():
+    t, _, _ = setup()
+    bad_messages = (
+        {"id": 1, "method": "ping"},
+        {"jsonrpc": "1.0", "id": 1, "method": "ping"},
+        {"jsonrpc": "2.0", "id": True, "method": "ping"},
+        {"jsonrpc": "2.0", "id": 1, "method": 7},
+    )
+    with Running(t) as s:
+        for message in bad_messages:
+            status, body = post(s.url, message)
+            reply = json.loads(body)
+            assert status == 200
+            assert reply["id"] is None
+            assert reply["error"] == {"code": -32600, "message": "invalid request"}
+
+
 def test_bearer_token():
     t, _, _ = setup()
     tok = "t" * 20
