@@ -86,3 +86,17 @@ agreement. Source retrieval and extraction need #1931/#1932, and credible
 capability measurements need maintainer-selected cases (#2000, #1842).
 Request routing, source access, execution and runtime enforcement remain
 unimplemented by this design page.
+
+### Offline validation starter
+
+`core.court.specialist_cards.validate_card` checks one proposed card against
+caller-supplied allowed IDs and a token ceiling. It returns immutable data,
+not a grant. The starter accepts the small tier only and requires citations.
+It does not validate a whole registry, start a specialist, resolve tools, or
+admit claims.
+
+`describe_capability` annotates supplied review facts; it does not establish
+that a check was run. Missing citations, conflicting evidence or a failed
+check cannot produce a strong label. A checked calculation with versioned
+references receives Level A but no verdict. The eventual proof, consent,
+and security gates still own admission and execution.
