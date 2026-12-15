@@ -5,6 +5,12 @@ trillions are turned into digits, including the conjunction و that joins the
 parts of a number ("واحد وعشرون"), the dual forms ("ألفان", "مئتان") and the
 accusative forms a transcript tends to produce ("ألفًا", "عشرين").
 
+The ة-less unit forms a feminine noun takes ("ثلاث سنوات", "خمس دقائق", and
+"ثماني" in front of عشرة) are read as units, a hundred written as two words
+multiplies the unit in front of it ("ثلاث مائة" -> 300), and the conjunction
+form وأحد counts only in front of a teen word, since folding would otherwise
+turn "وأحد الأشخاص" ("and one of the people") into the number one.
+
 Out of scope, as in the Turkish module: ordinals, dates, currency, decimals,
 dialect forms (Egyptian, Gulf, Levantine, Maghrebi) and inflected forms that
 are not part of a cardinal number.
@@ -28,6 +34,9 @@ def _keys(values):
 _UNITS = _keys({
     "صفر": 0, "واحد": 1, "واحدة": 1, "اثنان": 2, "اثنين": 2, "اثنتان": 2, "اثنتين": 2,
     "ثلاثة": 3, "أربعة": 4, "خمسة": 5, "ستة": 6, "سبعة": 7, "ثمانية": 8, "تسعة": 9,
+    # The ة-less forms go with a feminine noun ("ثلاث سنوات", "خمس دقائق") and
+    # also stand in front of عشرة ("ثماني عشرة"); they are units all the same.
+    "ثلاث": 3, "أربع": 4, "خمس": 5, "ست": 6, "سبع": 7, "ثمان": 8, "ثماني": 8, "تسع": 9,
 })
 _TEENS = _keys({"عشر": 10, "عشرة": 10})
 _TENS = _keys({
@@ -53,6 +62,9 @@ _DUAL_SCALES = {_fold(word) for word in (
 # "أحد عشر" and "اثنا عشر" start with a head that is not a number on its own,
 # so the pair is read as one token.
 _TEEN_HEADS = _keys({"أحد": 11, "إحدى": 11, "اثنا": 12, "اثني": 12, "اثنتا": 12, "اثنتي": 12})
+# The same heads as written, before folding, so that وأحد ("and one of") is not
+# read as the number واحد ("one").
+_TEEN_HEAD_SPELLINGS = {"أحد", "إحدى", "اثنا", "اثني", "اثنتا", "اثنتي"}
 
 _NUMBER_WORDS = set(_UNITS) | set(_TEENS) | set(_TENS) | set(_HUNDREDS) | set(_SCALES)
 
@@ -76,6 +88,17 @@ def numbers_to_digits(words):
     index = 0
     while index < len(folded):
         word = folded[index]
+        raw = words[index]
+        # Folding turns وأحد into واحد, so the conjunction is read from the
+        # spelling the transcript actually used.
+        if raw.startswith("و") and raw[1:] in _TEEN_HEAD_SPELLINGS:
+            if index + 1 < len(folded) and folded[index + 1] in _TEENS:
+                items.append((_TEEN_HEADS[_fold(raw[1:])], "teen"))
+                index += 2
+                continue
+            items.append(None)
+            index += 1
+            continue
         if (word in _TEEN_HEADS and index + 1 < len(folded)
                 and folded[index + 1] in _TEENS):
             items.append((_TEEN_HEADS[word], "teen"))
@@ -85,7 +108,10 @@ def numbers_to_digits(words):
             items.append(_value_of(word))
         elif word.startswith("و") and word[1:] in _NUMBER_WORDS:
             items.append(_value_of(word[1:]))
-        elif word.startswith("و") and word[1:] in _TEEN_HEADS:
+        elif (word.startswith("و") and word[1:] in _TEEN_HEADS
+                and index + 1 < len(folded) and folded[index + 1] in _TEENS):
+            # "وأحد عشر" is 11, but "وأحد الأشخاص" ("and one of the people") is
+            # prose, so the conjunction form counts only in front of a teen.
             items.append((_TEEN_HEADS[word[1:]], "teen"))
         else:
             items.append(None)
@@ -141,7 +167,12 @@ def _parse_run(run):
         elif kind == "hundred":
             if last_kind in ("hundred", "teen"):
                 flush()
-            section += value
+            # "ثلاث مائة" is 300: a hundred written as two words multiplies the
+            # unit in front of it, the way "ثلاثة آلاف" already multiplies by a scale.
+            if last_kind == "unit" and 0 < section < 10:
+                section *= value
+            else:
+                section += value
             last_kind = "hundred"
         elif kind == "dual":
             if section:

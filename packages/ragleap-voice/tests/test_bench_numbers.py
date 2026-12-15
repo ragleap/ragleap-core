@@ -1650,6 +1650,16 @@ def test_arabic_cardinal_number_words_and_metrics():
     assert normalize("خمسة وعشرون ألف ريال", numbers="ar") == "25000 ريال"
     # Arabic-Indic digits become ASCII digits with any number option.
     assert normalize("١٢٣", numbers="ar") == "123"
+
+    # The ة-less unit forms that go with a feminine noun, the unit in front of a
+    # hundred written as two words, and the conjunction وأحد, which folding
+    # would otherwise turn into the number واحد.
+    assert normalize("ثماني عشرة", numbers="ar") == "18"
+    assert normalize("ثلاث سنوات", numbers="ar") == "3 سنوات"
+    assert normalize("خمس دقائق", numbers="ar") == "5 دقائق"
+    assert normalize("ثلاث مائة", numbers="ar") == "300"
+    assert normalize("ذهب وأحد الأشخاص", numbers="ar") == "ذهب وأحد الأشخاص"
+    assert normalize("وأحد عشر", numbers="ar") == "11"
     # Two cardinals in a row stay two numbers, and a word that only looks like
     # the head of "أحد عشر" is left alone.
     assert normalize("ثلاثة أربعة", numbers="ar") == "3 4"

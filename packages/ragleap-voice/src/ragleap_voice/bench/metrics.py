@@ -105,7 +105,9 @@ values other than booleans or strings raise TypeError.
   produces (ألفًا, عشرين) and the و that joins the parts of a number. Ordinals,
   dates, currency, decimals and the dialect forms are outside scope, and like
   the Turkish and Spanish modes this context-free option can convert a number
-  word used in ordinary prose ("واحد" alone).
+  word used in ordinary prose ("واحد" alone). The ة-less unit forms a feminine
+  noun takes ("ثلاث سنوات", "ثماني عشرة") are read as units, "ثلاث مائة" is 300,
+  and "وأحد" is left alone unless a teen word follows it.
 
 Not covered: spoken decimals ("three point five"), dates, currency-specific handling,
 years read in pairs, dialect and unrelated inflected forms. The Turkish and
