@@ -8,7 +8,7 @@
 
 **Core engine**
 
-[![license MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Core Release](https://img.shields.io/github/v/release/ragleap/ragleap-core?filter=v*&label=ragleap-core&color=blue)](https://github.com/ragleap/ragleap-core/releases) [![46 AI Employees](https://img.shields.io/badge/46-AI%20Employees-brightgreen)](https://github.com/ragleap/ragleap-core) [![Approval-gated by default](https://img.shields.io/badge/Approval--gated-brightgreen)](https://github.com/ragleap/ragleap-core) [![Self--Hosted](https://img.shields.io/badge/Self--Hosted-brightgreen)](https://github.com/ragleap/ragleap-core)
+[![license MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Core Release](https://img.shields.io/github/v/release/ragleap/ragleap-core?filter=v*&label=ragleap-core&color=blue)](https://github.com/ragleap/ragleap-core/releases) [![50 AI Employees](https://img.shields.io/badge/50-AI%20Employees-brightgreen)](https://github.com/ragleap/ragleap-core) [![Approval-gated by default](https://img.shields.io/badge/Approval--gated-brightgreen)](https://github.com/ragleap/ragleap-core) [![Self--Hosted](https://img.shields.io/badge/Self--Hosted-brightgreen)](https://github.com/ragleap/ragleap-core)
 
 **RAG and retrieval (Python, Java, npm)**
 
@@ -64,7 +64,7 @@ English · [Afrikaans](readmes/README.af.md) · [العربية](readmes/README.
 
 </div>
 
-RagLeap Core is the open-source engine behind RagLeap — a self-hosted AI employee platform: AI employees that ask before they act. They answer from your own documents on your own server, with no vendor lock-in.
+RagLeap Core is the open-source engine behind RagLeap — a self-hosted AI employee platform: AI employees that ask before they act. They answer from your own documents on your own server, with no vendor lock-in. They do more than answer: with your approval they can send email, Slack and webhook messages, update HubSpot CRM records, create Google Calendar events and run sandboxed tools, and opt-in scheduled check-ins make an AI employee run a prompt every N minutes or by cron, with the result going through the same approval gate.
 
 **50 role-based AI Employees:** 9 core generalist roles (AI Manager, Secretary, CEO, Sales, Support, HR, Finance, Marketing, Operations) plus 37 vertical-specific global roles (Recruiter, Real Estate Agent, Legal Intake, Healthcare Intake, Insurance Agent, and more), plus an AI Researcher that cites its sources and a three-role review panel (Critic, Judge, Panel Chair) — full list in [`core/employees/defaults.py`](core/employees/defaults.py).
 
@@ -281,7 +281,7 @@ This repo is honest about being early. Status words used here: Released, Pre-alp
 | Area | Status |
 |---|---|
 | AI employees, approval gate, audit log | Released. An approval is bound to the exact action (since v0.13.10). |
-| Scheduled check-ins | Released, opt-in. |
+| Scheduled check-ins | Released, opt-in. An AI employee runs a prompt every N minutes (at least 5) or by cron with a time zone; the result goes to the owner through the approval gate. |
 | Sub-agents | Released, off by default; hardened in v0.13.12 to v0.13.14. Real parallel spawning does not exist yet. |
 | Review panel, Office files, sales analysis, spelling proposals, report templates | Released in v0.13.13, all off by default. Unit tests and CI only; not run in production. |
 | Computer control | Experimental, off by default, not independently reviewed. Read-only folder grants only. |
@@ -345,7 +345,7 @@ WhatsApp, Telegram, and Discord bots are included in this repo too — single-te
 | ⚡ **Streaming responses** | Answers stream token-by-token instead of waiting for the full response |
 | 🔁 **Provider fallback** | Automatically retries with a backup LLM provider if the primary fails |
 | 💰 **Token usage reporting** | Real per-call token counts from the provider, plus context-size budget trimming |
-| 🧑‍💼 **AI Employees** | Role-based agents (46 default roles) with persistent business-context memory, wired into `/chat` via `role=<role>` |
+| 🧑‍💼 **AI Employees** | Role-based agents (50 default roles) with persistent business-context memory, wired into `/chat` via `role=<role>` |
 | 🖥️ **AI Office dashboard** | Approvals inbox, employees by department, tasks, agent runs, activity, Settings (keys are encrypted and write-only) and a Setup checklist at `/office` |
 | 🛡️ **Approval-gated autonomy** | `off`, `semi` and `full` modes; webhook, Slack, email, HubSpot CRM record updates and Google Calendar events are opt-in via `.env` (nothing sends or is written until you configure them) and all behind the same approval gate; sensitive roles always need approval; after the agent reads web or MCP content, outgoing actions need your approval even in `full` mode; every action is logged |
 | 🔁 **Act-observe agent loop** | Opt-in: propose an action, approve it, observe the result, continue (up to 4 steps by default) |
