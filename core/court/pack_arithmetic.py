@@ -67,3 +67,46 @@ def reconcile_minor_units(entries: list[int], expected: int, unit: str) -> dict:
         "assumptions": ["All entries share the declared unit, period, scope, and sign convention."],
         "limitation": "A difference is a bookkeeping observation, not evidence of fraud or intent.",
     }
+
+
+def compare_recorded_items(
+    left: list[dict], right: list[dict], unit: str
+) -> dict:
+    """Match supplied record IDs, report differences and preserve unpaired IDs."""
+    if type(left) is not list or type(right) is not list or not (left or right):
+        return _fail("invalid_entries")
+    if len(left) > _MAX_ROWS or len(right) > _MAX_ROWS:
+        return _fail("invalid_entries")
+    if reconcile_minor_units([0], 0, unit).get("ok") is not True:
+        return _fail("invalid_unit")
+
+    indexed = []
+    for rows in (left, right):
+        side: dict[str, int] = {}
+        for row in rows:
+            if type(row) is not dict or row.keys() != {"record_id", "minor_units"}:
+                return _fail("invalid_record")
+            key, amount = row["record_id"], row["minor_units"]
+            if (
+                type(key) is not str or not 1 <= len(key) <= 64
+                or not key.isascii() or not key.isprintable() or key != key.strip()
+                or not _valid_int(amount, -_MAX_VALUE)
+            ):
+                return _fail("invalid_record")
+            if key in side:
+                return _fail("duplicate_record_id")
+            side[key] = amount
+        indexed.append(side)
+    a, b = indexed
+    return {
+        "ok": True,
+        "unit": unit,
+        "matched_count": len(a.keys() & b.keys()),
+        "unpaired_left": sorted(a.keys() - b.keys()),
+        "unpaired_right": sorted(b.keys() - a.keys()),
+        "differences": [
+            {"record_id": key, "left_minus_right_minor_units": a[key] - b[key]}
+            for key in sorted(a.keys() & b.keys()) if a[key] != b[key]
+        ],
+        "limitation": "Caller-supplied IDs, scopes, and units are not independently verified.",
+    }
