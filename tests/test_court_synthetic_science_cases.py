@@ -1,8 +1,9 @@
 """Offline contract tests for the synthetic science fixture, not model-quality claims."""
 
+import json
 from pathlib import Path
 
-from core.court.experiments import load_cases, run_experiment
+from core.court.experiments import load_cases, main, run_experiment
 
 FIXTURES = Path(__file__).resolve().parents[1] / "benchmarks" / "court_cases_synthetic_science.json"
 BASE_RATE = "synthetic-base-rate-inspection"
@@ -53,3 +54,31 @@ def test_exact_fraction_and_retraction_abstention_score_separately():
     assert run["summary"]["correct_verdicts"] == 2
     assert run["summary"]["correct_answers"] == 1
     assert run["summary"]["tokens_total"] is None
+
+
+def test_cli_requires_explicit_selection_of_synthetic_fixtures(capsys):
+    synthetic_ids = [case["id"] for case in load_fixture()]
+
+    assert main([]) == 0
+    default_report = json.loads(capsys.readouterr().out)
+    default_ids = [case["case_id"] for case in default_report["cases"]]
+    assert default_report["ok"] and default_ids
+    assert set(default_ids).isdisjoint(synthetic_ids)
+
+    assert main([str(FIXTURES)]) == 0
+    explicit_report = json.loads(capsys.readouterr().out)
+    assert explicit_report["ok"]
+    assert [case["case_id"] for case in explicit_report["cases"]] == synthetic_ids
+
+
+def test_retraction_requires_abstention_not_not_proven():
+    retraction = next(case for case in load_fixture() if case["id"] == RETRACTION)
+
+    def scripted_not_proven(case, config):
+        return {"verdict": "not proven"}
+
+    run = run_experiment([retraction], scripted_not_proven)
+    assert run["ok"]
+    assert run["cases"][0]["correct_verdict"] is False
+    assert run["summary"]["scored"] == 1
+    assert run["summary"]["correct_verdicts"] == 0
