@@ -513,9 +513,12 @@ def policy_digest(settings: Optional[Dict] = None) -> str:
     return hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()
 
 
-def _approval_mac(key: bytes, key_id, action_id, ahash, policy) -> str:
+def _approval_mac(key: bytes, key_id, action_id, ahash, policy, child_run_id=None) -> str:
     import hashlib
     msg = "|".join(("approval2", str(key_id), str(action_id), str(ahash), str(policy)))
+    if child_run_id is not None:
+        # A different domain prevents stripping the suffix to get an ordinary approval.
+        msg = "child-approval1|" + str(uuid.UUID(child_run_id)) + "|" + msg
     return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -527,16 +530,29 @@ def _approval_mac_v1(key: bytes, key_id, action_id, ahash) -> str:
     return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def approval_binding(action_id, action_type, channel, target, content, subject, role, policy: Optional[str] = None):
+def approval_binding(action_id, action_type, channel, target, content, subject, role, policy: Optional[str] = None,
+                     *, child_run_id=None):
     """(hash, signature) stored with a proposed action; the signature covers the hash AND the policy digest. The signature is
     "<key id>:<hmac>", or None when no signing key is configured (then only the hash is stored, which catches a changed
-    field but not a rewritten hash)."""
+    field but not a rewritten hash). New child approvals require a key and append
+    the signed run UUID to the signature. The owner's action reference is unchanged."""
     h = action_hash(action_id, action_type, channel, target, content, subject, role)
     policy = policy or policy_digest()
     key_id, keys = _signing_keys()
     if key_id is None:
+        if child_run_id is not None:
+            raise ValueError("A delegated approval needs a signing key")
         return h, None
-    return h, f"{key_id}:{_approval_mac(keys[key_id], key_id, action_id, h, policy)}"
+    mac = _approval_mac(keys[key_id], key_id, action_id, h, policy, child_run_id)
+    suffix = f":{child_run_id}" if child_run_id is not None else ""
+    return h, f"{key_id}:{mac}{suffix}"
+
+
+def _approval_parts(signature):
+    """Split the stored signature. Its fields are untrusted until verify_approval succeeds."""
+    kid, _, signed = str(signature or "").partition(":")
+    mac, sep, child = signed.partition(":")
+    return kid, mac, child if sep else None
 
 
 def verify_approval(action_id, action_type, channel, target, content, subject, role, stored_hash, stored_sig,
@@ -565,11 +581,18 @@ def verify_approval(action_id, action_type, channel, target, content, subject, r
             return False, "hash_mismatch"
         key_id, keys = _signing_keys()
         if stored_sig:
-            kid, _, mac = str(stored_sig).partition(":")
+            kid, mac, child_id = _approval_parts(stored_sig)
             key = keys.get(kid)
             if key is None:
                 return False, "unknown_key"
-            if not hmac.compare_digest(_approval_mac(key, kid, action_id, str(stored_hash), str(stored_policy)), mac):
+            if child_id is not None:
+                try:
+                    if str(uuid.UUID(child_id)) != child_id:
+                        return False, "bad_signature"
+                except ValueError:
+                    return False, "bad_signature"
+            expected = _approval_mac(key, kid, action_id, str(stored_hash), str(stored_policy), child_id)
+            if not hmac.compare_digest(expected, mac):
                 return False, "bad_signature"
             ok_reason = "ok"
         elif key_id is not None:
@@ -589,6 +612,9 @@ def verify_approval(action_id, action_type, channel, target, content, subject, r
 
 
 _REFUSAL_TEXT = {
+    "child_not_waiting_yet": "the child has not finished saving its approval request",
+    "child_unavailable": "the original child is no longer available for this action",
+    "child_wait_mismatch": "the child is not waiting for this action",
     "hash_mismatch": "it does not match what was proposed",
     "policy_changed": "your autonomy settings changed after it was proposed",
     "unbound_refused": "it was created before approvals were bound to the exact action",
@@ -600,10 +626,31 @@ _REFUSAL_TEXT = {
 # Refusal reasons caused by a transient local failure (e.g. DB/settings read outage)
 # rather than a tampered, expired, or policy-drifted row. For these, the pending row
 # is rolled back and retained so the owner can retry once the outage clears.
-_TRANSIENT_REFUSAL_REASONS = frozenset({"settings_unreadable", "check_failed"})
+_TRANSIENT_REFUSAL_REASONS = frozenset({"settings_unreadable", "check_failed", "child_not_waiting_yet"})
 
 
-def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, stored_policy=None, *, before_send=None):
+def _check_approval_child(cur, child_id, action_id, fields):
+    """Recheck the signed start and the live wait before the pending row is consumed."""
+    from core import agent_loop, subagents
+    run = agent_loop.lock_child_for_approval(cur, child_id)
+    if not run or run.get("cancel_requested") or run["role"] != fields.get("role"):
+        return False, "child_unavailable"
+    # A fast reply can arrive between request_approval and the loop saving its wait.
+    if run["status"] == "running" and not run.get("pending_action_id"):
+        return False, "child_not_waiting_yet"
+    if run["status"] != "waiting_approval" or run["pending_action_id"] != action_id:
+        return False, "child_wait_mismatch"
+    tools = subagents.resolved_tools(run)
+    ok, reason = check_spawn_record(run, tools)
+    if not ok:
+        return False, reason
+    if fields["action_type"] not in tools:
+        return False, "child_tool_unavailable"
+    return True, "ok"
+
+
+def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, stored_policy=None, *, before_send=None,
+                      claim_cursor=None):
     """THE last step before an approved action runs: recompute the hash of the exact fields about to be executed and compare
     it with the one the owner approved, and check that the autonomy settings are still the ones it was approved under.
     Optional before_send hook runs only after verification passes and right before _send_via_channel (e.g. to DELETE/commit
@@ -611,12 +658,34 @@ def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, sto
     Returns (True, result) or (False, reason); on False nothing was sent."""
     ok, why = verify_approval(action_id, fields.get("action_type"), fields.get("channel"), fields.get("target"), fields.get("content"),
                               fields.get("subject"), fields.get("role"), stored_hash, stored_sig, stored_policy)
+    child_id = _approval_parts(stored_sig)[2] if ok else None
+    if child_id:
+        if claim_cursor is None or before_send is None:
+            return False, "check_failed"
+        ok, why = _check_approval_child(claim_cursor, child_id, action_id, fields)
     if not ok:
-        _audit_event("approval_mismatch", action_id=action_id, action_type=fields.get("action_type"), channel=fields.get("channel"), reason=why)
+        _audit_event("approval_mismatch", action_id=action_id, action_type=fields.get("action_type"), channel=fields.get("channel"),
+                     child_run_id=child_id, reason=why)
         return False, why
     if before_send is not None:
         before_send()
-    return True, _send_via_channel(fields["channel"], fields["target"], fields["content"])
+    # Emit only after a successful claim. No response can grant permission.
+    if child_id:
+        trace = dict(action_id=action_id, child_run_id=child_id, attempt_id=str(uuid.uuid4()),
+                     action_hash=stored_hash, policy_hash=stored_policy)
+        _audit_event("child_dispatch_intent", **trace)
+    try:
+        result = _send_via_channel(fields["channel"], fields["target"], fields["content"])
+    except Exception:
+        if child_id:
+            _audit_event("child_adapter_outcome", **trace, observation="unknown", reason="adapter_exception")
+        raise
+    if child_id:
+        reason = result_failed(result)
+        observation = "failure_reported" if reason else ("returned" if result else "unknown")
+        _audit_event("child_adapter_outcome", **trace, observation=observation, reason=reason,
+                     result_sha256=sha256_text(str(result)) if result else None)
+    return True, result
 
 
 def request_approval(action_type: str, channel: str, target: str,
@@ -1021,7 +1090,7 @@ def execute_delegation(parent: Dict, plan: Dict, service, role: Optional[str]) -
 def execute_or_request(action_type: str, channel: str, target: str,
                         content: str, execute_fn: Optional[Callable] = None,
                         subject: str = "", role: Optional[str] = None,
-                        force_semi: bool = False) -> Dict:
+                        force_semi: bool = False, *, child_run_id: Optional[str] = None) -> Dict:
     """
     Core autonomy dispatcher.
     - off mode: skip
@@ -1134,7 +1203,8 @@ def execute_or_request(action_type: str, channel: str, target: str,
             cur = conn.cursor()
             for _ in range(6):                      # a clash on the short id draws a new id; the prompt is only sent for a stored action
                 candidate = str(uuid.uuid4())[:8].upper()
-                h, sig = approval_binding(candidate, action_type, channel, target, content, subject, role, policy=pdigest)
+                h, sig = approval_binding(candidate, action_type, channel, target, content, subject, role, policy=pdigest,
+                                          child_run_id=child_run_id)
                 cur.execute(
                     "INSERT INTO autonomy_pending (action_id, action_type, channel, target, content, subject, role, action_hash, action_sig, "
                     "policy_hash) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (tenant_id, action_id) DO NOTHING RETURNING action_id",
@@ -1156,7 +1226,7 @@ def execute_or_request(action_type: str, channel: str, target: str,
         action_id = stored
 
         _audit_event("action_proposed", content=content, action_id=action_id, action_type=action_type, channel=channel, target=target, role=role,
-                     action_hash=ahash)
+                     action_hash=ahash, child_run_id=child_run_id)
         sent = request_approval(action_type, channel, target, content, action_id, role=role, ref=ahash)
         return {"status": "pending_approval", "action_id": action_id, "approval_sent": sent}
 
@@ -1298,6 +1368,7 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
             asig,
             apol,
             before_send=_claim_and_release,
+            claim_cursor=cur,
         )
         if not ran:
             text = _REFUSAL_TEXT.get(result, "its integrity check failed")
