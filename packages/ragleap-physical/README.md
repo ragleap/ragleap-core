@@ -34,6 +34,8 @@ lives in the bridge, in one place. The model cannot change the limits.
   document reader with strict limits (it refuses DTDs and entities, and caps size). These adapters are observe-only: they only
   read the documents you give them and send nothing. See `docs/industry/observe-only-adapters.md` and the first-hour guide
   `docs/first-hour.md`.
+- A simulation-only geared joint model with explicit motor-side and output-side torque and speed. The Bridge envelope limits
+  output motion and torque; see [the equations and assumptions](docs/industry/geared-joint.md).
 - Not built: a second simulator, real hardware, Java and npm clients.
 - Simulation is not reality. Do not read a passing simulation test as proof for a real machine.
 
