@@ -32,9 +32,22 @@ classification target, not event detection, time-to-failure or RUL.
 
 No hardware, network, sleeps, new runtime dependencies or safety-core edits.
 The predictors assume valid typed generator samples at the regular cadence;
-they are not a general untrusted-data validator. The chosen grid and models
-are fixed for this experiment, not optimized on the held-out results. The
-scenario family, noise, wear and maintenance model are all invented. The
+they are not a general untrusted-data validator. The threshold grid and model
+constants are fixed in the reported evaluator; only thresholds are selected
+on development seeds. An eight-sample history is an illustrative short
+local slope window (seven minutes from first to last sample at full length),
+not an established optimum, and five forecast steps match the generator's
+existing five-step label horizon (five minutes).
+The final evaluator fixes both constants before its held-out evaluation loop,
+but the December 9 OSC-05A feasibility prototype had already evaluated seeds
+100–129 with a different, load-adjusted moving-mean trend and threshold grid.
+A retrospective comparison confirms identical telemetry and latent truth
+for all 18,000 rows across those 150 runs. There is no contemporaneous
+parameter-selection record establishing that this earlier exposure did not
+influence the final window or forecast choice. Treat this comparison as
+exploratory on a separate threshold-calibration split, not an untouched
+test of model-design choices. The scenario family, noise, wear and
+maintenance model are all invented. The
 weak-wear scenario also includes a load shift; the results do not isolate
 wear sensitivity from load. Metrics are micro-aggregated counts, not
 independent sample confidence intervals; undefined ratios are JSON null.
@@ -81,25 +94,31 @@ results, thresholds, seeds, versions and aggregate scores. New output paths
 must not already exist. Mutation tests require valid compiled source, correct
 scratch imports, expected test failure and no errors/skips.
 
-Local standalone tests: 50 passed (39 existing generator + 11 new predictor
-and evaluator tests). Sixteen deliberate mutations detected in valid scratch
-copies. The first mutation command timed out after 14 complete pairs; the
-remaining cases ran with the same harness and all saved reports were checked.
-
-The subsequent OSC-05F Windows qualification at commit
-`7849ab22fd1d889348c12ebb5f9f5685dcf74568` used Python 3.12.10, pytest
-9.2.0 and ragleap-physical 0.0.7: 65 focused tests (including five replay
-parity tests), 30 deliberate mutations, and full package regression
-(970 passed, 160 skipped, two xfailed). Official mypy 2.4.1 found no issues
-in 21 source files. Two reports were byte-identical within that environment
-(SHA-256 `aebbe7abefe238de406d6b32bf0c9cc89a438888fddf2f877fa41ace34a39575`);
-thresholds and confusion counts matched the Linux Python 3.13.5 run. This is
-not a guarantee of reproducibility across arbitrary versions or machines.
+Final contributor qualification (OSC-05G, merged PR #1884) at commit
+`1865e0573fde806a6a979a3bc0decf558671f441`: Windows 10, Python 3.12.10,
+pytest 9.2.0 and ragleap-physical 0.0.7. All 66 focused tests passed
+(40 generator, 10 replay, 11 predictor/evaluator and five replay parity),
+including the serializer guard and centralized replay assertions requested
+in review of #1868. All 31 deliberate mutations were detected (15 generator/
+replay and 16 predictor/evaluator); full package regression: 971 passed,
+160 skipped and two xfailed, no failures. The skips include absent optional
+MuJoCo/MCP dependencies and Windows-specific exclusions. Official mypy 2.4.1
+found no issues in 21 source files. Two reports were byte-identical in this
+environment (SHA-256
+`aebbe7abefe238de406d6b32bf0c9cc89a438888fddf2f877fa41ace34a39575`);
+thresholds and confusion counts matched the earlier Linux Python 3.13.5 run.
+This is not a guarantee of reproducibility across arbitrary versions or
+machines. The maintainers independently reproduced both thresholds and
+confusion counts and passed all 66 focused tests on Linux with Python 3.10.12
+before merging #1884; all 73 CI checks passed. The maintainers subsequently
+added four pinned-result tests and claim C65 in the package claims ledger.
+The 66-test count describes qualification at the merged contributor commit,
+not the later expanded suite.
 
 ## Not tested yet
 
-The subsequent serializer input guard and centralized replay test assertions
-requested after PR #1868 require checkout requalification. The synthetic
-generation and scoring algorithms are unchanged. No real-equipment results
-are claimed. The final claim and `docs/claims.json` entry are for maintainer
-review.
+No fresh, previously unexamined seed set has been evaluated to confirm
+model-design independence. No documented sensitivity study of alternative
+trend windows or forecast horizons, event-level detection, RUL, or
+real-equipment validation is available. The accepted algorithms and reported results
+are unchanged; the claims ledger is maintained by the maintainers.
