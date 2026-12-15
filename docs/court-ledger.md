@@ -23,7 +23,7 @@ Kinds: document, web, audio, image, video, record, other. Reliability: primary_r
 - **Append only.** The application never updates or deletes evidence, claims, citations or verdicts. The only changes to a row are a case's status (to `closed` or `decided`). Erasing a tenant removes everything through the foreign keys.
 - **A case with a verdict, or closed, is frozen:** no more evidence, claims or verdicts (`case_not_open`).
 - **Evidence keeps its fingerprint.** `verify_integrity` recomputes every SHA-256 and lists the items whose text no longer matches.
-- **A claim must cite evidence that exists in its own case.** A citation of an unknown id (or of an id from another case) refuses the whole claim (`unknown_evidence`) and uses up no number. A claim with no evidence is stored as `unsupported`; one marked as an assumption is stored as `assumption`. Neither can support a verdict.
+- **A claim must cite evidence that exists in its own case.** A citation of an unknown id (or of an id from another case) refuses the whole claim (`unknown_evidence`) and uses up no number. A claim with no evidence is stored as `unsupported`; one marked as an assumption is stored as `assumption`. Neither can support a verdict. "Supported" means the claim cites evidence that exists; it does not mean the evidence proves the claim (see court-proof.md).
 - **"No conclusion without evidence."** A verdict of `proven` or `likely` needs at least one supported claim and at least one cited evidence id; every cited id must exist. `not proven` and `cannot decide` need neither. Otherwise `verdict_needs_evidence`.
 - **Tenants.** Every query names the tenant as well as relying on row-level security; another tenant's case is `not_found`.
 
@@ -37,6 +37,8 @@ Every function returns a dict with `ok` and never raises; a database problem is 
 - `add_claim(case_id, text, evidence_refs=(), agent="", role="", assumption=False)`, `list_claims(case_id)`.
 - `record_verdict(case_id, verdict, summary="", votes=(), dissent=(), evidence_refs=())`: verdicts are `proven`, `likely`, `not proven`, `cannot decide`.
 - `case_file(case_id)`: the case, evidence (without text), claims and verdict, as plain data: what a human report is made from.
+
+`add_claim` and `record_verdict` are called only by the proof gates (court-proof.md). Other code must use `admit_claim` and `admit_verdict`; a test fails if it does not.
 
 Limits: title 200 characters; question, rules, claim and summary 5000; source 500; names 100; at most 200 ids in one call; token budget up to 10000000.
 

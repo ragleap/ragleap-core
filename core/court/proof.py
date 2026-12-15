@@ -41,6 +41,8 @@ def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), age
     - Every figure written in the claim must be in the evidence it cites, or be the claimed result of a calculation that checked out.
       A figure nothing supports blocks the claim (even a claim with no evidence at all).
     - `quotes`: [{"ref": "E1", "quote": "..."}]. A quote must be in that evidence item (which the claim must cite); otherwise it blocks the claim.
+    - Limits: a figure passes if it appears anywhere in any cited item (the sign is ignored; tightening this is #1932), and a
+      quotation written in the claim is checked only if it is listed in `quotes`.
     - An assumption (assumption=True) skips these checks because it is stored as an assumption and can never support a verdict.
     Returns the ledger's answer plus "checks": what was verified, for the log."""
     case = ledger.get_case(case_id)
@@ -114,7 +116,12 @@ def admit_verdict(case_id, verdict, summary="", votes=None, bench_size=None, bas
     - They also need `basis`: the claims the verdict rests on. Each must exist and be "supported" (an assumption is refused as
       "assumption_as_proof", a claim without evidence as "claim_without_evidence"). The evidence recorded with the verdict is the evidence those claims cite.
     - If the evidence was changed in the database after it was added, only "cannot decide" is allowed.
-    - "not proven" and "cannot decide" need no bench or basis, but if votes are given they must agree."""
+    - "not proven" and "cannot decide" need no bench or basis, but if votes are given they must agree.
+    - Every vote must be one the bench rule counts: an entry that is not a dict, has no judge name, repeats a judge or comes after
+      `bench_size` judges blocks the verdict ("votes_not_counted"). Every stored vote is one the bench counted; each is stored as given,
+      extra keys and the verdict word included. An unknown word is counted as "cannot decide" but stored as written.
+    The votes and the bench size come from the caller, and a judge is only a name: this checks that the votes add up, but it cannot
+    prove that the judges were independent. The court run (C4, #1836) must tie each vote to a separate agent run in the proof log (#1882)."""
     case = ledger.get_case(case_id)
     if not case["ok"]:
         return case
@@ -130,6 +137,15 @@ def admit_verdict(case_id, verdict, summary="", votes=None, bench_size=None, bas
         else:
             if strong and bench_size < MIN_BENCH:
                 violations.append({"code": "bench_too_small", "size": bench_size, "needed": MIN_BENCH})
+            skipped, judges = 0, set()
+            for vote in votes if isinstance(votes, (list, tuple)) else []:      # the same entries tokens.bench_state skips
+                judge = vote.get("judge") if isinstance(vote, dict) else None
+                if not isinstance(judge, str) or not judge or judge in judges or len(judges) >= bench_size:
+                    skipped += 1
+                    continue
+                judges.add(judge)
+            if skipped:
+                violations.append({"code": "votes_not_counted", "count": skipped})      # what is stored must be what was counted
             state = tokens.bench_state(votes, bench_size)
             if not state["decided"]:
                 violations.append({"code": "bench_not_decided", "pending": state.get("pending")})
