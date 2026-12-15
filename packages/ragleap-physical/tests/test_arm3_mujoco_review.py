@@ -3,6 +3,7 @@
 A target beyond the actuator range must be refused, never silently clamped, and the adapter must refuse values that
 are not finite numbers.
 """
+import math
 from pathlib import Path
 
 import pytest
@@ -15,10 +16,33 @@ def arm3_xml():
     return found[0].read_text()
 
 
-def servo():
+def servo(initial=None):
     pytest.importorskip("mujoco")
     from ragleap_physical.adapters.mujoco import MujocoServoAdapter
-    return MujocoServoAdapter(arm3_xml(), model_id="arm3_v1")
+    return MujocoServoAdapter(arm3_xml(), model_id="arm3_v1", initial=initial)
+
+
+@pytest.mark.parametrize(
+    "angles",
+    [
+        pytest.param((0.0, 0.0, 0.0), id="fully-stretched"),
+        pytest.param((0.0, math.pi, -math.pi), id="folded"),
+        pytest.param((1e-8, -2e-8, 1e-8), id="near-singular"),
+        pytest.param((0.4, -0.7, 0.2), id="general-pose"),
+    ],
+)
+def test_arm3_mujoco_matches_independent_closed_form(angles):
+    adapter = servo({f"joint_{index + 1}": angle for index, angle in enumerate(angles)})
+    sensors = {sensor["id"]: sensor["value"] for sensor in adapter.observe_raw()["sensors"]}
+    angle = 0.0
+    expected_x, expected_z = 0.0, 1.0
+    for length, joint_angle in zip((0.4, 0.3, 0.2), angles):
+        angle += joint_angle
+        expected_x += length * math.cos(angle)
+        expected_z -= length * math.sin(angle)
+    assert sensors["ee_x"] == pytest.approx(expected_x, rel=0, abs=1e-6)
+    assert sensors["ee_y"] == pytest.approx(0.0, rel=0, abs=1e-6)
+    assert sensors["ee_z"] == pytest.approx(expected_z, rel=0, abs=1e-6)
 
 
 def test_arm3_mujoco_review_m1_a_target_beyond_the_actuator_range_is_refused_not_silently_clamped():
