@@ -2,7 +2,7 @@
 
 Two simulated adapters. They only **read**: `targets()` is empty, and `apply()` and `dry_run()` refuse. Pre-alpha, simulation only. There is no real meter, agent or machine behind them, and no network code.
 
-- `adapters/energy.py`: `FakeEnergySiteAdapter`, a seeded model of a site with four meters (invented numbers).
+- `adapters/energy.py`: `FakeEnergySiteAdapter`, a seeded model of a site with four meters, a simulated time-of-use tariff multiplier, and sampled peak demand (invented numbers).
 - `adapters/mtconnect.py`: `FakeMTConnectAdapter`, which replays recorded MTConnect "streams" XML documents that you give it as text or bytes. It is not an MTConnect client.
 
 MTConnect is a standard for publishing equipment data. Its Interfaces part (Part 5; v1.6.0 is the version checked) lets two machines coordinate by each publishing request and response states that the other reads; the standard gives no direct way for one machine to command another. Some agents can be set to accept pushed data values or assets (the reference agent's `AllowPut`, default false; not re-checked since 2026-10-30). That is an agent setting, not a command to a machine, and what it could reach on a real installation is not verified. These adapters are observe-only: this replay only reads the documents you give it and sends nothing.
@@ -29,10 +29,12 @@ print(len(obs.sensors) + obs.dropped, "sensors reported")
 print("shift active:", [s.value for s in obs.sensors if s.id == "shift_active"])
 ```
 ```text
-11 sensors reported
+14 sensors reported
 shift active: [1.0]
 ```
-Power and energy sensors use the units `W` and `kWh`. Until the core lists them in `observation.UNITS`, the bridge drops them and counts them in `obs.dropped` (10 of the 11 today). That is why the example adds `dropped` back.
+Power and energy sensors use the units `W` and `kWh`, which the core accepts. The example adds `obs.dropped` back so it remains correct if other sensors are not recognized.
+
+The default tariff is invented: `tariff_peak_active` is true from 16:00 through 20:59, and `tariff_multiplier` is 2.0 in that interval versus 1.0 otherwise. The multiplier is dimensionless, not a currency rate. `site_peak_demand_w` is the largest sampled site-power value since the simulation began; it is not a utility billing-window average.
 
 ## Example 2: one MTConnect document
 ```python
