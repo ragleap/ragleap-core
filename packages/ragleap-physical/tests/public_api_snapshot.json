@@ -2,8 +2,10 @@
  "modules": {
   "ragleap_physical": {
    "__all__": [
+    "AUDIT_GENESIS",
     "ApplyResult",
     "ApprovalError",
+    "AuditVerifyResult",
     "Bridge",
     "Capability",
     "CapabilityError",
@@ -17,9 +19,14 @@
     "Proposal",
     "SafetyStop",
     "ValidationError",
-    "__version__"
+    "__version__",
+    "verify_audit"
    ],
    "names": {
+    "AUDIT_GENESIS": {
+     "kind": "constant",
+     "type": "str"
+    },
     "ApplyResult": {
      "abstract": [],
      "bases": [],
@@ -100,6 +107,96 @@
      ],
      "kind": "class",
      "members": {}
+    },
+    "AuditVerifyResult": {
+     "abstract": [],
+     "bases": [],
+     "fields": [
+      {
+       "has_default": false,
+       "name": "ok"
+      },
+      {
+       "has_default": false,
+       "name": "records"
+      },
+      {
+       "has_default": false,
+       "name": "first_seq"
+      },
+      {
+       "has_default": false,
+       "name": "last_seq"
+      },
+      {
+       "has_default": false,
+       "name": "last_hash"
+      },
+      {
+       "has_default": true,
+       "name": "error"
+      },
+      {
+       "has_default": true,
+       "name": "index"
+      }
+     ],
+     "kind": "class",
+     "members": {
+      "__init__": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "ok"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "records"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "first_seq"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "last_seq"
+        },
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "last_hash"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "error"
+        },
+        {
+         "has_default": true,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "index"
+        }
+       ]
+      },
+      "error": {
+       "kind": "constant",
+       "type": "NoneType"
+      },
+      "index": {
+       "kind": "constant",
+       "type": "NoneType"
+      }
+     }
     },
     "Bridge": {
      "abstract": [],
@@ -203,6 +300,16 @@
          "has_default": false,
          "kind": "POSITIONAL_OR_KEYWORD",
          "name": "approver"
+        }
+       ]
+      },
+      "audit_anchor": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
         }
        ]
       },
@@ -1061,6 +1168,31 @@
     "__version__": {
      "kind": "constant",
      "type": "str"
+    },
+    "verify_audit": {
+     "kind": "function",
+     "params": [
+      {
+       "has_default": false,
+       "kind": "POSITIONAL_OR_KEYWORD",
+       "name": "records"
+      },
+      {
+       "has_default": true,
+       "kind": "KEYWORD_ONLY",
+       "name": "expected_count"
+      },
+      {
+       "has_default": true,
+       "kind": "KEYWORD_ONLY",
+       "name": "expected_last_hash"
+      },
+      {
+       "has_default": true,
+       "kind": "KEYWORD_ONLY",
+       "name": "allow_head_truncation"
+      }
+     ]
     }
    }
   },

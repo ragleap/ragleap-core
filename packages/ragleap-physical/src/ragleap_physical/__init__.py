@@ -1,5 +1,5 @@
 """ragleap-physical: a simulation-first, observe-first bridge between RagLeap and simulators (pre-alpha)."""
-from .bridge import ApplyResult, Bridge
+from .bridge import AUDIT_GENESIS, ApplyResult, AuditVerifyResult, Bridge, verify_audit
 from .capability import Capability
 from .envelope import Envelope
 from .errors import (ApprovalError, CapabilityError, ConfigError, EnvelopeViolation, PhysicalError,
@@ -9,6 +9,7 @@ from .proposal import ExpectedOutcome, Proposal
 from .tools import PhysicalTools
 
 __version__ = "0.0.7"
-__all__ = ["ApplyResult", "Bridge", "Capability", "Envelope", "Observation", "ExpectedOutcome", "Proposal", "PhysicalTools",
-           "PhysicalError", "ValidationError", "ConfigError", "EnvelopeViolation", "ApprovalError",
-           "CapabilityError", "SafetyStop", "__version__"]
+__all__ = ["AUDIT_GENESIS", "ApplyResult", "AuditVerifyResult", "Bridge", "Capability", "Envelope",
+           "Observation", "ExpectedOutcome", "Proposal", "PhysicalTools", "PhysicalError", "ValidationError",
+           "ConfigError", "EnvelopeViolation", "ApprovalError", "CapabilityError", "SafetyStop",
+           "verify_audit", "__version__"]

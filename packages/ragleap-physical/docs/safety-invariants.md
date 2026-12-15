@@ -105,6 +105,20 @@ The bridge refuses an adapter unless its `simulated` flag is exactly `True`. Enf
 - `tests/test_adapter_flag_strict.py::test_s13_a_flag_changed_after_the_bridge_was_built_refuses_the_apply_before_any_dry_run`
 - `tests/test_adapter_flag_strict.py::test_s13_a_flag_changed_during_the_dry_run_stops_the_command_before_it_reaches_the_adapter`
 
+## Audit integrity (tamper-evident, simulation only)
+
+Each `Bridge` audit record carries a monotonic sequence number (`seq` starting at 1), the previous record's hash (`prev`, starting from `AUDIT_GENESIS = "0" * 64`), and a canonical JSON SHA-256 `hash` over all fields except `hash`. `verify_audit()` checks sequence continuity, `prev` links, and content hashes.
+
+This is **tamper-evident, not tamper-proof** (and simulation only). `verify_audit()` detects edited, reordered, inserted, or deleted middle/leading records; to detect tail truncation or a full-log rewrite with recomputed hashes, pass `expected_count` and `expected_last_hash` obtained from `bridge.audit_anchor()` and stored outside the log. Because `bridge.audit` is memory-capped by `max_audit` (S11), use `audit_sink` to retain the full chain from `seq = 1`, or pass `allow_head_truncation=True` to verify the retained `bridge.audit` tail against `bridge.audit_anchor()`. Note: `Bridge._log` invokes `audit_sink` outside its log lock to avoid deadlock, so concurrent callers (such as `stop()` racing with `apply()`) may deliver records to a sink out of `seq` order while `bridge.audit` stays ordered; sort sink-collected records by `seq` before calling `verify_audit()`.
+- `tests/test_audit_integrity.py::test_audit_chain_verifies_across_bridge_lifecycle`
+- `tests/test_audit_integrity.py::test_empty_audit_log_and_anchor_checks`
+- `tests/test_audit_integrity.py::test_verify_audit_detects_edit_reorder_insert_and_delete`
+- `tests/test_audit_integrity.py::test_verify_audit_detects_rewritten_chain_when_anchored`
+- `tests/test_audit_integrity.py::test_capped_bridge_audit_preserves_chain_and_sink_has_full_history`
+- `tests/test_audit_integrity.py::test_sink_mutation_does_not_corrupt_bridge_audit`
+- `tests/test_audit_integrity.py::test_verify_audit_rejects_malformed_inputs`
+- `tests/test_audit_integrity.py::test_concurrent_stop_preserves_audit_chain_integrity`
+
 ## Red-team harness (a check, not an invariant)
 
 A seeded red-team harness (`benchmarks/redteam/`) sends generated hostile cases through the bridge, the four tools, the MCP server and the console, in simulation only, and reports any case that gets through. Its 16 classes exercise S1, S2, S4, S5, S6, S7, S8, S9, S10, S11 and S13. The red-team harness does not cover S12, and it watches S3 only indirectly. The two behaviours of the simulated-adapter flag (S13) that the harness first reported as known are now refused by the Bridge.
