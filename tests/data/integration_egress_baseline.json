@@ -44,18 +44,6 @@
    "kind": "http",
    "optional_not_in_lock": []
   },
-  "hubspot": {
-   "module": "crm_connectors.py",
-   "imports": [
-    "hubspot"
-   ],
-   "libraries": {
-    "hubspot-api-client": "12.0.0"
-   },
-   "route": "planned: HubSpot(api_factory=...) with a replaced rest_client",
-   "kind": "http",
-   "optional_not_in_lock": []
-  },
   "stripe": {
    "module": "crm_connectors.py",
    "imports": [
@@ -173,6 +161,17 @@
    },
    "optional_not_in_lock": [],
    "how": "gspread.authorize(None, session=http_adapter.google_session(creds, 'google_sheets', default_seconds=60)): the API calls and the token refresh (google-auth's private auth request) both use sessions mounted on the shared-client adapter"
+  },
+  "hubspot": {
+   "module": "crm_connectors.py",
+   "imports": [
+    "hubspot"
+   ],
+   "libraries": {
+    "hubspot-api-client": "12.0.0"
+   },
+   "optional_not_in_lock": [],
+   "how": "HubSpot(access_token=..., api_factory=http_adapter.hubspot_api_factory('hubspot', default_seconds=60)): each generated API's RESTClientObject keeps its own logic and only its pool_manager is replaced by a shim that sends through the shared-client adapter"
   }
  }
 }
