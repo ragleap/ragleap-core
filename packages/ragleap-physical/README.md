@@ -20,8 +20,8 @@ lives in the bridge, in one place. The model cannot change the limits.
   Caller-supplied MJCF must be self-contained XML and is limited to 1 MiB of UTF-8. The adapter rejects
   every XML file attribute before MuJoCo parses the model; includes and external assets are not supported.
   MuJoCo's XML reference (https://mujoco.readthedocs.io/en/latest/XMLreference.html) defines file-based
-  includes and assets; a local MuJoCo 4.1.0 run confirmed that from_xml_string resolves relative and
-  absolute include/mesh paths from the process working directory. The adapter has no trusted model directory,
+  includes and assets; a local MuJoCo 4.1.0 run confirmed that from_xml_string resolves relative paths
+  from the process working directory and also accepts absolute include and mesh paths. The adapter has no trusted model directory,
   so it rejects those references. Inline assets remain supported. This is an input limit, not a safety certification.
 - Workspace limits: a box in x, y, z that every tracked point must stay inside, checked on the starting state,
   on the dry run, and again on the real motion in short slices. If a workspace is set and the adapter cannot
