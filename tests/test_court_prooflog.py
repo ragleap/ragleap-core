@@ -309,7 +309,7 @@ def test_the_report_is_plain_language_and_about_the_evidence():
     r = G.report(cid)
     assert r["ok"] and r["length"] == 3 and r["head"] == G.verify(cid)["head"]
     text = r["text"]
-    for part in ("AI COURT REPORT: " + T + "report", "Question: Who painted the barn?", "Case status: decided", "LOG: 3 records, head " + r["head"] + ", chain intact",
+    for part in ("AI COURT REPORT: " + T + "report", "Question: Who painted the barn?", "Case status: decided", "LOG: 3 records, head " + r["head"] + ". The chain is consistent with itself.",
                  "EVIDENCE (1 items", "E1  document, primary_record, source: lease, sha256 ", "C1 [supported] by adv1: The flat costs 1200.  (evidence: E1)",
                  "WHAT WAS CHECKED (1 checks)", "numbers on C1: passed", "WHAT WAS REFUSED (1)", "proof refused C2:", "VOTES AND DISSENT", "vote: ", "dissent: ",
                  "On the evidence in this case file the result is: cannot decide.", "The lease is not in the file.",
@@ -322,7 +322,7 @@ def test_the_report_is_plain_language_and_about_the_evidence():
 def test_the_report_without_a_result_or_a_log():
     cid = case("bare")
     t = G.report(cid)["text"]
-    assert "LOG: 0 records, head " + G.GENESIS + ", chain intact" in t and "No result has been recorded. The case is not decided." in t
+    assert "LOG: 0 records, head " + G.GENESIS + ". The chain is consistent with itself." in t and "No result has been recorded. The case is not decided." in t
     assert "none recorded" in t and "nothing was refused" in t and "no votes recorded in the case file" in t
     assert "nothing was recorded as missing\n" in t and "usually means" not in t
     L.record_verdict(cid, "cannot decide")
@@ -340,7 +340,7 @@ def test_a_report_of_a_broken_chain_says_so_at_the_top():
     cid = _full_case()
     _sql("UPDATE court_log SET payload = '{}' WHERE case_id = %s AND seq = 3", (cid,))
     t = G.report(cid)["text"]
-    assert "THE CHAIN IS BROKEN at record 3 (digest). Do not rely on this report." in t and "chain intact" not in t
+    assert "THE CHAIN IS BROKEN at record 3 (digest). Do not rely on this report." in t and "consistent with itself" not in t
     assert G.report(cid)["length"] is None and G.report(cid)["head"] is None
 
 
@@ -402,7 +402,7 @@ def test_the_chain_checks_out_whatever_time_zone_the_database_session_uses(monke
     for zone in ("Asia/Kolkata", "America/New_York", "UTC", "Pacific/Chatham"):
         monkeypatch.setenv("PGTZ", zone)
         assert G.verify(cid)["ok"] is True, zone
-        assert G.report(cid)["text"].count("chain intact") == 1
+        assert G.report(cid)["text"].count("The chain is consistent with itself.") == 1
 
 
 def test_one_read_is_capped_at_the_maximum(monkeypatch):
@@ -427,7 +427,48 @@ def test_replay_only_counts_a_check_as_passed_when_it_says_true_and_ignores_odd_
     assert [c["ok"] for c in s["checks"]] == [False, False, True] and s["agents"] == ["a"]
 
 
-def test_a_database_failure_while_checking_the_chain_is_reported_as_such(monkeypatch):
+def test_ac11_a_database_failure_while_reading_the_log_is_reported_as_such(monkeypatch):
     cid = filled(1)
-    monkeypatch.setattr(G, "verify", lambda case_id: {"ok": False, "error": "database"})
+    monkeypatch.setattr(G, "_rows", lambda *a, **k: {"ok": False, "error": "database"})
     assert G.report(cid) == {"ok": False, "error": "database"}
+
+
+# ---------------------------------------------------------------- #1882 PR A, commit 1: nothing raises, a gate result is written whole or not at all
+
+def test_ac3_a_refusal_whose_codes_are_not_a_list_does_not_break_the_report():
+    cid = case()
+    assert G.append(cid, "refusal", "x", {"codes": 5})["ok"]
+    first, second = G.report(cid), G.report(cid)
+    assert first["ok"] is True and second["ok"] is True and "no codes recorded" in second["text"]
+
+
+def test_ac7_a_gate_result_with_one_refused_payload_writes_nothing():
+    cid = case()
+    result = {"ok": True, "checks": [{"kind": "quote", "found": 1}, {"kind": "numbers", "x": float("nan")}]}
+    assert G.log_gate_result(cid, "a", "C1", result) == {"ok": False, "error": "bad_payload"}
+    assert G.verify(cid) == {"ok": True, "length": 0, "head": G.GENESIS}
+
+
+def test_ac8_a_gate_result_is_written_in_one_transaction(monkeypatch):
+    cid = case()
+    real, runs = L._run, []
+    monkeypatch.setattr(L, "_run", lambda work: runs.append(1) or real(work))
+    result = {"ok": True, "checks": [{"kind": "quote", "found": 1}, {"kind": "numbers", "checked": 2}, {"kind": "dates", "checked": 3}]}
+    assert G.log_gate_result(cid, "a", "C1", result) == {"ok": True, "seqs": [1, 2, 3]} and len(runs) == 1
+    v = G.verify(cid)
+    assert v["ok"] is True and v["length"] == 3
+
+
+# ---------------------------------------------------------------- #1882 PR A, commit 2: the report is built from one read of the log
+
+def test_ac14_a_table_that_disagrees_with_the_log_is_flagged_and_the_log_wins():
+    cid = case()
+    assert L.record_verdict(cid, "cannot decide")["ok"]
+    n = G.append(cid, "verdict", "chief", {"verdict": "cannot decide"})["seq"]
+    _sql("UPDATE court_verdicts SET verdict = 'proven' WHERE case_id = %s", (cid,))
+    r = G.report(cid)
+    warning = ("WARNING: THE CASE FILE TABLE AND THE LOG DISAGREE ABOUT THE RESULT. Table: proven. Log record %d: cannot decide. "
+               "The log's result is shown below." % n)
+    assert r["ok"] and r["text"].count(warning) == 2
+    assert "the result is: cannot decide." in r["text"] and "the result is: proven" not in r["text"]
+    assert r["result"] == "cannot decide" and r["result_source"] == "log" and r["mismatch"] is True

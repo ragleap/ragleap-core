@@ -182,6 +182,12 @@ Both backup CronJobs run daily at `0 3 * * *` UTC
   (`/backups/db-<timestamp>.sql`). Failure usually means either the
   `ragleap-db-secret` credentials are wrong/rotated, or the
   `ragleap-backup-data` PVC is full or unbound.
+- The job checks free space on its mounted `/backups` volume before running
+  `pg_dump`. Set `BACKUP_MIN_FREE_KIB` on the CronJob container to a positive
+  integer that reflects your expected dump size and required headroom. The
+  default floor is 1024 KiB; it is not a prediction of the dump size. An
+  unreadable filesystem capacity or insufficient space stops the job. Failed
+  dumps are cleaned up rather than published under a final `.sql` filename.
 - **Check disk space -- live-tested and corrected.** The original
   version of this step tried `kubectl exec ... deploy/ragleap-db -- df
   -h /backups`, which is simply wrong: `/backups` is never mounted

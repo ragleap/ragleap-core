@@ -25,8 +25,10 @@ a session (this adapter does not make a library safe, it routes the calls that u
 """
 import datetime
 import http
+import importlib.metadata as metadata
 import time
 from typing import Optional
+from urllib.parse import urlencode
 
 import requests
 from requests.adapters import BaseAdapter
@@ -135,6 +137,86 @@ def new_session(purpose: str, max_bytes: int = MAX_BYTES, default_seconds: Optio
     """A new requests.Session that already sends through the shared client. Connector code under core/integrations uses this instead of
     importing `requests` itself (the egress baseline and the boundary scan keep requests out of those files)."""
     return mount(requests.Session(), purpose, max_bytes, default_seconds)
+
+
+class _VendorResponse:
+    """What the generated HubSpot REST code reads from a urllib3 response: status, reason, data (bytes), getheaders(), getheader()."""
+
+    def __init__(self, response):
+        self.status = response.status_code
+        self.reason = response.reason
+        self.data = response.content
+        self.headers = response.headers
+
+    def getheaders(self):
+        return self.headers
+
+    def getheader(self, name, default=None):
+        return self.headers.get(name, default)
+
+
+class _PoolShim:
+    """Stands in for the urllib3 PoolManager inside a generated hubspot-api-client RESTClientObject. The generated code (JSON bodies, error
+    classes, response wrapping, decoding) stays the vendor's; only its one network call, pool_manager.request(...), lands here and goes through
+    SharedClientAdapter, which applies every refusal of the adapter. What cannot be honoured is refused, never ignored."""
+
+    def __init__(self, adapter):
+        self.adapter = adapter
+
+    def request(self, method, url, body=None, fields=None, encode_multipart=None, preload_content=True, timeout=None, headers=None, **other):
+        if other:
+            raise AdapterUnsupported("the pool request option(s) " + ", ".join(sorted(other)))
+        if preload_content is not True:
+            raise AdapterUnsupported("a streamed response (preload_content=False)")
+        if encode_multipart:
+            raise AdapterUnsupported("a multipart request body")
+        if fields:
+            if str(method).upper() not in ("GET", "HEAD"):
+                raise AdapterUnsupported("form fields in a request body")
+            url += ("&" if "?" in url else "?") + urlencode(fields)
+        if body is not None and not isinstance(body, (bytes, bytearray, str)):
+            raise AdapterUnsupported("a request body that is not text or bytes")
+        prepared = requests.Request(method, url, headers=dict(headers or {}), data=body.encode("utf-8") if isinstance(body, str) else body).prepare()
+        return _VendorResponse(self.adapter.send(prepared, timeout=_vendor_seconds(timeout)))
+
+
+def _vendor_seconds(timeout):
+    """A urllib3.Timeout (read by its public attributes, so urllib3 is not imported here) or None -> seconds, or AdapterUnsupported."""
+    if timeout is None:
+        return None
+    total = getattr(timeout, "total", None)
+    if isinstance(total, (int, float)) and not isinstance(total, bool):
+        return total
+    connect, read = getattr(timeout, "connect_timeout", None), getattr(timeout, "read_timeout", None)
+    if all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (connect, read)):
+        return (connect, read)
+    raise AdapterUnsupported("this timeout value (%r)" % (timeout,))
+
+
+_HUBSPOT_SETTINGS = ("access_token", "api_key")      # the only client settings the factory honours; any other is refused
+
+
+def hubspot_api_factory(purpose: str, max_bytes: int = MAX_BYTES, default_seconds: Optional[float] = None):
+    """An `api_factory` for hubspot.HubSpot(...) that builds each generated API exactly as the library's default factory does, but whose
+    REST client sends through the shared client. Refused, not ignored: a retry setting (the shim does not retry), a proxy, a host, a
+    certificate or any other setting beyond the access token / key."""
+    adapter = SharedClientAdapter(purpose, max_bytes, default_seconds)
+
+    def factory(api_client_package, api_name, config):
+        for key, value in config.items():
+            if key not in _HUBSPOT_SETTINGS and value is not None:
+                raise AdapterUnsupported("the HubSpot client setting '%s'" % key)
+        configuration = api_client_package.Configuration()
+        for key, value in config.items():
+            if key == "api_key":
+                configuration.api_key["developer_hapikey"] = value
+            else:
+                setattr(configuration, key, value)
+        api_client = api_client_package.ApiClient(configuration=configuration)
+        api_client.rest_client.pool_manager = _PoolShim(adapter)
+        api_client.user_agent = "hubspot-api-client-python; {0}".format(metadata.version("hubspot-api-client"))     # as the library's own factory
+        return getattr(api_client_package, api_name)(api_client=api_client)
+    return factory
 
 
 def google_session(credentials, purpose: str, max_bytes: int = MAX_BYTES, default_seconds: Optional[float] = None):
