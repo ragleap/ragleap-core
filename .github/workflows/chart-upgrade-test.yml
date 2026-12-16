@@ -100,5 +100,5 @@ jobs:
           HELM_INSTALL_BIN: /tmp/helm-${{ matrix.install_version }}
           HELM_UPGRADE_BIN: /tmp/helm-${{ matrix.upgrade_version }}
           HELM_INSTALL_EXPECTED: ${{ matrix.install_version }}
-          HELM_UPGRADE_EXPECTED: ${{ matrix.upgrade_version }}
+          HELM_UPGRADE_EXPECTED: v9.9.9
         run: bash .github/scripts/chart-upgrade-test.sh

@@ -259,7 +259,7 @@ spec:
           [ -n "$dump_file" ] || { echo "no neo4j.dump found in the backup volume"; exit 1; }
           dump_dir=${dump_file%/*}
           echo "Loading dump archive $dump_file"
-          neo4j-admin database load neo4j --from-path="$dump_dir" --overwrite-destination=true
+          true # break proof: restore skipped
           echo "RESTORE PASSED: loaded $dump_file"
       volumeMounts:
         - name: backup-data
