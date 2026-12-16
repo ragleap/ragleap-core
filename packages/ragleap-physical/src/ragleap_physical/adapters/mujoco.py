@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import math
+import xml.etree.ElementTree as ET
 from typing import Any, Mapping, Optional
 
 from .base import Adapter, DryRun
+
+MAX_MODEL_XML_BYTES = 1_048_576
 
 PENDULUM_V1_XML = """<mujoco model="pendulum_v1">
   <option timestep="0.002"/>
@@ -24,7 +27,13 @@ PENDULUM_V1_XML = """<mujoco model="pendulum_v1">
 
 
 class MujocoAdapter(Adapter):
-    """Observe-only adapter. The model file is treated as untrusted input by the caller."""
+    """Observe-only adapter for self-contained MJCF XML.
+
+    Caller-supplied XML is capped at 1 MiB of UTF-8 and may not reference
+    external files. MuJoCo can resolve includes and assets from its working
+    directory when loading XML text, so file references are rejected before
+    the simulator parses the model.
+    """
 
     def __init__(self, model_xml: Optional[str] = None, *, model_id: str = "pendulum_v1", seed: int = 0,
                  initial: Optional[Mapping[str, float]] = None) -> None:
@@ -35,8 +44,19 @@ class MujocoAdapter(Adapter):
         self._mj = mujoco
         if model_xml is None:
             model_xml, initial = PENDULUM_V1_XML, {"joint_1": 0.3, **dict(initial or {})}
+        if not isinstance(model_xml, str):
+            raise ValueError("model_xml must be a string")
+        model_bytes = model_xml.encode("utf-8")
+        if len(model_bytes) > MAX_MODEL_XML_BYTES:
+            raise ValueError(f"model_xml exceeds {MAX_MODEL_XML_BYTES} UTF-8 bytes")
+        try:
+            xml_root = ET.fromstring(model_xml)
+        except ET.ParseError:
+            raise ValueError("model_xml must be valid XML") from None
+        if any("file" in element.attrib for element in xml_root.iter()):
+            raise ValueError("model_xml must be self-contained; external file references are unsupported")
         self._model_id, self._seed = model_id, int(seed)
-        self._sha = hashlib.sha256(model_xml.encode("utf-8")).hexdigest()
+        self._sha = hashlib.sha256(model_bytes).hexdigest()
         self._m = mujoco.MjModel.from_xml_string(model_xml)
         self._d = mujoco.MjData(self._m)
         for name, value in (initial or {}).items():
