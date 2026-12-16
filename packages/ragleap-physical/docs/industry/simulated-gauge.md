@@ -5,6 +5,21 @@ measurement exposed as the `measured_error` sensor. Scrap counts use the
 simulated part error. The optional gauge settings only change what a
 controller would read, not the wear, the part error, or the scrap decision.
 
+Opt in by importing the adapter from its own module. The original
+`FakeMachineToolAdapter` and package exports are unchanged:
+
+```python
+from ragleap_physical.adapters.machine_gauge import GaugeFakeMachineToolAdapter
+
+gauge = GaugeFakeMachineToolAdapter(
+    seed=7, measure_every=5, burst_prob=0, meas_sigma=1,
+    gauge_resolution_um=0.5, gauge_drift_um_per_part=0.125,
+)
+gauge.advance(5, 5)
+reading = next(s for s in gauge.observe_raw()["sensors"] if s["id"] == "measured_error")
+assert reading["value"] == 5.5  # invented example, not hardware data
+```
+
 When a measurement is due:
 
 1. The existing seeded Gaussian repeatability error uses `meas_sigma`

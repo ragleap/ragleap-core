@@ -5,8 +5,7 @@ is a human action: ``replace_tool()`` exists for the operator side and is NOT re
 It is a MODEL with invented numbers, not a physics engine and not a real machine.
 
 Time: one part takes one second of simulated time. Part error = wear - offset + scatter. Every ``measure_every``
-parts the gauge reads the error with repeatability noise and optional resolution and drift.
-A part is scrap if |error| > ``tol``.
+parts the gauge reads the error with noise. A part is scrap if |error| > ``tol``.
 """
 from __future__ import annotations
 
@@ -17,8 +16,6 @@ from typing import Any, Mapping
 from .base import Adapter, DryRun
 
 _SHA = "0" * 64
-# A metre per sample is already far beyond this micrometre-scale toy model.
-_MAX_GAUGE_SETTING = 1_000_000.0
 
 
 def _finite_value(value) -> float:
@@ -38,14 +35,7 @@ class FakeMachineToolAdapter(Adapter):
     TARGET = "tool_1"
 
     def __init__(self, *, seed: int = 0, meas_sigma: float = 1.0, proc_sigma: float = 1.5, measure_every: int = 5,
-                 base: float = 0.35, accel: float = 0.00035, burst_prob: float = 0.004, tol: float = 10.0,
-                 gauge_resolution_um: float = 0.0, gauge_drift_um_per_part: float = 0.0) -> None:
-        self.gauge_resolution_um = _finite_value(gauge_resolution_um)
-        if not 0 <= self.gauge_resolution_um <= _MAX_GAUGE_SETTING:
-            raise ValueError("gauge_resolution_um must be between 0 and 1000000")
-        self.gauge_drift_um_per_part = _finite_value(gauge_drift_um_per_part)
-        if abs(self.gauge_drift_um_per_part) > _MAX_GAUGE_SETTING:
-            raise ValueError("gauge_drift_um_per_part must be between -1000000 and 1000000")
+                 base: float = 0.35, accel: float = 0.00035, burst_prob: float = 0.004, tol: float = 10.0) -> None:
         self._rng = random.Random(seed)
         self.seed, self.meas_sigma, self.proc_sigma, self.measure_every = seed, meas_sigma, proc_sigma, measure_every
         self.base, self.accel, self.burst_prob, self.tol = base, accel, burst_prob, tol
@@ -91,13 +81,6 @@ class FakeMachineToolAdapter(Adapter):
             self.scrap += 1
         if self.parts % self.measure_every == 0:
             self.last_measurement = err + self._rng.gauss(0, self.meas_sigma)
-            if self.gauge_drift_um_per_part:
-                self.last_measurement += self.parts * self.gauge_drift_um_per_part
-            # Grid steps this fine cannot change the representable reading.
-            if self.gauge_resolution_um > math.ulp(self.last_measurement):
-                self.last_measurement = self.gauge_resolution_um * round(
-                    self.last_measurement / self.gauge_resolution_um
-                )
             self.measurement_age = 0
 
     def dry_run(self, target: str, command: str, value: float, until_sim_time_s: float, max_steps: int) -> DryRun:
