@@ -76,7 +76,9 @@ def test_unknown_or_reordered_source_headers_are_refused_without_echoing_them():
 
 def test_existing_csv_file_reader_applies_the_strict_size_cap(tmp_path):
     path = tmp_path / "ai4i.csv"
-    path.write_text(SYNTHETIC, encoding="utf-8")
+    # Write the exact CRLF bytes on every platform; Windows text mode would
+    # translate the existing \r\n sequences a second time.
+    path.write_bytes(SYNTHETIC.encode("utf-8"))
     assert AI4IReplayAdapter(read_csv_file(path)).observe_raw()["step"] == 0
     with pytest.raises(CsvError, match="data is larger"):
         AI4IReplayAdapter(SYNTHETIC, max_bytes=len(SYNTHETIC.encode("utf-8")) - 1)
