@@ -1,0 +1,50 @@
+"""
+The result of an action as text that also says what became of the action.
+
+An ActionResult is a str, so callers, the log table and JSON see the same text as before. It adds `effect` ("done", "not_run"
+or "unknown") and `failure` (None when done, else a code from REASONS). Only the object carries them: str(), slicing, strip()
+and formatting give back a plain string, so read the outcome before any of these.
+"""
+from typing import Optional
+
+EFFECTS = ("done", "not_run", "unknown")
+
+REASONS = frozenset({
+    "refused_input",         # empty, too long or invalid characters
+    "not_enabled",           # switched off, or no token
+    "sandbox_busy",
+    "sandbox_rejected",      # the sandbox answered, and refused before it started anything
+    "sandbox_unreachable",   # no connection was made
+    "outcome_unknown",       # the request may have been received, and no usable answer came back
+})
+
+
+class ActionResult(str):
+    failure: Optional[str]
+    effect: str
+
+    def __new__(cls, text: str, failure: Optional[str] = None, effect: str = "done"):
+        if effect not in EFFECTS:
+            raise ValueError(f"unknown effect: {effect!r}")
+        if failure is not None and failure not in REASONS:
+            raise ValueError(f"unknown reason: {failure!r}")
+        if (failure is None) != (effect == "done"):
+            raise ValueError(f"reason {failure!r} does not fit effect {effect!r}")
+        self = super().__new__(cls, text)
+        self.failure, self.effect = failure, effect
+        return self
+
+
+def done(text: str) -> ActionResult:
+    """The action took place, whatever it returned."""
+    return ActionResult(text)
+
+
+def not_run(text: str, reason: str) -> ActionResult:
+    """It is certain that the action did not take place."""
+    return ActionResult(text, reason, "not_run")
+
+
+def unknown(text: str, reason: str) -> ActionResult:
+    """The action may or may not have taken place."""
+    return ActionResult(text, reason, "unknown")
