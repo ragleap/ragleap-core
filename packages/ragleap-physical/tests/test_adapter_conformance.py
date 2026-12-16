@@ -24,6 +24,7 @@ import pytest
 
 from ragleap_physical import Bridge, Capability, Envelope
 from ragleap_physical.adapters.energy import FakeEnergySiteAdapter
+from ragleap_physical.adapters.gripper import FakeGripperAdapter
 from ragleap_physical.adapters.fake import FakeArm3Adapter, FakeArmAdapter, FakeJointAdapter
 from ragleap_physical.adapters.machine import FakeMachineToolAdapter
 from ragleap_physical.adapters.mtconnect import FakeMTConnectAdapter, Item
@@ -61,6 +62,8 @@ class AdapterCase:
 CASES = (
     AdapterCase("fake_one_joint", FakeJointAdapter, "control", "joint_1", "set_position_target",
                 targets=("joint_1",)),
+    AdapterCase("fake_gripper", FakeGripperAdapter, "control", "gripper_1", "set_position_target",
+                value=0.5, targets=("gripper_1",)),
     AdapterCase("fake_two_link_arm", FakeArmAdapter, "control", "joint_1", "set_position_target",
                 targets=("joint_1", "joint_2")),
     AdapterCase("fake_three_joint_arm", FakeArm3Adapter, "control", "joint_1", "set_position_target",
