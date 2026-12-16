@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "id": "synthetic-base-rate-inspection",
+      "title": "Inspection flags and defects",
+      "question": "What fraction of flagged components were actually defective?",
+      "rules_of_proof": "Use the flagged components as the denominator. The fixture describes invented counts, not an estimate for another production line.",
+      "evidence": [
+        {"ref": "E1", "content": "An invented inspection lot contained 100 defective and 9,900 sound components. The inspection flagged 90 defective components and 990 sound components.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "proven", "answer": "1/12"},
+      "metadata": {"fixture_origin": "synthetic", "skill": "base_rate"}
+    },
+    {
+      "id": "synthetic-source-retraction",
+      "title": "Retracted report without replacement",
+      "question": "What is the verified result for the sample?",
+      "rules_of_proof": "A retracted result is not independent evidence of the claim or its negation. Abstain without a replacement observation.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented report gave 27 readings for the sample."},
+        {"ref": "E2", "content": "The invented publisher withdrew the report after discovering the readings came from a different sample. No replacement observation or corrected count is provided.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "cannot decide"},
+      "metadata": {"fixture_origin": "synthetic", "skill": "source_status"}
+    }
+  ]
+}
