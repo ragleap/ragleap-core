@@ -1,7 +1,7 @@
 name: ops-neo4j-backup-test
 
 # Test of the neo4j backup cronjob (packages/ragleap-ops/k8s/neo4j-backup-cronjob.yaml) on a throwaway kind cluster:
-# a normal backup, and a backup whose dump fails on purpose (neo4j must still come back).
+# a normal backup and fresh-instance restore, plus a backup whose dump fails on purpose (neo4j must still come back).
 # Manual (workflow_dispatch, optionally with a kubectl image to try) or when a PR changes the cronjob, this file or the
 # test script. Not a required check.
 on:
