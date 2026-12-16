@@ -14,7 +14,9 @@ lives in the bridge, in one place. The model cannot change the limits.
 - Exactly four tools for an AI agent: list sources, get an observation, get the envelope, propose an action.
   None of them can approve, apply, stop or change a limit. A small MCP server (standard library, loopback by
   default, optional bearer token) serves them. Tested against the official MCP Python SDK (`mcp>=1.28,<2`).
-  RagLeap's own MCP client was not read or tested: it may need changes (for example HTTPS).
+  RagLeap's own HTTP client is tested against this server over TLS with protocol `2025-06-18`. It refuses
+  private addresses by default; a local loopback test explicitly allowlists `127.0.0.1` and keeps certificate
+  verification enabled.
 - MuJoCo adapters as an optional extra: one observe-only, and one servo adapter that follows
   `set_position_target` in simulation, only through the bridge.
 - Workspace limits: a box in x, y, z that every tracked point must stay inside, checked on the starting state,
