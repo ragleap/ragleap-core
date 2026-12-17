@@ -1,0 +1,40 @@
+<mujoco model="arm6_v1">
+  <!-- Invented six-axis test model; not a robot replica or a real-machine model. -->
+  <compiler angle="radian"/>
+  <option timestep="0.002"/>
+  <worldbody>
+    <body name="link1" pos="0 0 0.5" gravcomp="1">
+      <joint name="joint_1" type="hinge" axis="0 0 1" damping="0.05" limited="true" range="-2.8 2.8"/>
+      <geom type="capsule" size="0.035" fromto="0 0 0 0.2 0 0" mass="1.0"/>
+      <body name="link2" pos="0.2 0 0" gravcomp="1">
+        <joint name="joint_2" type="hinge" axis="0 1 0" damping="0.05" limited="true" range="-2.8 2.8"/>
+        <geom type="capsule" size="0.032" fromto="0 0 0 0.2 0 0" mass="0.8"/>
+        <body name="link3" pos="0.2 0 0" gravcomp="1">
+          <joint name="joint_3" type="hinge" axis="0 1 0" damping="0.05" limited="true" range="-2.8 2.8"/>
+          <geom type="capsule" size="0.029" fromto="0 0 0 0.2 0 0" mass="0.6"/>
+          <body name="link4" pos="0.2 0 0" gravcomp="1">
+            <joint name="joint_4" type="hinge" axis="0 0 1" damping="0.05" limited="true" range="-2.8 2.8"/>
+            <geom type="capsule" size="0.026" fromto="0 0 0 0.2 0 0" mass="0.45"/>
+            <body name="link5" pos="0.2 0 0" gravcomp="1">
+              <joint name="joint_5" type="hinge" axis="0 1 0" damping="0.05" limited="true" range="-2.8 2.8"/>
+              <geom type="capsule" size="0.023" fromto="0 0 0 0.2 0 0" mass="0.3"/>
+              <body name="link6" pos="0.2 0 0" gravcomp="1">
+                <joint name="joint_6" type="hinge" axis="0 0 1" damping="0.05" limited="true" range="-2.8 2.8"/>
+                <geom type="capsule" size="0.02" fromto="0 0 0 0.2 0 0" mass="0.2"/>
+                <site name="ee" pos="0.2 0 0" size="0.012"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="act_joint_1" joint="joint_1" kp="10" kv="4" ctrllimited="true" ctrlrange="-2.8 2.8"/>
+    <position name="act_joint_2" joint="joint_2" kp="8" kv="3" ctrllimited="true" ctrlrange="-2.8 2.8"/>
+    <position name="act_joint_3" joint="joint_3" kp="7" kv="2.5" ctrllimited="true" ctrlrange="-2.8 2.8"/>
+    <position name="act_joint_4" joint="joint_4" kp="6" kv="2" ctrllimited="true" ctrlrange="-2.8 2.8"/>
+    <position name="act_joint_5" joint="joint_5" kp="5" kv="1.5" ctrllimited="true" ctrlrange="-2.8 2.8"/>
+    <position name="act_joint_6" joint="joint_6" kp="4" kv="1" ctrllimited="true" ctrlrange="-2.8 2.8"/>
+  </actuator>
+</mujoco>
