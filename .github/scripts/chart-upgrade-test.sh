@@ -4,12 +4,17 @@
 # Meant for a GitHub runner. It refuses to run elsewhere unless FORCE=1 (the shared VPS has too little disk).
 # Env: FROM_VERSION (published ragleap-ops version to start from, default 0.5.2), GHCR_TOKEN and GITHUB_ACTOR (optional:
 # with them the app and voice pods run for real after the upgrade; without them they stay scaled to zero and the
-# summary says NOT EXERCISED).
+# summary says NOT EXERCISED). HELM_INSTALL_BIN and HELM_UPGRADE_BIN select the Helm executables for each phase;
+# they default to the runner's helm command. Expected version prefixes are optional and checked when supplied.
 set -euo pipefail
 
 CL=chart-upgrade-test
 NS=ops-upgrade-test
 FROM_VERSION="${FROM_VERSION:-0.5.2}"
+HELM_INSTALL_BIN="${HELM_INSTALL_BIN:-$(command -v helm || true)}"
+HELM_UPGRADE_BIN="${HELM_UPGRADE_BIN:-$HELM_INSTALL_BIN}"
+HELM_INSTALL_EXPECTED="${HELM_INSTALL_EXPECTED:-}"
+HELM_UPGRADE_EXPECTED="${HELM_UPGRADE_EXPECTED:-}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 NEW=$ROOT/packages/ragleap-ops/helm/ragleap-ops
@@ -31,7 +36,7 @@ diag() {
   echo "== diagnostics"
   kubectl -n "$NS" get pods,pvc -o wide 2>&1 | tail -25 || true
   kubectl -n "$NS" get events --sort-by=.lastTimestamp 2>&1 | tail -20 || true
-  helm -n "$NS" history ops 2>&1 | tail -5 || true
+  "$HELM_UPGRADE_BIN" -n "$NS" history ops 2>&1 | tail -5 || true
 }
 cleanup() {
   local rc=$?
@@ -43,7 +48,19 @@ cleanup() {
 trap cleanup EXIT
 
 echo "== preflight"
-for c in kubectl helm curl python3; do command -v "$c" >/dev/null || stop "$c not found"; done
+for c in kubectl curl python3; do command -v "$c" >/dev/null || stop "$c not found"; done
+[ -x "$HELM_INSTALL_BIN" ] || stop "install Helm binary is not executable: '$HELM_INSTALL_BIN'"
+[ -x "$HELM_UPGRADE_BIN" ] || stop "upgrade Helm binary is not executable: '$HELM_UPGRADE_BIN'"
+INSTALL_HELM_VERSION=$("$HELM_INSTALL_BIN" version --short 2>&1) || stop "could not read install Helm version"
+UPGRADE_HELM_VERSION=$("$HELM_UPGRADE_BIN" version --short 2>&1) || stop "could not read upgrade Helm version"
+record "OBSERVED  Helm for install: $INSTALL_HELM_VERSION"
+record "OBSERVED  Helm for upgrade: $UPGRADE_HELM_VERSION"
+if [ -n "$HELM_INSTALL_EXPECTED" ]; then
+  case "$INSTALL_HELM_VERSION" in "$HELM_INSTALL_EXPECTED"*) ;; *) stop "install Helm is '$INSTALL_HELM_VERSION', expected '$HELM_INSTALL_EXPECTED'" ;; esac
+fi
+if [ -n "$HELM_UPGRADE_EXPECTED" ]; then
+  case "$UPGRADE_HELM_VERSION" in "$HELM_UPGRADE_EXPECTED"*) ;; *) stop "upgrade Helm is '$UPGRADE_HELM_VERSION', expected '$HELM_UPGRADE_EXPECTED'" ;; esac
+fi
 if ! command -v kind >/dev/null; then
   echo "kind not preinstalled; downloading v0.24.0"
   curl -sLo /tmp/kind https://github.com/kubernetes-sigs/kind/releases/download/v0.24.0/kind-linux-amd64
@@ -104,7 +121,7 @@ need_running() { # deployment name: at least one replica configured, and every c
 }
 
 echo "== phase 1: install the published chart (app and voice at zero)"
-helm install ops "$OLDCHART" -n "$NS" --set app.replicaCount=0 --set voice.replicaCount=0 --wait --timeout 600s \
+"$HELM_INSTALL_BIN" install ops "$OLDCHART" -n "$NS" --set app.replicaCount=0 --set voice.replicaCount=0 --wait --timeout 600s \
   && record "PASS  installed the published chart $FROM_VERSION" || { fail "install of the published chart did not become ready"; exit 1; }
 kubectl -n "$NS" get pods,pvc
 
@@ -137,7 +154,7 @@ else
 fi
 
 echo "== phase 3: helm upgrade to the chart in this checkout"
-if helm upgrade ops "$NEW" -n "$NS" ${UP_ARGS[@]+"${UP_ARGS[@]}"} --wait --timeout 600s; then
+if "$HELM_UPGRADE_BIN" upgrade ops "$NEW" -n "$NS" ${UP_ARGS[@]+"${UP_ARGS[@]}"} --wait --timeout 600s; then
   record "PASS  helm upgrade to the chart in this checkout succeeded"
 else
   fail "helm upgrade failed"; exit 1
@@ -145,7 +162,7 @@ fi
 kubectl -n "$NS" get pods,pvc
 
 echo "== checks"
-REV=$(helm list -n "$NS" -o json | python3 -c "import sys,json; d=json.load(sys.stdin); print(d[0]['revision'] + ' ' + d[0]['status'])")
+REV=$("$HELM_UPGRADE_BIN" list -n "$NS" -o json | python3 -c "import sys,json; d=json.load(sys.stdin); print(d[0]['revision'] + ' ' + d[0]['status'])")
 if [ "$REV" = "2 deployed" ]; then record "PASS  the release is at revision 2, deployed"; else fail "release revision/status is '$REV' (want '2 deployed')"; fi
 
 DB_UID_AFTER=$(pod_uid ragleap-db-); NEO_UID_AFTER=$(pod_uid ragleap-neo4j-)
@@ -178,10 +195,10 @@ if [ "$APPS_ON" = "1" ]; then
   APP_SPEC=$(kubectl -n "$NS" get deploy ragleap-app -o jsonpath='{.spec.replicas}' 2>/dev/null || true)
   VOICE_SPEC=$(kubectl -n "$NS" get deploy ragleap-voice -o jsonpath='{.spec.replicas}' 2>/dev/null || true)
   record "OBSERVED  right after the plain helm upgrade (no --set): ragleap-app spec.replicas=${APP_SPEC:-none}, ragleap-voice spec.replicas=${VOICE_SPEC:-none}"
-  record "OBSERVED  computed values: $(helm get values ops -n "$NS" -a -o json 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); print("app.replicaCount=%s voice.replicaCount=%s" % (d["app"]["replicaCount"], d["voice"]["replicaCount"]))' 2>/dev/null || echo unreadable)"
+  record "OBSERVED  computed values: $("$HELM_UPGRADE_BIN" get values ops -n "$NS" -a -o json 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); print("app.replicaCount=%s voice.replicaCount=%s" % (d["app"]["replicaCount"], d["voice"]["replicaCount"]))' 2>/dev/null || echo unreadable)"
   if [ "${APP_SPEC:-0}" != "1" ] || [ "${VOICE_SPEC:-0}" != "1" ]; then
     echo "app and voice are not at one replica after a plain upgrade; upgrading again with explicit replica counts"
-    if helm upgrade ops "$NEW" -n "$NS" --set app.replicaCount=1 --set voice.replicaCount=1 --wait --timeout 600s; then
+    if "$HELM_UPGRADE_BIN" upgrade ops "$NEW" -n "$NS" --set app.replicaCount=1 --set voice.replicaCount=1 --wait --timeout 600s; then
       record "PASS  second helm upgrade with explicit replica counts succeeded"
     else
       fail "second helm upgrade with explicit replica counts failed"

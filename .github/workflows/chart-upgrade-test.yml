@@ -50,3 +50,55 @@ jobs:
           FROM_VERSION: ${{ inputs.from_version || '0.5.2' }}
           KIND_NODE_IMAGE: ${{ matrix.node_image }}
         run: bash .github/scripts/chart-upgrade-test.sh
+
+  chart-upgrade-cross-major:
+    name: chart-upgrade-cross-major (Helm ${{ matrix.install_major }} to ${{ matrix.upgrade_major }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    # Pinned to the Helm project's latest security releases at update time:
+    # https://helm.sh/blog/security-release-v4.3.3-v3.22.2
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - install_version: v3.22.2
+            upgrade_version: v4.3.3
+            install_major: 3
+            upgrade_major: 4
+          - install_version: v4.3.3
+            upgrade_version: v3.22.2
+            install_major: 4
+            upgrade_major: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install checksum-verified Helm releases
+        env:
+          HELM_INSTALL_VERSION: ${{ matrix.install_version }}
+          HELM_UPGRADE_VERSION: ${{ matrix.upgrade_version }}
+        run: |
+          set -euo pipefail
+          for version in "$HELM_INSTALL_VERSION" "$HELM_UPGRADE_VERSION"; do
+            case "$version" in
+              v3.22.2) expected_sha256=ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd ;;
+              v4.3.3) expected_sha256=6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656 ;;
+              *) echo "Unpinned Helm release: $version" >&2; exit 1 ;;
+            esac
+            archive="helm-${version}-linux-amd64.tar.gz"
+            curl --fail --silent --show-error --location "https://get.helm.sh/${archive}" --output "/tmp/${archive}"
+            printf '%s  %s\n' "$expected_sha256" "/tmp/${archive}" | sha256sum --check
+            extract_dir="/tmp/helm-${version}-extract"
+            mkdir -p "$extract_dir"
+            tar -xzf "/tmp/${archive}" -C "$extract_dir"
+            install -m 0755 "$extract_dir/linux-amd64/helm" "/tmp/helm-${version}"
+            "/tmp/helm-${version}" version --short
+          done
+      - name: Run cross-major chart upgrade
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FROM_VERSION: ${{ inputs.from_version || '0.5.2' }}
+          KIND_NODE_IMAGE: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+          HELM_INSTALL_BIN: /tmp/helm-${{ matrix.install_version }}
+          HELM_UPGRADE_BIN: /tmp/helm-${{ matrix.upgrade_version }}
+          HELM_INSTALL_EXPECTED: ${{ matrix.install_version }}
+          HELM_UPGRADE_EXPECTED: ${{ matrix.upgrade_version }}
+        run: bash .github/scripts/chart-upgrade-test.sh

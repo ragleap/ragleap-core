@@ -1,6 +1,6 @@
 """
 Tests for core/integrations/razorpay_connector.py -- the Razorpay REST API connector.
-Pure unit tests against a mocked requests.get; no live Razorpay account
+Pure unit tests against a mocked HTTP.get (the module's shared-client session); no live Razorpay account
 or DB needed.
 """
 import os
@@ -37,7 +37,7 @@ def test_missing_key_secret_fails_gracefully():
 
 def test_connection_success():
     ds = DataSource(id="1", name="test", source_type="razorpay", api_endpoint="razorpay-test-id", api_key="example-razorpay-credential")
-    with patch("core.integrations.razorpay_connector.requests.get") as mock_get:
+    with patch("core.integrations.razorpay_connector.HTTP.get") as mock_get:
         mock_get.return_value = _mock_response(200, {"items": []})
         ok, msg = RazorpayConnector(ds).test_connection()
     assert ok is True
@@ -46,7 +46,7 @@ def test_connection_success():
 
 def test_razorpay_api_error_surfaces_message():
     ds = DataSource(id="1", name="test", source_type="razorpay", api_endpoint="razorpay-test-id", api_key="example-razorpay-credential")
-    with patch("core.integrations.razorpay_connector.requests.get") as mock_get:
+    with patch("core.integrations.razorpay_connector.HTTP.get") as mock_get:
         mock_get.return_value = _mock_response(401, {"error": {"description": "Authentication failed"}})
         ok, msg = RazorpayConnector(ds).test_connection()
     assert ok is False
@@ -55,7 +55,7 @@ def test_razorpay_api_error_surfaces_message():
 
 def test_fetch_payments_default():
     ds = DataSource(id="1", name="test", source_type="razorpay", api_endpoint="razorpay-test-id", api_key="example-razorpay-credential")
-    with patch("core.integrations.razorpay_connector.requests.get") as mock_get:
+    with patch("core.integrations.razorpay_connector.HTTP.get") as mock_get:
         mock_get.return_value = _mock_response(200, {"items": [{"id": "pay_1", "amount": 500}]})
         data = RazorpayConnector(ds).fetch_data()
     assert data == [{"id": "pay_1", "amount": 500}]
@@ -65,7 +65,7 @@ def test_fetch_paginates_using_skip():
     ds = DataSource(id="1", name="test", source_type="razorpay", api_endpoint="razorpay-test-id", api_key="example-razorpay-credential")
     full_page = _mock_response(200, {"items": [{"id": f"pay_{i}"} for i in range(100)]})
     partial_page = _mock_response(200, {"items": [{"id": "pay_100"}]})
-    with patch("core.integrations.razorpay_connector.requests.get") as mock_get:
+    with patch("core.integrations.razorpay_connector.HTTP.get") as mock_get:
         mock_get.side_effect = [full_page, partial_page]
         data = RazorpayConnector(ds).fetch_data()
     assert len(data) == 101
@@ -77,7 +77,7 @@ def test_fetch_orders_resource():
         id="1", name="test", source_type="razorpay", api_endpoint="razorpay-test-id", api_key="example-razorpay-credential",
         query_template="orders",
     )
-    with patch("core.integrations.razorpay_connector.requests.get") as mock_get:
+    with patch("core.integrations.razorpay_connector.HTTP.get") as mock_get:
         mock_get.return_value = _mock_response(200, {"items": [{"id": "order_1"}]})
         data = RazorpayConnector(ds).fetch_data()
     called_url = mock_get.call_args.args[0]

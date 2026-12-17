@@ -187,3 +187,20 @@ def test_the_module_is_plain_code():
     src = inspect.getsource(P)
     for word in ("requests", "urllib", "socket", "subprocess", "import random", "float(", "ev" + "al(", "os.environ"):
         assert word not in src, word
+
+
+def test_a_number_too_long_to_print_is_shown_as_such_and_never_raises():
+    import random
+    rng = random.Random(1)
+    big = lambda: str(rng.randint(10 ** 99, 10 ** 100 - 1))
+    ratios = [big() + "/" + big() for _ in range(50)]
+    r = P.chain("1/" + big(), ratios, True)
+    assert r["ok"] and len(r["steps"]) == 50 and r["posterior"]["exact"] == "too large to show" and 0 <= float(r["posterior"]["decimal"]) <= 1
+    assert r["steps"][0]["exact"] != "too large to show" and P._num(Fraction(10 ** 3600, 10 ** 3600 + 1))["exact"] != "too large to show"
+    assert P._num(Fraction(2 ** 12000 - 1, 2 ** 12000 - 3))["exact"] != "too large to show"       # both have exactly 12000 bits
+    assert P._num(Fraction(2 ** 12000 + 1, 2 ** 12000 - 3))["exact"] == "too large to show"       # a numerator of 12001 bits
+    assert P._num(Fraction(2 ** 12000 - 1, 2 ** 12000 + 3))["exact"] == "too large to show"       # a denominator of 12001 bits
+    assert P._num(Fraction(2 ** 12000))["exact"] == "too large to show" and P._num(Fraction(2 ** 11999))["exact"] != "too large to show"
+    assert P.MAX_SHOWN_BITS == 12000
+    steps = P.chain("1/3", ["3/2", "5/4"], True)["steps"]
+    assert [s["exact"] for s in steps] == ["3/7", "15/31"]
