@@ -1,6 +1,6 @@
 # Platform support: what is tested, and what is not
 
-Last verified: 2026-12-14. This page lists, for the DevOps libraries (`ragleap-observability`, `ragleap-ops`, `ragleap-app-chart`, `ragleap-terraform`, `ragleap-ansible`, `ragleap-trace`), what a CI run has actually proven on which platform, and what has not been tried. A claim without a run behind it is marked "not tested". Gaps are tracked as issues with the label [`not-yet-tested`](https://github.com/ragleap/ragleap-core/labels/not-yet-tested).
+Last verified: 2026-12-17. This page lists, for the DevOps libraries (`ragleap-observability`, `ragleap-ops`, `ragleap-app-chart`, `ragleap-terraform`, `ragleap-ansible`, `ragleap-trace`), what a CI run has actually proven on which platform, and what has not been tried. A claim without a run behind it is marked "not tested". Gaps are tracked as issues with the label [`not-yet-tested`](https://github.com/ragleap/ragleap-core/labels/not-yet-tested).
 
 Status words: **tested** (a CI run proves it, named below), **partly** (tested, with a stated limit), **not tested** (no run; it may still work).
 
@@ -52,6 +52,8 @@ A container cannot run systemd, sshd or a firewall, so those parts can only be p
 | What | Status |
 |---|---|
 | Chart install, chart upgrade and the neo4j backup cronjob on kind with Kubernetes v1.35.8, v1.36.4 and v1.37.0 (single node, node images pinned by digest) | tested (`chart-install-test`, `chart-upgrade-test`, `ops-neo4j-backup-test`) |
+| PostgreSQL backup with NetworkPolicy enforced, and restore into a fresh database; neo4j restore into a fresh instance (single node) | tested (`ops-pg-backup-test`, `ops-neo4j-backup-test`) |
+| A release installed with Helm 3 and upgraded with Helm 4, and the reverse (single node, Kubernetes v1.37.0) | tested (`chart-upgrade-test`) |
 | Velero backup, disaster and restore on kind and k3d, weekly | tested (`velero-test`); the k3d leg uses k3s v1.34.13, a Kubernetes minor that reached end of life on 2026-10-27, to be moved to a supported one |
 | Kubernetes 1.34 and older | no longer tested (1.34 reached end of life on 2026-10-27) |
 | Managed Kubernetes (EKS, GKE, AKS), OpenShift, other distributions | not tested |
