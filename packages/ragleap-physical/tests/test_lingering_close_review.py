@@ -1,16 +1,12 @@
-"""Tests for the lingering close (_linger.py and its two call sites in the MCP server and the console).
+"""Tests for the bounded lingering close in the MCP server and console.
 
-One test fails on purpose today and describes an open point: the standard library's own error answers are not lingered. (A stalled client no longer
-holds the console's stop: #1367 is fixed, the console serves each connection in its own thread.) The others pass and guard the half-close, the time bound,
-parallel refusals, a client that never reads the answer, and the console's success path. Linux cannot show the Windows reset itself, so these tests
-check its causes and its cost. The servers handle one request at a time: what one client does while it is served is what the next client waits for.
-Timing bounds are wide on purpose (shared runners are slow); where a break only changes a small time, the test enlarges the time it checks."""
+The tests cover unread request bodies, unsupported-method responses, timing bounds and successful-response behavior. Loopback tests exercise the reset condition; they do not prove the Windows-specific error cannot recur.
+"""
 import socket
 import threading
 import time
 import urllib.request
 
-import pytest
 
 from ragleap_physical import _linger
 
@@ -90,9 +86,7 @@ def test_f2_the_console_stop_is_not_held_up_by_a_client_that_never_sends_its_bod
             stalled.close()
 
 
-# Open point 3: an answer that does not go through _send (the standard library's own 501 for a method the handler does not define) is not lingered.
-# Risk: the same reset can still hit a client that sends a body with such a request. (Measured: lingered_calls stays 0.)
-@pytest.mark.xfail(strict=True, reason="gap: issue 1336 (answers that bypass the lingering close)")
+# Deliberate-break check: removing either handler's send_error override leaves its linger counter unchanged and fails this test.
 def test_f3_a_refusal_for_an_unsupported_method_with_a_body_is_lingered_too_on_both_servers():
     t, _, _ = mcp_setup()
     with McpRunning(t, auth_token=TOKEN) as s:
