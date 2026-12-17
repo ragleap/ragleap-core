@@ -52,8 +52,8 @@ class MockOPCUAObserveAdapter(Adapter):
         if not isinstance(items, Mapping) or not 1 <= len(items) <= MAX_MAPPED:
             raise ValueError(f"items must map 1 to {MAX_MAPPED} node IDs")
         ids = set(_META_IDS)
-        for node, item in items.items():
-            if not isinstance(node, str) or not 1 <= len(node) <= 128 or not isinstance(item, OPCUAItem):
+        for mapped_node, item in items.items():
+            if not isinstance(mapped_node, str) or not 1 <= len(mapped_node) <= 128 or not isinstance(item, OPCUAItem):
                 raise ValueError("invalid node mapping")
             key = ident(item.sensor_id, "sensor_id")
             unit(item.unit)
