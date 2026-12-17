@@ -1,0 +1,162 @@
+{
+ "note": "Every file under core/, channels/, sandbox/ and scripts/ that imports a network library, with its number of references. It may only shrink (tests/test_network_callers_ratchet.py). Not seen by this check: importlib on a computed string, a vendor SDK that opens its own connections (see integration_egress_baseline.json, key outside_shared_client), a subprocess that runs curl. Moving a caller onto core/http_client.py lowers or removes its entry in the same PR.",
+ "allowed_everywhere": {
+  "core/http_adapter.py": {
+   "refs": 6,
+   "modules": [
+    "requests"
+   ],
+   "class": "shared-client",
+   "plan": "The requests adapter of the shared client: it imports requests types, dials nothing itself (a test pins that)."
+  },
+  "core/http_client.py": {
+   "refs": 8,
+   "modules": [
+    "http.client",
+    "socket"
+   ],
+   "class": "shared-client",
+   "plan": "The shared client itself: the one place that opens outbound connections for the app."
+  }
+ },
+ "callers": {
+  "core/action_senders.py": {
+   "refs": 6,
+   "modules": [
+    "requests",
+    "smtplib"
+   ],
+   "class": "outbound-executor",
+   "plan": "D3: move the Slack, CRM and calendar senders to core/http_client.py one by one (each PR names its trust level and adds its row to the callers table); the SMTP sender has no shared-client seam: decision pending."
+  },
+  "core/code_exec.py": {
+   "refs": 1,
+   "modules": [
+    "requests"
+   ],
+   "class": "internal-service",
+   "plan": "None planned: posts to the sandbox runner on the compose network (SANDBOX_URL, set by the operator, never by the model); stays in the baseline as classified."
+  },
+  "core/embedding.py": {
+   "refs": 1,
+   "modules": [
+    "requests"
+   ],
+   "class": "embedding-provider",
+   "plan": "D4: the embedding request goes through core/http_client.py with a named trust level (the endpoint comes from operator settings)."
+  },
+  "core/file_access.py": {
+   "refs": 4,
+   "modules": [
+    "requests"
+   ],
+   "class": "internal-service",
+   "plan": "None planned: calls the sandbox runner's grants and stage routes on the compose network (SANDBOX_URL); stays in the baseline as classified."
+  },
+  "core/folder_ingest.py": {
+   "refs": 1,
+   "modules": [
+    "requests"
+   ],
+   "class": "internal-service",
+   "plan": "None planned: asks the sandbox runner to stage folder files (SANDBOX_URL); stays in the baseline as classified."
+  },
+  "core/integrations/woocommerce_connector.py": {
+   "refs": 4,
+   "modules": [
+    "requests"
+   ],
+   "class": "owner-configured-url",
+   "plan": "D2: move to core/http_client.py; the store URL is operator-configured, so it needs the private-address rules."
+  },
+  "core/oidc.py": {
+   "refs": 3,
+   "modules": [
+    "httpx"
+   ],
+   "class": "owner-configured-url",
+   "plan": "With the SSO work (CS-009): discovery, token and key requests go through the client; SSO is off by default."
+  },
+  "core/setup_status.py": {
+   "refs": 1,
+   "modules": [
+    "socket"
+   ],
+   "class": "probe",
+   "plan": "D6: the reachability probe opens a connection to an operator-configured host: check it with the client's address rules (check_url) before connecting."
+  },
+  "channels/discord/router.py": {
+   "refs": 1,
+   "modules": [
+    "requests"
+   ],
+   "class": "vendor-api",
+   "plan": "D5: the reply call goes through core/http_client.py."
+  },
+  "channels/telegram/documents.py": {
+   "refs": 2,
+   "modules": [
+    "requests"
+   ],
+   "class": "vendor-api",
+   "plan": "D5: the file download goes through core/http_client.py."
+  },
+  "channels/telegram/poller.py": {
+   "refs": 1,
+   "modules": [
+    "requests"
+   ],
+   "class": "vendor-api",
+   "plan": "D5: the polling and reply calls go through core/http_client.py (it holds requests.post as a default argument)."
+  },
+  "channels/telegram/router.py": {
+   "refs": 2,
+   "modules": [
+    "requests"
+   ],
+   "class": "vendor-api",
+   "plan": "D5: the reply and typing calls go through core/http_client.py."
+  },
+  "channels/voice/audio.py": {
+   "refs": 4,
+   "modules": [
+    "requests"
+   ],
+   "class": "vendor-api",
+   "plan": "D5: the speech-to-text and text-to-speech calls go through core/http_client.py (the voice container is not part of the app deploy)."
+  },
+  "channels/whatsapp/router.py": {
+   "refs": 3,
+   "modules": [
+    "requests"
+   ],
+   "class": "vendor-api",
+   "plan": "D5: the reply calls go through core/http_client.py."
+  },
+  "sandbox/runner.py": {
+   "refs": 4,
+   "modules": [
+    "http.client",
+    "socket"
+   ],
+   "class": "unix-socket",
+   "plan": "None planned: talks to the Docker daemon over a unix socket, not over a network; stays classified."
+  },
+  "scripts/tenant_stack.py": {
+   "refs": 3,
+   "modules": [
+    "socket"
+   ],
+   "class": "operator-script",
+   "plan": "None planned: an operator tool that waits for its own database port; stays classified."
+  },
+  "scripts/track_clone_count.py": {
+   "refs": 2,
+   "modules": [
+    "urllib.request"
+   ],
+   "class": "operator-script",
+   "plan": "None planned: an operator tool that reads a public GitHub count; stays classified."
+  }
+ }
+}

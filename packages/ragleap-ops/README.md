@@ -101,20 +101,14 @@ Both the raw manifests (v0.1.0) and the Helm chart (v0.2.0, `helm/ragleap-ops/`)
 ## NetworkPolicies (restricting pod-to-pod traffic)
 
 Both k8s/ and helm/ragleap-ops/ include NetworkPolicy resources restricting
-which pods can reach ragleap-db (port 5432, from ragleap-app and
-ragleap-voice only) and ragleap-neo4j (ports 7474/7687, from ragleap-app
+which pods can reach ragleap-db (port 5432, from ragleap-app,
+ragleap-voice and the backup job only) and ragleap-neo4j (ports 7474/7687, from ragleap-app
 only -- ragleap-voice does not use neo4j in the current codebase).
 
-Important: kind's default CNI (kindnet) does not enforce NetworkPolicy at
-all -- policies will apply without error but traffic will not actually be
-blocked. Testing NetworkPolicy enforcement requires a CNI that supports it,
-such as Calico:
-
-```bash
-kind create cluster --config kind-calico-config.yaml   # disableDefaultCNI: true
-kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/tigera-operator.yaml
-kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/custom-resources.yaml
-```
+Enforcement depends on the cluster's network plugin. kind's default plugin
+(kindnet) enforces NetworkPolicy since kind v0.24. The `ops-pg-backup-test`
+workflow checks on kind that a `ragleap-app` pod reaches the database, a pod
+with another label is blocked, and the backup job gets through.
 
 Verification performed: the enforcement mechanism itself was live-tested end
 to end on a real kind + Calico cluster (a labeled pod was correctly blocked
@@ -250,8 +244,9 @@ Job from the CronJob on kind v1.35.8, v1.36.4 and v1.37.0 (single node
 each). A normal backup scaled neo4j to 0 and back to 1 and left a
 non-empty `neo4j.dump` in the backup volume. A backup whose dump fails on
 purpose (a database name that does not exist) still ended with neo4j at 1
-replica. Not tested: restoring a dump, the `0 3 * * *` schedule firing on
-its own, and multi-node clusters.
+replica. The same workflow restores the neo4j dump into a fresh instance, and
+`ops-pg-backup-test` restores the Postgres dump into a fresh database. Not
+tested: the `0 3 * * *` schedule firing on its own, and multi-node clusters.
 
 ## Autoscaling and disruption budgets
 
