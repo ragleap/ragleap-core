@@ -117,7 +117,7 @@ def test_stored_votes_are_described_as_stored_as_given_not_as_exactly_the_counte
 def test_gate_log_ac15_the_page_says_what_the_gate_writes_to_the_proof_log():
     part = _section(DOC, "admit_verdict")
     for text in ("one `verdict` record", "in the same transaction as the verdict row", "both are saved or neither", "the verdict and its basis",
-                 "The votes and the summary are not in it", "A blocked or refused verdict writes no record", "must not append a second `verdict` record",
+                 "The votes and the summary are not in it", "vote records belong to the court run (C4, #1836)", "A blocked or refused verdict writes no record", "must not append a second `verdict` record",
                  "On success the result carries `dissent`, `basis` and `log`", "`seq` and `digest`"):
         assert text in part, text
     assert "carries `dissent` and `basis`." not in DOC

@@ -1,5 +1,6 @@
 """AI court: the three proof rules are enforced in code. Real database; every test tries to get a bad claim or verdict through."""
 import inspect
+import os
 import threading
 import uuid
 
@@ -35,7 +36,7 @@ def clean():
 @pytest.fixture(autouse=True)
 def no_endless_lock_wait(monkeypatch):
     """A second connection that waits for a row this process has locked gets a database error after 5 seconds instead of hanging the run."""
-    monkeypatch.setenv("PGOPTIONS", "-c lock_timeout=5000")
+    monkeypatch.setenv("PGOPTIONS", (os.environ.get("PGOPTIONS", "") + " -c lock_timeout=5000").strip())
 
 
 def new_case():

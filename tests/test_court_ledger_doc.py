@@ -81,6 +81,6 @@ def test_after_write_ac15_the_page_and_the_docstring_describe_the_step_in_the_tr
     line = next(x for x in DOC.splitlines() if x.startswith("- `record_verdict("))
     signature = str(inspect.signature(L.record_verdict)).replace("'", '"')
     assert "after_write=None" in signature and "`record_verdict%s`" % signature in line
-    assert "in the same transaction" in line
+    assert "in the same transaction" in line and "writes its proof log record this way" in line
     doc = " ".join(L.record_verdict.__doc__.split())
     assert "after_write" in doc and "in the same transaction" in doc

@@ -168,6 +168,6 @@ def test_gate_log_ac15_the_page_and_the_docstring_describe_append_on_a_cursor():
 
 def test_gate_log_ac15_the_page_says_who_writes_the_verdict_record():
     part = section("report")
-    for text in ("`proof.admit_verdict`", "written by the gate", "`ledger.record_verdict`", "writes no log record"):
+    for text in ("`proof.admit_verdict`", "written by the gate", "`ledger.record_verdict`", "writes no log record", "comes from the case file (`case_file`)"):
         assert text in part, text
     assert "must not append a second `verdict` record" in DOC
