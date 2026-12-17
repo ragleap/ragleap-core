@@ -117,14 +117,6 @@
    "class": "probe",
    "plan": "D6: the reachability probe opens a connection to an operator-configured host: check it with the client's address rules (check_url) before connecting."
   },
-  "core/workflows.py": {
-   "refs": 1,
-   "modules": [
-    "requests"
-   ],
-   "class": "owner-configured-url",
-   "plan": "D1, first: the n8n webhook URLs are operator-configured; move the call to the client with enforce and a named trust level."
-  },
   "channels/discord/router.py": {
    "refs": 1,
    "modules": [
