@@ -112,6 +112,23 @@ def test_stored_votes_are_described_as_stored_as_given_not_as_exactly_the_counte
     assert "exactly the votes" not in doc
 
 
+# ---------------------------------------------------------------- the verdict record in the proof log (#1882)
+
+def test_gate_log_ac15_the_page_says_what_the_gate_writes_to_the_proof_log():
+    part = _section(DOC, "admit_verdict")
+    for text in ("one `verdict` record", "in the same transaction as the verdict row", "both are saved or neither", "the verdict and its basis",
+                 "The votes and the summary are not in it", "A blocked or refused verdict writes no record", "must not append a second `verdict` record",
+                 "On success the result carries `dissent`, `basis` and `log`", "`seq` and `digest`"):
+        assert text in part, text
+    assert "carries `dissent` and `basis`." not in DOC
+
+
+def test_gate_log_ac15_the_docstring_says_it_too():
+    doc = " ".join(P.admit_verdict.__doc__.split())
+    for text in ("in the same transaction", "the verdict and its basis", '"log"'):
+        assert text in doc, text
+
+
 # ---------------------------------------------------------------- only the gates write to the ledger (AC-1, AC-2)
 
 WRITERS = {"add_claim", "record_verdict"}

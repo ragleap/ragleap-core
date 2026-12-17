@@ -472,3 +472,34 @@ def test_ac14_a_table_that_disagrees_with_the_log_is_flagged_and_the_log_wins():
     assert r["ok"] and r["text"].count(warning) == 2
     assert "the result is: cannot decide." in r["text"] and "the result is: proven" not in r["text"]
     assert r["result"] == "cannot decide" and r["result_source"] == "log" and r["mismatch"] is True
+
+
+# ---------------------------------------------------------------- #1882: append inside a transaction of the caller
+
+def test_append_cur_ac13_writes_on_the_given_cursor_and_leaves_the_transaction_to_its_owner(monkeypatch):
+    monkeypatch.setenv("PGOPTIONS", "-c lock_timeout=5000")                    # no endless wait if a second connection is opened after all
+    cid = filled(2)
+    before, real_run, real_connect, calls = G.verify(cid), L._run, L._connect, []
+
+    def attempt(answer):
+        got = []
+
+        def work(cur):
+            got.append(G.append(str(uuid.uuid4()), "note", cur=cur))
+            got.append(G.append(cid, "note", "clerk", {"n": 1}, tokens=3, cur=cur))
+            cur.execute("SELECT count(*) FROM court_log WHERE case_id = %s", (cid,))
+            got.append((cur.fetchone()[0], _record_count(cid)))
+            return answer
+        with monkeypatch.context() as m:
+            m.setattr(L, "_run", lambda w: calls.append("run") or real_run(w))
+            m.setattr(L, "_connect", lambda: calls.append("connect") or real_connect())
+            end = L._run(work)
+        assert got[0] == {"ok": False, "error": "not_found"} and got[1]["ok"], got
+        assert got[2] == (3, 2) and end == answer                              # there for this transaction, not for anyone else
+        assert calls == ["run", "connect"]                                     # those of the owner only
+        calls.clear()
+        return got[1]
+    assert attempt({"ok": False, "error": "stop"})["seq"] == 3
+    assert G.verify(cid) == before                                             # the owner rolled back
+    r = attempt({"ok": True})
+    assert set(r) == {"ok", "seq", "digest"} and r["seq"] == 3 and G.verify(cid) == {"ok": True, "length": 3, "head": r["digest"]}

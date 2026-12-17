@@ -298,6 +298,22 @@ def test_ac8_a_database_failure_in_the_middle_of_a_gate_result_writes_nothing(db
     assert db.rows == []
 
 
+# ---------------------------------------------------------------- append with a cursor of the caller
+
+def test_append_cur_ac13_a_failing_cursor_is_an_answer_not_an_error(db):
+    db.fail_insert_at = 1
+    assert G.append(CID, "note", cur=FakeCursor(db)) == {"ok": False, "error": "database"}
+    assert db.inserts == 1 and db.runs == 0
+
+
+@pytest.mark.parametrize("args,error", [
+    (("nope", "note"), "bad_id"), ((CID, "Note"), "bad_kind"), ((CID, "note", "", []), "bad_payload"), ((CID, "note", "", {"t": "x" * 20000}), "payload_too_big"),
+], ids=["id", "kind", "payload", "too-big"])
+def test_append_cur_ac13_a_bad_record_is_refused_before_the_cursor_is_used(db, args, error):
+    assert G.append(*args, cur=object()) == {"ok": False, "error": error}      # any use of this cursor would give "database"
+    assert db.runs == 0
+
+
 # ================================================================ commit 2: the report is built from one read of the log
 
 EXPLAIN = ("  This shows that no record in the middle was changed, removed or moved. It does not show that the last records are all there, "

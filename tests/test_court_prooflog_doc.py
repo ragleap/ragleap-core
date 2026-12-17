@@ -15,7 +15,7 @@ SCHEMA = (ROOT / "db" / "schema.sql").read_text()
 PUBLIC = sorted(n for n, f in inspect.getmembers(G, inspect.isfunction) if not n.startswith("_") and f.__module__ == G.__name__)
 CODES = ["bad_id", "bad_kind", "bad_agent", "bad_tokens", "bad_payload", "payload_too_big", "not_found", "bad_range", "bad_head", "bad_length",
          "chain_broken", "length_mismatch", "head_mismatch", "bad_result", "database"]
-FROM_LEDGER = {"bad_agent", "database"}      # written by the ledger's helpers, which this module uses
+FROM_LEDGER = {"bad_agent"}      # written by a helper of the ledger; "database" is written here too, for append on a cursor of the caller
 
 
 def test_no_jekyll_tags():
@@ -59,7 +59,8 @@ def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
 
 
 def test_the_page_says_what_the_chain_does_not_show():
-    assert "library only, nothing calls it yet" in DOC
+    status = next(line for line in DOC.splitlines() if line.startswith("Status:"))
+    assert "nothing calls it yet" not in DOC and "`proof.admit_verdict`" in status and "is the only caller" in status and "no court run calls either yet" in status
     assert "unless someone who controls the database recomputes every digest after the change" in DOC
     assert "only be shown to be missing against a head digest and a length that were written down somewhere else" in DOC
     assert "The log does not show that a record is true." in DOC
@@ -150,3 +151,23 @@ def test_ac22_the_report_docstring_says_what_the_wording_check_does_and_does_not
     doc = G.report.__doc__
     assert "never says that a named person is guilty" not in doc
     assert "keyword check" in doc and "#1841" in doc and WITHHELD in doc and "look-alike letters from other alphabets pass" in doc
+
+
+# ---------------------------------------------------------------- #1882: the verdict gate writes its record through append
+
+def test_gate_log_ac15_the_page_and_the_docstring_describe_append_on_a_cursor():
+    part = section("append")
+    signature = str(inspect.signature(G.append)).split(" ->")[0].replace("'", '"')
+    assert "cur=None" in signature and "`append%s`" % signature in part
+    doc = " ".join(G.append.__doc__.split())
+    for text in ("opens no connection", "does not commit", "must roll back"):
+        assert text in part and text in doc, text
+    assert "`cur`" in part and "cur" in doc
+    assert "the verdict and later sign-offs belong in the log" not in DOC
+
+
+def test_gate_log_ac15_the_page_says_who_writes_the_verdict_record():
+    part = section("report")
+    for text in ("`proof.admit_verdict`", "written by the gate", "`ledger.record_verdict`", "writes no log record"):
+        assert text in part, text
+    assert "must not append a second `verdict` record" in DOC

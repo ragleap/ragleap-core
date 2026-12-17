@@ -1,5 +1,7 @@
 """AI court C1: the case file and the evidence ledger, on the real database."""
+import ast
 import hashlib
+import inspect
 import threading
 import uuid
 
@@ -283,6 +285,54 @@ def test_a_decided_or_closed_case_is_frozen():
     assert L.close_case(other) == {"ok": True, "status": "closed"}
     closed = {"ok": False, "error": "case_not_open", "status": "closed"}
     assert L.add_evidence(other, "late") == closed and L.add_claim(other, "late") == closed and L.record_verdict(other, "cannot decide") == closed and L.close_case(other) == closed
+
+
+# #1882: after_write, a step of the caller inside the transaction of the verdict
+
+@pytest.mark.parametrize("answer", [{"ok": True, "more": 1}, None], ids=["ok", "none"])
+def test_after_write_ac14_runs_once_after_both_writes_and_adds_nothing_to_the_answer(answer):
+    cid, seen = case(), []
+
+    def step(cur):
+        cur.execute("SELECT status, (SELECT count(*) FROM court_verdicts WHERE case_id = c.id) FROM court_cases c WHERE id = %s", (cid,))
+        seen.append(cur.fetchone())
+        return answer
+    assert L.record_verdict(cid, "cannot decide", after_write=step) == {"ok": True, "verdict": "cannot decide", "evidence": []}
+    assert seen == [("decided", 1)] and L.get_case(cid)["case"]["status"] == "decided"
+
+
+@pytest.mark.parametrize("raises,expected", [(False, {"ok": False, "error": "x", "more": 1}), (True, {"ok": False, "error": "database"})], ids=["refuses", "raises"])
+def test_after_write_ac14_a_step_that_fails_takes_the_verdict_back(raises, expected):
+    cid = case()
+
+    def step(_cur):
+        if raises:
+            raise RuntimeError("password=hunter2")
+        return {"ok": False, "error": "x", "more": 1}
+    assert L.record_verdict(cid, "cannot decide", after_write=step) == expected
+    f = L.case_file(cid)
+    assert f["case"]["status"] == "open" and f["verdict"] is None
+
+
+def test_after_write_ac14_is_not_called_when_the_ledger_refuses():
+    cid, calls = _ready(), []
+    for args, error in ((dict(verdict="likely", evidence_refs=["E1"]), "verdict_needs_evidence"), (dict(verdict="not proven", evidence_refs=["E5"]), "unknown_evidence"),
+                        (dict(verdict="not proven", summary="s" * 5001), "bad_summary")):
+        assert L.record_verdict(cid, after_write=calls.append, **args) == {"ok": False, "error": error}
+    assert L.close_case(cid)["ok"]
+    assert L.record_verdict(cid, "not proven", after_write=calls.append)["error"] == "case_not_open"
+    assert calls == []
+
+
+def test_after_write_ac14_is_keyword_only_and_the_ledger_itself_knows_no_log():
+    p = inspect.signature(L.record_verdict).parameters.get("after_write")
+    assert p is not None and p.kind is p.KEYWORD_ONLY and p.default is None
+    cid = case()
+    assert L.record_verdict(cid, "cannot decide")["ok"]
+    assert _sql("SELECT count(*) FROM court_log WHERE case_id = %s", (cid,), fetch=True) == [(0,)]
+    imports = [n for n in ast.walk(ast.parse(inspect.getsource(L))) if isinstance(n, (ast.Import, ast.ImportFrom))]
+    names = [getattr(n, "module", None) or "" for n in imports] + [a.name for n in imports for a in n.names]
+    assert not [n for n in names if "prooflog" in n]                                          # prooflog imports the ledger, not the other way round
 
 
 def test_the_case_file_has_everything_a_report_needs():
