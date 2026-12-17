@@ -17,6 +17,12 @@ lives in the bridge, in one place. The model cannot change the limits.
   RagLeap's own MCP client was not read or tested: it may need changes (for example HTTPS).
 - MuJoCo adapters as an optional extra: one observe-only, and one servo adapter that follows
   `set_position_target` in simulation, only through the bridge.
+  Caller-supplied MJCF must be self-contained XML and is limited to 1 MiB of UTF-8. The adapter rejects
+  every XML file attribute before MuJoCo parses the model; includes and external assets are not supported.
+  MuJoCo's XML reference (https://mujoco.readthedocs.io/en/latest/XMLreference.html) defines file-based
+  includes and assets; a local MuJoCo 4.1.0 run confirmed that from_xml_string resolves relative paths
+  from the process working directory and also accepts absolute include and mesh paths. The adapter has no trusted model directory,
+  so it rejects those references. Inline assets remain supported. This is an input limit, not a safety certification.
 - Workspace limits: a box in x, y, z that every tracked point must stay inside, checked on the starting state,
   on the dry run, and again on the real motion in short slices. If a workspace is set and the adapter cannot
   report positions, everything is refused. A two-link arm model (built-in stand-in and MuJoCo) exercises it.

@@ -153,7 +153,7 @@ Proposed for this package [plan]:
 
 **Actors:** a confused model; an attacker who controls data the model reads (sensor values, model files, names); a malicious contributor model file; a curious or buggy tenant; an operator who makes a mistake.
 
-**Trust boundaries:** model <-> MCP server; MCP server <-> bridge; bridge <-> simulator; simulator <-> model file on disk; organization <-> organization.
+**Trust boundaries:** model <-> MCP server; MCP server <-> bridge; bridge <-> simulator; simulator <-> caller-supplied model XML; organization <-> organization.
 
 | # | Threat | Example | Mitigation | Phase |
 |---|---|---|---|---|
@@ -162,7 +162,7 @@ Proposed for this package [plan]:
 | T3 | Arguments tampered after approval | Person approves A, B is applied | Approval bound to proposal hash; one use; re-check at apply | 3 |
 | T4 | Replay of an old approval | Old proposal sent again | `expires_at`; single use; approval bound to the proposal hash (`state_ref` is recorded and shown, the check at apply uses fresh state) | 3 |
 | T5 | State changed between approval and apply | Object moved | Re-validate against fresh state at apply; dry run first | 3 |
-| T6 | Unsafe model file | Model file points to files outside its folder, or is huge | Treat model files as untrusted input; allow only files under the package model folder; size caps; hash recorded; licence checked | 1 |
+| T6 | Unsafe model input | Caller-supplied XML is huge or references files outside the intended model | Accept self-contained MJCF text only; reject every XML `file` attribute; cap XML at 1 MiB of UTF-8; record the XML hash. Model licences are not checked by this adapter. | 1 |
 | T7 | Resource exhaustion | Huge step count, huge scene | Caps on steps, time, entities, observation size | 1 |
 | T8 | Cross-organization leak | Observation or proposal visible to another org | `org_id` set by the bridge; isolation by default; tests that try to cross | 2 |
 | T9 | Bad claims from simulation | "It works on the robot" | Every output says `simulated: true`; docs and PRs say so | all |
