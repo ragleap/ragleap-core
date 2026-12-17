@@ -80,6 +80,16 @@ class Unhashable(str):
         raise RuntimeError("no hash")
 
 
+class Unsplittable(str):
+    def split(self, *_):
+        raise RuntimeError("no split")
+
+
+class LooksStrong:
+    def __str__(self):
+        return "proven"
+
+
 class BadGet(dict):
     def get(self, *_):
         raise RuntimeError("no get")
@@ -115,7 +125,8 @@ def short(value):
     return repr(value)[:40]
 
 
-SCORED_STRONG = verdicts("proven") + [pytest.param({"verdict": Unhashable("proven")}, id="verdict that cannot be hashed")]
+SCORED_STRONG = verdicts("proven") + [pytest.param({"verdict": Unhashable("proven")}, id="verdict that cannot be hashed"),
+                                     pytest.param({"verdict": Unsplittable("proven")}, id="verdict that cannot be folded")]
 REFUSED_STRONG = [
     {"verdict": "proven", "tokens_in": -1},
     {"verdict": "proven", "tokens_out": 1.5},
@@ -125,12 +136,13 @@ REFUSED_STRONG = [
     {"verdict": "proven", "model": 5},
     {"verdict": "proven", "trace": {1, 2}},
     {"verdict": "likely", "answer": 5},
-] + verdicts("Proven", "PROVEN", " proven ", "proven.", "Likely", "\tLIKELY\n")
+] + verdicts("Proven", "PROVEN", " proven ", "proven.", "proven...", "Likely", "\tLIKELY\n")
 REFUSED_OTHER = verdicts(
     "guilty", "Guilty", "not guilty", "Not Proven", "cannot  decide", "proven beyond doubt", "it is proven",
     None, 5, ["proven"], {"v": "proven"}) + [
     {}, "proven", None, ValueError("fixture error"),
     pytest.param({"verdict": "proven " * 150000}, id="very long verdict"),
+    pytest.param({"verdict": LooksStrong()}, id="verdict that is not text"),
     pytest.param(BadGet(verdict="proven"), id="answer that cannot be read")]
 
 
