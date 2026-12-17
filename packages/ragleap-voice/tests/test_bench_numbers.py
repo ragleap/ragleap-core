@@ -1563,6 +1563,32 @@ def test_french_cardinals_follow_icu_rules():
         assert normalize(words, numbers="fr") == expected
 
 
+@pytest.mark.parametrize(("phrase", "expected"), [
+    ("deux cents millions", "200000000"),
+    ("quatre-vingts millions", "80000000"),
+    ("deux cent quatre-vingts millions", "280000000"),
+    ("deux cents milliards", "200000000000"),
+    ("deux cents billions", "200000000000000"),
+    ("deux cents billiards", "200000000000000000"),
+    ("deux cent mille", "200000"),
+    ("quatre-vingt mille", "80000"),
+    ("deux cent quatre-vingt mille", "280000"),
+    ("quatre-vingt-un millions", "81000000"),
+    ("deux cent un millions", "201000000"),
+    ("deux cent millions", None),
+    ("quatre-vingt millions", None),
+    ("deux cents mille", None),
+    ("quatre-vingts mille", None),
+    ("deux cent quatre-vingts mille", None),
+])
+def test_french_scale_agreement(phrase, expected):
+    # Académie française distinguishes numeric mille from noun scales:
+    # https://dictionnaire-academie.fr/article/QDL057
+    assert normalize(phrase, numbers="fr") == (
+        normalize(phrase) if expected is None else expected
+    )
+
+
 def test_french_malformed_and_unsupported_forms_are_preserved():
     for phrase in (
         "vingt et deux",
@@ -1590,7 +1616,7 @@ def test_french_numbers_are_opt_in_versioned_and_preserve_decimal_commas():
     assert normalize(words) == words
     assert normalize(words, numbers=False) == words
     assert normalize("vingt et un", numbers=True) == "vingt et un"
-    assert normalizer_version(numbers="fr") == "1+numbers-fr.1"
+    assert normalizer_version(numbers="fr") == "1+numbers-fr.2"
     assert normalizer_version() == "1"
     assert normalize(words, numbers="fr") == normalize(numeric, numbers="fr")
     assert normalize("TOTAL : QUATRE-VINGT-DIX-NEUF !", numbers="fr") == "total 99"
@@ -1622,4 +1648,4 @@ def test_run_stt_applies_french_and_records_version(tmp_path):
     assert summarize(rows)["fr"]["cer"] == 0
     _, json_path = write_results(tmp_path / "out", "fake", rows, environment_info())
     saved = json.loads(pathlib.Path(json_path).read_text(encoding="utf-8"))
-    assert saved["meta"]["normalizer_version"] == "1+numbers-fr.1"
+    assert saved["meta"]["normalizer_version"] == "1+numbers-fr.2"

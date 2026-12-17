@@ -18,7 +18,7 @@ Portuguese cardinals (version "1+numbers-pt-BR.1"), and `numbers="hi"` selects H
 cardinals (version "1+numbers-hi.2"), and `numbers="zh"` selects Mandarin Chinese
 cardinals (version "1+numbers-zh.1"); `numbers="ja"` selects Japanese kanji
 cardinals (version "1+numbers-ja.1"); `numbers="fr"` selects standard French
-cardinals (version "1+numbers-fr.1"). Record normalizer_version(numbers)
+cardinals (version "1+numbers-fr.2"). Record normalizer_version(numbers)
 next to every result measured with any option. Decimal digits of any script
 become ASCII digits with all number options. Other language strings raise ValueError;
 values other than booleans or strings raise TypeError.
@@ -122,7 +122,7 @@ NUMBERS_HI_VERSION = "numbers-hi.2"
 NUMBERS_MS_VERSION = "numbers-ms.1"
 NUMBERS_ZH_VERSION = "numbers-zh.1"
 NUMBERS_JA_VERSION = "numbers-ja.1"
-NUMBERS_FR_VERSION = "numbers-fr.1"
+NUMBERS_FR_VERSION = "numbers-fr.2"
 
 _APOSTROPHES = {"'", "\u2019", "\u02bc"}
 

@@ -4,6 +4,10 @@ All notable changes to `ragleap-voice` are documented here. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+### Fixed
+
+- French number normalization (`1+numbers-fr.2`) distinguishes agreement before `mille` from agreement before noun scales such as `million`, following the [Académie française](https://dictionnaire-academie.fr/article/QDL057). Fluent French review remains pending; default scoring and published results are unchanged.
+
 ### Added
 - Opt-in French (`numbers="fr"`, normalizer version `1+numbers-fr.1`) cardinal normalization for standard `fr` forms from zéro through the CLDR billiard (10**15) scale. Includes the soixante/ quatre-vingt forms and preserves malformed scale sequences. French Canadian forms, ordinals, dates, fractions, currency and inflections are excluded. The context-free normalizer may convert ordinary uses of `un`. Rules follow [ICU French RBNF at the cited revision](https://github.com/unicode-org/icu/blob/664a72ac0b2d9e2b7682781d339842fce6494fe3/icu4c/source/data/rbnf/fr.txt); no fluent French speaker reviewed this contribution. This option is off by default and was not applied to published benchmark tables.
 
