@@ -46,13 +46,14 @@ _ENVELOPE = {"envelope_version": 0, "allowed_commands": ["set_position_target"],
              "rate": {"max_commands_per_s": 5}, "episode": {"max_sim_time_s": 60, "max_steps": 100000}, "on_violation": "reject"}
 _MISSING = object()
 # Run in a separate process: open many connections without a pause, say how long it took, keep them open a moment.
+# It uses time.perf_counter(): on Windows time.monotonic() ticks only about every 15 ms, so a burst of a few connections read as 0.0 seconds.
 _FLOOD = (
     "import json, socket, sys, time\n"
     "port, n, limit = int(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3])\n"
-    "start = time.monotonic()\n"
+    "start = time.perf_counter()\n"
     "socks = []\n"
     "for _ in range(n):\n"
-    "    if time.monotonic() - start > limit:\n"
+    "    if time.perf_counter() - start > limit:\n"
     "        break\n"
     "    try:\n"
     "        c = socket.create_connection(('127.0.0.1', port), timeout=limit)\n"
@@ -63,7 +64,7 @@ _FLOOD = (
     "        c.sendall(b'POST /v1/apply HTTP/1.1\\r\\n')\n"
     "    except OSError:\n"
     "        pass\n"
-    "print(json.dumps({'opened': len(socks), 'seconds': round(time.monotonic() - start, 6)}), flush=True)\n"
+    "print(json.dumps({'opened': len(socks), 'seconds': round(time.perf_counter() - start, 6)}), flush=True)\n"
     "time.sleep(1.0)\n"
 )
 
