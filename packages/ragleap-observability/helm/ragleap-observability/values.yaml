@@ -6,7 +6,7 @@
 
 postgresExporter:
   enabled: true
-  image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1
+  image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
   # Connects to ragleap-db using a read-only monitoring role — NOT the
   # app's own credentials. This role does not exist yet in ragleap-ops's
   # db schema and needs to be created there first (real dependency,
@@ -27,7 +27,7 @@ neo4jExporter:
 
 prometheus:
   enabled: true
-  image: prom/prometheus:v3.16.0
+  image: prom/prometheus:v3.17.0
   retention: 15d
   scrapeInterval: 30s
 
@@ -76,7 +76,7 @@ promtail:
 # so the chart refuses that combination.
 alloy:
   enabled: false
-  image: grafana/alloy:v1.22.0
+  image: grafana/alloy:v1.23.0
   # Host directory where Alloy keeps its read positions (the only writable host path).
   dataHostPath: /var/lib/ragleap-alloy
 
