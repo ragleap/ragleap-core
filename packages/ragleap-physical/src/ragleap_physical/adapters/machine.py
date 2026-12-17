@@ -4,8 +4,9 @@ The only thing the bridge can change is the tool offset (``set_tool_offset``, mi
 is a human action: ``replace_tool()`` exists for the operator side and is NOT reachable through any command.
 It is a MODEL with invented numbers, not a physics engine and not a real machine.
 
-Time: one part takes one second of simulated time. Part error = wear - offset + scatter. Every ``measure_every``
-parts the gauge reads the error with noise. A part is scrap if |error| > ``tol``.
+Time: one part takes one second of simulated time. Part error = wear + thermal bias - offset + scatter. Every
+``measure_every`` parts the gauge reads the error with noise. A part is scrap if |error| > ``tol``. The optional thermal
+bias is an invented linear term, not a physical temperature model, and is off by default.
 """
 from __future__ import annotations
 
@@ -35,11 +36,14 @@ class FakeMachineToolAdapter(Adapter):
     TARGET = "tool_1"
 
     def __init__(self, *, seed: int = 0, meas_sigma: float = 1.0, proc_sigma: float = 1.5, measure_every: int = 5,
-                 base: float = 0.35, accel: float = 0.00035, burst_prob: float = 0.004, tol: float = 10.0) -> None:
+                 base: float = 0.35, accel: float = 0.00035, burst_prob: float = 0.004, tol: float = 10.0,
+                 thermal_drift_um_per_part: float = 0.0) -> None:
         self._rng = random.Random(seed)
         self.seed, self.meas_sigma, self.proc_sigma, self.measure_every = seed, meas_sigma, proc_sigma, measure_every
         self.base, self.accel, self.burst_prob, self.tol = base, accel, burst_prob, tol
+        self.thermal_drift_um_per_part = _finite_value(thermal_drift_um_per_part)
         self.parts, self.t, self.wear, self.offset, self.tool_age, self.scrap = 0, 0.0, 0.0, 0.0, 0, 0
+        self.thermal_drift_um = 0.0
         self.last_measurement, self.measurement_age, self.since_change = 0.0, 0, 1.0e6
         self.stopped = False; self.applied: list = []
 
@@ -71,7 +75,8 @@ class FakeMachineToolAdapter(Adapter):
         if self._rng.random() < self.burst_prob:
             rate += self._rng.uniform(3, 8)  # a chip or a hard spot
         self.wear += rate
-        err = self.wear - self.offset + self._rng.gauss(0, self.proc_sigma)
+        self.thermal_drift_um += self.thermal_drift_um_per_part
+        err = self.wear + self.thermal_drift_um - self.offset + self._rng.gauss(0, self.proc_sigma)
         self.parts += 1
         self.t = float(self.parts)
         self.tool_age += 1
@@ -112,5 +117,5 @@ class FakeMachineToolAdapter(Adapter):
         self.stopped = False
 
     def replace_tool(self) -> None:
-        """Operator side (a human changes the tool). Not a command: nothing in the bridge can call this."""
+        """Operator side (a human changes the tool). Machine thermal bias persists; this is not a bridge command."""
         self.wear, self.offset, self.tool_age, self.since_change = 0.0, 0.0, 0, 1.0e6
