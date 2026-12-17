@@ -15,6 +15,7 @@ from fractions import Fraction
 from core.court import forensics
 
 MAX_ITEMS = 50
+MAX_SHOWN_BITS = 12_000
 MAX_POPULATION = 10 ** 15
 MAX_PEOPLE = 400
 MAX_DAYS = 10 ** 6
@@ -35,8 +36,13 @@ def _fail(code, **more):
 
 
 def _num(value: Fraction) -> dict:
-    return {"exact": str(value.numerator) if value.denominator == 1 else "%d/%d" % (value.numerator, value.denominator),
-            "decimal": forensics.decimal_string(value, 12)}
+    """The exact form and a decimal. A fraction with more than MAX_SHOWN_BITS bits in its numerator or denominator is too long to print
+    (Python refuses to turn a very large integer into text): it is shown as "too large to show", with its decimal."""
+    if max(value.numerator.bit_length(), value.denominator.bit_length()) > MAX_SHOWN_BITS:
+        exact = "too large to show"
+    else:
+        exact = str(value.numerator) if value.denominator == 1 else "%d/%d" % (value.numerator, value.denominator)
+    return {"exact": exact, "decimal": forensics.decimal_string(value, 12)}
 
 
 def _value(raw):
@@ -61,6 +67,14 @@ def _posterior(prior: Fraction, a: Fraction, b: Fraction):
     return None if bottom == 0 else top / bottom
 
 
+def _update(p: Fraction, lr: Fraction):
+    """(posterior, posterior odds) from a prior and a likelihood ratio; the odds are None for a prior of exactly 0 or 1."""
+    if p == 0 or p == 1:
+        return p, None
+    odds = p / (1 - p) * lr
+    return odds / (1 + odds), odds
+
+
 def bayes(prior, likelihood_ratio) -> dict:
     """The prior and a likelihood ratio (P(E|H) divided by P(E|not H), at least 0) give the posterior, by odds."""
     p, lr = _prob(prior), _value(likelihood_ratio)
@@ -68,11 +82,7 @@ def bayes(prior, likelihood_ratio) -> dict:
         return _fail("bad_prior")
     if lr is None or lr < 0:
         return _fail("bad_likelihood_ratio")
-    if p == 0 or p == 1:
-        post, odds = p, None
-    else:
-        odds = p / (1 - p) * lr
-        post = odds / (1 + odds)
+    post, odds = _update(p, lr)
     return {"ok": True, "prior": _num(p), "likelihood_ratio": _num(lr), "posterior": _num(post),
             "posterior_odds": _num(odds) if odds is not None else None,
             "notes": [NOTE_INPUTS] + (["A prior of exactly 0 or 1 cannot be moved by evidence."] if odds is None else [])}
@@ -109,9 +119,8 @@ def chain(prior, ratios, independent=None) -> dict:
         return _fail("bad_likelihood_ratio")
     steps, current = [], p
     for v in values:
-        stepped = bayes(current, v)
-        current = Fraction(stepped["posterior"]["exact"])
-        steps.append(stepped["posterior"])
+        current = _update(current, v)[0]
+        steps.append(_num(current))
     return {"ok": True, "prior": _num(p), "posterior": steps[-1], "steps": steps, "assumption": "the items are independent given the hypothesis",
             "notes": [NOTE_INPUTS, NOTE_INDEPENDENT]}
 
