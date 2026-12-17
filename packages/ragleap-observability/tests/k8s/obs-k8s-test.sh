@@ -152,7 +152,7 @@ spec:
       targetPort: 8080
 EOF
 kubectl -n "$NS" create secret generic ragleap-db-exporter-secret \
-  --from-literal=connection-string='postgresql://postgres:testpw@ragleap-db:5432/postgres?sslmode=disable'
+  --from-literal=connection-string='postgresql://postgres:wrongpw@ragleap-db:5432/postgres?sslmode=disable'
 kubectl -n "$NS" create secret generic ragleap-alertmanager-secrets \
   --from-literal=slack_url='http://stand-in:8080/slack'
 kubectl -n "$NS" rollout status deploy/ragleap-db --timeout=240s
