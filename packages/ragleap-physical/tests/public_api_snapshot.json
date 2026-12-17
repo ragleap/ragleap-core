@@ -2238,6 +2238,11 @@
          "has_default": true,
          "kind": "KEYWORD_ONLY",
          "name": "tol"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "thermal_drift_um_per_part"
         }
        ]
       },
