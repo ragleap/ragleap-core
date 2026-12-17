@@ -1,7 +1,7 @@
 """
 Razorpay connector for RagLeap Core integrations.
 
-Uses the Razorpay REST API directly over HTTP (requests) -- same
+Uses the Razorpay REST API directly over HTTP (through the shared HTTP client) -- same
 lightweight approach as SlackConnector/NotionConnector/AirtableConnector,
 no razorpay SDK dependency. Auth is HTTP Basic (key_id:key_secret),
 per Razorpay's own API convention -- unlike the other connectors,
@@ -17,14 +17,17 @@ Field usage:
 import logging
 from typing import Dict, List, Tuple
 
-import requests
-from requests.auth import HTTPBasicAuth
+from core import http_adapter
 
 from core.integrations.base import BaseDatabaseConnector
 
 logger = logging.getLogger(__name__)
 
 RAZORPAY_API_BASE = "https://api.razorpay.com/v1"
+
+# Every call goes through the shared HTTP client by way of this session (core/http_adapter.py): https only, address checks, no proxy,
+# 20 MiB answer cap, at most 60 s per request. The vendor host is fixed in this module, so private addresses stay refused (HTTP_PRIVATE_ALLOW).
+HTTP = http_adapter.new_session("razorpay", default_seconds=30)
 
 RESOURCE_ENDPOINTS = {
     'payments': 'payments',
@@ -38,19 +41,19 @@ RESOURCE_ENDPOINTS = {
 class RazorpayConnector(BaseDatabaseConnector):
     """Connector for Razorpay using the REST API (Key ID / Key Secret Basic Auth)."""
 
-    def _auth(self) -> HTTPBasicAuth:
+    def _auth(self) -> Tuple[str, str]:
         key_id = (self.data_source.api_endpoint or '').strip()
         key_secret = (self.data_source.api_key or '').strip()
         if not key_id or not key_secret:
             raise ValueError(
                 "Razorpay connector requires api_endpoint (Key ID) and api_key (Key Secret)"
             )
-        return HTTPBasicAuth(key_id, key_secret)
+        return (key_id, key_secret)
 
     def test_connection(self) -> Tuple[bool, str]:
         try:
             auth = self._auth()
-            resp = requests.get(
+            resp = HTTP.get(
                 f"{RAZORPAY_API_BASE}/payments",
                 auth=auth,
                 params={"count": 1},
@@ -82,7 +85,7 @@ class RazorpayConnector(BaseDatabaseConnector):
         params = {"count": 100, "skip": 0}
         try:
             while True:
-                resp = requests.get(f"{RAZORPAY_API_BASE}/{path}", auth=auth, params=params, timeout=30)
+                resp = HTTP.get(f"{RAZORPAY_API_BASE}/{path}", auth=auth, params=params, timeout=30)
                 if resp.status_code != 200:
                     try:
                         err = resp.json().get("error", {}).get("description", resp.text)

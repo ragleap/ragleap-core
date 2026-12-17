@@ -1,7 +1,7 @@
 """
 Notion connector for RagLeap Core integrations.
 
-Uses the Notion API directly over HTTP (requests) — same lightweight
+Uses the Notion API directly over HTTP (through the shared HTTP client) — same lightweight
 approach as SlackConnector/RestAPIConnector, no notion-client dependency.
 
 Field usage:
@@ -14,13 +14,17 @@ Field usage:
 import logging
 from typing import Dict, List, Tuple
 
-import requests
+from core import http_adapter
 
 from core.integrations.base import BaseDatabaseConnector
 
 logger = logging.getLogger(__name__)
 
 NOTION_API_BASE = "https://api.notion.com/v1"
+
+# Every call goes through the shared HTTP client by way of this session (core/http_adapter.py): https only, address checks, no proxy,
+# 20 MiB answer cap, at most 60 s per request. The vendor host is fixed in this module, so private addresses stay refused (HTTP_PRIVATE_ALLOW).
+HTTP = http_adapter.new_session("notion", default_seconds=30)
 NOTION_VERSION = "2022-06-28"
 
 
@@ -38,7 +42,7 @@ class NotionConnector(BaseDatabaseConnector):
         }
 
     def _call(self, method: str, path: str, json_body: Dict = None) -> Dict:
-        resp = requests.request(method, f"{NOTION_API_BASE}{path}", headers=self._headers(), json=json_body, timeout=15)
+        resp = HTTP.request(method, f"{NOTION_API_BASE}{path}", headers=self._headers(), json=json_body, timeout=15)
         if resp.status_code >= 400:
             try:
                 err = resp.json().get("message", resp.text)
