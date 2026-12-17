@@ -16,6 +16,9 @@ spec:
         - podSelector:
             matchLabels:
               app: ragleap-voice
+        - podSelector:
+            matchLabels:
+              app: ragleap-db-backup
       ports:
         - protocol: TCP
           port: 5432

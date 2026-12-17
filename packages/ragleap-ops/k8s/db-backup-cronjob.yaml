@@ -8,6 +8,9 @@ spec:
   jobTemplate:
     spec:
       template:
+        metadata:
+          labels:
+            app: ragleap-db-backup
         spec:
           restartPolicy: OnFailure
           containers:
