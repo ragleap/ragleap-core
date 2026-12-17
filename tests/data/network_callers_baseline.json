@@ -61,38 +61,6 @@
    "class": "internal-service",
    "plan": "None planned: asks the sandbox runner to stage folder files (SANDBOX_URL); stays in the baseline as classified."
   },
-  "core/integrations/airtable_connector.py": {
-   "refs": 2,
-   "modules": [
-    "requests"
-   ],
-   "class": "vendor-api",
-   "plan": "D2: move to core/http_client.py (fixed vendor host, operator-supplied token)."
-  },
-  "core/integrations/notion_connector.py": {
-   "refs": 1,
-   "modules": [
-    "requests"
-   ],
-   "class": "vendor-api",
-   "plan": "D2: move to core/http_client.py (fixed vendor host, operator-supplied token)."
-  },
-  "core/integrations/razorpay_connector.py": {
-   "refs": 4,
-   "modules": [
-    "requests"
-   ],
-   "class": "vendor-api",
-   "plan": "D2: move to core/http_client.py (fixed vendor host, operator-supplied key)."
-  },
-  "core/integrations/slack_connector.py": {
-   "refs": 1,
-   "modules": [
-    "requests"
-   ],
-   "class": "vendor-api",
-   "plan": "D2: move to core/http_client.py (fixed vendor host, operator-supplied token)."
-  },
   "core/integrations/woocommerce_connector.py": {
    "refs": 4,
    "modules": [

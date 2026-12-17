@@ -1,6 +1,6 @@
 """
 Tests for core/integrations/airtable_connector.py -- the Airtable Web API connector.
-Pure unit tests against a mocked requests.get; no live Airtable base or
+Pure unit tests against a mocked HTTP.get (the module's shared-client session); no live Airtable base or
 DB needed.
 """
 import os
@@ -38,7 +38,7 @@ def test_missing_endpoint_fails_gracefully():
 
 def test_connection_success():
     ds = DataSource(id="1", name="test", source_type="airtable", api_key="patFAKE", api_endpoint="app123/Tasks")
-    with patch("core.integrations.airtable_connector.requests.get") as mock_get:
+    with patch("core.integrations.airtable_connector.HTTP.get") as mock_get:
         mock_get.return_value = _mock_response(200, {"records": []})
         ok, msg = AirtableConnector(ds).test_connection()
     assert ok is True
@@ -47,7 +47,7 @@ def test_connection_success():
 
 def test_airtable_api_error_surfaces_message():
     ds = DataSource(id="1", name="test", source_type="airtable", api_key="patFAKE", api_endpoint="app123/Tasks")
-    with patch("core.integrations.airtable_connector.requests.get") as mock_get:
+    with patch("core.integrations.airtable_connector.HTTP.get") as mock_get:
         mock_get.return_value = _mock_response(401, {"error": {"message": "Invalid authentication token"}})
         ok, msg = AirtableConnector(ds).test_connection()
     assert ok is False
@@ -56,7 +56,7 @@ def test_airtable_api_error_surfaces_message():
 
 def test_fetch_flattens_fields():
     ds = DataSource(id="1", name="test", source_type="airtable", api_key="patFAKE", api_endpoint="app123/Tasks")
-    with patch("core.integrations.airtable_connector.requests.get") as mock_get:
+    with patch("core.integrations.airtable_connector.HTTP.get") as mock_get:
         mock_get.return_value = _mock_response(200, {
             "records": [{"id": "rec1", "fields": {"Name": "Task A", "Done": False}}]
         })
@@ -73,7 +73,7 @@ def test_fetch_paginates_using_offset():
     page2 = _mock_response(200, {
         "records": [{"id": "rec2", "fields": {"Name": "B"}}],
     })
-    with patch("core.integrations.airtable_connector.requests.get") as mock_get:
+    with patch("core.integrations.airtable_connector.HTTP.get") as mock_get:
         mock_get.side_effect = [page1, page2]
         data = AirtableConnector(ds).fetch_data()
     assert data == [{"id": "rec1", "Name": "A"}, {"id": "rec2", "Name": "B"}]
@@ -85,7 +85,7 @@ def test_fetch_uses_filter_formula_when_query_template_set():
         id="1", name="test", source_type="airtable", api_key="patFAKE",
         api_endpoint="app123/Tasks", query_template="{Done}=TRUE()",
     )
-    with patch("core.integrations.airtable_connector.requests.get") as mock_get:
+    with patch("core.integrations.airtable_connector.HTTP.get") as mock_get:
         mock_get.return_value = _mock_response(200, {"records": []})
         AirtableConnector(ds).fetch_data()
     called_params = mock_get.call_args.kwargs["params"]

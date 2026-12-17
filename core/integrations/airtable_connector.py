@@ -1,7 +1,7 @@
 """
 Airtable connector for RagLeap Core integrations.
 
-Uses the Airtable Web API directly over HTTP (requests) -- same
+Uses the Airtable Web API directly over HTTP (through the shared HTTP client) -- same
 lightweight approach as SlackConnector/NotionConnector, no pyairtable
 dependency.
 
@@ -15,13 +15,17 @@ Field usage:
 import logging
 from typing import Dict, List, Tuple
 
-import requests
+from core import http_adapter
 
 from core.integrations.base import BaseDatabaseConnector
 
 logger = logging.getLogger(__name__)
 
 AIRTABLE_API_BASE = "https://api.airtable.com/v0"
+
+# Every call goes through the shared HTTP client by way of this session (core/http_adapter.py): https only, address checks, no proxy,
+# 20 MiB answer cap, at most 60 s per request. The vendor host is fixed in this module, so private addresses stay refused (HTTP_PRIVATE_ALLOW).
+HTTP = http_adapter.new_session("airtable", default_seconds=30)
 
 
 class AirtableConnector(BaseDatabaseConnector):
@@ -49,7 +53,7 @@ class AirtableConnector(BaseDatabaseConnector):
     def test_connection(self) -> Tuple[bool, str]:
         try:
             base_id, table = self._parse_endpoint()
-            resp = requests.get(
+            resp = HTTP.get(
                 f"{AIRTABLE_API_BASE}/{base_id}/{table}",
                 headers=self._headers(),
                 params={"maxRecords": 1},
@@ -81,7 +85,7 @@ class AirtableConnector(BaseDatabaseConnector):
             while True:
                 if offset:
                     params["offset"] = offset
-                resp = requests.get(
+                resp = HTTP.get(
                     f"{AIRTABLE_API_BASE}/{base_id}/{table}",
                     headers=self._headers(),
                     params=params,

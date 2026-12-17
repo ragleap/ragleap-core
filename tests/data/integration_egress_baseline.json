@@ -2,18 +2,6 @@
  "version": 1,
  "note": "LEGACY exceptions, not permission. Connector code under core/integrations must use HostServices (a later phase) instead of the network, the environment or a subprocess. These entries are today's uses; they are to be removed in Phase 2. The list can only shrink: the test also fails when an entry is no longer needed. It lists DIRECT HTTP callers only (modules that call requests themselves); calls made inside vendor libraries (Shopify, HubSpot, Salesforce, Google Sheets, database drivers) are not in it and are not covered by the shared HTTP client. Key outside_shared_client lists, per connector TYPE, the vendor-library connectors that are outside the shared client and this baseline, with the library versions pinned in requirements.lock and the route status (see core/integrations/outside_client.py); on_shared_client and no_network classify the rest, and legacy_connectors above covers the direct requests callers. Key through_adapter lists the vendor-library connectors whose session is mounted on the shared-client adapter (core/http_adapter.py): they are no longer outside the shared client, and a test pins that every construction of the library passes that session.",
  "legacy_connectors": {
-  "airtable_connector.py": [
-   "requests"
-  ],
-  "notion_connector.py": [
-   "requests"
-  ],
-  "razorpay_connector.py": [
-   "requests"
-  ],
-  "slack_connector.py": [
-   "requests"
-  ],
   "woocommerce_connector.py": [
    "requests"
   ]
@@ -132,7 +120,11 @@
   }
  },
  "on_shared_client": [
-  "rest_api"
+  "airtable",
+  "notion",
+  "razorpay",
+  "rest_api",
+  "slack"
  ],
  "no_network": [
   "csv"
