@@ -208,7 +208,10 @@ def make_console(bridge: Bridge, tokens: Mapping[str, str], host: str = "127.0.0
             """Route standard-library errors through the bounded JSON refusal and lingering close."""
             if getattr(self, "headers", None) is None:
                 self._body_done = True
-            self._err(code, "http", "request rejected")
+            if getattr(self, "command", None) == "HEAD":
+                self._send(code)
+            else:
+                self._err(code, "http", "request rejected")
 
         def _gate(self) -> Optional[str]:
             """Checks common to every request. Returns the approver, or None after sending the refusal."""
