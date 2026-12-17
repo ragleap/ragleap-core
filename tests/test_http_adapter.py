@@ -317,9 +317,10 @@ def test_the_module_makes_one_client_call_with_trust_and_enforce_written_literal
     assert isinstance(kws["enforce"], ast.Constant) and kws["enforce"].value is True
     assert isinstance(kws["allow_http"], ast.Constant) and kws["allow_http"].value is False
     assert "purpose" in kws and "return_redirects" in kws
-    imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-    imported |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
-    assert not imported & {"socket", "ssl", "urllib", "http.client", "urllib3", "httpx", "aiohttp"}
+    imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    imported |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+    # urllib.parse (building a query string) is fine; anything that could open a connection is not
+    assert not imported & {"socket", "ssl", "urllib", "urllib.request", "urllib.error", "http.client", "urllib3", "httpx", "aiohttp"}
 
 
 def test_the_mount_helper_leaves_no_default_adapter_even_if_the_session_had_custom_ones():

@@ -37,6 +37,7 @@ def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
     assert ("At most 50 items in a list, a population or number of chances of at most 1000000000000000, 400 people in the birthday problem, 1000000 values in it, "
             "and a probability for a match or coincidence of 1e-80 or more (or exactly 0). The chance of at least one match is computed with 200 digits and shown "
             "with 30 significant digits.") in DOC
+    assert P.MAX_SHOWN_BITS == 12000 and "more than 12000 bits in its numerator or denominator is too long to print" in DOC and "`too large to show`" in DOC
     for text in ("12 places", "1/1000 unless given", "up to 50 likelihood ratios", "up to 50 priors", "365 days unless given"):
         assert text in DOC, text
 

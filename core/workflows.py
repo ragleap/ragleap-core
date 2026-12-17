@@ -9,8 +9,7 @@ import json
 import logging
 from typing import Dict, List, Optional
 
-import requests
-
+from core import http_client
 from core.employees._db import get_connection
 
 logger = logging.getLogger(__name__)
@@ -27,21 +26,26 @@ def call_n8n_workflows(channel: str, message: str, ai_reply: str = "", context: 
         workflows = list_workflows(channel=channel, active_only=True)
         for wf in workflows:
             try:
-                resp = requests.post(
-                    wf["webhook_url"],
+                # The URL is written by the operator (POST /n8n-workflows, admin only); the model never chooses it. trust="owner" follows the
+                # private-network policy of the shared client (warn first, then HTTP_PRIVATE_ALLOW; HTTP_PRIVATE_POLICY=enforce): n8n often runs
+                # on the same compose network or LAN, so plain http is allowed. Redirects are not followed; the answer is not used, so it is cut
+                # at 64 KiB and a long 2xx answer still counts as delivered.
+                resp = http_client.request(
+                    "POST", wf["webhook_url"],
                     json={
                         "channel": channel,
                         "message": message,
                         "ai_reply": ai_reply,
                         "context": context or {},
                     },
-                    timeout=10,
+                    timeout=10, total_timeout=10, max_bytes=65536, truncate=True, allow_http=True,
+                    purpose="n8n_workflow", trust="owner",
                 )
-                if resp.ok:
+                if 200 <= resp.status < 300:
                     results.append({"workflow": wf["name"], "status": "ok"})
                     logger.info(f"n8n workflow '{wf['name']}' triggered OK for {channel}")
                 else:
-                    logger.warning(f"n8n workflow '{wf['name']}' returned {resp.status_code}")
+                    logger.warning(f"n8n workflow '{wf['name']}' returned {resp.status}")
             except Exception as e:
                 logger.warning(f"n8n workflow '{wf['name']}' failed: {e}")
     except Exception as e:
