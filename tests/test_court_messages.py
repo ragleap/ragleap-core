@@ -251,3 +251,70 @@ def test_evidence_must_be_a_list():
     base = {k: v for k, v in ok().items() if k != "digest"}
     for bad in (("E1",), {"E1": 1}, {"E1"}):
         assert M.validate(dict(base, evidence=bad)) == {"ok": False, "error": "bad_evidence_refs"}
+
+
+# ---------------------------------------------------------------- questions
+
+ASKS = ("why", "where", "what", "when", "who", "how", "how much", "what if", "what else")
+OLDER_KINDS = {"claim": dict(claim="C1"), "evidence_request": dict(text="Please add the log."), "check_result": dict(claim="C1", text="verified"),
+               "objection": dict(claim="C1", text="E4 says 40."), "vote": dict(text="likely")}
+
+
+def test_a_question_is_a_kind_with_its_own_ask_field_and_the_version_stays_1():
+    assert M.KINDS == ("claim", "evidence_request", "check_result", "objection", "vote", "question")
+    assert M.FIELDS[-1] == "ask" and M.ASKS == ASKS and M.VERSION == 1
+
+
+@pytest.mark.parametrize("word", ASKS)
+@pytest.mark.parametrize("more", [{}, {"text": "Which page shows it?"}, {"evidence": ["E1"]}, {"text": "Which page shows it?", "evidence": ["E1"]}])
+def test_a_question_with_each_ask_word_is_accepted_and_survives_the_wire(word, more):
+    r = M.make(CASE, 1, "crit1", "adv1", "question", claim="C1", ask=word, **more)
+    assert r["ok"], r
+    m = r["message"]
+    assert m["kind"] == "question" and m["ask"] == word and m["claim"] == "C1"
+    assert {k: m[k] for k in ("text", "evidence") if k in m} == more
+    assert M.validate(m) == {"ok": True}
+    assert M.from_wire(M.to_wire(m)["wire"]) == {"ok": True, "message": m}
+
+
+def test_the_digest_covers_the_ask_word():
+    m = M.make(CASE, 1, "crit1", "adv1", "question", claim="C1", ask="why")["message"]
+    for word in ASKS[1:]:
+        changed = dict(m, ask=word)
+        changed["tokens"] = retoken(changed)
+        assert M.validate(changed) == {"ok": False, "error": "digest_mismatch"}, word
+
+
+@pytest.mark.parametrize("bad", ["Why", " why", "why ", "howmuch", "", 5, True, None, ["why"]])
+def test_an_ask_that_is_not_exactly_one_of_the_words_is_refused(bad):
+    question = {"v": 1, "case": CASE, "seq": 1, "from": "crit1", "to": "adv1", "kind": "question", "claim": "C1", "text": "Which page?"}
+    assert M.validate(dict(question, ask=bad)) == {"ok": False, "error": "bad_ask"}
+    assert M.make(CASE, 1, "crit1", "adv1", "question", claim="C1", text="Which page?", ask=bad) == {"ok": False, "error": "bad_ask"}
+
+
+@pytest.mark.parametrize("bad", [{1, 2}, object(), b"why"])
+def test_an_ask_that_json_cannot_hold_is_refused_not_raised(bad):
+    assert M.make(CASE, 1, "crit1", "adv1", "question", claim="C1", ask=bad) == {"ok": False, "error": "bad_ask"}
+    assert M.make(CASE, 1, "a", "b", "claim", claim="C1", ask=bad) == {"ok": False, "error": "bad_ask"}
+
+
+def test_a_question_without_an_ask_word_or_without_a_claim_is_refused():
+    assert M.make(CASE, 1, "crit1", "adv1", "question", claim="C1", text="Which page?") == {"ok": False, "error": "bad_ask"}
+    assert M.make(CASE, 1, "crit1", "adv1", "question", ask="why", text="Which page?") == {"ok": False, "error": "question_needs_claim"}
+
+
+@pytest.mark.parametrize("kind", sorted(OLDER_KINDS))
+def test_the_older_kinds_do_not_take_an_ask_word(kind):
+    assert M.make(CASE, 1, "a", "b", kind, **OLDER_KINDS[kind])["ok"]
+    assert M.make(CASE, 1, "a", "b", kind, ask="why", **OLDER_KINDS[kind]) == {"ok": False, "error": "bad_ask"}
+
+
+def test_the_digest_and_the_wire_text_of_an_older_message_have_not_moved():
+    r = M.make("3f2b8c1a-5d4e-4f6a-8b7c-9d0e1f2a3b4c", 7, "adv1", "clerk", "claim", claim="C3", evidence=["E1", "E12"],
+               text="The car was red (caf\u00e9, 14:05).")
+    digest = "a30b5f852f0edd797bb29dfe6de29315a96eff914044e2fe5b290ac7f1122764"
+    wire = ('{"case":"3f2b8c1a-5d4e-4f6a-8b7c-9d0e1f2a3b4c","claim":"C3","evidence":["E1","E12"],"from":"adv1","kind":"claim","seq":7,'
+            '"text":"The car was red (caf\\u00e9, 14:05).","to":"clerk","tokens":47,"v":1,"digest":"%s"}' % digest)
+    assert r["message"]["digest"] == digest
+    assert M.to_wire(r["message"]) == {"ok": True, "wire": wire}
+    assert M.from_wire(wire) == {"ok": True, "message": r["message"]}
