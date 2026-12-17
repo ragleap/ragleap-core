@@ -105,6 +105,37 @@ def test_f3_a_refusal_for_an_unsupported_method_with_a_body_is_lingered_too_on_b
         c.close()
         assert wait_for(lambda: getattr(s.server, "lingered_calls", 0) >= 1), "the console did not linger on its 501"
 
+def test_unsupported_head_keeps_the_standard_empty_error_body_on_both_servers():
+    t, _, _ = mcp_setup()
+    with McpRunning(t, auth_token=TOKEN) as s:
+        port = s.server.server_address[1]
+        c = socket.create_connection(("127.0.0.1", port), timeout=10)
+        c.sendall(raw_request(port, "/mcp", TOKEN, method="HEAD"))
+        response = b""
+        while True:
+            chunk = c.recv(65536)
+            if not chunk:
+                break
+            response += chunk
+        c.close()
+        head, separator, body = response.partition(b"\r\n\r\n")
+        assert separator and head.startswith(b"HTTP/1.0 501") and body == b""
+
+    b, _, _ = make()
+    with ConsoleRunning(b) as s:
+        port = s.server.server_address[1]
+        c = socket.create_connection(("127.0.0.1", port), timeout=10)
+        c.sendall(raw_request(port, "/v1/pending", ALICE, method="HEAD"))
+        response = b""
+        while True:
+            chunk = c.recv(65536)
+            if not chunk:
+                break
+            response += chunk
+        c.close()
+        head, separator, body = response.partition(b"\r\n\r\n")
+        assert separator and head.startswith(b"HTTP/1.0 501") and body == b""
+
 
 # Guards that the lingering-close unit tests do not cover ------------------------------------------------------------------------------------------
 def test_the_half_close_lets_a_client_that_reads_until_the_server_closes_finish_at_once():
