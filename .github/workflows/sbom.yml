@@ -59,7 +59,8 @@ jobs:
           fi
 
       - name: Open PR with updated SBOM
-        if: steps.sbom_diff.outputs.changed == 'true'
+        # Forks can still generate and download the SBOM artifact without the upstream token.
+        if: github.repository == 'ragleap/ragleap-core' && steps.sbom_diff.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
         with:
           token: ${{ secrets.SBOM_PR_TOKEN }}
