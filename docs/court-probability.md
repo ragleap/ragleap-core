@@ -12,7 +12,7 @@ The prior and the likelihoods are inputs. They come from the evidence ledger or 
 
 ## Numbers
 
-Numbers are given as whole numbers, fractions or decimals written as text: `3/4`, `0.01`, `1e-6`. A float is refused because it is not exact. Every number in a result has an exact form (`10/109`) and a decimal form with 12 places.
+Numbers are given as whole numbers, fractions or decimals written as text: `3/4`, `0.01`, `1e-6`. A float is refused because it is not exact. Every number in a result has an exact form (`10/109`) and a decimal form with 12 places. A fraction with more than 12000 bits in its numerator or denominator is too long to print; its exact form is then shown as `too large to show` and only the decimal is given.
 
 ## Functions
 

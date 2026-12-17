@@ -89,14 +89,15 @@ class MockOPCUAObserveAdapter(Adapter):
             readings = frame.get("readings")
             if not isinstance(readings, list) or len(readings) > MAX_READINGS:
                 raise ValueError(f"each frame must have at most {MAX_READINGS} readings")
-            values = {}
+            values: dict[str, float] = {}
             seen = set()
             skipped = 0
             for reading in readings:
-                node = reading.get("node_id") if isinstance(reading, dict) else None
-                if not isinstance(node, str) or node not in self._items:
+                node_id = reading.get("node_id") if isinstance(reading, dict) else None
+                if not isinstance(node_id, str) or node_id not in self._items:
                     skipped += 1
                     continue
+                node = node_id
                 if node in seen:
                     if node in values:
                         values.pop(node)

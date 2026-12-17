@@ -1,0 +1,33 @@
+name: ops-pg-backup-test
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/ops-pg-backup-test.yml
+      - .github/scripts/ops-pg-backup-test.sh
+      - packages/ragleap-ops/k8s/db-backup-cronjob.yaml
+      - packages/ragleap-ops/k8s/db-networkpolicy.yaml
+permissions:
+  contents: read
+jobs:
+  ops-pg-backup-test:
+    name: ops-pg-backup-test (k8s ${{ matrix.k8s }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - k8s: v1.35.8
+            node_image: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+          - k8s: v1.36.4
+            node_image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+          - k8s: v1.37.0
+            node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Test the PostgreSQL backup cronjob on kind
+        env:
+          KIND_NODE_IMAGE: ${{ matrix.node_image }}
+        run: bash .github/scripts/ops-pg-backup-test.sh
