@@ -142,21 +142,24 @@ class WithdrawalController:
         if not first:
             self._result_ready.wait()
             return self._result
-        finished = thread is None or self._exited.wait(max(0.0, deadline - self._clock()))
-        self._result = self._snapshot(finished, thread is None)
+        if thread is not None:
+            self._exited.wait(max(0.0, deadline - self._clock()))
+        self._result = self._snapshot(deadline, thread is None)
         self._result_ready.set()
         return self._result
 
-    def _snapshot(self, finished, never_started):
+    def _snapshot(self, deadline, never_started):
+        """Clean only if the thread ended by the deadline, judged by its own exit time, not by when the wait returned."""
         with self._lock:
+            in_time = never_started or (self._exited_at is not None and self._exited_at <= deadline)
             if never_started:
                 stopped_at = self._gate_closed_at
-            elif finished:
+            elif in_time:
                 stopped_at = max(self._exited_at, self._gate_closed_at)
             else:
                 stopped_at = max(self._clock(), self._gate_closed_at)
             return StopResult(
-                outcome=CLEAN if finished else FORCED,
+                outcome=CLEAN if in_time else FORCED,
                 withdrawn_at=self._withdrawn_at,
                 gate_closed_at=self._gate_closed_at,
                 stopped_at=stopped_at,
