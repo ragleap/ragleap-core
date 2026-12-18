@@ -71,7 +71,7 @@ if not parler_sha.startswith("d108732"): print("NOTE: parler-tts upstream moved 
 ENVS = {
     "kokoro": make_env("kokoro", ["kokoro>=0.9.2", "soundfile"], kokoro_post),
     "chatterbox": make_env("chatterbox", ["chatterbox-tts", "soundfile", "setuptools<81"]),
-    "parler": make_env("parler", ["git+https://github.com/huggingface/parler-tts.git@" + parler_sha, "soundfile"]),
+    "parler": make_env("parler", ["git+https://github.com/huggingface/parler-tts.git@" + parler_sha, "soundfile", "protobuf>=5.26.0"]),
 }
 
 print("5/5 writing engine workers...")

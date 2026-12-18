@@ -555,3 +555,56 @@ def test_voice_reply_triggers_matching_workflows_after_speaking(webhook_fails, c
     assert ws.events == []  # the handler continues through the remaining stop event
     if webhook_fails:
         assert "n8n workflow trigger failed (non-fatal)" in caplog.text
+
+
+def test_voice_n8n_workflows_do_not_block_websocket_loop():
+    """Slow n8n webhooks must not stall subsequent mark/stop frames, yet still drain before return."""
+    import threading
+
+    cfg = _config_from_env(OPENAI_API_KEY="your-openai-key")
+    events = _stt_events()[:-1] + [{"event": "mark"}, {"event": "stop"}]
+
+    allow_workflow_finish = threading.Event()
+    workflow_unblocked = False
+    workflow_finished = threading.Event()
+    frame_events_read = []
+
+    class NonBlockingCheckWS(FakeWS):
+        async def __anext__(self):
+            raw = await super().__anext__()
+            ev = json.loads(raw).get("event")
+            if ev in ("mark", "stop"):
+                frame_events_read.append((ev, workflow_finished.is_set()))
+                if ev == "stop":
+                    allow_workflow_finish.set()
+            return raw
+
+    ws = NonBlockingCheckWS(events)
+
+    async def no_sleep(_seconds):
+        return None
+
+    async def speak(_ws, _stream_sid, _text, _cfg):
+        return None
+
+    def slow_trigger(**_kwargs):
+        nonlocal workflow_unblocked
+        workflow_unblocked = allow_workflow_finish.wait(timeout=2.0)
+        workflow_finished.set()
+
+    tools = {"escalate_to_owner": MagicMock(handler=lambda **_kwargs: None)}
+    with patch.object(voice_router, "get_voice_config", return_value=cfg), \
+         patch.object(voice_router.asyncio, "sleep", new=no_sleep), \
+         patch.object(voice_router, "TOOL_REGISTRY", tools), \
+         patch.object(voice_router, "resolve_role", return_value="support"), \
+         patch.object(voice_router, "record_last_reply"), \
+         patch.object(voice_audio, "transcribe_audio", return_value="What are your hours?"), \
+         patch.object(voice_router, "ask", return_value={"answer": "We are open until five."}), \
+         patch.object(voice_router, "speak_reply", side_effect=speak), \
+         patch.object(voice_router, "call_n8n_workflows", side_effect=slow_trigger):
+        asyncio.run(voice_router.handle_call(ws))
+
+    assert frame_events_read == [("mark", False), ("stop", False)]
+    assert workflow_unblocked is True
+    assert workflow_finished.is_set()
+    assert ws.events == []

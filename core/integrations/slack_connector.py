@@ -1,7 +1,7 @@
 """
 Slack connector for RagLeap Core integrations.
 
-Uses Slack's Web API directly over HTTP (requests) rather than the
+Uses Slack's Web API directly over HTTP (through the shared HTTP client) rather than the
 slack_sdk package — consistent with RestAPIConnector's approach and
 avoids adding a new dependency for what is a plain bearer-token REST API.
 
@@ -14,13 +14,17 @@ Field usage:
 import logging
 from typing import Dict, List, Tuple
 
-import requests
+from core import http_adapter
 
 from core.integrations.base import BaseDatabaseConnector
 
 logger = logging.getLogger(__name__)
 
 SLACK_API_BASE = "https://slack.com/api"
+
+# Every call goes through the shared HTTP client by way of this session (core/http_adapter.py): https only, address checks, no proxy,
+# 20 MiB answer cap, at most 60 s per request. The vendor host is fixed in this module, so private addresses stay refused (HTTP_PRIVATE_ALLOW).
+HTTP = http_adapter.new_session("slack", default_seconds=30)
 
 
 class SlackConnector(BaseDatabaseConnector):
@@ -33,7 +37,7 @@ class SlackConnector(BaseDatabaseConnector):
         return {"Authorization": f"Bearer {token}"}
 
     def _call(self, method: str, params: Dict = None) -> Dict:
-        resp = requests.get(f"{SLACK_API_BASE}/{method}", headers=self._headers(), params=params or {}, timeout=15)
+        resp = HTTP.get(f"{SLACK_API_BASE}/{method}", headers=self._headers(), params=params or {}, timeout=15)
         resp.raise_for_status()
         data = resp.json()
         if not data.get("ok"):

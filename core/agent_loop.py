@@ -11,7 +11,8 @@ choosing the next. Safety properties:
   tags inside them are neutralised
 - taint rule: once a fetch_page or mcp_call result has entered a run, every later
   OUTBOUND action in that run (webhook, slack, email, crm, calendar, mcp, fetch) is forced into
-  owner approval even in full mode (execute_or_request force_semi)
+  owner approval even in full mode (execute_or_request force_semi). In a child
+  run this also covers subsequent local steps, including new file reads.
 - a step that needs approval saves the run (agent_runs) and returns; approving or
   rejecting the pending action resumes or ends the run (on_resolved)
 - a final tools-disabled pass writes a short summary from the results
@@ -236,6 +237,13 @@ def _get_by_pending(action_id: str) -> Optional[Dict]:
         return _row(r) if r else None
     finally:
         conn.close()
+
+
+def lock_child_for_approval(cur, run_id: str) -> Optional[Dict]:
+    """Read the child under the pending action's transaction, until claim or rollback."""
+    cur.execute(f"SELECT {_COLS} FROM agent_runs WHERE id = %s FOR UPDATE", (run_id,))
+    row = cur.fetchone()
+    return _row(row) if row else None
 
 
 # ---------------- cancel and the run tree ----------------
@@ -530,9 +538,12 @@ def _fallback_summary(run: Dict, note: str) -> str:
     return " ".join(bits)
 
 
-def _external_content(obs: str) -> bool:
-    first = (obs or "").split("\n", 1)[0].lower()
-    return not any(w in first for w in ("refused", "failed", "not enabled"))
+def _taints(tool: str, status: str) -> bool:
+    """Whether a finished step taints the run. Decided from the tool and the gate's status ONLY, never from the text of the result: the first
+    line of a result can carry what the outside world chose (the final URL of a fetched page, the name of an MCP tool), and a text rule that looks
+    for "refused" or "failed" there lets a page or a tool name switch the taint off. Every executed call of a tainting tool taints the run, even one
+    whose result reads like a refusal: that can only add approvals. (A typed refusal from the tool module could narrow this later; none exists yet.)"""
+    return status == "executed" and tool in TAINTING_TOOLS
 
 
 # ---------------- the loop ----------------
@@ -636,10 +647,15 @@ def _drive(run: Dict, service, role: Optional[str]) -> Optional[Dict]:
             return _finish(run, service, role, "done", "Stopped: the same action was proposed twice.")
         if _cancelled(run):          # asked to stop while the model was planning: do not execute the planned action
             return _finish(run, None, role, "cancelled", "Stopped: cancelled by the owner.")
-        force = bool((run["tainted"] and valid["tool"] in OUTBOUND_TOOLS) or inherited_force_semi(run))
+        # A delegated run cannot treat an observation as permission for a new step,
+        # including local data collection. Only the loop supplies the child identity.
+        child_id = run["id"] if run.get("parent_id") else None
+        needs_review = run["tainted"] and (child_id is not None or valid["tool"] in OUTBOUND_TOOLS)
+        force = bool(needs_review or inherited_force_semi(run))
         res = execute_or_request(
             action_type=valid["tool"], channel=valid["channel"], target=valid["target"],
             content=valid["content"], subject=valid["subject"], role=role, force_semi=force,
+            child_run_id=child_id,
         )
         status = res.get("status")
         step = {"tool": valid["tool"], "target": valid["target"], "content": valid["content"][:600],
@@ -652,7 +668,7 @@ def _drive(run: Dict, service, role: Optional[str]) -> Optional[Dict]:
             return _outcome(run)
         obs = str(res.get("result", "") or "")
         step["observation"] = obs[:OBS_CAP]
-        if status == "executed" and valid["tool"] in TAINTING_TOOLS and _external_content(obs):
+        if _taints(valid["tool"], status):
             run["tainted"] = True
         _save(run)
         if status != "executed":
@@ -716,7 +732,7 @@ def on_resolved(action_id: str, approved: bool, result: str, action_type: Option
         return
     step["status"] = "executed"
     step["observation"] = obs[:OBS_CAP]
-    if step.get("tool") in TAINTING_TOOLS and _external_content(obs):
+    if _taints(step.get("tool"), "executed"):
         run_["tainted"] = True
     run_["status"] = "running"
     _save(run_)

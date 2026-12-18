@@ -5,7 +5,7 @@
 #   nohup bash ~/slo-live-test.sh > ~/slo-live-test.log 2>&1 &
 set -euo pipefail
 
-IMG=prom/prometheus:v3.13.4
+IMG=prom/prometheus:v3.17.0
 NET=rl-slo-net
 PROM=rl-slo-prom
 TGT=rl-slo-target

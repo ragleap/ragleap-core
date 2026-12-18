@@ -8,6 +8,7 @@ import math
 
 import pytest
 
+from ragleap_physical.errors import ValidationError
 from ragleap_physical.adapters.energy import (
     MAX_METERS,
     MAX_POWER_W,
@@ -39,6 +40,32 @@ def test_review_infinite_target_is_rejected_without_advancing():
         adapter.advance(float("inf"), 10)
     assert adapter.t == 0.0
     assert adapter.steps == 0
+
+
+def test_review_integer_above_float_range_uses_validation_error_without_advancing():
+    """Risk: a huge target leaks OverflowError instead of the validation error callers can handle."""
+    adapter = FakeEnergySiteAdapter()
+    try:
+        adapter.advance(10**400, 1)
+    except Exception as exc:
+        assert (adapter.t, adapter.steps) == (0.0, 0)
+        assert isinstance(exc, ValidationError), (
+            f"expected ValidationError, got {type(exc).__name__}: {exc}"
+        )
+    else:
+        pytest.fail("an integer above the finite-float range must be rejected")
+
+
+def test_review_integer_above_float_range_uses_value_error_for_step_duration():
+    """Risk: invalid model configuration leaks OverflowError instead of the normal ValueError."""
+    try:
+        FakeEnergySiteAdapter(step_s=10**400)
+    except Exception as exc:
+        assert isinstance(exc, ValueError), (
+            f"expected ValueError, got {type(exc).__name__}: {exc}"
+        )
+    else:
+        pytest.fail("an integer above the finite-float range must be rejected")
 
 
 def test_review_extreme_step_duration_is_rejected_before_telemetry_can_overflow():

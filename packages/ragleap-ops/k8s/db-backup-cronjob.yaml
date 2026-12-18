@@ -8,6 +8,9 @@ spec:
   jobTemplate:
     spec:
       template:
+        metadata:
+          labels:
+            app: ragleap-db-backup
         spec:
           restartPolicy: OnFailure
           containers:
@@ -17,10 +20,34 @@ spec:
                 - sh
                 - -c
                 - |
-                  set -e
-                  TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-                  pg_dump -h ragleap-db -U "$POSTGRES_USER" "$POSTGRES_DB" > /backups/db-${TIMESTAMP}.sql
-                  echo "Backup written: db-${TIMESTAMP}.sql"
+                  set -eu
+                  minimum=${BACKUP_MIN_FREE_KIB:-1024}
+                  case "$minimum" in
+                    *[!0-9]*) echo "BACKUP_MIN_FREE_KIB must be a positive integer" >&2; exit 1 ;;
+                  esac
+                  if ! [ "$minimum" -gt 0 ] 2>/dev/null; then
+                    echo "BACKUP_MIN_FREE_KIB must be a positive integer" >&2
+                    exit 1
+                  fi
+                  if ! usage=$(LC_ALL=C df -Pk /backups); then
+                    echo "Cannot measure free disk space on /backups" >&2
+                    exit 1
+                  fi
+                  available=$(printf '%s\n' "$usage" | awk 'NR == 2 {print $4}')
+                  case "$available" in
+                    ""|*[!0-9]*) echo "Cannot measure free disk space on /backups" >&2; exit 1 ;;
+                  esac
+                  if ! [ "$available" -ge "$minimum" ]; then
+                    echo "Not enough free disk space on /backups: ${available} KiB available, ${minimum} KiB required" >&2
+                    exit 1
+                  fi
+                  timestamp=$(date -u +%Y%m%d-%H%M%S)
+                  temp=$(mktemp /backups/.db-${timestamp}.XXXXXXXX)
+                  trap 'rm -f "$temp"' EXIT
+                  trap 'exit 1' HUP INT TERM
+                  pg_dump -h ragleap-db -U "$POSTGRES_USER" "$POSTGRES_DB" > "$temp"
+                  mv "$temp" "/backups/db-${timestamp}.sql"
+                  echo "Backup written: /backups/db-${timestamp}.sql"
               envFrom:
                 - secretRef:
                     name: ragleap-db-secret

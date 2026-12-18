@@ -121,6 +121,10 @@ enforced controls. Do not enable public use while any item is unresolved.
   "Research aid, not a finding of fact." Require qualified legal review for each
   country of use and verification of the controls before public release.
 
+Proposed science-pack release gates, specialist cards and capability levels are
+tracked in [Science packs and research mode](court-science-release-gates.md).
+They are not implemented by that design.
+
 ## Not promised
 
 Solving cases; replacing investigators, courts or experts; access to real forensic or field data; a guarantee against wrong verdicts; results on a real case before the backtests exist. For a long-unsolved case the honest output may be "cannot decide, here are the ranked possibilities and the data that would settle it".

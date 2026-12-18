@@ -142,7 +142,7 @@ def test_real_results_count_as_external_content():
                                               "truncated": False}),
     ]
     for s in samples:
-        assert agent_loop._external_content(s), s
+        assert agent_loop._taints("read_file", "executed") and agent_loop._taints("list_files", "executed"), s    # decided by tool and status, not by the text
 
 
 def test_runner_grants_reply_round_trips_to_names(monkeypatch):
@@ -158,7 +158,7 @@ def test_a_file_or_folder_named_like_a_refusal_still_taints():
     for name in ("failed.txt", "refused-notes.md", "not enabled.txt"):
         r = file_access._format_read("docs", name, {"size": 5, "bytes_read": 5, "truncated": False, "text": "x"})
         li = file_access._format_list("docs", name, {"entries": [], "truncated": False})
-        assert agent_loop._external_content(r), r
-        assert agent_loop._external_content(li), li
+        assert not any(w in r.split("\n", 1)[0].lower() for w in ("refused", "failed", "not enabled")), r      # the name stays off the first line
+        assert agent_loop._taints("read_file", "executed") and agent_loop._taints("list_files", "executed"), (r, li)
     b = file_access._format_read("docs", "failed.bin", {"binary": True, "size": 9})
-    assert agent_loop._external_content(b), b
+    assert agent_loop._taints("read_file", "executed"), b

@@ -97,6 +97,19 @@ def _mulaw_to_wav(mulaw: bytes) -> bytes:
     return out.getvalue()
 
 
+async def _trigger_workflows(loop, transcript: str, answer: str) -> None:
+    """Run matching n8n workflows in the executor without blocking the voice loop."""
+    try:
+        await loop.run_in_executor(
+            None,
+            lambda: call_n8n_workflows(
+                channel="voice", message=transcript, ai_reply=answer
+            ),
+        )
+    except Exception as e:
+        logger.warning(f"n8n workflow trigger failed (non-fatal): {e}")
+
+
 async def handle_call(ws):
     """
     Handle a Twilio Media Stream WebSocket connection: greet the caller,
@@ -121,6 +134,7 @@ async def handle_call(ws):
     consecutive_silence = 0
     total_speech_frames = 0
     has_speech_in_buffer = False
+    bg_tasks: set[asyncio.Task] = set()
 
     try:
         async for msg in ws:
@@ -215,15 +229,9 @@ async def handle_call(ws):
 
                         logger.info(f"Voice: answer: {answer[:120]}")
                         await speak_reply(ws, stream_sid, answer, cfg)
-                        try:
-                            await loop.run_in_executor(
-                                None,
-                                lambda: call_n8n_workflows(
-                                    channel="voice", message=transcript, ai_reply=answer
-                                ),
-                            )
-                        except Exception as e:
-                            logger.warning(f"n8n workflow trigger failed (non-fatal): {e}")
+                        task = asyncio.create_task(_trigger_workflows(loop, transcript, answer))
+                        bg_tasks.add(task)
+                        task.add_done_callback(bg_tasks.discard)
 
                     ai_speaking = False
                     processing = False
@@ -243,3 +251,6 @@ async def handle_call(ws):
 
     except Exception as e:
         logger.error(f"Voice: error in handle_call: {e}", exc_info=True)
+    finally:
+        if bg_tasks:
+            await asyncio.gather(*bg_tasks, return_exceptions=True)

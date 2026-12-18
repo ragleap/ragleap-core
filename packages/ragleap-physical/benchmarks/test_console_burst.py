@@ -128,3 +128,43 @@ def test_the_cost_per_refusal_is_the_time_added_divided_by_the_refusals_added():
     assert burst.per_refusal_ms(0.1, 0.5, 5, 25) == pytest.approx(20.0)
     assert burst.per_refusal_ms(1.0, 1.0, 3, 3) == 0.0  # no refusal: no division by zero
     assert burst.per_refusal_ms(0.0, 0.002, 0, 4) == pytest.approx(0.5)
+
+
+def test_the_flood_script_times_a_short_burst_with_a_clock_that_ticks_finely():
+    """On Windows time.monotonic() ticks about every 15 ms, so a burst of 20 connections read as 0.0 seconds. The flood script runs here with a fake coarse
+    monotonic clock (it never moves) and a fine perf_counter, and with no network: it must report a positive time."""
+    import contextlib
+    import io
+    import json
+    import sys
+    import types
+
+    class Sock:
+        def sendall(self, data):
+            return None
+
+    state = [0.0]
+
+    def perf():
+        state[0] += 0.0005
+        return state[0]
+
+    fake_time = types.SimpleNamespace(monotonic=lambda: 100.0, perf_counter=perf, sleep=lambda s: None)
+    fake_socket = types.SimpleNamespace(create_connection=lambda address, timeout=None: Sock())
+    saved = {k: sys.modules.get(k) for k in ("time", "socket")}
+    old_argv = sys.argv
+    out = io.StringIO()
+    sys.modules["time"], sys.modules["socket"] = fake_time, fake_socket
+    sys.argv = ["flood", "1234", "20", "10.0"]
+    try:
+        with contextlib.redirect_stdout(out):
+            exec(compile(burst._FLOOD, "<flood>", "exec"), {"__name__": "__main__"})
+    finally:
+        sys.argv = old_argv
+        for name, module in saved.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+    info = json.loads(out.getvalue().strip().splitlines()[-1])
+    assert info["opened"] == 20 and 0.0 < info["seconds"] < 1.0, info

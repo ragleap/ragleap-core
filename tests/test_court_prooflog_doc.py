@@ -3,6 +3,8 @@ import inspect
 import pathlib
 import re
 
+import pytest
+
 from core.court import ledger as L
 from core.court import prooflog as G
 
@@ -61,4 +63,90 @@ def test_the_page_says_what_the_chain_does_not_show():
     assert "unless someone who controls the database recomputes every digest after the change" in DOC
     assert "only be shown to be missing against a head digest and a length that were written down somewhere else" in DOC
     assert "The log does not show that a record is true." in DOC
-    assert "never says that a named person is guilty" in DOC
+
+
+def section(name):
+    """The text of the page under the heading `## name`, up to the next `## ` heading."""
+    start = DOC.index("\n## %s\n" % name) + len("\n## %s\n" % name)
+    end = DOC.find("\n## ", start)
+    return DOC[start:] if end < 0 else DOC[start:end]
+
+
+# ---------------------------------------------------------------- #1882 PR A, commit 1: which functions never raise (AC-10)
+
+def test_ac10_the_page_says_which_functions_never_raise():
+    assert "Every function returns a dictionary with `ok` and never raises." not in DOC
+    assert "`append`, `read`, `verify`, `log_gate_result` and `report` return a dictionary with `ok` and never raise." in DOC
+    assert "`replay` returns a dictionary of counts and never raises." in DOC
+    assert "`canonical` and `record_digest` return text; `canonical` raises `ValueError` or `TypeError` for a value that JSON cannot hold." in DOC
+
+
+def test_ac10_the_docstrings_say_which_functions_never_raise():
+    assert "Every function returns a plain dict" not in G.__doc__
+    assert "never raises" in G.replay.__doc__
+    with pytest.raises(ValueError):                    # the documented behaviour of canonical
+        G.canonical({"a": float("nan")})
+
+
+def test_ac10_the_page_and_the_docstring_state_the_known_limit_of_never_raising():
+    assert ("One known limit: a payload nested thousands of levels deep, which `append` cannot write but someone writing to the table directly "
+            "could, may still make `read` and `report` raise on some Python versions.") in DOC
+    assert "nested thousands of levels deep" in G.__doc__ and "may still make read and report raise on some Python versions" in G.__doc__
+
+
+def test_ac10_the_page_says_a_gate_result_is_written_whole_or_not_at_all():
+    part = section("log_gate_result")
+    assert "The records of one result are written together or not at all." in part
+    assert "A result whose `checks` or `violations` is not a list is refused with `bad_result`." in part
+
+
+# ---------------------------------------------------------------- #1882 PR A, commit 2: what the report is built from (AC-19)
+
+def test_ac19_the_page_says_what_the_report_is_built_from():
+    part = section("report")
+    for sentence in ("The log is read once, and the length and the head in the report are those of the records it shows.",
+                     "The result and the votes are taken from the log.",
+                     "Evidence, claims, the summary and the votes in the case file are table data: the chain does not cover them, and the report says so.",
+                     "If the case file's result differs from the log's, the report says so in capitals and shows the log's.",
+                     "A result that is only in the case file is shown with a note that the chain does not cover it.",
+                     '"Consistent with itself" means that no record in the middle was changed, removed or moved. It does not mean that the last '
+                     "records are all there or that the chain was not rewritten as a whole.",
+                     "just before the log"):
+        assert sentence in part, sentence
+    for key in ("text", "length", "head", "chain_ok", "result", "result_source", "mismatch"):
+        assert "`%s`" % key in part, key
+    assert "`result_source` (`log`, `case_file` or `None`)" in part
+
+
+def test_ac19_the_page_and_the_docstring_say_what_a_broken_chain_means_for_the_result():
+    part = section("report")
+    for sentence in ("When the chain is broken, `chain_ok` is `False` and `length` and `head` are `None`.",
+                     "`result` still holds the word that was found, but it must not be relied on.",
+                     "the report says that no usable verdict record is in the log"):
+        assert sentence in part, sentence
+    doc = " ".join(G.report.__doc__.split())
+    assert 'When the chain is broken, "chain_ok" is False and "length" and "head" are None.' in doc
+    assert '"result" must not be relied on' in doc
+
+
+# ---------------------------------------------------------------- #1882 PR A, commit 3: the wording check and its limits (AC-22)
+
+WITHHELD = "[withheld: this text uses wording the report does not print]"
+
+
+def test_ac22_the_page_says_what_the_wording_check_does_and_does_not_do():
+    assert "never says that a named person is guilty" not in DOC
+    part = section("report")
+    for sentence in ("`%s`" % WITHHELD,
+                     "This is a keyword check for one English word family. It does not know who is named, and other words and other languages pass.",
+                     "It does not make a report fit to publish: the wording rules and the human sign-off are #1841.",
+                     "accents, and invisible format characters or combining marks inside the word do not hide it.",
+                     "Look-alike letters from other alphabets are not caught",
+                     "`withheld`"):
+        assert sentence in part, sentence
+
+
+def test_ac22_the_report_docstring_says_what_the_wording_check_does_and_does_not_do():
+    doc = G.report.__doc__
+    assert "never says that a named person is guilty" not in doc
+    assert "keyword check" in doc and "#1841" in doc and WITHHELD in doc and "look-alike letters from other alphabets pass" in doc

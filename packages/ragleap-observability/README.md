@@ -33,11 +33,11 @@ real cluster:
   cluster against a Slack-compatible stand-in; a real Slack/email
   send has not yet been confirmed.
 - Images pinned to current releases (AlertManager v0.35.1, Loki 3.7.11,
-  Grafana 12.4.15, Prometheus v3.16.0). The Trivy counts are point-in-time
+  Grafana 12.4.15, Prometheus v3.17.0). The Trivy counts are point-in-time
   measurements (findings with a fix available fell from 383 to 14 across
   these four images on 2026-10-03, with the earlier Grafana pin); the weekly
   scan in .github/workflows/trivy.yml reports the current ones. PostgreSQL exporter
-  is on v0.20.1. Promtail is end of life (see "Log shipping" below), so it
+  is on v0.21.1. Promtail is end of life (see "Log shipping" below), so it
   is not upgraded.
 - Least-privilege hardening, verified on a live cluster: Prometheus,
   Grafana, Loki, AlertManager and postgres-exporter each run under their
@@ -117,7 +117,7 @@ helm upgrade ragleap-observability ./ragleap-observability --set alloy.enabled=t
 Set `slo.enabled=true` to add fast-burn and slow-burn alerts on the Prometheus `up` metric for the jobs in `slo.availability.jobs`. The 99.5% target (`slo.availability.errorBudget: 0.005`) is a placeholder, not a measured figure.
 
 - Verified: the rule logic, with `promtool` unit tests (`tests/promtool/run.sh`).
-- Verified on a real Prometheus (v3.13.4, one container, no Kubernetes, 15 s scrape interval; see `tests/live/`): fast burn, `PostgresExporterDown` and `RagleapTargetAbsent` fired and cleared as expected.
+- Verified on a real Prometheus (v3.17.0, one container, no Kubernetes, 15 s scrape interval; see `tests/live/`): fast burn, `PostgresExporterDown` and `RagleapTargetAbsent` fired and cleared as expected.
 - Verified on a throwaway kind cluster with the real chart and a stand-in receiver (workflow `obs-k8s-test`, run 39112387967, 2026-10-18; the Kubernetes version was not pinned in that run): the four rules loaded and Prometheus had an active AlertManager; a healthy system fired nothing; a stopped exporter fired `RagleapAvailabilityFastBurn` (after 190 s) and `PostgresExporterDown` (after 171 s); both reached the receiver and the resolved notification arrived; a removed target fired `RagleapTargetAbsent` (after 581 s) and reached the receiver.
 - Not verified: slow-burn firing, a real Slack or email send, and any Kubernetes version or multi-node setup beyond that one run.
 - Limits: this measures target reachability, not user experience, because the app exports no request metrics yet. A target that disappears entirely does not trigger the burn-rate alerts; from 0.8.2 a separate `RagleapTargetAbsent` alert covers it (rule logic tested, and its firing and delivery observed on kind in run 39112387967).
