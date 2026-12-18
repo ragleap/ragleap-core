@@ -46,8 +46,12 @@ def measure(seed: int = 7, steps: int = 100, runs: int = 3) -> dict:
     if steps < 1 or runs < 2 or steps > 10000 or runs > 100:
         raise ValueError('steps must be 1..10000 and runs 2..100')
     hashes = [fingerprint(trajectory(seed, steps)) for _ in range(runs)]
+    xml = Path(__file__).resolve().parents[1] / 'examples' / 'robots' / 'arm3.xml'
     return {'python': platform.python_version(), 'mujoco': mujoco.__version__,
-            'platform': platform.platform(), 'seed': seed, 'seed_note': 'metadata only; no stochastic elements',
+            'platform': platform.platform(), 'machine': platform.machine(),
+            'processor': platform.processor() or 'unknown',
+            'model_sha256': hashlib.sha256(xml.read_bytes()).hexdigest(),
+            'seed': seed, 'seed_note': 'metadata only; no stochastic elements',
             'steps': steps, 'runs': runs, 'sha256': hashes,
             'exact_within_environment': len(set(hashes)) == 1,
             'cross_version': 'not tested by this run', 'cross_machine': 'not tested by this run'}

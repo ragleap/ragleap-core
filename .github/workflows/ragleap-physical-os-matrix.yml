@@ -1,4 +1,4 @@
-name: ragleap-physical Windows and macOS
+name: ragleap-physical cross-platform repeatability
 
 # Informative for now (continue-on-error): it shows how the test suite behaves on Windows and macOS runners.
 # It becomes blocking only after its results are understood. Additive: this file does not change ci.yml, which the other teams share.
@@ -35,6 +35,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: ubuntu-latest
+            python-version: '3.13'
           - os: windows-latest
             python-version: '3.11'
           - os: windows-latest
@@ -64,3 +66,40 @@ jobs:
           CI: "true"
         run: |
           python -m pytest -v -p no:cacheprovider -o faulthandler_timeout=120 -rxXs
+      - name: Run the repeatability experiment
+        if: always()
+        working-directory: packages/ragleap-physical
+        run: |
+          python benchmarks/repeatability.py --runs 3 --steps 100 \
+            --output "${RUNNER_TEMP}/repeatability-${{ matrix.os }}-py${{ matrix.python-version }}.json"
+      - name: Upload repeatability report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: repeatability-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: ${{ runner.temp }}/repeatability-${{ matrix.os }}-py${{ matrix.python-version }}.json
+          if-no-files-found: warn
+
+  repeatability-summary:
+    name: Publish cross-platform fingerprints
+    if: always()
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.13'
+      - name: Download runner reports
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: repeatability-*
+          path: ${{ runner.temp }}/repeatability
+          merge-multiple: true
+      - name: Add comparison table to the workflow summary
+        env:
+          REPORT_DIR: ${{ runner.temp }}/repeatability
+        run: |
+          python packages/ragleap-physical/benchmarks/repeatability_report.py \
+            --input "$REPORT_DIR" --output "$GITHUB_STEP_SUMMARY"

@@ -13,6 +13,9 @@ def test_repeated_trajectory_exact():
     report = benchmark.measure(seed=7, steps=30, runs=3)
     assert report['exact_within_environment'] is True
     assert len(set(report['sha256'])) == 1
+    assert report['model_sha256']
+    assert report['machine']
+    assert report['processor']
 
 
 def test_trajectory_changes_with_steps():
