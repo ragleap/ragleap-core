@@ -2,7 +2,7 @@
 
 Open-source (MIT), local-first speech tooling, with Indian languages as a priority.
 
-**Status: pre-alpha. Versions 0.1.0 to 0.4.2 add `transcribe()` and `synthesize()` with a Whisper large-v3 engine and an Indic Parler-TTS engine (see "What 0.1.0 adds" below). Since 0.4.0 `whisper-large-v3` is verified (not a default), and the Whisper engine declares 31 languages, none of them Indian; every other model is unverified and none is a default. The Whisper engine's word and character error was measured on read speech in 81 languages (60 clips each, one run per language on a Colab GPU); the Parler engine has been run on only a few clips on one maintainer's machine. No noisy or telephone audio has been measured. This is a release for testing, not a finished product.**
+**Status: pre-alpha. Versions 0.1.0 to 0.5.0 add `transcribe()` and `synthesize()` with a Whisper large-v3 engine and an Indic Parler-TTS engine (see "What 0.1.0 adds" below). Since 0.4.0 `whisper-large-v3` is verified (not a default), and the Whisper engine declares 31 languages, none of them Indian; every other model is unverified and none is a default. The Whisper engine's word and character error was measured on read speech in 81 languages (60 clips each, one run per language on a Colab GPU); the Parler engine has been run on only a few clips on one maintainer's machine. No noisy or telephone audio has been measured. This is a release for testing, not a finished product.**
 
 ## What works today
 
