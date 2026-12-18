@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-_CONTEXT = ("seed", "steps", "model_sha256")
+_CONTEXT = ("seed", "steps", "model_sha256", "python", "mujoco")
 
 
 def load_reports(directory: Path) -> list[dict[str, Any]]:
@@ -44,28 +44,24 @@ def render_table(reports: list[dict[str, Any]]) -> str:
     if not reports:
         return "No repeatability reports were produced by the matrix jobs."
 
-    baseline = reports[0]
-    comparable = all(
-        all(report[key] == baseline[key] for key in _CONTEXT)
-        for report in reports
-    )
-    baseline_hash = baseline["sha256"][0]
+    baselines = {}
     lines = [
         "### Cross-platform repeatability",
         "",
         "These fingerprints describe the sampled trajectory only. Different hashes are reported, not treated as failures.",
+        "Comparisons are grouped by normalized model, inputs, Python version and MuJoCo version.",
         "",
         "| Runner | Platform | Processor | Machine | Python | MuJoCo | Model SHA-256 | Fingerprint | Comparison |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    for index, report in enumerate(reports):
-        if not comparable:
-            comparison = "not comparable: model or inputs differ"
-        elif not report["exact_within_environment"]:
+    for report in reports:
+        context = tuple(report[key] for key in _CONTEXT)
+        baseline = baselines.setdefault(context, report)
+        if not report["exact_within_environment"]:
             comparison = "not repeatable within runner"
-        elif index == 0:
+        elif baseline is report:
             comparison = "baseline"
-        elif report["sha256"][0] == baseline_hash:
+        elif report["sha256"][0] == baseline["sha256"][0]:
             comparison = "matches baseline"
         else:
             comparison = "differs from baseline"
@@ -78,8 +74,6 @@ def render_table(reports: list[dict[str, Any]]) -> str:
                 )
             ) + " |"
         )
-    if not comparable:
-        lines.extend(("", "Reports used different seed, step count or model hash; no cross-run conclusion is drawn."))
     return "\n".join(lines)
 
 

@@ -39,8 +39,8 @@ def test_table_does_not_compare_different_model_or_inputs():
 
     table = render_table([first, second])
 
-    assert "not comparable: model or inputs differ" in table
-    assert "no cross-run conclusion" in table
+    assert table.count("| baseline |") == 2
+    assert "Comparisons are grouped by normalized model, inputs, Python version and MuJoCo version." in table
 
 
 def test_table_reports_non_repeatability_within_one_runner():
