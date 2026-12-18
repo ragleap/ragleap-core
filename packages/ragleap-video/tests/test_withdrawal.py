@@ -8,7 +8,6 @@ on wall time. The timing tests are in test_stop_time.py.
 import threading
 
 import pytest
-
 from ragleap_video.fake_generator import (
     FakeFrameGenerator,
     GeneratorSettings,
