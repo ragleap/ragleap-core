@@ -33,7 +33,9 @@ def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
     assert (T.MIN_POINTS, T.MAX_POINTS, T.MAX_SHUFFLES, T.MAX_WORK, T.MAX_TESTS, T.MAX_SEED, T.DEFAULT_SHUFFLES, T.DEFAULT_SEED, T.DEFAULT_THRESHOLD) == (
         4, 2000, 5000, 2000000, 1000, 4294967296, 999, 1982, "3")
     assert ("At least 4 points in a series for `change_point` and in a base for `anomalies`, at most 2000 points, at most 5000 shuffles, at most "
-            "1000 tests tried and a seed from 0 to 4294967296. The points times the shuffles may not exceed 2000000.") in DOC
+            "1000 tests tried and a seed from 0 to 4294967296. The points times the shuffles may not exceed 2000000, and the shuffle tests refuse "
+            "numbers whose common denominator has more than 20000 bits.") in DOC
+    assert T.MAX_BITS == 20000 and "`too large to show`" in DOC and "more than 12000 bits" in DOC
     for text in ("(999 unless given)", "(1982 unless given)", "(2 unless given)", "(3 unless given)", "at most 200000 splits"):
         assert text in DOC, text
     assert "min_segment=2" in inspect.getsource(T.change_point)

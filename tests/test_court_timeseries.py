@@ -116,3 +116,20 @@ def test_inputs_are_not_changed():
     T.change_point(given)
     T.compare_periods(given[:20], given[20:])
     assert given == SHIFT
+
+
+def test_numbers_with_a_huge_common_denominator_are_refused_not_slow():
+    xs = [f"1/{10_000_000 + i}" for i in range(1500)]
+    assert T.change_point(xs, shuffles=1)["error"] == "too_big"
+    assert T.compare_periods(xs[:750], xs[750:], shuffles=1)["error"] == "too_big"
+
+
+def test_a_mean_too_long_to_print_is_shown_as_too_large_and_never_raises():
+    xs = [f"1/{10_000_000 + i}" for i in range(900)] + ["5"] * 900       # a common denominator of 14088 bits
+    r = T.change_point(xs, shuffles=1)
+    assert r["ok"] is True and r["mean_before"]["exact"] == "too large to show"
+
+
+def test_anomalies_does_not_ask_for_a_tests_tried_it_does_not_take():
+    r = T.anomalies(["40"], ["9", "10", "11", "10"])
+    assert T.NOTE_TRIED not in r["notes"]

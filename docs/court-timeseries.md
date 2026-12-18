@@ -8,7 +8,7 @@ A series of counts or amounts (payments per month, incidents per week, sensor re
 
 ## Exact and approximate results
 
-Numbers are given as whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Means, medians and scores are exact fractions, each shown with an exact form and a decimal form with 12 places. The shuffle tests are approximate: they reshuffle the points a fixed number of times (999 unless given) with a fixed seed (1982 unless given), so the same input always gives the same answer. Their p-value is (hits + 1) / (shuffles + 1), so it is never zero.
+Numbers are given as whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Means, medians and scores are exact fractions, each shown with an exact form and a decimal form with 12 places. A fraction with more than 12000 bits in its numerator or denominator is too long to print; its exact form is then shown as `too large to show` and only the decimal is given. The shuffle tests are approximate: they reshuffle the points a fixed number of times (999 unless given) with a fixed seed (1982 unless given), so the same input always gives the same answer. Their p-value is (hits + 1) / (shuffles + 1), so it is never zero.
 
 ## Tests tried
 
@@ -36,7 +36,7 @@ Not built yet: trend and seasonality, and cross-correlation with lags (#1982).
 
 ## Limits
 
-At least 4 points in a series for `change_point` and in a base for `anomalies`, at most 2000 points, at most 5000 shuffles, at most 1000 tests tried and a seed from 0 to 4294967296. The points times the shuffles may not exceed 2000000.
+At least 4 points in a series for `change_point` and in a base for `anomalies`, at most 2000 points, at most 5000 shuffles, at most 1000 tests tried and a seed from 0 to 4294967296. The points times the shuffles may not exceed 2000000, and the shuffle tests refuse numbers whose common denominator has more than 20000 bits.
 
 ## Error codes
 
@@ -47,4 +47,4 @@ At least 4 points in a series for `change_point` and in a base for `anomalies`, 
 - `bad_threshold`: not a positive number.
 - `bad_alternative`: not `two-sided`, `greater` or `less`.
 - `no_spread`: most of the base is equal to its median, so the median absolute deviation is zero and no score can be computed.
-- `too_big`: the points times the shuffles exceed the limit.
+- `too_big`: the points times the shuffles exceed the limit, or the numbers' common denominator is too long.
