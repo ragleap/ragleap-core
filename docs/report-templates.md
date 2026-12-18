@@ -12,6 +12,7 @@ The file tool has its own switch (`OFFICE_FILES_ENABLED`, see office-files.md).
 
 ## Templates
 
+- `sales-report` (Word): report title, summary, up to 12 period/amount lines (e.g. `2026-01 | 12.00`), notes; includes a locally generated chart and value table.
 - `meeting-notes` (Word): title, date, attendees, decisions, action items.
 - `weekly-status` (Word): week, done, next week, risks.
 - `project-summary` (PowerPoint): project, goal, status, next steps.
@@ -28,4 +29,4 @@ A field that takes several items takes one item per line. Empty sections are lef
 
 - Up to 200 characters for a text field, 12 lines per list field and 200 characters per line.
 - The finished outline must fit the file tool's limit of 3500 characters. If it does not, shorten the values.
-- Plain text only. No links, no formulas: the file tool stores a cell that starts with `=`, `+`, `-` or `@` as text.
+- Plain text and bounded numeric sales charts. No links, no formulas: the file tool stores a cell that starts with `=`, `+`, `-` or `@` as text.

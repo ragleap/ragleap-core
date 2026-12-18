@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "engine": "whisper",
+  "status": "completed",
+  "measured_at_utc": "2026-12-14T14:32:54.371320+00:00",
+  "hardware": {
+    "cpu_model": "INTEL(R) XEON(R) PLATINUM 8581C CPU @ 2.30GHz",
+    "logical_cpus_available": 4,
+    "threads_used": 4,
+    "memory_limit_mib": 8192.0,
+    "platform": "Linux-6.18.67-x86_64-with-glibc2.39"
+  },
+  "software": {
+    "python": "3.11.17",
+    "packages": {
+      "datasets": "3.6.0",
+      "huggingface-hub": "2.7.0",
+      "numpy": "2.4.6",
+      "soundfile": "0.14.0",
+      "faster-whisper": "1.1.1",
+      "ctranslate2": "4.9.3",
+      "av": "18.1.1"
+    }
+  },
+  "dataset": {
+    "repo": "google/fleurs",
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "config": "en_us",
+    "split": "test",
+    "license": [
+      "cc-by-4.0"
+    ],
+    "attribution": "Google FLEURS, CC-BY-4.0; cite the dataset card.",
+    "load_seconds": 32.2886
+  },
+  "model": {
+    "size": "small",
+    "repo": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
+    "weights_license": [
+      "mit"
+    ],
+    "source_notes": {
+      "implementation_license": "MIT",
+      "implementation_license_source": "https://github.com/SYSTRAN/faster-whisper",
+      "inference_engine_license": "MIT",
+      "inference_engine_license_source": "https://github.com/OpenNMT/CTranslate2",
+      "weights_license_source": "https://huggingface.co/Systran/faster-whisper-small",
+      "training_data_license": "The converted-model card refers to OpenAI Whisper; neither it nor the original model card states a blanket training-data license.",
+      "training_data_source": "https://huggingface.co/openai/whisper-small"
+    },
+    "device": "cpu",
+    "compute_type": "int8",
+    "cpu_threads": 4,
+    "beam_size": 5,
+    "language": "en",
+    "model_download_seconds": 0.0291,
+    "model_load_seconds": 10.4811
+  },
+  "results": {
+    "clips": [
+      {
+        "clip_id": "1904",
+        "audio_seconds": 10.56,
+        "inference_seconds": 6.6735,
+        "rtf": 0.63196,
+        "transcript_characters": 104
+      },
+      {
+        "clip_id": "1675",
+        "audio_seconds": 8.76,
+        "inference_seconds": 6.571,
+        "rtf": 0.75011,
+        "transcript_characters": 114
+      },
+      {
+        "clip_id": "1950",
+        "audio_seconds": 11.46,
+        "inference_seconds": 9.4774,
+        "rtf": 0.827,
+        "transcript_characters": 187
+      },
+      {
+        "clip_id": "1728",
+        "audio_seconds": 5.76,
+        "inference_seconds": 4.9957,
+        "rtf": 0.86731,
+        "transcript_characters": 89
+      },
+      {
+        "clip_id": "1972",
+        "audio_seconds": 4.32,
+        "inference_seconds": 4.6694,
+        "rtf": 1.08087,
+        "transcript_characters": 88
+      },
+      {
+        "clip_id": "1938",
+        "audio_seconds": 11.42,
+        "inference_seconds": 5.4693,
+        "rtf": 0.47892,
+        "transcript_characters": 144
+      },
+      {
+        "clip_id": "1876",
+        "audio_seconds": 10.8,
+        "inference_seconds": 5.0165,
+        "rtf": 0.46449,
+        "transcript_characters": 107
+      },
+      {
+        "clip_id": "1914",
+        "audio_seconds": 6.96,
+        "inference_seconds": 4.9702,
+        "rtf": 0.7141,
+        "transcript_characters": 100
+      },
+      {
+        "clip_id": "1846",
+        "audio_seconds": 11.04,
+        "inference_seconds": 6.1744,
+        "rtf": 0.55927,
+        "transcript_characters": 127
+      },
+      {
+        "clip_id": "1806",
+        "audio_seconds": 9.9,
+        "inference_seconds": 7.2581,
+        "rtf": 0.73314,
+        "transcript_characters": 177
+      },
+      {
+        "clip_id": "1776",
+        "audio_seconds": 4.8,
+        "inference_seconds": 6.4183,
+        "rtf": 1.33715,
+        "transcript_characters": 84
+      },
+      {
+        "clip_id": "1729",
+        "audio_seconds": 11.28,
+        "inference_seconds": 9.6242,
+        "rtf": 0.85321,
+        "transcript_characters": 222
+      },
+      {
+        "clip_id": "1855",
+        "audio_seconds": 10.92,
+        "inference_seconds": 7.4824,
+        "rtf": 0.6852,
+        "transcript_characters": 160
+      },
+      {
+        "clip_id": "1919",
+        "audio_seconds": 11.28,
+        "inference_seconds": 6.6289,
+        "rtf": 0.58767,
+        "transcript_characters": 133
+      },
+      {
+        "clip_id": "1802",
+        "audio_seconds": 5.72,
+        "inference_seconds": 3.9495,
+        "rtf": 0.69047,
+        "transcript_characters": 77
+      },
+      {
+        "clip_id": "1711",
+        "audio_seconds": 15.56,
+        "inference_seconds": 8.3477,
+        "rtf": 0.53649,
+        "transcript_characters": 178
+      },
+      {
+        "clip_id": "1685",
+        "audio_seconds": 13.92,
+        "inference_seconds": 8.7329,
+        "rtf": 0.62736,
+        "transcript_characters": 152
+      },
+      {
+        "clip_id": "1992",
+        "audio_seconds": 8.64,
+        "inference_seconds": 7.2994,
+        "rtf": 0.84483,
+        "transcript_characters": 123
+      },
+      {
+        "clip_id": "2005",
+        "audio_seconds": 5.36,
+        "inference_seconds": 5.4406,
+        "rtf": 1.01505,
+        "transcript_characters": 75
+      },
+      {
+        "clip_id": "1982",
+        "audio_seconds": 10.14,
+        "inference_seconds": 6.2037,
+        "rtf": 0.6118,
+        "transcript_characters": 109
+      }
+    ],
+    "summary": {
+      "clips": 20,
+      "total_inference_seconds": 131.4031,
+      "total_audio_seconds": 188.6,
+      "pooled_rtf": 0.69673,
+      "pooled_rtf_excluding_first_clip": 0.70057
+    },
+    "peak_process_rss_mib": 2920.8
+  }
+}

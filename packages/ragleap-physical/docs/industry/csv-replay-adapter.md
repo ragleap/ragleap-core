@@ -2,6 +2,8 @@
 
 `adapters/csv_replay.py` holds `FakeCsvReplayAdapter`. It replays the rows of a recorded CSV file as observations. Pre-alpha, simulation only. There is no machine, meter or network behind it, and the standard library is all it needs.
 
+For a dataset-specific example using the UCI AI4I 2020 predictive-maintenance CSV, see the [AI4I replay guide](ai4i-replay-adapter.md).
+
 The CSV replay adapter is observe-only: it has no command and no write path. `targets()` is empty, `apply()` and `dry_run()` refuse, and it is meant for the Observe level of the capability model. Even a Control-level bridge cannot change anything through it.
 
 ## An example

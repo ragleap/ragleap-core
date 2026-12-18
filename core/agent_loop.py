@@ -530,9 +530,12 @@ def _fallback_summary(run: Dict, note: str) -> str:
     return " ".join(bits)
 
 
-def _external_content(obs: str) -> bool:
-    first = (obs or "").split("\n", 1)[0].lower()
-    return not any(w in first for w in ("refused", "failed", "not enabled"))
+def _taints(tool: str, status: str) -> bool:
+    """Whether a finished step taints the run. Decided from the tool and the gate's status ONLY, never from the text of the result: the first
+    line of a result can carry what the outside world chose (the final URL of a fetched page, the name of an MCP tool), and a text rule that looks
+    for "refused" or "failed" there lets a page or a tool name switch the taint off. Every executed call of a tainting tool taints the run, even one
+    whose result reads like a refusal: that can only add approvals. (A typed refusal from the tool module could narrow this later; none exists yet.)"""
+    return status == "executed" and tool in TAINTING_TOOLS
 
 
 # ---------------- the loop ----------------
@@ -652,7 +655,7 @@ def _drive(run: Dict, service, role: Optional[str]) -> Optional[Dict]:
             return _outcome(run)
         obs = str(res.get("result", "") or "")
         step["observation"] = obs[:OBS_CAP]
-        if status == "executed" and valid["tool"] in TAINTING_TOOLS and _external_content(obs):
+        if _taints(valid["tool"], status):
             run["tainted"] = True
         _save(run)
         if status != "executed":
@@ -716,7 +719,7 @@ def on_resolved(action_id: str, approved: bool, result: str, action_type: Option
         return
     step["status"] = "executed"
     step["observation"] = obs[:OBS_CAP]
-    if step.get("tool") in TAINTING_TOOLS and _external_content(obs):
+    if _taints(step.get("tool"), "executed"):
         run_["tainted"] = True
     run_["status"] = "running"
     _save(run_)

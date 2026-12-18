@@ -145,6 +145,11 @@ class HubSpotConnector(BaseDatabaseConnector):
     api_key stores the Private App access token.
     """
 
+    # Every HubSpot call goes through the shared HTTP client by way of the api_factory below (core/http_adapter.py hubspot_api_factory):
+    # https only, address checks, no proxy, no automatic retries, 20 MiB answer cap, 60 s per request (the library sets none).
+    SESSION_PURPOSE = "hubspot"
+    REQUEST_SECONDS = 60
+
     def _get_client(self):
         try:
             from hubspot import HubSpot
@@ -154,7 +159,7 @@ class HubSpotConnector(BaseDatabaseConnector):
         token = (self.data_source.api_key or '').strip()
         if not token:
             raise ValueError("HubSpot connector requires api_key (Private App access token)")
-        return HubSpot(access_token=token)
+        return HubSpot(access_token=token, api_factory=http_adapter.hubspot_api_factory(self.SESSION_PURPOSE, default_seconds=self.REQUEST_SECONDS))
 
     def test_connection(self) -> Tuple[bool, str]:
         try:

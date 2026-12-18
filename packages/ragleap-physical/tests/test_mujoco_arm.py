@@ -51,6 +51,22 @@ def test_forward_kinematics_matches_the_two_link_formula():
     assert abs(s["ee_z"] - (1.0 - 0.9 * math.sin(j1))) < 1e-3
 
 
+def test_two_link_mujoco_matches_closed_form_at_geometric_edges():
+    pytest.importorskip("mujoco")
+    from ragleap_physical.adapters.mujoco import ARM2_XML, MujocoServoAdapter
+
+    for joint_1, joint_2 in ((0.0, 0.0), (0.0, math.pi), (1e-8, -2e-8), (0.4, -0.7)):
+        adapter = MujocoServoAdapter(
+            ARM2_XML, model_id="arm2_v1", initial={"joint_1": joint_1, "joint_2": joint_2}
+        )
+        sensors = site(adapter)
+        expected_x = 0.5 * math.cos(joint_1) + 0.4 * math.cos(joint_1 + joint_2)
+        expected_z = 1.0 - 0.5 * math.sin(joint_1) - 0.4 * math.sin(joint_1 + joint_2)
+        assert sensors["ee_x"] == pytest.approx(expected_x, rel=0, abs=1e-6)
+        assert sensors["ee_y"] == pytest.approx(0.0, rel=0, abs=1e-6)
+        assert sensors["ee_z"] == pytest.approx(expected_z, rel=0, abs=1e-6)
+
+
 def test_a_move_inside_the_box_is_verified_on_the_real_engine():
     b, adapter = build()
     r = b.apply(approved(b))

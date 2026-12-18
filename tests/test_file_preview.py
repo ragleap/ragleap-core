@@ -294,4 +294,4 @@ def test_dispatch_taint_and_external_content(on, monkeypatch):
     assert "preview_change" in agent_loop.TAINTING_TOOLS and "preview_change" not in agent_loop.OUTBOUND_TOOLS
     sample = file_access._format_preview("notes", "a.txt", {"exists": True, "old_size": 1, "new_size": 2, "added": 1,
                                                              "removed": 0, "diff": "+x\n"})
-    assert agent_loop._external_content(sample)
+    assert agent_loop._taints("preview_change", "executed"), sample

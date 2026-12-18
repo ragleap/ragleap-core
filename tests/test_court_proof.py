@@ -299,6 +299,37 @@ def test_evidence_changed_in_the_database_stops_every_verdict_but_cannot_decide(
     assert P.admit_verdict(cid, "cannot decide", summary="The record was altered.")["ok"]
 
 
+def _not_counted(r):
+    return [x for x in r.get("violations", []) if x.get("code") == "votes_not_counted"]
+
+
+def test_ac8_a_second_vote_from_the_same_judge_is_refused_and_nothing_is_stored():
+    cid = case_with_claims()
+    r = P.admit_verdict(cid, "proven", votes=[v("a", "proven"), v("b", "proven"), v("c", "proven"), v("a", "proven")], bench_size=3, basis=["C1"])
+    assert r["ok"] is False and r["error"] == "blocked" and codes(r) == ["votes_not_counted"]
+    assert _not_counted(r) == [{"code": "votes_not_counted", "count": 1}]
+    assert L.get_case(cid)["case"]["status"] == "open" and L.case_file(cid)["verdict"] is None
+
+
+def test_ac8_a_vote_beyond_the_bench_is_refused():
+    cid = case_with_claims()
+    r = P.admit_verdict(cid, "proven", votes=[v("a", "proven"), v("b", "proven"), v("c", "proven"), v("d", "not proven")], bench_size=3, basis=["C1"])
+    assert codes(r) == ["votes_not_counted"] and _not_counted(r) == [{"code": "votes_not_counted", "count": 1}]
+    assert L.get_case(cid)["case"]["status"] == "open"
+
+
+def test_ac8_malformed_votes_are_refused():
+    cid = case_with_claims()
+    clean = [v("a", "proven"), v("b", "proven"), v("c", "proven")]
+    r = P.admit_verdict(cid, "proven", votes=["x", clean[0], {"verdict": "proven"}, clean[1], clean[2]], bench_size=3, basis=["C1"])
+    assert codes(r) == ["votes_not_counted"] and _not_counted(r) == [{"code": "votes_not_counted", "count": 2}]
+    r = P.admit_verdict(cid, "proven", votes=[{"judge": "", "verdict": "proven"}, {"judge": 7, "verdict": "proven"}] + clean, bench_size=3, basis=["C1"])
+    assert codes(r) == ["votes_not_counted"] and _not_counted(r) == [{"code": "votes_not_counted", "count": 2}]
+    assert L.get_case(cid)["case"]["status"] == "open"
+    assert P.admit_verdict(cid, "proven", votes=clean, bench_size=3, basis=["C1"])["ok"]       # a clean list goes through as before
+    assert L.case_file(cid)["verdict"]["votes"] == clean
+
+
 def test_a_decided_case_takes_no_second_verdict():
     cid = case_with_claims()
     assert P.admit_verdict(cid, "cannot decide")["ok"]

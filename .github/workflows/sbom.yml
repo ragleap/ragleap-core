@@ -12,6 +12,7 @@ on:
 jobs:
   sbom:
     name: Generate CycloneDX SBOM
+    if: github.repository == 'ragleap/ragleap-core'
     runs-on: ubuntu-latest
     permissions:
       contents: write

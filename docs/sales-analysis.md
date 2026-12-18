@@ -34,4 +34,30 @@ Every figure comes with the numbers of the source rows behind it (the first five
 - Amounts like 1,234.50, $1,234.50, (12.00) and 12,50 are understood. Anything else is skipped.
 - A column that looks like a secret (password, token and similar) cannot be used.
 - Only the mapped columns are read. Nothing is written to the data source.
-- Not done yet: scheduled reports, chart images, and giving the analysis to an agent as a tool. A report that goes into a Word or PowerPoint file can start from the report templates.
+- Scheduled reports use the same read-only analysis at execution time, not a model or cached report. See below.
+
+## Scheduled sales reports
+
+Enable `SALES_ANALYSIS_ENABLED=true`, `REPORT_TEMPLATES_ENABLED=true`,
+`OFFICE_FILES_ENABLED=true`, `SCHEDULED_SALES_REPORTS_ENABLED=true` and the
+existing scheduler (`SCHEDULER_ENABLED=true`). All are off by default.
+
+Create an admin-only proactive trigger with a prompt beginning exactly with
+`sales-report:` followed by JSON. For example, POST /proactive-triggers:
+
+    {"name":"Weekly sales","role":"researcher","cron":"0 9 * * mon","timezone":"Asia/Kolkata","prompt":"sales-report:{\"source_id\":\"00000000-0000-0000-0000-000000000001\",\"period\":\"week\",\"currency\":\"INR\"}"}
+
+Replace the example UUID with your own connected data source ID. The supported
+options are source_id, mapping, period, currency and date_order. The existing
+schedule claims each run once. The report reads the source in the current tenant,
+uses exact decimal sales analysis, and submits two separately approved actions:
+an owner notification with the summary, and a Word file (downloadable through the
+existing owner-only office file route) with a locally generated chart. Both go
+through the central gate, even in full mode; nothing is sent if autonomy is off.
+The report includes the most recent 12 available periods, totals across all
+returned rows, refunds and skipped-row counts, and warns that the latest period
+may be incomplete. Customer details and raw source rows are not sent. The
+chart is a picture generated only from validated numeric data; its exact values
+are also in a table. No arbitrary images, file paths or code are accepted.
+A disabled or invalid scheduled sales report does not fall back to a model.
+This is a periodic snapshot, not a streaming live dashboard.

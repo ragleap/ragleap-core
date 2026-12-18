@@ -7,6 +7,11 @@ Prerequisites:
     configured with DATABASE_URL and at least one LLM + embedding provider key
     (or local Ollama)
 
+Note:
+  This script calls the live `core` pipeline directly, so it will exit with a
+  setup error unless a database is running and at least one provider key is
+  configured in `.env`.
+
 Usage:
     python examples/03_ai_employees_and_team.py list
     python examples/03_ai_employees_and_team.py <role|auto|team> "<question>"
@@ -23,6 +28,10 @@ def _usage() -> None:
     print("Usage:")
     print("  python examples/03_ai_employees_and_team.py list")
     print('  python examples/03_ai_employees_and_team.py <role|auto|team> "<question>"')
+    print(
+        "\nNote: Requires a running PostgreSQL database (DATABASE_URL) and at least one\n"
+        "configured LLM provider key in .env (or local Ollama)."
+    )
 
 
 def cmd_list() -> None:

@@ -147,6 +147,12 @@ it lays out real open questions (data-handling boundaries, regulatory
 scope, escalation guarantees) that should inform the design, not just
 the guardrail flag.
 
+## Workflows on your fork
+
+Some workflows only make sense in this repository: the SBOM update, the README translation, the clone counter and the nightly canary. They need secrets that exist only here and they open pull requests here, so they skip themselves on forks. On a fork they show as skipped, not as failed. If GitHub still emails you about a failed workflow on your fork, you can ignore it, or switch Actions off for the fork under Settings, Actions.
+
+When you open a pull request, the checks run in this repository without our secrets. Steps that need the Gemini key are skipped, which is expected. If a check fails and you cannot tell why, ask on the pull request or in our Discord.
+
 ## Questions
 
-Open a [Discussion](https://github.com/ragleap/ragleap-core/discussions) or reach out via [ragleap.com](https://ragleap.com).
+Open a [Discussion](https://github.com/ragleap/ragleap-core/discussions), join our [Discord community](https://discord.gg/mQwJuQDVrA), or reach out via [ragleap.com](https://ragleap.com).

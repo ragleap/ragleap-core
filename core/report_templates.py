@@ -6,7 +6,7 @@ format create_office_file takes (kind, title, blocks / sheets / slides). It buil
 (or an agent) passes the outline to create_office_file, which goes through the approval gate like any other action.
 Every value is cleaned and capped, and the finished outline is checked with the same validator the file tool uses, so a
 template can never produce something the file tool would refuse for size or shape. Opt-in: REPORT_TEMPLATES_ENABLED=true.
-Error texts are fixed strings. Plain text only: no links, no formulas.
+Error texts are fixed strings. Plain text and a bounded numeric sales chart: no links, no formulas.
 """
 import json
 import os
@@ -48,6 +48,20 @@ def _weekly(v):
     return {"kind": "docx", "title": "Weekly status", "blocks": blocks}
 
 
+def _sales(v):
+    blocks = [{"type": "bullets", "items": v["summary"]}]
+    if v["periods"]:
+        pairs = [line.split("|") for line in v["periods"]]
+        if any(len(p) != 2 for p in pairs):
+            raise ValueError("bad period")
+        blocks += [{"type": "sales_chart", "labels": [p[0].strip() for p in pairs],
+                    "values": [p[1].strip() for p in pairs]}]
+        blocks += [{"type": "table", "rows": [["Period", "Net sales"]] +
+                    [[p[0].strip(), p[1].strip()] for p in pairs]}]
+    blocks += _section("Notes", v["notes"])
+    return {"kind": "docx", "title": v["title"] or "Sales report", "blocks": blocks}
+
+
 def _project(v):
     slides = [{"title": v["project"], "bullets": [x for x in (v["goal"],) if x]}]
     if v["status"]:
@@ -63,6 +77,10 @@ def _table(v):
 
 
 TEMPLATES = {
+    "sales-report": {"title": "Sales report", "kind": "docx", "build": _sales, "fields": [
+        _f("title", "Report title"), _f("summary", "Sales summary, one per line", "lines", required=True),
+        _f("periods", "Period | net sales (two decimal places), one per line", "lines"),
+        _f("notes", "Notes, one per line", "lines")]},
     "meeting-notes": {"title": "Meeting notes", "kind": "docx", "build": _meeting, "fields": [
         _f("title", "Meeting title", required=True), _f("date", "Date"), _f("attendees", "Attendees, one per line", "lines"),
         _f("decisions", "Decisions, one per line", "lines"), _f("actions", "Action items, one per line", "lines")]},

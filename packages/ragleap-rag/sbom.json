@@ -179,7 +179,7 @@
       "version": "0.8.0"
     },
     {
-      "bom-ref": "anthropic==2.17.0",
+      "bom-ref": "anthropic==2.21.0",
       "description": "The official Python library for the anthropic API",
       "externalReferences": [
         {
@@ -208,9 +208,9 @@
         }
       ],
       "name": "anthropic",
-      "purl": "pkg:pypi/anthropic@2.17.0",
+      "purl": "pkg:pypi/anthropic@2.21.0",
       "type": "library",
-      "version": "2.17.0"
+      "version": "2.21.0"
     },
     {
       "bom-ref": "anyio==4.16.0",
@@ -1051,7 +1051,7 @@
       "version": "1.16.1"
     },
     {
-      "bom-ref": "filelock==4.3.3",
+      "bom-ref": "filelock==4.6.0",
       "description": "A platform independent file lock.",
       "externalReferences": [
         {
@@ -1089,12 +1089,12 @@
         }
       ],
       "name": "filelock",
-      "purl": "pkg:pypi/filelock@4.3.3",
+      "purl": "pkg:pypi/filelock@4.6.0",
       "type": "library",
-      "version": "4.3.3"
+      "version": "4.6.0"
     },
     {
-      "bom-ref": "flatbuffers==25.12.19",
+      "bom-ref": "flatbuffers==26.12.11",
       "description": "The FlatBuffers serialization format for Python",
       "externalReferences": [
         {
@@ -1113,18 +1113,10 @@
           "url": "https://google.github.io/flatbuffers/"
         }
       ],
-      "licenses": [
-        {
-          "license": {
-            "acknowledgement": "declared",
-            "name": "License :: OSI Approved :: Apache Software License"
-          }
-        }
-      ],
       "name": "flatbuffers",
-      "purl": "pkg:pypi/flatbuffers@25.12.19",
+      "purl": "pkg:pypi/flatbuffers@26.12.11",
       "type": "library",
-      "version": "25.12.19"
+      "version": "26.12.11"
     },
     {
       "bom-ref": "fqdn==1.6.0",
@@ -1198,7 +1190,7 @@
       "version": "2026.9.0"
     },
     {
-      "bom-ref": "google-auth==2.63.3",
+      "bom-ref": "google-auth==2.63.6",
       "description": "Google Authentication Library",
       "externalReferences": [
         {
@@ -1222,12 +1214,12 @@
           "value": "requests"
         }
       ],
-      "purl": "pkg:pypi/google-auth@2.63.3",
+      "purl": "pkg:pypi/google-auth@2.63.6",
       "type": "library",
-      "version": "2.63.3"
+      "version": "2.63.6"
     },
     {
-      "bom-ref": "google-genai==3.7.0",
+      "bom-ref": "google-genai==3.9.0",
       "description": "GenAI Python SDK",
       "externalReferences": [
         {
@@ -1245,12 +1237,12 @@
         }
       ],
       "name": "google-genai",
-      "purl": "pkg:pypi/google-genai@3.7.0",
+      "purl": "pkg:pypi/google-genai@3.9.0",
       "type": "library",
-      "version": "3.7.0"
+      "version": "3.9.0"
     },
     {
-      "bom-ref": "grpcio==1.86.0",
+      "bom-ref": "grpcio==1.86.1",
       "description": "HTTP/2-based RPC framework",
       "externalReferences": [
         {
@@ -1283,9 +1275,9 @@
         }
       ],
       "name": "grpcio",
-      "purl": "pkg:pypi/grpcio@1.86.0",
+      "purl": "pkg:pypi/grpcio@1.86.1",
       "type": "library",
-      "version": "1.86.0"
+      "version": "1.86.1"
     },
     {
       "bom-ref": "h11==0.16.0",
@@ -1349,7 +1341,7 @@
       "version": "4.4.1"
     },
     {
-      "bom-ref": "hf-xet==1.8.0",
+      "bom-ref": "hf-xet==1.8.2",
       "description": "Fast transfer of large files with the Hugging Face Hub.",
       "externalReferences": [
         {
@@ -1382,9 +1374,9 @@
         }
       ],
       "name": "hf-xet",
-      "purl": "pkg:pypi/hf-xet@1.8.0",
+      "purl": "pkg:pypi/hf-xet@1.8.2",
       "type": "library",
-      "version": "1.8.0"
+      "version": "1.8.2"
     },
     {
       "bom-ref": "hpack==4.2.0",
@@ -1618,7 +1610,7 @@
       "version": "2.18.1"
     },
     {
-      "bom-ref": "huggingface_hub==2.6.0",
+      "bom-ref": "huggingface_hub==2.7.0",
       "description": "Client library to download and publish models, datasets and other repos on the huggingface.co hub",
       "externalReferences": [
         {
@@ -1642,9 +1634,9 @@
         }
       ],
       "name": "huggingface_hub",
-      "purl": "pkg:pypi/huggingface-hub@2.6.0",
+      "purl": "pkg:pypi/huggingface-hub@2.7.0",
       "type": "library",
-      "version": "2.6.0"
+      "version": "2.7.0"
     },
     {
       "bom-ref": "hyperframe==6.1.0",
@@ -1685,7 +1677,7 @@
       "version": "6.1.0"
     },
     {
-      "bom-ref": "idna==3.21",
+      "bom-ref": "idna==3.22",
       "description": "Internationalized Domain Names in Applications (IDNA)",
       "externalReferences": [
         {
@@ -1713,9 +1705,9 @@
         }
       ],
       "name": "idna",
-      "purl": "pkg:pypi/idna@3.21",
+      "purl": "pkg:pypi/idna@3.22",
       "type": "library",
-      "version": "3.21"
+      "version": "3.22"
     },
     {
       "bom-ref": "isoduration==20.11.0",
@@ -2207,7 +2199,7 @@
       "version": "1.32.0"
     },
     {
-      "bom-ref": "openai==3.65.0",
+      "bom-ref": "openai==3.69.0",
       "description": "The official Python library for the openai API",
       "externalReferences": [
         {
@@ -2230,9 +2222,9 @@
         }
       ],
       "name": "openai",
-      "purl": "pkg:pypi/openai@3.65.0",
+      "purl": "pkg:pypi/openai@3.69.0",
       "type": "library",
-      "version": "3.65.0"
+      "version": "3.69.0"
     },
     {
       "bom-ref": "openpyxl==3.1.5",
@@ -2487,7 +2479,7 @@
       "version": "13.0.0"
     },
     {
-      "bom-ref": "pinecone==10.3.0",
+      "bom-ref": "pinecone==11.0.0",
       "description": "Pinecone Python SDK",
       "externalReferences": [
         {
@@ -2508,7 +2500,7 @@
         {
           "comment": "from packaging metadata Project-URL: Changelog",
           "type": "release-notes",
-          "url": "https://sdk.pinecone.io/python/migration/v10-migration.html"
+          "url": "https://sdk.pinecone.io/python/migration/v11-migration.html"
         },
         {
           "comment": "from packaging metadata Project-URL: Homepage",
@@ -2525,12 +2517,12 @@
         }
       ],
       "name": "pinecone",
-      "purl": "pkg:pypi/pinecone@10.3.0",
+      "purl": "pkg:pypi/pinecone@11.0.0",
       "type": "library",
-      "version": "10.3.0"
+      "version": "11.0.0"
     },
     {
-      "bom-ref": "pip==26.3",
+      "bom-ref": "pip==26.3.1",
       "description": "The PyPA recommended tool for installing Python packages.",
       "externalReferences": [
         {
@@ -2563,9 +2555,9 @@
         }
       ],
       "name": "pip",
-      "purl": "pkg:pypi/pip@26.3",
+      "purl": "pkg:pypi/pip@26.3.1",
       "type": "library",
-      "version": "26.3"
+      "version": "26.3.1"
     },
     {
       "bom-ref": "pip-requirements-parser==32.0.1",
@@ -2629,7 +2621,7 @@
       "version": "4.4.2"
     },
     {
-      "bom-ref": "protobuf==7.36.2",
+      "bom-ref": "protobuf==7.37.0",
       "externalReferences": [
         {
           "comment": "from packaging metadata: Home-page",
@@ -2637,10 +2629,18 @@
           "url": "https://developers.google.com/protocol-buffers/"
         }
       ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
       "name": "protobuf",
-      "purl": "pkg:pypi/protobuf@7.36.2",
+      "purl": "pkg:pypi/protobuf@7.37.0",
       "type": "library",
-      "version": "7.36.2"
+      "version": "7.37.0"
     },
     {
       "bom-ref": "psycopg2-binary==2.9.13",
@@ -3034,7 +3034,7 @@
       "version": "3.3.3"
     },
     {
-      "bom-ref": "pypdf==7.3.0",
+      "bom-ref": "pypdf==7.4.0",
       "description": "A pure-python PDF library capable of splitting, merging, cropping, and transforming PDF files",
       "externalReferences": [
         {
@@ -3067,9 +3067,9 @@
         }
       ],
       "name": "pypdf",
-      "purl": "pkg:pypi/pypdf@7.3.0",
+      "purl": "pkg:pypi/pypdf@7.4.0",
       "type": "library",
-      "version": "7.3.0"
+      "version": "7.4.0"
     },
     {
       "bom-ref": "pytesseract==0.3.13",
@@ -3265,7 +3265,7 @@
       "version": "2026.6"
     },
     {
-      "bom-ref": "qdrant-client==1.20.0",
+      "bom-ref": "qdrant-client==1.20.1",
       "description": "Client library for the Qdrant vector search engine",
       "externalReferences": [
         {
@@ -3294,12 +3294,12 @@
         }
       ],
       "name": "qdrant-client",
-      "purl": "pkg:pypi/qdrant-client@1.20.0",
+      "purl": "pkg:pypi/qdrant-client@1.20.1",
       "type": "library",
-      "version": "1.20.0"
+      "version": "1.20.1"
     },
     {
-      "bom-ref": "redis==8.2.0",
+      "bom-ref": "redis==8.2.1",
       "description": "Python client for Redis database and key-value store",
       "externalReferences": [
         {
@@ -3337,9 +3337,9 @@
         }
       ],
       "name": "redis",
-      "purl": "pkg:pypi/redis@8.2.0",
+      "purl": "pkg:pypi/redis@8.2.1",
       "type": "library",
-      "version": "8.2.0"
+      "version": "8.2.1"
     },
     {
       "bom-ref": "referencing==0.37.0",
@@ -3395,7 +3395,7 @@
       "version": "0.37.0"
     },
     {
-      "bom-ref": "regex==2026.12.6",
+      "bom-ref": "regex==2026.12.10",
       "description": "Alternative regular expression module, to replace re.",
       "externalReferences": [
         {
@@ -3411,9 +3411,9 @@
         }
       ],
       "name": "regex",
-      "purl": "pkg:pypi/regex@2026.12.6",
+      "purl": "pkg:pypi/regex@2026.12.10",
       "type": "library",
-      "version": "2026.12.6"
+      "version": "2026.12.10"
     },
     {
       "bom-ref": "requests==2.34.2",
@@ -3705,7 +3705,7 @@
       "version": "2.4.0"
     },
     {
-      "bom-ref": "soupsieve==4.1.4",
+      "bom-ref": "soupsieve==4.1.5",
       "description": "A modern CSS selector implementation for Beautiful Soup.",
       "externalReferences": [
         {
@@ -3723,9 +3723,9 @@
         }
       ],
       "name": "soupsieve",
-      "purl": "pkg:pypi/soupsieve@4.1.4",
+      "purl": "pkg:pypi/soupsieve@4.1.5",
       "type": "library",
-      "version": "4.1.4"
+      "version": "4.1.5"
     },
     {
       "bom-ref": "striprtf==0.0.35",
@@ -4339,7 +4339,7 @@
       "version": "2.0.2"
     },
     {
-      "bom-ref": "xlsxwriter==3.3.5",
+      "bom-ref": "xlsxwriter==3.3.6",
       "description": "A Python module for creating Excel XLSX files.",
       "externalReferences": [
         {
@@ -4377,9 +4377,9 @@
         }
       ],
       "name": "xlsxwriter",
-      "purl": "pkg:pypi/xlsxwriter@3.3.5",
+      "purl": "pkg:pypi/xlsxwriter@3.3.6",
       "type": "library",
-      "version": "3.3.5"
+      "version": "3.3.6"
     }
   ],
   "dependencies": [
@@ -4406,7 +4406,7 @@
       "dependsOn": [
         "anyio==4.16.0",
         "docstring_parser==0.18.0",
-        "google-auth==2.63.3",
+        "google-auth==2.63.6",
         "httpx2==2.18.1",
         "jiter==0.19.0",
         "opentelemetry-api==1.46.1",
@@ -4414,11 +4414,11 @@
         "sniffio==1.3.1",
         "typing_extensions==4.16.0"
       ],
-      "ref": "anthropic==2.17.0"
+      "ref": "anthropic==2.21.0"
     },
     {
       "dependsOn": [
-        "idna==3.21",
+        "idna==3.22",
         "typing_extensions==4.16.0"
       ],
       "ref": "anyio==4.16.0"
@@ -4440,7 +4440,7 @@
         "chardet==7.7.0",
         "charset-normalizer==3.5.3",
         "lxml==6.2.1",
-        "soupsieve==4.1.4",
+        "soupsieve==4.1.5",
         "typing_extensions==4.16.0"
       ],
       "ref": "beautifulsoup4==4.15.0"
@@ -4509,7 +4509,7 @@
       "dependsOn": [
         "python-dateutil==4.0.0",
         "pytz==2026.6",
-        "regex==2026.12.6",
+        "regex==2026.12.10",
         "tzlocal==5.4.5"
       ],
       "ref": "dateparser==1.5.1"
@@ -4526,7 +4526,7 @@
         "h2==4.4.1",
         "httpcore2==2.18.1",
         "httpx2==2.18.1",
-        "idna==3.21"
+        "idna==3.22"
       ],
       "ref": "dnspython==2.9.2"
     },
@@ -4544,10 +4544,10 @@
       "ref": "faiss-cpu==1.16.1"
     },
     {
-      "ref": "filelock==4.3.3"
+      "ref": "filelock==4.6.0"
     },
     {
-      "ref": "flatbuffers==25.12.19"
+      "ref": "flatbuffers==26.12.11"
     },
     {
       "ref": "fqdn==1.6.0"
@@ -4566,23 +4566,23 @@
     {
       "dependsOn": [
         "cryptography==51.0.1",
-        "grpcio==1.86.0",
+        "grpcio==1.86.1",
         "packaging==26.4",
         "pyasn1_modules==0.4.2",
         "requests==2.34.2",
         "urllib3==2.8.0"
       ],
-      "ref": "google-auth==2.63.3"
+      "ref": "google-auth==2.63.6"
     },
     {
       "dependsOn": [
         "anyio==4.16.0",
         "distro==1.9.0",
-        "google-auth==2.63.3",
+        "google-auth==2.63.6",
         "httpx2==2.18.1",
         "httpx==0.28.1",
         "pillow==13.0.0",
-        "protobuf==7.36.2",
+        "protobuf==7.37.0",
         "pydantic==2.14.4",
         "requests==2.34.2",
         "sniffio==1.3.1",
@@ -4590,13 +4590,13 @@
         "typing_extensions==4.16.0",
         "websockets==17.4"
       ],
-      "ref": "google-genai==3.7.0"
+      "ref": "google-genai==3.9.0"
     },
     {
       "dependsOn": [
         "typing_extensions==4.16.0"
       ],
-      "ref": "grpcio==1.86.0"
+      "ref": "grpcio==1.86.1"
     },
     {
       "ref": "h11==0.16.0"
@@ -4609,7 +4609,7 @@
       "ref": "h2==4.4.1"
     },
     {
-      "ref": "hf-xet==1.8.0"
+      "ref": "hf-xet==1.8.2"
     },
     {
       "ref": "hpack==4.2.0"
@@ -4648,7 +4648,7 @@
         "click==8.5.1",
         "h2==4.4.1",
         "httpcore2==2.18.1",
-        "idna==3.21",
+        "idna==3.22",
         "truststore==0.10.5",
         "typing_extensions==4.16.0"
       ],
@@ -4661,7 +4661,7 @@
         "click==8.5.1",
         "h2==4.4.1",
         "httpcore==1.0.9",
-        "idna==3.21"
+        "idna==3.22"
       ],
       "ref": "httpx==0.28.1"
     },
@@ -4670,9 +4670,9 @@
         "Authlib==1.9.11",
         "PyYAML==6.0.4",
         "click==8.5.1",
-        "filelock==4.3.3",
+        "filelock==4.6.0",
         "fsspec==2026.9.0",
-        "hf-xet==1.8.0",
+        "hf-xet==1.8.2",
         "httpx2==2.18.1",
         "numpy==2.4.6",
         "packaging==26.4",
@@ -4681,13 +4681,13 @@
         "tqdm==4.70.1",
         "typing_extensions==4.16.0"
       ],
-      "ref": "huggingface_hub==2.6.0"
+      "ref": "huggingface_hub==2.7.0"
     },
     {
       "ref": "hyperframe==6.1.0"
     },
     {
-      "ref": "idna==3.21"
+      "ref": "idna==3.22"
     },
     {
       "dependsOn": [
@@ -4717,7 +4717,7 @@
       "dependsOn": [
         "attrs==26.1.0",
         "fqdn==1.6.0",
-        "idna==3.21",
+        "idna==3.22",
         "isoduration==20.11.0",
         "jsonpointer==3.12",
         "jsonschema-specifications==2025.9.1",
@@ -4733,7 +4733,7 @@
     },
     {
       "dependsOn": [
-        "regex==2026.12.6"
+        "regex==2026.12.10"
       ],
       "ref": "lark==1.3.1"
     },
@@ -4773,17 +4773,17 @@
     },
     {
       "dependsOn": [
-        "flatbuffers==25.12.19",
+        "flatbuffers==26.12.11",
         "numpy==2.4.6",
         "packaging==26.4",
-        "protobuf==7.36.2"
+        "protobuf==7.37.0"
       ],
       "ref": "onnxruntime==1.32.0"
     },
     {
       "dependsOn": [
         "anyio==4.16.0",
-        "google-auth==2.63.3",
+        "google-auth==2.63.6",
         "httpx2==2.18.1",
         "jiter==0.19.0",
         "numpy==2.4.6",
@@ -4794,7 +4794,7 @@
         "urllib3==2.8.0",
         "websockets==17.4"
       ],
-      "ref": "openai==3.65.0"
+      "ref": "openai==3.69.0"
     },
     {
       "dependsOn": [
@@ -4833,7 +4833,7 @@
         "pytz==2026.6",
         "tzdata==2026.6",
         "xlrd==2.0.2",
-        "xlsxwriter==3.3.5"
+        "xlsxwriter==3.3.6"
       ],
       "ref": "pandas==3.1.2"
     },
@@ -4853,7 +4853,7 @@
         "msgspec==0.22.0",
         "orjson==3.13.0"
       ],
-      "ref": "pinecone==10.3.0"
+      "ref": "pinecone==11.0.0"
     },
     {
       "dependsOn": [
@@ -4863,17 +4863,17 @@
       "ref": "pip-requirements-parser==32.0.1"
     },
     {
-      "ref": "pip==26.3"
+      "ref": "pip==26.3.1"
     },
     {
       "dependsOn": [
-        "redis==8.2.0",
+        "redis==8.2.1",
         "typing_extensions==4.16.0"
       ],
       "ref": "portalocker==4.4.2"
     },
     {
-      "ref": "protobuf==7.36.2"
+      "ref": "protobuf==7.37.0"
     },
     {
       "ref": "psycopg2-binary==2.9.13"
@@ -4919,10 +4919,10 @@
       "dependsOn": [
         "cachetools==8.0.5",
         "dnspython==2.9.2",
-        "grpcio==1.86.0",
+        "grpcio==1.86.1",
         "orjson==3.13.0",
         "pandas==3.1.2",
-        "protobuf==7.36.2",
+        "protobuf==7.37.0",
         "pyarrow==26.0.1",
         "python-dotenv==1.2.4",
         "requests==2.34.2",
@@ -4940,7 +4940,7 @@
         "pillow==13.0.0",
         "typing_extensions==4.16.0"
       ],
-      "ref": "pypdf==7.3.0"
+      "ref": "pypdf==7.4.0"
     },
     {
       "dependsOn": [
@@ -4973,7 +4973,7 @@
         "lxml==6.2.1",
         "pillow==13.0.0",
         "typing_extensions==4.16.0",
-        "xlsxwriter==3.3.5"
+        "xlsxwriter==3.3.6"
       ],
       "ref": "python-pptx==1.0.2"
     },
@@ -4982,16 +4982,15 @@
     },
     {
       "dependsOn": [
-        "grpcio==1.86.0",
+        "grpcio==1.86.1",
         "httpx==0.28.1",
         "numpy==2.4.6",
-        "orjson==3.13.0",
         "portalocker==4.4.2",
-        "protobuf==7.36.2",
+        "protobuf==7.37.0",
         "pydantic==2.14.4",
         "urllib3==2.8.0"
       ],
-      "ref": "qdrant-client==1.20.0"
+      "ref": "qdrant-client==1.20.1"
     },
     {
       "dependsOn": [
@@ -4999,7 +4998,7 @@
         "opentelemetry-api==1.46.1",
         "requests==2.34.2"
       ],
-      "ref": "redis==8.2.0"
+      "ref": "redis==8.2.1"
     },
     {
       "dependsOn": [
@@ -5010,14 +5009,14 @@
       "ref": "referencing==0.37.0"
     },
     {
-      "ref": "regex==2026.12.6"
+      "ref": "regex==2026.12.10"
     },
     {
       "dependsOn": [
         "certifi==2026.11.20",
         "chardet==7.7.0",
         "charset-normalizer==3.5.3",
-        "idna==3.21",
+        "idna==3.22",
         "urllib3==2.8.0"
       ],
       "ref": "requests==2.34.2"
@@ -5041,29 +5040,29 @@
       "dependsOn": [
         "EbookLib==0.21",
         "PyYAML==6.0.4",
-        "anthropic==2.17.0",
+        "anthropic==2.21.0",
         "beautifulsoup4==4.15.0",
         "faiss-cpu==1.16.1",
-        "google-genai==3.7.0",
-        "huggingface_hub==2.6.0",
+        "google-genai==3.9.0",
+        "huggingface_hub==2.7.0",
         "jsonschema==4.26.0",
         "lxml_html_clean==0.4.7",
         "odfpy==1.4.1",
         "onnxruntime==1.32.0",
-        "openai==3.65.0",
+        "openai==3.69.0",
         "openpyxl==3.1.5",
         "pandas==3.1.2",
         "pillow==13.0.0",
-        "pinecone==10.3.0",
+        "pinecone==11.0.0",
         "psycopg2-binary==2.9.13",
         "pyarrow==26.0.1",
         "pymilvus==3.0.4",
-        "pypdf==7.3.0",
+        "pypdf==7.4.0",
         "pytesseract==0.3.13",
         "python-docx==1.2.0",
         "python-pptx==1.0.2",
-        "qdrant-client==1.20.0",
-        "redis==8.2.0",
+        "qdrant-client==1.20.1",
+        "redis==8.2.1",
         "requests==2.34.2",
         "striprtf==0.0.35",
         "tiktoken==0.14.0",
@@ -5079,9 +5078,9 @@
     },
     {
       "dependsOn": [
-        "filelock==4.3.3",
+        "filelock==4.6.0",
         "packaging==26.4",
-        "pip==26.3"
+        "pip==26.3.1"
       ],
       "ref": "setuptools==79.0.1"
     },
@@ -5095,7 +5094,7 @@
       "ref": "sortedcontainers==2.4.0"
     },
     {
-      "ref": "soupsieve==4.1.4"
+      "ref": "soupsieve==4.1.5"
     },
     {
       "ref": "striprtf==0.0.35"
@@ -5105,14 +5104,14 @@
     },
     {
       "dependsOn": [
-        "regex==2026.12.6",
+        "regex==2026.12.10",
         "requests==2.34.2"
       ],
       "ref": "tiktoken==0.14.0"
     },
     {
       "dependsOn": [
-        "huggingface_hub==2.6.0",
+        "huggingface_hub==2.7.0",
         "numpy==2.4.6",
         "requests==2.34.2"
       ],
@@ -5175,10 +5174,10 @@
       "dependsOn": [
         "Authlib==1.9.11",
         "certifi==2026.11.20",
-        "grpcio==1.86.0",
+        "grpcio==1.86.1",
         "httpx==0.28.1",
         "packaging==26.4",
-        "protobuf==7.36.2",
+        "protobuf==7.37.0",
         "pydantic==2.14.4",
         "validators==0.36.0"
       ],
@@ -5194,7 +5193,7 @@
       "ref": "xlrd==2.0.2"
     },
     {
-      "ref": "xlsxwriter==3.3.5"
+      "ref": "xlsxwriter==3.3.6"
     }
   ],
   "metadata": {
@@ -5235,7 +5234,7 @@
       "type": "library",
       "version": "0.16.0"
     },
-    "timestamp": "2026-12-07T16:32:30.399754+00:00",
+    "timestamp": "2026-12-14T21:53:18.331294+00:00",
     "tools": {
       "components": [
         {
@@ -5339,7 +5338,7 @@
       ]
     }
   },
-  "serialNumber": "urn:uuid:2d6bcd69-90fb-4026-82a4-4660fa81f79c",
+  "serialNumber": "urn:uuid:f79116a6-4a2e-416e-9b3e-f0eda202c8cd",
   "version": 1,
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
