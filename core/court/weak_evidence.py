@@ -12,7 +12,7 @@ def _said_strong(output):
     """Whether a raw answer's verdict is a strong word once case, spacing and trailing full stops are ignored."""
     try:
         verdict = output.get("verdict") if isinstance(output, dict) else None
-        return isinstance(verdict, str) and " ".join(verdict.split()).casefold().rstrip(".") in STRONG_VERDICTS
+        return isinstance(verdict, str) and " ".join(verdict.split()).casefold().rstrip(". ") in STRONG_VERDICTS
     except Exception:                                              # unreadable: the kit decides what the row becomes
         return False
 
