@@ -25,7 +25,7 @@ def test_every_function_has_its_own_heading():
 
 def test_error_codes_match_in_both_directions():
     for code in CODES:
-        assert ("`%s`" % code) in DOC, code
+        assert f"`{code}`" in DOC, code
     assert set(re.findall(r'_fail\("([a-z_]+)"', SRC)) == set(CODES)
 
 

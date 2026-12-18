@@ -33,7 +33,7 @@ def _fail(code, **more):
 
 
 def _num(value: Fraction) -> dict:
-    exact = str(value.numerator) if value.denominator == 1 else "%d/%d" % (value.numerator, value.denominator)
+    exact = str(value.numerator) if value.denominator == 1 else f"{value.numerator}/{value.denominator}"
     return {"exact": exact, "decimal": forensics.decimal_string(value, 12)}
 
 
