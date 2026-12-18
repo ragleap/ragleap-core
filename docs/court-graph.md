@@ -13,7 +13,7 @@ Many cases come down to who sent what to whom: payments between accounts, goods 
 ```
 
 - `from` and `to`: opaque item ids (letters, digits and `_ . : -`, up to 60 characters). Use a case-local id, not a person's name.
-- `ref`: the evidence item that records the link (`E1`, `E2`, ...). A link without one is refused, and every result lists the refs behind each step.
+- `ref`: the evidence item that records the link (`E1`, `E2`, ...), as the ledger writes it. A link without one is refused, and every result lists the refs behind each step.
 - `amount` (optional): an exact number written as text, never negative. A float is refused because it is not exact.
 - `unit` (optional): a short label such as `EUR`.
 
@@ -42,6 +42,8 @@ A link is what the cited evidence records between two items. It is not a relatio
 `flow_balance(edges, expected)` gives the exact inflow, outflow and net (in minus out) of every item. Every link needs an amount, all in one unit. `expected` maps an item to a net figure someone claimed; every claim that does not match the records is listed under `mismatches`. The result assumes that every transfer in the case is in the list: one that is missing changes every net figure it touches.
 
 ## Limits
+
+Amounts and totals are exact fractions, each with an exact form and a decimal form with 12 places. A fraction with more than 12000 bits in its numerator or denominator is too long to print; its exact form is then shown as `too large to show` and only the decimal is given.
 
 At most 2000 links, 100 results per list, 12 steps per path or loop, and 200000 search steps; a search that reaches the step limit stops and says it was truncated. A unit is at most 20 characters.
 

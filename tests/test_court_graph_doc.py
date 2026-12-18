@@ -46,3 +46,7 @@ def test_the_page_says_what_it_does_not_do():
     assert "no centrality, no communities and no link prediction" in DOC
     assert "Nothing here decides anything about a person." in DOC
     assert "a float is refused because it is not exact" in DOC.lower()
+
+
+def test_the_page_says_how_long_numbers_are_shown():
+    assert "`too large to show`" in DOC and "more than 12000 bits" in DOC

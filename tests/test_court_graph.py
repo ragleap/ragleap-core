@@ -148,3 +148,15 @@ def test_inputs_are_not_changed():
     G.cycles(given)
     G.flow_balance(given, expected={"acct-1": "0"})
     assert given == LOOP
+
+
+def test_a_total_too_long_to_print_is_shown_as_too_large_and_never_raises():
+    links = [edge("a", "b", "E1", f"1/{10_000_000 + i}") for i in range(900)]
+    r = G.flow_balance(links)
+    assert r["ok"] is True and r["total"]["exact"] == "too large to show"
+    assert r["total"]["decimal"].startswith("0.0000899")
+
+
+def test_refs_as_long_as_the_ledger_allows_are_accepted():
+    assert G.components([edge("a", "b", "E12345678901")])["ok"] is True
+    assert G.components([edge("a", "b", "E123456789012")])["error"] == "bad_ref"
