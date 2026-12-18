@@ -52,6 +52,10 @@ def _is_hex64(value: Any) -> bool:
     return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
 
 
+def _same_hash(a: Any, b: str) -> bool:
+    return isinstance(a, str) and a.isascii() and hmac.compare_digest(a.encode("ascii"), b.encode("ascii"))
+
+
 def _audit_digest(body: Mapping[str, Any]) -> str:
     raw = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
     return hashlib.sha256(raw).hexdigest()
@@ -71,9 +75,7 @@ def verify_audit(records: Sequence[Mapping[str, Any]], *, expected_count: Option
         if expected_count is not None and (isinstance(expected_count, bool) or expected_count != 0):
             return AuditVerifyResult(False, 0, None, None, AUDIT_GENESIS,
                                      "record count does not match the anchor", None)
-        if expected_last_hash is not None and (
-            not isinstance(expected_last_hash, str) or not hmac.compare_digest(expected_last_hash, AUDIT_GENESIS)
-        ):
+        if expected_last_hash is not None and not _same_hash(expected_last_hash, AUDIT_GENESIS):
             return AuditVerifyResult(False, 0, None, None, AUDIT_GENESIS,
                                      "last hash does not match the anchor", None)
         return AuditVerifyResult(True, 0, None, None, AUDIT_GENESIS)
@@ -102,12 +104,12 @@ def verify_audit(records: Sequence[Mapping[str, Any]], *, expected_count: Option
             if not allow_head_truncation:
                 if seq != 1:
                     return bad("first record must have sequence number 1", idx, idx)
-                if not hmac.compare_digest(prev, AUDIT_GENESIS):
+                if not _same_hash(prev, AUDIT_GENESIS):
                     return bad("first record prev must match genesis", idx, idx)
         else:
             if seq != prev_seq + 1:
                 return bad("sequence number is out of order", idx, idx)
-            if not hmac.compare_digest(prev, prev_hash):
+            if not _same_hash(prev, prev_hash):
                 return bad("chain link does not match the previous record", idx, idx)
         rec_hash = rec["hash"]
         if not _is_hex64(rec_hash):
@@ -117,7 +119,7 @@ def verify_audit(records: Sequence[Mapping[str, Any]], *, expected_count: Option
             expected = _audit_digest(body)
         except (TypeError, ValueError):
             return bad("record content is not canonical JSON", idx, idx)
-        if not hmac.compare_digest(rec_hash, expected):
+        if not _same_hash(rec_hash, expected):
             return bad("record hash does not match its content", idx, idx)
         prev_seq, prev_hash = seq, rec_hash
 
@@ -127,9 +129,7 @@ def verify_audit(records: Sequence[Mapping[str, Any]], *, expected_count: Option
                 or prev_seq != expected_count or (not allow_head_truncation and count != expected_count)):
             return AuditVerifyResult(False, count, first_seq, prev_seq, prev_hash,
                                      "record count does not match the anchor", None)
-    if expected_last_hash is not None and (
-        not isinstance(expected_last_hash, str) or not hmac.compare_digest(expected_last_hash, prev_hash)
-    ):
+    if expected_last_hash is not None and not _same_hash(expected_last_hash, prev_hash):
         return AuditVerifyResult(False, count, first_seq, prev_seq, prev_hash,
                                  "last hash does not match the anchor", None)
     return AuditVerifyResult(True, count, first_seq, prev_seq, prev_hash)
@@ -231,10 +231,11 @@ class Bridge:
     def _log(self, event: str, **fields: Any) -> None:
         t = self._clock()
         with self._log_lock:
-            self._audit_seq += 1
-            rec = {"seq": self._audit_seq, "t": t, "event": event, "envelope": self._env.digest,
+            next_seq = self._audit_seq + 1
+            rec = {"seq": next_seq, "t": t, "event": event, "envelope": self._env.digest,
                    "prev": self._audit_head, **fields}
             rec["hash"] = _audit_digest(rec)
+            self._audit_seq = next_seq
             self._audit_head = rec["hash"]
             self.audit.append(rec)
             extra = len(self.audit) - self._max_audit

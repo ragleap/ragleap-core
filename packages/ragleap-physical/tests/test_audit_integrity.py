@@ -198,3 +198,34 @@ def test_concurrent_stop_preserves_audit_chain_integrity():
     assert verify_audit(bridge.audit, expected_count=count, expected_last_hash=last_hash).ok
     ordered_sink = sorted(sink, key=lambda r: r["seq"])
     assert verify_audit(ordered_sink, expected_count=count, expected_last_hash=last_hash).ok
+
+
+def test_failed_log_leaves_audit_anchor_unchanged():
+    import pytest
+
+    bridge, _adapter, _clock = make()
+    propose(bridge)
+    anchor_before = bridge.audit_anchor()
+    assert anchor_before[0] == 1
+
+    with pytest.raises(TypeError):
+        bridge._log("bad", payload=object())
+    with pytest.raises(ValueError):
+        bridge._log("bad_nan", payload=float("nan"))
+
+    assert bridge.audit_anchor() == anchor_before
+    assert len(bridge.audit) == 1
+
+    propose(bridge)
+    count, last_hash = bridge.audit_anchor()
+    assert count == 2
+    assert verify_audit(bridge.audit, expected_count=count, expected_last_hash=last_hash).ok
+
+
+def test_verify_audit_handles_non_ascii_expected_last_hash():
+    res_empty = verify_audit([], expected_last_hash="é" * 64)
+    assert not res_empty.ok and res_empty.index is None
+
+    _bridge, sink = _run_full_lifecycle()
+    res_non_empty = verify_audit(sink, expected_last_hash="é" * 64)
+    assert not res_non_empty.ok and res_non_empty.index is None
