@@ -15,6 +15,7 @@ config (`{"model": ...}`) so the result shows whether the replication used a dif
 which is the stronger check (#1938).
 
 It returns `{"ok": true, "kind": "court_replication", "first": <report>, "second": <report>, "agreement": <agreement>}`.
+An executor that is not callable is refused with `bad_executor`.
 
 ## agreement
 
