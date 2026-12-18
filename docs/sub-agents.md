@@ -19,6 +19,24 @@ Set in the app environment (all optional, shown with their defaults):
 - What a child returns is untrusted text for the parent, like any tool result.
 - A child that needs an approval puts its parent on hold. The parent goes on when the child ends (approved and finished, or rejected). Cancelling the parent cancels the child and rejects its pending action.
 
+### What a child approval covers
+
+Once a child has read untrusted content, each subsequent tool action needs its own approval, including a local file read. This also applies when the owner approved the original fetch. A result can supply information, but it cannot authorise the next action.
+
+New child approvals bind the run UUID into the signature alongside the existing action and policy hashes. When the owner says yes, the gate locks the child, rechecks its signed start and checks that it is still waiting for this action. A reply that arrives while the child is saving its wait leaves the request pending. The owner can retry. Cancellation takes effect up to the claim, which commits before the adapter runs.
+
+The stored child signature uses `key_id:mac:run_uuid` in the existing text field. The owner still sees the same action reference. Ordinary and previously queued approvals keep their original format. Drain outstanding approvals before a rolling upgrade so that older workers do not receive a new signature they cannot verify.
+
+### Reading the audit trail
+
+For a newly bound, approved child action, look for `child_dispatch_intent` after the claim and `child_adapter_outcome` after the call. Match the child, action and attempt IDs and check the action and policy hashes. The two events omit the payload and reply text. A nonempty reply contributes a SHA-256 digest.
+
+- `returned` means the adapter returned a nonempty reply without a recognised failure marker.
+- `failure_reported` means the existing result check recognised a failure.
+- `unknown` covers an empty reply or exception.
+
+These events are best effort. An intent alone leaves the outcome unknown. Even a returned reply cannot establish that a remote service completed the work. Automatically executed steps do not produce this approval pair.
+
 ## Who may start a child, and what it inherits
 
 The gate decides every start (`authorize_spawn` in `core/autonomy.py`) and writes an audit event for each decision, allowed or denied, with the reason: `sub_agents_off`, `depth_limit`, `child_limit` or `check_failed` (a check that cannot be made also denies). A child inherits its parent's limits:
