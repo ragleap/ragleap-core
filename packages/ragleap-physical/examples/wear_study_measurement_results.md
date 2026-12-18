@@ -35,6 +35,12 @@ seed differences 2,000 times (bootstrap seed 0, no multiple-comparison adjustmen
 | 6.0 | 5 | 144.79 | 170.63 | +25.84 | [+21.62, +29.85] | 155 / 3 / 42 |
 | 6.0 | 25 | 500.46 | 248.81 | -251.65 | [-259.72, -244.27] | 0 / 0 / 200 |
 
-The simple rule had lower mean loss in: 1.0 µm noise with sampling every 5 parts, 3.0 µm noise with sampling every 5 parts, 6.0 µm noise with sampling every 5 parts. For example, at 1.0 µm and a measurement
-every 5 parts, the rule beat the predictor on 69 of 200 seeds.
-Each scenario is kept in the table regardless of which policy did better.
+With a measurement every 5 parts, the rule had lower mean loss at 1.0 and
+6.0 µm noise, and both paired intervals favor the rule. The 3.0 µm row is
+less clear: the rule had a slightly lower mean (88.98 versus 89.28 lost
+parts), but the paired interval for the difference (−1.00 to +1.66) includes
+zero. The predictor also won more individual seeds (111 versus 72, with 17
+ties). Win counts and mean loss answer different questions: the former
+counts how often a policy wins, while the latter also reflects by how much.
+At a measurement every 25 parts, the predictor had lower mean loss in all
+three noise conditions. All six conditions are shown regardless of outcome.
