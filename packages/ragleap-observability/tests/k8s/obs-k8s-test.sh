@@ -234,6 +234,17 @@ sys.exit(0 if n >= 1 else 1)
 START=$SECONDS
 while [ "$(upval 2>/dev/null || echo ?)" != "1" ] && [ $((SECONDS - START)) -le 180 ]; do sleep 10; done
 if [ "$(upval 2>/dev/null || echo ?)" = "1" ]; then record "PASS  exporter target is up"; else FAILS=$((FAILS + 1)); record "FAIL  exporter target is not up"; fi
+pgup() {
+  curl -s -G "http://127.0.0.1:$PROM_PORT/api/v1/query" --data-urlencode 'query=pg_up{job="ragleap-postgres"}' | python3 -c "
+import sys, json
+r = json.load(sys.stdin)['data']['result']
+print(r[0]['value'][1] if r else 'none')
+"
+}
+START=$SECONDS
+while [ "$(pgup 2>/dev/null || echo ?)" != "1" ] && [ $((SECONDS - START)) -le 120 ]; do sleep 10; done
+PGUP=$(pgup 2>/dev/null || echo ?)
+if [ "$PGUP" = "1" ]; then record "PASS  exporter is connected to Postgres (pg_up 1)"; else FAILS=$((FAILS + 1)); record "FAIL  exporter is not connected to Postgres (pg_up $PGUP)"; fi
 
 echo "== phase 1: healthy for 2 minutes (negative control) ($(date +%T))"
 sleep 120
