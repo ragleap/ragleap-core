@@ -19,7 +19,8 @@ cardinals (version "1+numbers-hi.2"), and `numbers="zh"` selects Mandarin Chines
 cardinals (version "1+numbers-zh.1"); `numbers="ja"` selects Japanese kanji
 cardinals (version "1+numbers-ja.1"); `numbers="fr"` selects standard French
 cardinals (version "1+numbers-fr.2"); `numbers="ar"` selects Modern Standard
-Arabic cardinals (version "1+numbers-ar.1"). Record normalizer_version(numbers)
+Arabic cardinals (version "1+numbers-ar.1"); `numbers="te"` selects Telugu
+cardinals (version "1+numbers-te.1"). Record normalizer_version(numbers)
 next to every result measured with any option. Decimal digits of any script
 become ASCII digits with all number options. Other language strings raise ValueError;
 values other than booleans or strings raise TypeError.
@@ -88,6 +89,10 @@ values other than booleans or strings raise TypeError.
   as 万億 are preserved intact. A multi-character token starting with 零
   (零一, 零零, 零一百) is kept whole. Kana readings, 大字 forms, ordinals, dates,
   fractions, and currency are outside scope.
+- Telugu cardinal number words become digits: "ఇరవై మూడు" -> "23" and
+  "రెండు లక్షల యాభై వేలు" -> "250000". Standard Telugu-script forms through
+  99 కోట్లు are supported; malformed scale sequences, ordinals, fractions,
+  and collectives are preserved intact.
 - English, Turkish, Mandarin Chinese, and Japanese drop a comma used as a thousands separator
   ("1,200" -> "1200"). Spanish, German, Italian, Indonesian, and Brazilian
   Portuguese retain it between digits so a decimal comma ("1,234") cannot
@@ -135,6 +140,7 @@ NUMBERS_ZH_VERSION = "numbers-zh.1"
 NUMBERS_JA_VERSION = "numbers-ja.1"
 NUMBERS_FR_VERSION = "numbers-fr.2"
 NUMBERS_AR_VERSION = "numbers-ar.1"
+NUMBERS_TE_VERSION = "numbers-te.1"
 
 _APOSTROPHES = {"'", "\u2019", "\u02bc"}
 
@@ -171,12 +177,12 @@ def _number_mode(numbers):
         return None
     if numbers is True:
         return "en"
-    if numbers in ("en", "tr", "es", "de", "it", "id", "pt-BR", "hi", "ms", "zh", "ja", "fr", "ar"):
+    if numbers in ("en", "tr", "es", "de", "it", "id", "pt-BR", "hi", "ms", "zh", "ja", "fr", "ar", "te"):
         return numbers
     if isinstance(numbers, str):
         raise ValueError(f"unsupported number-normalization language: {numbers!r}")  # noqa: TRY004
     raise TypeError(
-        "numbers must be False, True, 'en', 'tr', 'es', 'de', 'it', 'id', 'pt-BR', 'hi', 'ms', 'zh', 'ja', 'fr', or 'ar'"
+        "numbers must be False, True, 'en', 'tr', 'es', 'de', 'it', 'id', 'pt-BR', 'hi', 'ms', 'zh', 'ja', 'fr', 'ar', or 'te'"
     )
 
 
@@ -190,7 +196,7 @@ def normalizer_version(numbers=False):
                "it": NUMBERS_IT_VERSION, "id": NUMBERS_ID_VERSION,
                "pt-BR": NUMBERS_PT_BR_VERSION, "hi": NUMBERS_HI_VERSION,
                "ms": NUMBERS_MS_VERSION, "zh": NUMBERS_ZH_VERSION, "ja": NUMBERS_JA_VERSION,
-               "fr": NUMBERS_FR_VERSION, "ar": NUMBERS_AR_VERSION}[mode]
+               "fr": NUMBERS_FR_VERSION, "ar": NUMBERS_AR_VERSION, "te": NUMBERS_TE_VERSION}[mode]
     return NORMALIZER_VERSION + "+" + version
 
 
@@ -318,6 +324,9 @@ def normalize(text, numbers=False):
         words = numbers_to_digits(words)
     elif mode == "fr":
         from .numbers_fr import numbers_to_digits
+        words = numbers_to_digits(words)
+    elif mode == "te":
+        from .numbers_te import numbers_to_digits
         words = numbers_to_digits(words)
     return " ".join(words)
 

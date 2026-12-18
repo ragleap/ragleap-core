@@ -1650,6 +1650,87 @@ def test_run_stt_applies_french_and_records_version(tmp_path):
     saved = json.loads(pathlib.Path(json_path).read_text(encoding="utf-8"))
     assert saved["meta"]["normalizer_version"] == "1+numbers-fr.2"
 
+
+def test_telugu_number_words_and_metrics():
+    # Spellings follow Unicode CLDR Telugu RBNF and native-speaker verification.
+    examples = [
+        ("సున్నా", "0"),
+        ("ఒకటి", "1"),
+        ("రెండు", "2"),
+        ("పది", "10"),
+        ("పదకొండు", "11"),
+        ("పంతొమ్మిది", "19"),
+        ("ఇరవై", "20"),
+        ("ఇరవై మూడు", "23"),
+        ("ఇరవైమూడు", "23"),
+        ("తొంభై తొమ్మిది", "99"),
+        ("వంద", "100"),
+        ("నూరు", "100"),
+        ("నూట పది", "110"),
+        ("నూట ఇరవై మూడు", "123"),
+        ("రెండు వందలు", "200"),
+        ("రెండొందలు", "200"),
+        ("మూడు వందల నలభై ఐదు", "345"),
+        ("వేయి", "1000"),
+        ("వెయ్యి", "1000"),
+        ("రెండు వేలు", "2000"),
+        ("రెండు వేల ఐదు వందలు", "2500"),
+        ("పది వేలు", "10000"),
+        ("లక్ష", "100000"),
+        ("రెండు లక్షల యాభై వేలు", "250000"),
+        ("కోటి", "10000000"),
+        ("రెండు కోట్ల ఐదు లక్షలు", "20500000"),
+        ("తొంభై తొమ్మిది కోట్ల తొంభై తొమ్మిది లక్షల తొంభై తొమ్మిది వేల తొమ్మిది వందల తొంభై తొమ్మిది", "999999999"),
+    ]
+    for words, digits in examples:
+        assert normalize(words, numbers="te") == digits
+        assert wer(words, digits, numbers="te") == 0
+        assert cer(words, digits, numbers="te") == 0
+
+
+def test_telugu_number_guards_and_version():
+    assert normalizer_version(numbers="te") == "1+numbers-te.1"
+    assert normalize("ఇరవై మూడు") == "ఇరవై మూడు"
+    assert normalize("మూడు నాలుగు", numbers="te") == "3 4"
+    # Ordinals, collectives, fractions, and malformed scales stay untouched.
+    for phrase in (
+        "మొదటి",
+        "రెండవ",
+        "వందవ",
+        "వేలకొద్దీ",
+        "సగం",
+        "శాతం",
+        "వేయి లక్ష",
+        "లక్ష లక్ష",
+        "లక్ష కోటి",
+        "వంద వంద",
+    ):
+        assert normalize(phrase, numbers="te") == normalize(phrase)
+
+
+def test_run_stt_applies_telugu_and_records_version(tmp_path):
+    with wave.open(str(tmp_path / "a.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * 16000)
+    manifest = tmp_path / "m.csv"
+    manifest.write_text(
+        "id,path,reference,language,license,source\n"
+        "a,a.wav,రెండు లక్షల యాభై వేలు,te,MIT,author-written MIT test\n",
+        encoding="utf-8",
+    )
+    items, problems = load_manifest(manifest)
+    assert problems == []
+
+    rows = run_stt(lambda path, language: "250000", items, numbers="te")
+    assert summarize(rows)["te"]["wer"] == 0
+    assert summarize(rows)["te"]["cer"] == 0
+    _, json_path = write_results(tmp_path / "out", "fake", rows, environment_info())
+    saved = json.loads(pathlib.Path(json_path).read_text(encoding="utf-8"))
+    assert saved["meta"]["normalizer_version"] == "1+numbers-te.1"
+
+
 def test_arabic_cardinal_number_words_and_metrics():
     # The word forms follow CLDR's Arabic spellout data and standard Modern
     # Standard Arabic number agreement: the dual forms (ألفان, مئتان), the
