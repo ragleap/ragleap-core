@@ -2,7 +2,8 @@
 
 Each case states its rate, frame size and simulated delay (production time per frame, and the chunks it is split into). The fake
 generator really sleeps, so these tests take about 10 seconds. Asserts are upper bounds with slack, never equality on wall time,
-so a slow CI host does not make them fail. Run with -s to print the measured numbers. Simulated timing on one machine; no real
+so a slow CI host does not make them fail. A clean outcome
+already means the generator thread ended within the bound, judged by its exit time. Run with -s to print the measured numbers. Simulated timing on one machine; no real
 model, no network.
 """
 
@@ -47,8 +48,9 @@ def wait_for(predicate):
 
 
 def report(name, results):
-    stops = sorted(r.stop_seconds for r in results)
-    print(f"\n{name}: outcomes {[r.outcome for r in results]}, stop ms {[round(s * 1000, 1) for s in stops]}")
+    stops = [round(r.stop_seconds * 1000, 1) for r in results]
+    emitted = [round(r.emitted_after_withdrawal_seconds * 1000, 1) for r in results]
+    print(f"\n{name}: outcomes {[r.outcome for r in results]}, stop ms {stops}, last frame emitted after signal ms {emitted}")
 
 
 def check_no_late_delivery(ctl, sink, result):
@@ -75,20 +77,29 @@ def test_cooperative_generator_stops_within_the_bound(name):
     report(name, results)
     for result in results:
         assert result.outcome == CLEAN
-        assert result.stop_seconds <= bound + SLACK
+        assert result.stop_seconds <= bound
         assert result.settings == settings
 
 
 def test_withdrawal_while_a_frame_is_half_produced():
-    """5 fps, 64 KiB, 200 ms in 8 chunks of 25 ms. The withdrawal is sent when chunk 4 of frame 1 is done, so the frame is half made."""
+    """5 fps, 64 KiB, 200 ms in 8 chunks of 25 ms. The generator is held after chunk 4 of frame 1 until the withdrawal is in, so
+    the withdrawal always lands while that frame is half made, however slow the host is."""
     settings = GeneratorSettings(5, 64 * KIB, 0.200, 8)
     bound = 0.5
     results = []
     for _ in range(REPEATS):
         half = threading.Event()
+        holder = {}
+
+        def hold(n, c, half=half, holder=holder):
+            if (n, c) == (1, 3):
+                half.set()
+                wait_for(lambda: holder["ctl"].is_withdrawn)
+
         sink = CountingSink()
-        gen = FakeFrameGenerator(settings, on_chunk=lambda n, c, half=half: half.set() if (n, c) == (1, 3) else None)
+        gen = FakeFrameGenerator(settings, on_chunk=hold)
         ctl = WithdrawalController(gen, sink, stop_bound=bound)
+        holder["ctl"] = ctl
         ctl.start()
         assert half.wait(WAIT)
         result = ctl.withdraw()
@@ -99,7 +110,7 @@ def test_withdrawal_while_a_frame_is_half_produced():
     for result in results:
         assert result.outcome == CLEAN
         assert result.frames_delivered == 1
-        assert result.stop_seconds <= bound + SLACK
+        assert result.stop_seconds <= bound
 
 
 def test_generator_that_ignores_the_signal_is_forced_at_the_bound():
