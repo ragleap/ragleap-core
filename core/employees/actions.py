@@ -22,6 +22,7 @@ import time
 from typing import Dict, Optional
 
 from core import action_senders
+from core.action_result import ActionResult
 
 logger = logging.getLogger(__name__)
 
@@ -507,9 +508,10 @@ def run_action(plan: Dict, role: Optional[str], force_semi: bool = False) -> Dic
         action_type=plan["tool"], channel=plan["channel"], target=plan["target"],
         content=plan["content"], subject=plan["subject"], role=role, force_semi=force_semi,
     )
+    detail = res.get("result", "") or ""
     return {
         "tool": plan["tool"], "channel": plan["channel"], "target": plan["target"],
-        "status": res.get("status"), "detail": str(res.get("result", "") or ""),
+        "status": res.get("status"), "detail": detail if isinstance(detail, str) else str(detail),
         "action_id": res.get("action_id"),
     }
 
@@ -530,10 +532,14 @@ def describe_action(outcome: Dict) -> str:
     where = f" to {outcome.get('target')}" if outcome.get("target") else ""
     if status == "pending_approval":
         return f"Action requested ({label}{where}): waiting for owner approval (id {outcome.get('action_id')})."
+    detail = outcome.get("detail", "")
     if status == "executed":
-        if "failed" in str(outcome.get("detail", "")).lower():
+        # A typed result was judged by the gate, and its text can be program output.
+        if not isinstance(detail, ActionResult) and "failed" in str(detail).lower():
             return f"Action attempted ({label}{where}) but it could not be completed."
         return f"Action done ({label}{where})."
     if status == "skipped":
         return f"Action not taken ({label}{where}): {outcome.get('detail') or 'not permitted'}."
+    if getattr(detail, "effect", None) == "unknown":
+        return f"Action ({label}{where}) has an unknown outcome: it may have run."
     return f"Action ({label}{where}) could not be completed."

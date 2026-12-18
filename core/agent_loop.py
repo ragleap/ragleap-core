@@ -721,14 +721,18 @@ def on_resolved(action_id: str, approved: bool, result: str, action_type: Option
         if run_.get("parent_id"):
             subagents.on_child_ended(run_)
         return
-    obs = str(result or "")
     from core import autonomy as _au
-    why = _au.result_failed(obs)
+    why = _au.result_failed(result)      # before str(), which loses the type
+    obs = str(result or "")
     if why:
-        # Approved, but the effect did not happen: do not record it as executed or plan on from it.
+        # Approved, but the effect did not happen or is not certain: do not record it as executed or plan on from it.
+        stopped = {
+            "not_run": f"Stopped: the approved step was not run ({why}).",
+            "unknown": f"Stopped: the outcome of the approved step is unknown ({why}); it may have run.",
+        }.get(getattr(result, "effect", None), f"Stopped: the approved step did not go through ({why}).")
         step["status"] = "failed"
         step["observation"] = obs[:OBS_CAP]
-        _finish(run_, None, run_.get("role"), "failed", f"Stopped: the approved step did not go through ({why}).")
+        _finish(run_, None, run_.get("role"), "failed", stopped)
         return
     step["status"] = "executed"
     step["observation"] = obs[:OBS_CAP]
