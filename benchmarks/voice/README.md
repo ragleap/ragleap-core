@@ -888,3 +888,126 @@ Paired differences (95% bootstrap interval over clips, seed 1234): ffmpeg path m
 What it shows: the controls reproduced the earlier run exactly; clean audio through 8 kHz mu-law and back cost no measurable accuracy, so the extra loss of the earlier telephone condition comes from the noise together with the narrow band, not from the codec; the voice package's own resampler and mu-law code gave results within about 1 point of ffmpeg's, which is the first measurement of those helpers on recognition (their docstring said it had not been done).
 
 Limits: 30 consecutive read-speech clips per language, so a difference under about 3 points cannot be told from zero; a simulated path, not a call (no packet loss, jitter, carrier codecs or real microphones); two languages; one run; nobody has listened; our float to 16-bit conversion (round(x * 32767)) may differ by one level from the one used by the ffmpeg path; our mu-law encoder differs from ffmpeg's on 851 of 65,536 inputs by one code (module docstring); the original model was not run on the new conditions, so whether the extra loss under noisy telephone audio comes from the int8 files is not separated.
+
+
+## CPU-only faster-whisper int8 and Kokoro (one run, 2026-12-14)
+
+This adds measurements for the CPU paths still missing from issue #755.
+IndicConformer int8 already has CPU results earlier in this file. These
+measurements are throughput checks, not a speech-quality comparison.
+
+The hardware was an Intel Xeon Platinum 8581C at 2.30 GHz, with four logical
+CPUs available and an 8,192 MiB cgroup memory limit, on Linux x86_64. Each
+engine used four CPU threads and ran once. CUDA was hidden and both engines
+were explicitly configured for CPU inference. The script records exact
+hardware, package versions, model revisions and timing rows in the linked
+JSON files.
+
+| Engine and pinned model | FLEURS examples; audio duration | Pooled RTF | Pooled RTF excluding first example | Inference time | Model load | Peak process RSS | Time to first audio |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| faster-whisper small, int8 | 20; 188.60 s input | 0.69673 | 0.70057 | 131.4031 s | 10.4811 s | 2,920.8 MiB | — |
+| faster-whisper medium, int8 | 20; 188.60 s input | 1.49241 | 1.48893 | 281.4692 s | 36.5238 s | 4,110.9 MiB | — |
+| Kokoro 82M, `af_heart` | 20; 153.75 s generated | 0.48238 | 0.47561 | 74.1663 s | 14.0340 s | 4,347.0 MiB | 18.4289 s |
+
+RTF is total inference seconds divided by input audio duration for
+transcription, or generated audio duration for synthesis. Below 1.0 means
+the measured work ran faster than real time on this machine. The medium
+Whisper result was slower than real time; the small model and Kokoro were
+faster than real time in this single run. “Excluding first example” removes
+the first clip or prompt from the pooled calculation; it is a secondary
+warm-run view, not a separate run. Peak RSS is this process's high-water
+resident memory, not total host memory.
+
+Whisper used the first 20 examples from the pinned FLEURS `en_us` test split.
+Kokoro used the first 20 unique English FLEURS test prompts that contain no
+digits and have 6–30 words. The output files contain opaque example IDs,
+durations, timings, and character counts only. They do not contain audio,
+prompt text, or transcripts:
+
+- [faster-whisper small int8 timing rows](cpu_whisper_small_int8_results.json)
+- [faster-whisper medium int8 timing rows](cpu_whisper_medium_int8_results.json)
+- [Kokoro CPU timing rows](cpu_kokoro_results.json)
+
+The Kokoro time-to-first-audio timer starts after Python imports, dataset
+preparation, and model snapshot retrieval. It includes Kokoro model/voice
+initialization and synthesis through the first non-empty audio chunk. Model
+snapshot retrieval and dataset loading are recorded separately and are not
+included in RTF or time-to-first-audio. The model snapshots were already in
+the Hugging Face cache for these measured runs.
+
+The pinned model revisions are faster-whisper small
+`536b0662742c02347bc0e980a01041f333bce120`, faster-whisper medium
+`08e178d48790749d25932bbc082711ddcfdfbc4f`, and Kokoro
+`f3ff3571791e39611d31c381e3a41a3af07b4987`. All runs used FLEURS
+revision `70bb2e84b976b7e960aa89f1c648e09c59f894dd`. The JSON records
+every package version. Whisper used Python 3.11.17, faster-whisper 1.1.1,
+CTranslate2 4.9.3, datasets 3.6.0, huggingface-hub 2.7.0, NumPy 2.4.6,
+soundfile 0.14.0 and AV 18.1.1. Kokoro used Python 3.11.17, Kokoro 0.9.4,
+Misaki 0.9.4, PyTorch 2.15.0, spaCy 3.8.21 and `en_core_web_sm` 3.8.0,
+along with the same datasets, hub, NumPy and soundfile versions.
+
+### Reproduction
+
+Run from the repository root with Python 3.11 and `uv`. The script verifies
+the FLEURS and model-card license fields at the pinned revisions before
+running. Outputs can be directed to `/tmp` instead of the repository.
+
+```sh
+uv run --no-project --python 3.11 \
+  --with faster-whisper==1.1.1 --with ctranslate2==4.9.3 \
+  --with datasets==3.6.0 --with numpy==2.4.6 --with soundfile==0.14.0 \
+  --with huggingface-hub==2.7.0 \
+  benchmarks/voice/cpu_speech_benchmark.py --engine whisper \
+  --model-size small --limit 20 --threads 4 \
+  --output benchmarks/voice/cpu_whisper_small_int8_results.json
+
+uv run --no-project --python 3.11 \
+  --with faster-whisper==1.1.1 --with ctranslate2==4.9.3 \
+  --with datasets==3.6.0 --with numpy==2.4.6 --with soundfile==0.14.0 \
+  --with huggingface-hub==2.7.0 \
+  benchmarks/voice/cpu_speech_benchmark.py --engine whisper \
+  --model-size medium --limit 20 --threads 4 \
+  --output benchmarks/voice/cpu_whisper_medium_int8_results.json
+
+UV_TORCH_BACKEND=cpu CUDA_VISIBLE_DEVICES='' \
+uv run --no-project --python 3.11 \
+  --with kokoro==0.9.4 --with misaki==0.9.4 --with torch==2.15.0 \
+  --with https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl \
+  --with datasets==3.6.0 --with numpy==2.4.6 --with soundfile==0.14.0 \
+  --with huggingface-hub==2.7.0 \
+  benchmarks/voice/cpu_speech_benchmark.py --engine kokoro \
+  --limit 20 --threads 4 \
+  --output benchmarks/voice/cpu_kokoro_results.json
+```
+
+### Sources, license checks and limits
+
+- The [faster-whisper implementation](https://github.com/SYSTRAN/faster-whisper)
+  and [CTranslate2](https://github.com/OpenNMT/CTranslate2) declare MIT
+  licenses. The pinned
+  [small](https://huggingface.co/Systran/faster-whisper-small/blob/536b0662742c02347bc0e980a01041f333bce120/README.md)
+  and
+  [medium](https://huggingface.co/Systran/faster-whisper-medium/blob/08e178d48790749d25932bbc082711ddcfdfbc4f/README.md)
+  converted-model cards declare MIT for the weights. They point to
+  [OpenAI Whisper](https://huggingface.co/openai/whisper-small) and
+  [Whisper medium](https://huggingface.co/openai/whisper-medium), whose
+  cards describe training data but do not state a blanket license for it.
+- The [Kokoro code](https://github.com/hexgrad/kokoro) and pinned
+  [Kokoro-82M card](https://huggingface.co/hexgrad/Kokoro-82M/blob/f3ff3571791e39611d31c381e3a41a3af07b4987/README.md)
+  declare Apache-2.0. The card cites permissive or CC-BY sources but does
+  not provide one comprehensive license for every training item. The
+  English `en_core_web_sm` 3.8.0 package is MIT per its installed
+  distribution metadata and comes from the
+  [official spaCy model release](https://github.com/explosion/spacy-models/releases/tag/en_core_web_sm-3.8.0).
+- The [Google FLEURS dataset card](https://huggingface.co/datasets/google/fleurs)
+  declares CC-BY-4.0; the script attributes the dataset and pins its
+  revision.
+
+These are benchmark-only measurements. The training-data rights were not
+independently cleared, so this change does not add Whisper or Kokoro to a
+default engine or model manifest. No accuracy, WER, naturalness, accent,
+speaker similarity, or listening assessment was run. FLEURS test-data
+overlap with model training was not established. An attempted
+faster-whisper large-v3 load in the same 8-GiB environment was terminated
+with exit code 137 before inference; it has no reported measurement. No
+human audio or model weights are committed.

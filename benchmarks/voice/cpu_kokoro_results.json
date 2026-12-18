@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "engine": "kokoro",
+  "status": "completed",
+  "measured_at_utc": "2026-12-14T14:43:22.190531+00:00",
+  "hardware": {
+    "cpu_model": "INTEL(R) XEON(R) PLATINUM 8581C CPU @ 2.30GHz",
+    "logical_cpus_available": 4,
+    "threads_used": 4,
+    "memory_limit_mib": 8192.0,
+    "platform": "Linux-6.18.67-x86_64-with-glibc2.39"
+  },
+  "software": {
+    "python": "3.11.17",
+    "packages": {
+      "datasets": "3.6.0",
+      "huggingface-hub": "2.7.0",
+      "numpy": "2.4.6",
+      "soundfile": "0.14.0",
+      "kokoro": "0.9.4",
+      "misaki": "0.9.4",
+      "torch": "2.15.0",
+      "en-core-web-sm": "3.8.0",
+      "spacy": "3.8.21"
+    }
+  },
+  "dataset": {
+    "repo": "google/fleurs",
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "config": "en_us",
+    "split": "test",
+    "license": [
+      "cc-by-4.0"
+    ],
+    "attribution": "Google FLEURS, CC-BY-4.0; cite the dataset card.",
+    "load_seconds": 65.902
+  },
+  "model": {
+    "repo": "hexgrad/Kokoro-82M",
+    "revision": "f3ff3571791e39611d31c381e3a41a3af07b4987",
+    "weights_license": [
+      "apache-2.0"
+    ],
+    "source_notes": {
+      "implementation_license": "Apache-2.0",
+      "implementation_license_source": "https://github.com/hexgrad/kokoro",
+      "weights_license": "apache-2.0",
+      "weights_license_source": "https://huggingface.co/hexgrad/Kokoro-82M/blob/f3ff3571791e39611d31c381e3a41a3af07b4987/README.md",
+      "training_data_license": "The pinned model card describes permissive/non-copyrighted audio and cites CC-BY sources, but does not provide a single blanket license for every training item; this is not a complete source-data audit.",
+      "training_data_source": "https://huggingface.co/hexgrad/Kokoro-82M/blob/f3ff3571791e39611d31c381e3a41a3af07b4987/README.md"
+    },
+    "device": "cpu",
+    "voice": "af_heart",
+    "language": "en",
+    "model_download_seconds": 0.0267,
+    "model_load_seconds": 14.034
+  },
+  "results": {
+    "clips": [
+      {
+        "clip_id": "1675",
+        "text_characters": 112,
+        "audio_seconds": 7.05,
+        "inference_seconds": 4.3949,
+        "rtf": 0.62339,
+        "first_chunk_seconds": 4.3949
+      },
+      {
+        "clip_id": "1728",
+        "text_characters": 92,
+        "audio_seconds": 6.225,
+        "inference_seconds": 3.018,
+        "rtf": 0.48482,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1972",
+        "text_characters": 87,
+        "audio_seconds": 5.45,
+        "inference_seconds": 2.51,
+        "rtf": 0.46055,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1938",
+        "text_characters": 143,
+        "audio_seconds": 9.025,
+        "inference_seconds": 4.3162,
+        "rtf": 0.47824,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1876",
+        "text_characters": 105,
+        "audio_seconds": 6.725,
+        "inference_seconds": 2.7722,
+        "rtf": 0.41222,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1914",
+        "text_characters": 105,
+        "audio_seconds": 6.875,
+        "inference_seconds": 3.4921,
+        "rtf": 0.50794,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1855",
+        "text_characters": 162,
+        "audio_seconds": 11.325,
+        "inference_seconds": 4.9018,
+        "rtf": 0.43283,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1919",
+        "text_characters": 126,
+        "audio_seconds": 8.05,
+        "inference_seconds": 4.3865,
+        "rtf": 0.5449,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1802",
+        "text_characters": 76,
+        "audio_seconds": 5.1,
+        "inference_seconds": 2.541,
+        "rtf": 0.49823,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1992",
+        "text_characters": 120,
+        "audio_seconds": 8.625,
+        "inference_seconds": 4.6931,
+        "rtf": 0.54413,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "2005",
+        "text_characters": 74,
+        "audio_seconds": 4.15,
+        "inference_seconds": 2.1179,
+        "rtf": 0.51034,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1982",
+        "text_characters": 114,
+        "audio_seconds": 7.25,
+        "inference_seconds": 3.7069,
+        "rtf": 0.5113,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1674",
+        "text_characters": 89,
+        "audio_seconds": 5.575,
+        "inference_seconds": 2.6703,
+        "rtf": 0.47897,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1952",
+        "text_characters": 141,
+        "audio_seconds": 9.225,
+        "inference_seconds": 4.5422,
+        "rtf": 0.49238,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1752",
+        "text_characters": 118,
+        "audio_seconds": 7.525,
+        "inference_seconds": 3.2471,
+        "rtf": 0.43151,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1662",
+        "text_characters": 118,
+        "audio_seconds": 7.525,
+        "inference_seconds": 2.9823,
+        "rtf": 0.39632,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1790",
+        "text_characters": 164,
+        "audio_seconds": 11.025,
+        "inference_seconds": 6.1685,
+        "rtf": 0.5595,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1858",
+        "text_characters": 105,
+        "audio_seconds": 7.25,
+        "inference_seconds": 3.0142,
+        "rtf": 0.41575,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1789",
+        "text_characters": 187,
+        "audio_seconds": 12.625,
+        "inference_seconds": 5.7847,
+        "rtf": 0.45819,
+        "first_chunk_seconds": null
+      },
+      {
+        "clip_id": "1909",
+        "text_characters": 115,
+        "audio_seconds": 7.15,
+        "inference_seconds": 2.9064,
+        "rtf": 0.4065,
+        "first_chunk_seconds": null
+      }
+    ],
+    "summary": {
+      "clips": 20,
+      "total_inference_seconds": 74.1663,
+      "total_audio_seconds": 153.75,
+      "pooled_rtf": 0.48238,
+      "pooled_rtf_excluding_first_clip": 0.47561
+    },
+    "time_to_first_audio_seconds": 18.4289,
+    "peak_process_rss_mib": 4347.0
+  }
+}
