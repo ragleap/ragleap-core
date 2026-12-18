@@ -66,6 +66,18 @@ class WithdrawalController:
         with self._lock:
             return self._delivered
 
+    @property
+    def frames_dropped_after_withdrawal(self):
+        """Frames finished after the withdrawal and dropped. Unlike the StopResult, this keeps counting after a forced stop."""
+        with self._lock:
+            return self._dropped
+
+    def join(self, timeout=None):
+        """Wait for the generator thread to end. Returns True if it has ended or never started."""
+        if self._thread is None:
+            return True
+        return self._exited.wait(timeout)
+
     def start(self):
         with self._lock:
             if self._withdrawn_at is not None:
