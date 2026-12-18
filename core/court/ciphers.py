@@ -57,11 +57,11 @@ def _fail(code, **more):
 
 
 def _text_ok(text):
-    """None when the text can be used, else the error code."""
+    """None when the text can be used, else the refusal."""
     if not isinstance(text, str):
-        return "bad_text"
+        return _fail("bad_text")
     if len(text) > MAX_TEXT:
-        return "too_big"
+        return _fail("too_big")
     return None
 
 
@@ -113,7 +113,7 @@ def letter_profile(text, alphabet=ENGLISH) -> dict:
     """Letter counts, index of coincidence (exact), Shannon entropy (a 12-digit decimal) and repeated runs of 3 to 5 letters with their spacings."""
     bad = _text_ok(text)
     if bad:
-        return _fail(bad)
+        return bad
     if not _alphabet_ok(alphabet):
         return _fail("bad_alphabet")
     stream = _letters(text, alphabet)
@@ -166,7 +166,7 @@ def classify(text, table, version, min_letters=MIN_LETTERS, language_ic_floor=DE
     sorted fit a simple substitution."""
     bad = _text_ok(text)
     if bad:
-        return _fail(bad)
+        return bad
     shares, metadata = _reference(table, version)
     if shares is None:
         return _fail("bad_reference_table")
@@ -224,7 +224,7 @@ def caesar(text, shift, direction="encode") -> dict:
     """Caesar cipher with a supplied shift of 0 to 25: each letter A to Z moves forward (encode) or back (decode); case is kept, other characters pass through."""
     bad = _text_ok(text)
     if bad:
-        return _fail(bad)
+        return bad
     step = forensics.parse_number(shift)
     if step is None or step.denominator != 1 or not 0 <= step <= 25:
         return _fail("bad_shift")
@@ -239,7 +239,7 @@ def caesar_shifts(text, table, version) -> dict:
     """Ranks all 26 Caesar shifts by the chi-squared statistic of the decoded letter counts against a pinned reference table (smallest first)."""
     bad = _text_ok(text)
     if bad:
-        return _fail(bad)
+        return bad
     shares, metadata = _reference(table, version)
     if shares is None:
         return _fail("bad_reference_table")
@@ -264,7 +264,7 @@ def vigenere(text, key, direction="encode") -> dict:
     """Vigenere cipher with a supplied key of letters: letter k of the key shifts each letter by its place in the alphabet (A = 0); other characters pass through and do not use up the key."""
     bad = _text_ok(text)
     if bad:
-        return _fail(bad)
+        return bad
     if not _key_ok(key):
         return _fail("bad_key")
     if direction not in DIRECTIONS:
@@ -287,7 +287,7 @@ def columnar_transposition(text, key, direction="encode") -> dict:
     order of the key letters (equal letters from left to right). The last row may be short; nothing is added. Every character counts."""
     bad = _text_ok(text)
     if bad:
-        return _fail(bad)
+        return bad
     if not _key_ok(key):
         return _fail("bad_key")
     if direction not in DIRECTIONS:
@@ -314,7 +314,7 @@ def _base64_reason(text):
     if len(text) % 4:
         return "length_not_a_multiple_of_4"
     body = text.rstrip("=")
-    if len(text) - len(body) > 2:
+    if len(text) - len(body) > 2 or "=" in body:
         return "bad_padding"
     if any(c not in _BASE64 for c in body):
         return "character_outside_alphabet"
@@ -325,7 +325,7 @@ def check_encoding(text, encoding) -> dict:
     """Whether text is valid standard base64 (RFC 4648 section 4, padded, no spaces) or hex (RFC 4648 section 8, either case, no spaces), and what it decodes to."""
     bad = _text_ok(text)
     if bad:
-        return _fail(bad)
+        return bad
     if encoding not in ENCODINGS:
         return _fail("bad_encoding")
     if encoding == "base64":
