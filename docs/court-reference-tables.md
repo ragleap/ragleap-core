@@ -16,3 +16,11 @@ Pass the complete original lookup result to `validate_replay_record` to
 check a saved reference against the pinned value and metadata. It rejects
 altered quantities, units or source metadata and never falls back to a newer
 version. This checks a lookup record, not the authority of an evidence item.
+
+Table `english-letter-counts`, version `1`, holds the single-letter counts for
+`A` to `Z` in billions of letters, rounded to 0.1, as published in Peter
+Norvig's [English Letter Frequency Counts: Mayzner Revisited](https://norvig.com/mayzner.html),
+computed from the Google Books Ngrams English 20120701 corpus. The page itself
+is undated. The rounded counts add up to 3563.6 billion; the page states a total
+of about 3563.5 billion. `core/court/ciphers.py` divides each count by the sum
+of the 26 stored values.
