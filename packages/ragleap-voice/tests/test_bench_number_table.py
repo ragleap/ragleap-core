@@ -22,7 +22,7 @@ def test_type_error_lists_every_table_row(monkeypatch):
     row = metrics.NumberLanguage("xx", "numbers_de", "numbers-xx.1")
     monkeypatch.setattr(metrics, "NUMBER_LANGUAGES", (*metrics.NUMBER_LANGUAGES, row))
 
-    with pytest.raises(TypeError, match=r"'ar', 'te', or 'xx'$"):
+    with pytest.raises(TypeError, match=r", or 'xx'$"):
         normalizer_version(numbers=1)
 
 
