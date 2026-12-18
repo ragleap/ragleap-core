@@ -1404,7 +1404,8 @@
     ["BUDGET_ROLE_DAILY_TOKENS", "Tokens per day, each role"], ["BUDGET_ROLE_MONTHLY_TOKENS", "Tokens per month, each role"],
     ["BUDGET_ROLE_DAILY_OVERRIDES", "Daily, chosen roles (role=number, ...)"], ["BUDGET_ROLE_MONTHLY_OVERRIDES", "Monthly, chosen roles (role=number, ...)"]];
   const FLAG_FIELDS = [["OFFICE_FILES_ENABLED", "Office files"], ["SPELLCHECK_ENABLED", "Spell check"], ["REPORT_TEMPLATES_ENABLED", "Report templates"],
-    ["RESEARCH_ENABLED", "Research"], ["SALES_ANALYSIS_ENABLED", "Sales analysis"], ["AD_DRAFTS_ENABLED", "Ad and social drafts"],
+    ["RESEARCH_ENABLED", "Research"], ["SALES_ANALYSIS_ENABLED", "Sales analysis"], ["SCHEDULED_SALES_REPORTS_ENABLED", "Scheduled sales reports"],
+    ["AD_DRAFTS_ENABLED", "Ad and social drafts"],
     ["MEMORY_ADMIN_ENABLED", "Skills and memory"], ["CHANNEL_DOCUMENTS_ENABLED", "Documents through chat"]];
   const buildPolicyPanel = (tid, close) => {
     const msg = h("p", { class: "sub" }, "");

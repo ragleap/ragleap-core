@@ -127,19 +127,25 @@ def test_bridge_requests_and_deletes():
     assert ari.log[0][2] == {"type": "mixing"} and ari.log[1][2] == {"channel": "1700.1"}
 
 
-def test_errors_are_short_codes_without_secrets():
+def test_http_errors_are_short_codes_without_secrets():
     routes = {("POST", "/ari/bridges"): (500, b'{"message": "secret detail"}', 0)}
     with FakeAri(routes) as ari:
         with pytest.raises(AriRequestError) as exc:
             run(ari.client().create_bridge())
     assert exc.value.code == "http_500" and exc.value.args == ("http_500",)
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+
+
+@pytest.mark.parametrize("failure, code", [(ConnectionRefusedError, "network"), (TimeoutError, "timeout")])
+def test_connection_errors_are_short_codes_without_secrets(monkeypatch, failure, code):
+    # A closed loopback port may time out before the OS reports connection refused.
+    # Keep the HTTP client and urllib's error handling, but choose the socket error.
+    def fail_connect(*args, **kwargs):
+        raise failure("secret detail 127.0.0.1 " + PASSWORD)
+
+    monkeypatch.setattr(socket, "create_connection", fail_connect)
     with pytest.raises(AriRequestError) as exc:
-        run(AriHttpClient("http://127.0.0.1:%d/ari" % port, USER, PASSWORD, timeout=1.0).create_bridge())
-    assert exc.value.code == "network"
+        run(AriHttpClient("http://127.0.0.1:8088/ari", USER, PASSWORD, timeout=1.0).create_bridge())
+    assert exc.value.code == code and exc.value.args == (code,)
     text = repr(exc.value) + str(exc.value)
     assert PASSWORD not in text and "127.0.0.1" not in text and "secret" not in text
 

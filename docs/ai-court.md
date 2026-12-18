@@ -1,6 +1,6 @@
 # AI court (design)
 
-Status: **design, plus stages C1, C2 and C3, the proof gates and the typed messages (the case file and ledger, the forensic checkers, the token budget, the three proof rules and the message format, see court-ledger.md, court-forensics.md, court-tokens.md, court-proof.md and court-messages.md), and C6, the experiment kit (court-experiments.md)**. Nothing else on this page is built yet except the review panel and the sub-agent runner it extends. The ledger, the checkers, the budget code, the gates and the message format are plain functions that nothing calls yet. The rest, when built, is off by default (`COURT_ENABLED`), built in small stages, and each stage is a reviewed pull request. This page is not a security, legal or compliance claim, and it does not say the court solves cases.
+Status: **design, plus stages C1, C2 and C3, the proof gates, the typed messages and the proof log (the case file and ledger, the forensic checkers, the token budget, the three proof rules, the message format and the proof log, see court-ledger.md, court-forensics.md, court-tokens.md, court-proof.md, court-messages.md and court-prooflog.md), and C6, the experiment kit (court-experiments.md)**. Nothing else on this page is built yet except the review panel and the sub-agent runner it extends. The ledger, the checkers, the budget code, the gates, the message format and the proof log are plain functions that nothing calls yet. The rest, when built, is off by default (`COURT_ENABLED`), built in small stages, and each stage is a reviewed pull request. This page is not a security, legal or compliance claim, and it does not say the court solves cases.
 
 ## What it is for
 
@@ -25,9 +25,10 @@ A case file holds: the question; the rules of proof (what counts as established)
 ## The evidence ledger
 
 - Append-only. Every claim made by any agent cites evidence ids.
-- A claim with no evidence, or with an id that does not exist, is stored as **unsupported** and cannot be used for a verdict.
+- A claim with no evidence is stored as **unsupported** and cannot be used for a verdict. A claim citing an id that does not exist is refused.
 - A claim made only from a web page or a document is marked as coming from untrusted content (taint rules of the sub-agent runner apply).
 - A figure in a claim must appear in the evidence or be computed by a checker.
+- "Supported" means the claim cites evidence that exists; it does not mean the evidence proves the claim (see court-proof.md).
 
 ## Roles
 
@@ -120,10 +121,14 @@ enforced controls. Do not enable public use while any item is unresolved.
   "Research aid, not a finding of fact." Require qualified legal review for each
   country of use and verification of the controls before public release.
 
+Proposed science-pack release gates, specialist cards and capability levels are
+tracked in [Science packs and research mode](court-science-release-gates.md).
+They are not implemented by that design.
+
 ## Not promised
 
 Solving cases; replacing investigators, courts or experts; access to real forensic or field data; a guarantee against wrong verdicts; results on a real case before the backtests exist. For a long-unsolved case the honest output may be "cannot decide, here are the ranked possibilities and the data that would settle it".
 
 ## Stages
 
-Epic #1831. C0 design (this page) #1832; C1 case file and ledger #1833 (built); C2 forensic checkers #1834 (built); C3 token budget and escalation #1835 (built); C4 court run on the runner #1836; C5 observability #1837; C6 experiment kit #1838 (built, court-experiments.md); C7 real small-model runs #1839; C8 dashboard Court tab #1840; C9 audio, image and video #1844; C10 web research #1845; C11 missing evidence #1846; C12 location and timeline #1847; C13 chain of custody #1848. The three proof rules #1883 (built). Typed messages #1880 (built, court-messages.md). Safety rules #1841 and #1849; decisions for the maintainers #1842; target #1843.
+Epic #1831. C0 design (this page) #1832; C1 case file and ledger #1833 (built); C2 forensic checkers #1834 (built); C3 token budget and escalation #1835 (built); C4 court run on the runner #1836; C5 observability #1837; C6 experiment kit #1838 (built, court-experiments.md); C7 real small-model runs #1839; C8 dashboard Court tab #1840; C9 audio, image and video #1844; C10 web research #1845; C11 missing evidence #1846; C12 location and timeline #1847; C13 chain of custody #1848. The three proof rules #1883 (built). Typed messages #1880 (built, court-messages.md). Proof log #1882 (built, court-prooflog.md). Safety rules #1841 and #1849; decisions for the maintainers #1842; target #1843.

@@ -46,6 +46,13 @@ def _validate(name=None, role=None, prompt=None, schedule_minutes=None):
         raise TriggerValidationError(f"name exceeds {MAX_NAME_LEN} characters")
     if prompt is not None and len(prompt) > MAX_PROMPT_LEN:
         raise TriggerValidationError(f"prompt exceeds {MAX_PROMPT_LEN} characters")
+    if prompt is not None:
+        from core import scheduled_sales
+        if scheduled_sales.is_report(prompt):
+            try:
+                scheduled_sales.parse_options(prompt)
+            except ValueError:
+                raise TriggerValidationError("invalid sales report configuration") from None
     if role is not None and employee_roles.get_role(role) is None:
         raise TriggerValidationError(f"role '{role}' does not exist")
     if schedule_minutes is not None:
@@ -360,11 +367,14 @@ def run_trigger(trigger: Dict) -> Dict:
     Run one trigger: ask() the assigned role, deliver the answer through the normal approval
     gate. Never raises.
     """
-    from core.chat import ask
-    from core.autonomy import execute_or_request
     try:
         if not _claim(trigger):
             return {"status": "skipped", "result": "already claimed or no longer due"}
+        from core import scheduled_sales
+        if scheduled_sales.is_report(trigger["prompt"]):
+            return scheduled_sales.run(trigger)
+        from core.chat import ask
+        from core.autonomy import execute_or_request
         result = ask(query=trigger["prompt"], role=trigger["role"])
         answer = ((result or {}).get("answer") or "").strip()
         if not answer:

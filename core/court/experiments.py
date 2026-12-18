@@ -1,6 +1,7 @@
 """The experiment kit of the AI court (stage C6, issue #1838, rules in docs/ai-court.md).
 
-Known-answer benchmark cases are played through an executor and scored in plain code. No network, no
+Known-answer benchmark cases are played through an executor and scored in plain code, and two saved
+reports of the same cases can be compared case by case. No network, no
 database, no model of its own: the executor is passed in as a function, the same way `tokens.run_ladder`
 takes models (stage C4, the court run, and C7, real runs, are not built yet, so there is nothing real to
 call). Every function returns a plain dict with "ok" and never raises on bad input.
@@ -359,17 +360,133 @@ def run_experiment(cases, executor, mode="single_agent", seed=0, config=None):
             "cases": results, "summary": _summary(results)}
 
 
+# ---------------------------------------------------------------- comparing saved reports
+
+def _check_report(report):
+    """The parts of a saved report the comparison reads, or None if the report does not keep the shape `run_experiment` writes."""
+    if (not isinstance(report, dict) or report.get("ok") is not True or report.get("kind") != "court_experiment_report"
+            or report.get("version") != REPORT_VERSION or report.get("mode") not in MODES or not _whole(report.get("seed"))):
+        return None
+    cases = report.get("cases")
+    if not isinstance(cases, list) or not cases:
+        return None
+    out, seen = [], set()
+    for case in cases:
+        if not isinstance(case, dict):
+            return None
+        cid = case.get("case_id")
+        if not _case_id_ok(cid) or cid in seen or case.get("status") not in ("scored", "error") or case.get("expected_verdict") not in VERDICTS:
+            return None
+        for field in ("correct_verdict", "correct_answer"):
+            if case.get(field) is not None and not isinstance(case.get(field), bool):
+                return None
+        for field in ("verdict", "answer", "expected_answer"):
+            if case.get(field) is not None and not isinstance(case.get(field), str):
+                return None
+        for field in ("tokens_in", "tokens_out"):
+            if case.get(field) is not None and not _whole(case.get(field)):
+                return None
+        seen.add(cid)
+        out.append({field: case.get(field) for field in
+                    ("case_id", "status", "verdict", "expected_verdict", "correct_verdict", "answer", "expected_answer", "correct_answer", "tokens_in", "tokens_out")})
+    return out
+
+
+def _accuracy(cases, field, answered_only=False):
+    pool = [c for c in cases if c["status"] == "scored" and (not answered_only or c["expected_answer"] is not None)]
+    return sum(1 for c in pool if c[field] is True) / len(pool) if pool else None
+
+
+def _tokens_total(cases):
+    scored = [c for c in cases if c["status"] == "scored"]
+    if scored and all(c["tokens_in"] is not None and c["tokens_out"] is not None for c in scored):
+        return sum(c["tokens_in"] + c["tokens_out"] for c in scored)
+    return None
+
+
+def compare_reports(before, after):
+    """Diff two saved reports of the same cases: which cases got better, which got worse, and how the scores moved.
+    Both reports must be `court_experiment_report` version 1 over the same case ids with the same expected verdicts
+    and answers, or the comparison is refused. Scores are recomputed from the per-case results, so a summary edited
+    inside a saved file cannot move the comparison. An outcome is "improved" when the verdict is correct after and
+    was not before (an error becoming correct counts), and "worsened" the other way; anything else is "unchanged"."""
+    checked = []
+    for side, report in (("before", before), ("after", after)):
+        cases = _check_report(report)
+        if cases is None:
+            return _fail("bad_report", side=side)
+        checked.append((report, cases))
+    (brep, bcases), (arep, acases) = checked
+    bmap = {c["case_id"]: c for c in bcases}
+    amap = {c["case_id"]: c for c in acases}
+    if set(bmap) != set(amap):
+        return _fail("case_mismatch", only_before=sorted(set(bmap) - set(amap)), only_after=sorted(set(amap) - set(bmap)))
+    diffs = []
+    for cid in sorted(bmap):
+        b, a = bmap[cid], amap[cid]
+        if b["expected_verdict"] != a["expected_verdict"] or b["expected_answer"] != a["expected_answer"]:
+            return _fail("case_mismatch", case_id=cid)
+        outcome = ("improved" if a["correct_verdict"] is True and b["correct_verdict"] is not True
+                   else "worsened" if b["correct_verdict"] is True and a["correct_verdict"] is not True else "unchanged")
+        diffs.append({"case_id": cid, "outcome": outcome, "verdict_changed": b["verdict"] != a["verdict"],
+                      "answer_changed": b["answer"] != a["answer"], "correct_before": b["correct_verdict"],
+                      "correct_after": a["correct_verdict"], "correct_answer_before": b["correct_answer"],
+                      "correct_answer_after": a["correct_answer"]})
+
+    def delta(lo, hi):
+        return hi - lo if lo is not None and hi is not None else None
+
+    vb, va = _accuracy(bcases, "correct_verdict"), _accuracy(acases, "correct_verdict")
+    ab, aa = _accuracy(bcases, "correct_answer", True), _accuracy(acases, "correct_answer", True)
+    tb, ta = _tokens_total(bcases), _tokens_total(acases)
+    summary = {"total": len(diffs), "improved": sum(1 for d in diffs if d["outcome"] == "improved"),
+               "worsened": sum(1 for d in diffs if d["outcome"] == "worsened"),
+               "unchanged": sum(1 for d in diffs if d["outcome"] == "unchanged"),
+               "errors_before": sum(1 for c in bcases if c["status"] == "error"),
+               "errors_after": sum(1 for c in acases if c["status"] == "error"),
+               "verdict_accuracy_before": vb, "verdict_accuracy_after": va, "verdict_accuracy_delta": delta(vb, va),
+               "answer_accuracy_before": ab, "answer_accuracy_after": aa, "answer_accuracy_delta": delta(ab, aa),
+               "tokens_total_before": tb, "tokens_total_after": ta, "tokens_total_delta": delta(tb, ta)}
+    return {"ok": True, "kind": "court_experiment_comparison", "version": REPORT_VERSION,
+            "before": {"mode": brep["mode"], "seed": brep["seed"]}, "after": {"mode": arep["mode"], "seed": arep["seed"]},
+            "cases": diffs, "summary": summary}
+
+
+def _read_json(path):
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, TypeError, ValueError):
+        return None, _fail("bad_file")
+    try:
+        return json.loads(text), None
+    except ValueError:
+        return None, _fail("bad_json")
+
+
 def main(argv=None):
-    """Run the bundled cases through the fixture executor and print (or write) the JSON report. Exit 0 when the run
-    happened, 2 when the cases or the configuration could not be used; a low score is a result, not a failure."""
+    """Run the bundled cases through the fixture executor and print (or write) the JSON report — or, with
+    `--compare BEFORE AFTER`, diff two saved reports instead of running. Exit 0 when the run or comparison
+    happened, 2 when the inputs could not be used; a low score is a result, not a failure."""
     parser = argparse.ArgumentParser(description="AI court C6 experiment kit: play known-answer cases through an executor.")
     parser.add_argument("cases", nargs="?", default=str(DEFAULT_CASES), help="benchmark JSON file (default: the bundled cases)")
     parser.add_argument("--mode", default="single_agent", choices=MODES)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--output", help="write the report here instead of standard output")
+    parser.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"), help="compare two saved report files instead of running cases")
     args = parser.parse_args(argv)
-    loaded = load_cases(args.cases)
-    report = loaded if not loaded["ok"] else run_experiment(loaded["cases"], cannot_decide_executor, mode=args.mode, seed=args.seed)
+    if args.compare:
+        saved, report = [], None
+        for path in args.compare:
+            data, error = _read_json(path)
+            if error:
+                report = error
+                break
+            saved.append(data)
+        if report is None:
+            report = compare_reports(saved[0], saved[1])
+    else:
+        loaded = load_cases(args.cases)
+        report = loaded if not loaded["ok"] else run_experiment(loaded["cases"], cannot_decide_executor, mode=args.mode, seed=args.seed)
     text = json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
     if not report["ok"]:
         print(text, end="")

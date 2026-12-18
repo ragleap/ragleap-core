@@ -3,6 +3,23 @@
 All notable changes to `ragleap-ops` are documented here. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.4] - 2026-12-17
+
+### Fixed
+
+- The PostgreSQL backup job could not reach the database where the NetworkPolicy is enforced: `db-allow-app-and-voice` admitted only the app and voice pods. The backup pod is now labelled `app: ragleap-db-backup` and the policy allows that label (raw manifests and Helm chart). If you use the raw manifests, apply both `db-networkpolicy.yaml` and `db-backup-cronjob.yaml` again. Check older backup files: a failed run could leave an empty or partial `.sql` file.
+- A failed PostgreSQL dump no longer leaves a file that looks like a backup. The dump is written to a temporary file and renamed only on success.
+
+### Changed
+
+- The backup job checks free space before dumping. `BACKUP_MIN_FREE_KIB` sets the minimum (default 1024 KiB). This is a floor, not a guarantee that the whole dump fits.
+- New backup files have mode `0600`. Readers running as a different user will be refused.
+
+### Verified
+
+- `ops-pg-backup-test` on kind v1.35.8, v1.36.4 and v1.37.0: 13 of 13 checks with the fix (run 49805285719); without the policy fix 7 of 13 (run 49805276437).
+- Restoring a neo4j dump into a fresh instance (run 49751785291) and upgrades between Helm 3.22.2 and 4.3.3 (run 49751779720).
+
 ## [0.6.3] - 2026-11-27
 
 ### Changed

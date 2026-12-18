@@ -51,9 +51,15 @@ DEFAULT_METERS = (
 
 
 def _number(value: Any, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{what} must be a finite number")
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ValueError(f"{what} must be a finite number") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{what} must be a finite number")
+    return number
 
 
 class FakeEnergySiteAdapter(Adapter):
@@ -144,16 +150,21 @@ class FakeEnergySiteAdapter(Adapter):
         raise ValueError("this adapter is observe-only: it has no command")
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
-        if isinstance(to_sim_time_s, bool) or not isinstance(to_sim_time_s, (int, float)) \
-                or not math.isfinite(to_sim_time_s) or to_sim_time_s < 0:
+        if isinstance(to_sim_time_s, bool) or not isinstance(to_sim_time_s, (int, float)):
+            raise ValidationError("to_sim_time_s must be a finite number, not negative")
+        try:
+            target = float(to_sim_time_s)
+        except OverflowError:
+            raise ValidationError("to_sim_time_s must be a finite number, not negative") from None
+        if not math.isfinite(target) or target < 0:
             raise ValidationError("to_sim_time_s must be a finite number, not negative")
         if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 0:
             raise ValidationError("max_steps must be an integer, not negative")
         n = 0
-        while self.t < to_sim_time_s - 1e-9 and n < max_steps and not self.stopped:
+        while self.t < target - 1e-9 and n < max_steps and not self.stopped:
             self._step()
             n += 1
-        return self.t >= to_sim_time_s - 1e-9
+        return self.t >= target - 1e-9
 
     def stop(self) -> None:
         self.stopped = True

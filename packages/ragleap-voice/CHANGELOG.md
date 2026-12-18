@@ -4,8 +4,13 @@ All notable changes to `ragleap-voice` are documented here. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+### Fixed
+
+- French number normalization (`1+numbers-fr.2`) distinguishes agreement before `mille` from agreement before noun scales such as `million`, following the [Académie française](https://dictionnaire-academie.fr/article/QDL057). Fluent French review remains pending; default scoring and published results are unchanged.
+
 ### Added
 - Opt-in Telugu (`numbers="te"`, normalizer version `1+numbers-te.1`) cardinal normalization for Telugu-script forms from సున్నా (0) through 99 కోట్లు (999,999,999), covering closed 21-99 compounds, `నూట`/`వందల` hundreds, and Indian scales (`వేయి`, `లక్ష`, `కోటి`) while preserving malformed scale sequences, ordinals, fractions, and collectives. Context-free normalization may convert ordinary uses of `ఒక`. This option is off by default and was not applied to published benchmark tables.
+- Opt-in Arabic (`numbers="ar"`, normalizer version `1+numbers-ar.1`) cardinal normalization for Modern Standard Arabic forms from صفر through the trillions. Covers the dual forms (ألفان, مئتان), the accusative forms a transcript produces (ألفًا, عشرين), the ة-less unit forms a feminine noun takes (ثلاث سنوات, خمس دقائق, ثماني عشرة), a hundred written as two words (ثلاث مائة -> 300), وأحد left alone in prose, and the و that joins the parts of a number: واحد وعشرون -> 21, ثلاثة آلاف -> 3000, ألفان وخمسمائة -> 2500. Ordinals, dates, currency, decimals and the dialect forms (Egyptian, Gulf, Levantine, Maghrebi) are excluded, and like the Turkish and Spanish options the context-free normalizer may convert a number word used in ordinary prose. Word forms follow [CLDR Arabic spellout data](https://raw.githubusercontent.com/unicode-org/cldr/main/common/rbnf/ar.xml) and standard MSA number agreement; the dialect forms were not reviewed. Off by default and not applied to published benchmark tables.
 - Opt-in French (`numbers="fr"`, normalizer version `1+numbers-fr.1`) cardinal normalization for standard `fr` forms from zéro through the CLDR billiard (10**15) scale. Includes the soixante/ quatre-vingt forms and preserves malformed scale sequences. French Canadian forms, ordinals, dates, fractions, currency and inflections are excluded. The context-free normalizer may convert ordinary uses of `un`. Rules follow [ICU French RBNF at the cited revision](https://github.com/unicode-org/icu/blob/664a72ac0b2d9e2b7682781d339842fce6494fe3/icu4c/source/data/rbnf/fr.txt); no fluent French speaker reviewed this contribution. This option is off by default and was not applied to published benchmark tables.
 
 ## [0.4.2] - 2026-12-01

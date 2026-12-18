@@ -36,7 +36,7 @@ BUDGET_MAX_TOKENS = 10 ** 12
 # Feature switches that may differ per tenant (product features only). The safety-relevant switches (code, shell, files, agent loop,
 # sub-agents) stay one setting for the whole install. Like the caps, only the operator changes them for a tenant.
 FLAG_SETTINGS = (
-    "OFFICE_FILES_ENABLED", "SPELLCHECK_ENABLED", "REPORT_TEMPLATES_ENABLED", "RESEARCH_ENABLED", "SALES_ANALYSIS_ENABLED",
+    "OFFICE_FILES_ENABLED", "SPELLCHECK_ENABLED", "REPORT_TEMPLATES_ENABLED", "RESEARCH_ENABLED", "SALES_ANALYSIS_ENABLED", "SCHEDULED_SALES_REPORTS_ENABLED",
     "AD_DRAFTS_ENABLED", "MEMORY_ADMIN_ENABLED", "CHANNEL_DOCUMENTS_ENABLED")
 OPERATOR_ONLY = BUDGET_SETTINGS + FLAG_SETTINGS
 OPERATOR_ONLY_MESSAGE = "Only the operator can change usage caps and feature switches."

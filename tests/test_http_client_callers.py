@@ -12,7 +12,8 @@ CALLERS = {
     "core/action_senders.py": (1, {"owner"}, True, "webhook: public-only before, so enforce keeps it no looser"),
     "core/page_fetch.py": (1, {"untrusted"}, True, "page fetch: the URL is named by the model, so untrusted; the hostname allow list runs before every hop"),
     "core/mcp_client.py": (1, {"owner"}, True, "MCP client: the server URL is owner-configured (MCP_SERVERS); public-only before, so enforce keeps it no looser"),
-    "core/http_adapter.py": (1, {"owner"}, True, "requests adapter for vendor SDK sessions (mounted by the Salesforce connector; trust and enforce are written literally in its one call)"),
+    "core/http_adapter.py": (1, {"owner"}, True, "requests adapter for vendor SDK sessions (mounted by the Salesforce, Google Sheets and HubSpot connectors; trust and enforce are written literally in its one call)"),
+    "core/workflows.py": (1, {"owner"}, None, "n8n webhook of an operator-written URL, fired after a channel reply; follows the warn default of the LAN policy on purpose (n8n often runs on the same network), so it is the second caller that relies on it"),
     "core/integrations/rest_api.py": (2, {"owner", "<variable>"}, None,
                                      "REST connector: warn by choice for the owner-configured endpoint (private APIs are common for Indian SMBs); "
                                      "the variable is computed from where a user value lands (owner / user_influenced / untrusted)"),
@@ -63,8 +64,9 @@ def test_every_caller_is_listed_and_declares_trust_purpose_and_enforce_in_the_ca
         assert seen_enforce == {enforce}, (rel, seen_enforce)
 
 
-def test_only_the_rest_connector_relies_on_the_warn_default():
-    assert sorted(f for f, v in CALLERS.items() if v[2] is None) == ["core/integrations/rest_api.py"]
+def test_only_the_rest_connector_and_the_n8n_workflow_call_rely_on_the_warn_default():
+    """Both URLs are written by the operator and may be on a private network (LAN decision of 2026-12-06: warn first, then HTTP_PRIVATE_ALLOW)."""
+    assert sorted(f for f, v in CALLERS.items() if v[2] is None) == ["core/integrations/rest_api.py", "core/workflows.py"]
 
 
 def test_the_table_and_the_allowed_user_list_agree():

@@ -175,9 +175,18 @@ def _parse_under_100(words):
     return None
 
 
-def _parse_under_1000(words, before_scale=False):
+def _parse_under_1000(words, following_scale=None):
     if not words:
         return None
+
+    # Mille is a numeral, while million and larger scales are nouns.
+    # An exact eighty at the end of a scale coefficient agrees accordingly.
+    if following_scale is not None and words[-2:] in (
+        ["quatre", "vingt"], ["quatre", "vingts"]
+    ):
+        expected = "vingt" if following_scale == "mille" else "vingts"
+        if words[-1] != expected:
+            return None
 
     if words[0] == "cent":
         if len(words) == 1:
@@ -192,29 +201,26 @@ def _parse_under_1000(words, before_scale=False):
         if words[1] in _HUNDRED_WORDS:
             tail = words[2:]
             if words[1] == "cents":
-                # "cents" is retained only when the hundreds group is final.
-                if tail or before_scale:
+                # The plural also survives before a scale noun.
+                if tail or following_scale == "mille":
                     return None
                 return multiplier * 100
             if not tail:
-                # Before a scale, use "deux cent mille"; at the end of a
-                # number, standard spelling uses "deux cents".
-                return multiplier * 100 if before_scale else None
+                # A bare multiplied cent is standard before mille only.
+                return multiplier * 100 if following_scale == "mille" else None
             remainder = _parse_under_100(tail)
             if remainder is None or remainder == 0:
                 return None
             return multiplier * 100 + remainder
 
-    if words == ["quatre", "vingt"] and before_scale:
-        return 80
     return _parse_under_100(words)
 
 
-def _parse_under_million(words, before_scale=False):
+def _parse_under_million(words, following_scale=None):
     if not words:
         return None
     if "mille" not in words:
-        return _parse_under_1000(words, before_scale=before_scale)
+        return _parse_under_1000(words, following_scale=following_scale)
     if words.count("mille") != 1:
         return None
 
@@ -224,13 +230,13 @@ def _parse_under_million(words, before_scale=False):
         # Standard French uses "mille", not "un mille".
         return None
     if left:
-        coefficient = _parse_under_1000(left, before_scale=True)
+        coefficient = _parse_under_1000(left, following_scale="mille")
         if coefficient is None or not 2 <= coefficient <= 999:
             return None
     else:
         coefficient = 1
     if right:
-        remainder = _parse_under_1000(right, before_scale=before_scale)
+        remainder = _parse_under_1000(right, following_scale=following_scale)
         if remainder is None or remainder == 0:
             return None
     else:
@@ -269,7 +275,7 @@ def _parse_cardinal(words):
         else:
             if not group:
                 return None
-            coefficient = _parse_under_million(group, before_scale=True)
+            coefficient = _parse_under_million(group, following_scale=scale_word)
             if coefficient is None or coefficient == 0:
                 return None
 

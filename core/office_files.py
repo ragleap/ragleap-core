@@ -10,7 +10,7 @@ Safety rules, each with a test:
   * caps on spec size, blocks, tables, rows, columns, slides, sheets and string length, and a time cap
     (the build runs in a worker thread so the event loop is never blocked);
   * Excel: a cell text that starts with = + - @ (or a tab or CR) is stored as plain text, so no
-    formula is ever created; no hyperlinks, images, external links or macros in any format;
+    formula is ever created; no hyperlinks, external images, external links or macros in any format; only a bounded generated sales chart;
   * the file name is a uuid made here, never chosen by the model; the folder is fixed, private to the
     app and is not an ingest or file-access root;
   * disk: 16 MB per file, 100 MB for the folder, files older than 7 days are deleted.
@@ -19,6 +19,8 @@ Never raises.
 """
 import concurrent.futures
 import contextvars
+from decimal import Decimal
+from io import BytesIO
 import json
 import logging
 import os
@@ -40,6 +42,9 @@ NAME_RE = re.compile(r"[0-9a-f]{32}\.(docx|xlsx|pptx)")
 MAX_SPEC_CHARS = 3500
 MAX_BLOCKS = 200   # with the 3500 character spec cap a block count of 200 cannot be reached; kept as a second line of defence
 MAX_TABLES = 10
+MAX_CHART_POINTS = 12
+_CHART_LABEL = re.compile(r"[0-9]{4}(?:-(?:[0-9]{2}(?:-[0-9]{2})?|W[0-9]{2}|Q[1-4]))?")
+_CHART_VALUE = re.compile(r"-?[0-9]{1,24}\.[0-9]{2}")
 MAX_ROWS = 500
 MAX_COLS = 20
 MAX_SHEETS = 10
@@ -115,6 +120,20 @@ def _rows(rows, what="table") -> list:
     return out
 
 
+def _chart(block):
+    """Only bounded, local numeric data; never accepts image bytes, URLs or paths."""
+    labels, values = block.get("labels"), block.get("values")
+    if (set(block) != {"type", "labels", "values"} or not isinstance(labels, list)
+            or not isinstance(values, list) or not 1 <= len(labels) <= MAX_CHART_POINTS
+            or len(labels) != len(values)):
+        _refuse("invalid sales chart")
+    if (not all(isinstance(s, str) and _CHART_LABEL.fullmatch(s) for s in labels)
+            or not all(isinstance(s, str) and _CHART_VALUE.fullmatch(s) for s in values)
+            or len(set(labels)) != len(labels)):
+        _refuse("invalid sales chart")
+    return {"type": "sales_chart", "labels": labels[:], "values": values[:]}
+
+
 def parse_spec(content: str) -> dict:
     """The validated spec, or Refused. Nothing is built before every check has passed."""
     text = (content or "").strip()
@@ -138,7 +157,7 @@ def parse_spec(content: str) -> dict:
             _refuse("a docx needs a list of blocks")
         if len(blocks) > MAX_BLOCKS:
             _refuse(f"more than {MAX_BLOCKS} blocks")
-        out, tables = [], 0
+        out, tables, charts = [], 0, 0
         for b in blocks:
             if not isinstance(b, dict):
                 _refuse("each block must be an object")
@@ -160,8 +179,13 @@ def parse_spec(content: str) -> dict:
                 if tables > MAX_TABLES:
                     _refuse(f"more than {MAX_TABLES} tables")
                 out.append({"type": t, "rows": _rows(b.get("rows"))})
+            elif t == "sales_chart":
+                charts += 1
+                if charts > 1:
+                    _refuse("at most one sales chart")
+                out.append(_chart(b))
             else:
-                _refuse("block type must be heading, paragraph, bullets or table")
+                _refuse("block type must be heading, paragraph, bullets, table or sales_chart")
         clean["blocks"] = out
     elif kind == "xlsx":
         sheets = spec.get("sheets")
@@ -195,7 +219,35 @@ def parse_spec(content: str) -> dict:
     return clean
 
 
-# ---------- builders (plain text only: no links, images or formulas) ----------
+# ---------- builders (no links, external images or formulas) ----------
+
+def _sales_chart_png(block):
+    """Render a small fixed-size PNG, with a zero baseline and exact value labels."""
+    from PIL import Image, ImageDraw
+    labels, texts = block["labels"], block["values"]
+    values = [Decimal(v) for v in texts]
+    low, high = min([Decimal(0)] + values), max([Decimal(0)] + values)
+    span = high - low or Decimal(1)
+    image = Image.new("RGB", (900, 55 + 36 * len(labels)), "white")
+    draw = ImageDraw.Draw(image)
+    draw.text((12, 12), "Net sales by period (latest periods)", fill="#172c46")
+    def x(value):
+        return 125 + int((value - low) * 465 / span)
+    baseline = x(Decimal(0))
+    draw.line((baseline, 36, baseline, image.height - 9), fill="#888888", width=2)
+    for i, (label, text, value) in enumerate(zip(labels, texts, values)):
+        y = 38 + 36 * i
+        draw.text((12, y + 4), label, fill="#172c46")
+        if value:
+            end = x(value)
+            draw.rectangle((min(baseline, end), y, max(baseline, end), y + 20),
+                           fill="#b04a48" if value < 0 else "#287a9b")
+        draw.text((610, y + 4), text, fill="#172c46")
+    stream = BytesIO()
+    image.save(stream, format="PNG")
+    stream.seek(0)
+    return stream
+
 
 def _build_docx(spec, path):
     import docx
@@ -210,6 +262,9 @@ def _build_docx(spec, path):
         elif b["type"] == "bullets":
             for i in b["items"]:
                 d.add_paragraph(i, style="List Bullet")
+        elif b["type"] == "sales_chart":
+            from docx.shared import Inches
+            d.add_picture(_sales_chart_png(b), width=Inches(6))
         else:
             rows = b["rows"]
             cols = max(len(r) for r in rows) or 1

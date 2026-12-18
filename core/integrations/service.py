@@ -133,7 +133,7 @@ def create_csv_data_source(
         conn.close()
 
 
-def get_data_source(data_source_id: str) -> Optional[DataSource]:
+def get_data_source(data_source_id: str, *, tenant_scoped: bool = False) -> Optional[DataSource]:
     """Fetch a single data source by ID, with credentials decrypted."""
     conn = _get_connection()
     try:
@@ -144,7 +144,7 @@ def get_data_source(data_source_id: str) -> Optional[DataSource]:
                    api_headers, query_template, field_mappings, user_identifier_field,
                    documents_table_name, csv_content, csv_filename, single_page
             FROM data_sources WHERE id = %s
-            """,
+            """ + (" AND tenant_id = ragleap_tenant()" if tenant_scoped else ""),
             (data_source_id,),
         )
         row = cur.fetchone()

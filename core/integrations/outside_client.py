@@ -13,7 +13,7 @@ KIND_HTTP = "own HTTP(S) calls inside the vendor library"
 KIND_DRIVER = "database driver, own connection to the configured host"
 
 OUTSIDE_SHARED_CLIENT = {
-    "shopify": KIND_HTTP, "hubspot": KIND_HTTP, "google_sheets": KIND_HTTP, "stripe": KIND_HTTP,
+    "shopify": KIND_HTTP, "stripe": KIND_HTTP,
     "bigquery": KIND_HTTP, "gmail": KIND_HTTP, "snowflake": KIND_HTTP,
     "mysql": KIND_DRIVER, "postgresql": KIND_DRIVER, "mongodb": KIND_DRIVER,
 }

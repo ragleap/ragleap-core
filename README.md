@@ -8,7 +8,7 @@
 
 **Core engine**
 
-[![license MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Core Release](https://img.shields.io/github/v/release/ragleap/ragleap-core?filter=v*&label=ragleap-core&color=blue)](https://github.com/ragleap/ragleap-core/releases) [![46 AI Employees](https://img.shields.io/badge/46-AI%20Employees-brightgreen)](https://github.com/ragleap/ragleap-core) [![Autonomous](https://img.shields.io/badge/Autonomous-brightgreen)](https://github.com/ragleap/ragleap-core) [![Self--Hosted](https://img.shields.io/badge/Self--Hosted-brightgreen)](https://github.com/ragleap/ragleap-core)
+[![license MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Core Release](https://img.shields.io/github/v/release/ragleap/ragleap-core?filter=v*&label=ragleap-core&color=blue)](https://github.com/ragleap/ragleap-core/releases) [![50 AI Employees](https://img.shields.io/badge/50-AI%20Employees-brightgreen)](https://github.com/ragleap/ragleap-core) [![Approval-gated by default](https://img.shields.io/badge/Approval--gated-brightgreen)](https://github.com/ragleap/ragleap-core) [![Self--Hosted](https://img.shields.io/badge/Self--Hosted-brightgreen)](https://github.com/ragleap/ragleap-core)
 
 **RAG and retrieval (Python, Java, npm)**
 
@@ -64,7 +64,7 @@ English · [Afrikaans](readmes/README.af.md) · [العربية](readmes/README.
 
 </div>
 
-RagLeap Core is the open-source engine behind RagLeap — a self-hosted, agentic system that runs your business from your own documents on your own server, with no vendor lock-in.
+RagLeap Core is the open-source engine behind RagLeap — a self-hosted AI employee platform: AI employees that ask before they act. They answer from your own documents on your own server, with no vendor lock-in. They do more than answer: with your approval they can send email, Slack and webhook messages, update HubSpot CRM records, create Google Calendar events and run sandboxed tools, and opt-in scheduled check-ins make an AI employee run a prompt every N minutes or by cron, with the result going through the same approval gate.
 
 **50 role-based AI Employees:** 9 core generalist roles (AI Manager, Secretary, CEO, Sales, Support, HR, Finance, Marketing, Operations) plus 37 vertical-specific global roles (Recruiter, Real Estate Agent, Legal Intake, Healthcare Intake, Insurance Agent, and more), plus an AI Researcher that cites its sources and a three-role review panel (Critic, Judge, Panel Chair) — full list in [`core/employees/defaults.py`](core/employees/defaults.py).
 
@@ -76,7 +76,7 @@ RagLeap Core is the open-source engine behind RagLeap — a self-hosted, agentic
 - Act-observe agent loop (opt-in): the model proposes one action at a time, each action goes through the approval gate, and the result comes back as untrusted text
 - Safe tools, all opt-in: Python and shell in a network-less sandbox, read-only page fetch, an MCP client with an allowlist, task tickets and scheduled check-ins
 - **AI Office dashboard** at `/office`: approvals, employees by department, tasks, agent runs, activity, Settings and a Setup checklist
-- Can run fully local with Ollama for chat and embeddings (small models on a CPU are slower and less accurate than hosted ones), or with any of 19 provider options and your own key
+- Can run fully local with Ollama for chat and embeddings (small models on a CPU are slower and less accurate than hosted ones), or with any of 20 named providers or any OpenAI-compatible endpoint and your own key
 - Optional token budgets, failed-login throttling and an audit log of every action
 
 **Install in one command** (needs Docker Desktop on macOS and Windows, or Docker Engine on Linux; the script asks which AI to use and never changes an existing `.env`):
@@ -103,7 +103,7 @@ Honest limits: the Windows installer has been run on two Windows machines so far
 
 ---
 
-> **Open source, self-hosted.** `ragleap-core` (this repo) is MIT-licensed, completely free, and never requires a license key. RagLeap is built for self-hosting; no managed cloud service is currently offered.
+> **Open source, self-hosted.** `ragleap-core` (this repo) is MIT-licensed, completely free, and never requires a license key. RagLeap is built for self-hosting. There is no planned RagLeap-managed cloud SaaS launch.
 
 ## Install
 
@@ -268,15 +268,29 @@ uv add ragleap-optimizer
 
 Or run the full self-hosted app (channels, the AI Office dashboard, Docker Compose) — see [Quickstart](#quickstart) below. Browse every package at [packages.ragleap.com](https://packages.ragleap.com). Try it hands-on with the runnable scripts in [examples/](examples/) — `01_ingest_and_query.py` (upload a document, ask a question via the API), `02_test_channel_directly.py` (test channel answering logic without real bot credentials), and `03_ai_employees_and_team.py` (list AI employee roles and query with a specific role, `auto` routing, or `team` mode).
 
-## If a RAG chatbot answers questions, RagLeap runs your business
+## A RAG chatbot answers questions. RagLeap's AI employees can also propose actions, and wait for your approval.
 
 Most open-source RAG projects give you a toolkit — you still have to build the app, wire up a UI, add memory, and connect every channel yourself. RagLeap Core gives you one AI across WhatsApp, Telegram, Discord, and voice calls, instead of a different disconnected bot per channel. Memory persists across sessions and channels, so it isn't relearning who a customer is every time. Voice is a real, working inbound-call handler (Twilio Media Streams, Whisper STT, OpenAI TTS) — not just document Q&A with a phone number bolted on — and n8n workflow automation can be triggered directly from any conversation.
 
 What this repo doesn't include yet: a multi-tenant admin dashboard (settings, analytics, team, billing) and an executive-assistant layer (Manager AI). It does ship a single-tenant dashboard, the AI Office at `/office` (approvals, employees by department, tasks, agent runs, activity, Settings and a Setup checklist). RagLeap Core itself is single-tenant, self-hosted, and configured via `.env`. Multi-tenant use and hosting are planned inside ragleap-core, with no date.
 
-## What makes RagLeap Core specifically different
+## Project status
 
-This repo isn't a general-purpose RAG framework you assemble into something — it's a real, working engine you can run today. The code here is honest about being early.
+This repo is honest about being early. Status words used here: Released, Pre-alpha, Experimental, In design, Planned.
+
+| Area | Status |
+|---|---|
+| AI employees, approval gate, audit log | Released. An approval is bound to the exact action (since v0.13.10). |
+| Scheduled check-ins | Released, opt-in. An AI employee runs a prompt every N minutes (at least 5) or by cron with a time zone; the result goes to the owner through the approval gate. |
+| Sub-agents | Released, off by default; hardened in v0.13.12 to v0.13.14. Real parallel spawning does not exist yet. |
+| Review panel, Office files, sales analysis, spelling proposals, report templates | Released in v0.13.13, all off by default. Unit tests and CI only; not run in production. |
+| Computer control | Experimental, off by default, not independently reviewed. Read-only folder grants only. |
+| Voice (`ragleap-voice`) | Pre-alpha. One model is verified against the project rules; the others are unverified. |
+| Phone (`ragleap-phone`) | Pre-alpha media library. Never tried on a real network or PBX. Not a phone product. |
+| Physical (`ragleap-physical`) | Pre-alpha, simulation only, not for real machines. |
+| Video (`ragleap-video`) | Planned. The package is a placeholder with no code. |
+| AI court | In design ([docs/ai-court.md](docs/ai-court.md), #1831). Parts are merged on main but not released and nothing calls them yet. |
+| Managed cloud | There is no planned RagLeap-managed cloud SaaS launch. |
 
 ## Why RagLeap exists
 
@@ -284,21 +298,21 @@ Open-source AI agent projects like OpenClaw took off for a specific reason: peop
 
 **Your keys, your infrastructure, your data.** RagLeap Core never asks for a system API key. You bring your own AI key (or use local Ollama with no key), you run your own PostgreSQL database, your documents are stored on your own server, and text is sent only to the AI providers you configure (your chat model and your embedding provider; with local Ollama for both, your document text stays on your server).
 
-**Chat is the interface, not a separate dashboard you have to learn.** The same way OpenClaw meets people on WhatsApp, Telegram, and Slack, RagLeap's full platform meets business owners on the channels they already use — WhatsApp, Telegram, Discord, and real phone calls — not a new app they have to check.
+**Chat is the interface, not a separate dashboard you have to learn.** The same way OpenClaw meets people on WhatsApp, Telegram, and Slack, RagLeap Core meets business owners on the channels they already use — WhatsApp, Telegram, Discord, and real phone calls — not a new app they have to check.
 
-**A real, working system — not an abstract framework.** This isn't a toolkit like LangChain where you assemble your own app from primitives. RagLeap Core is the actual chunking → embedding → retrieval → generation pipeline extracted from a production system that already answers real customer questions, at a company that already runs on it.
+**A real, working system — not an abstract framework.** This isn't a toolkit like LangChain where you assemble your own app from primitives. RagLeap Core is the actual chunking → embedding → retrieval → generation pipeline that you can run today.
 
 **Built in public, honestly.** This repo says clearly what's done and what isn't. No inflated claims, no vaporware Quickstart commands that don't work yet — the Roadmap reflects the real state of the code, updated as it progresses.
 
 ## What RagLeap Core is
 
-RagLeap Core is a document-grounded chat engine. Upload your documents, ask questions, get cited answers — self-hosted, on your own infrastructure, with your own API key.
+RagLeap Core includes a document question-and-answer engine; on top of it, AI employees propose actions that wait for your approval. Upload your documents, ask questions, get cited answers — self-hosted, on your own infrastructure, with your own API key.
 
 WhatsApp, Telegram, and Discord bots are included in this repo too — single-tenant, .env-configured channel adapters that answer from the same document knowledge base.
 
 ## RagLeap Core is right for you if
 
-- ✅ You want a self-hosted RAG chatbot with full control over your data
+- ✅ You want a self-hosted assistant with full control over your data
 - ✅ You want to understand exactly how document retrieval and citation works, not use a black box
 - ✅ You're comfortable running your own server and your own AI provider key
 - ✅ You want to contribute to or extend an open document-QA engine
@@ -308,7 +322,7 @@ WhatsApp, Telegram, and Discord bots are included in this repo too — single-te
 
 | It's not... | It is... |
 |---|---|
-| A hosted product | Self-hosted software you run yourself today. Hosting is planned inside ragleap-core (no date) |
+| A hosted product | Self-hosted software you run yourself. There is no planned RagLeap-managed cloud SaaS launch |
 | Multi-tenant, with persistent cross-session memory | Single-tenant today: one document set per deployment, served by a staff of AI employees (50 roles), not by one bot. Multi-tenant use is planned (no date) |
 | A multi-tenant platform | Not yet: multi-tenant use is planned (no date). WhatsApp/Telegram/Discord/Voice channel adapters are included, single-tenant |
 | A no-code SaaS dashboard | A codebase you deploy and configure |
@@ -331,7 +345,7 @@ WhatsApp, Telegram, and Discord bots are included in this repo too — single-te
 | ⚡ **Streaming responses** | Answers stream token-by-token instead of waiting for the full response |
 | 🔁 **Provider fallback** | Automatically retries with a backup LLM provider if the primary fails |
 | 💰 **Token usage reporting** | Real per-call token counts from the provider, plus context-size budget trimming |
-| 🧑‍💼 **AI Employees** | Role-based agents (46 default roles) with persistent business-context memory, wired into `/chat` via `role=<role>` |
+| 🧑‍💼 **AI Employees** | Role-based agents (50 default roles) with persistent business-context memory, wired into `/chat` via `role=<role>` |
 | 🖥️ **AI Office dashboard** | Approvals inbox, employees by department, tasks, agent runs, activity, Settings (keys are encrypted and write-only) and a Setup checklist at `/office` |
 | 🛡️ **Approval-gated autonomy** | `off`, `semi` and `full` modes; webhook, Slack, email, HubSpot CRM record updates and Google Calendar events are opt-in via `.env` (nothing sends or is written until you configure them) and all behind the same approval gate; sensitive roles always need approval; after the agent reads web or MCP content, outgoing actions need your approval even in `full` mode; every action is logged |
 | 🔁 **Act-observe agent loop** | Opt-in: propose an action, approve it, observe the result, continue (up to 4 steps by default) |
@@ -347,40 +361,19 @@ How RagLeap Core is put together:
 
 ```mermaid
 flowchart TD
-    subgraph Core["RagLeap Core — this repo (open)"]
-        WebUI["Your app or REST client"] --> ChatAPI["Chat API"]
-        ChatAPI --> WA["WhatsApp"]
-        ChatAPI --> TG["Telegram"]
-        ChatAPI --> DC["Discord"]
-        ChatAPI --> VC["Voice"]
-
-        WA --> N8N["n8n Workflow Trigger (fires after AI reply)"]
-        TG --> N8N
-        DC --> N8N
-
-        Employees["AI Employees (role context, learned memory)"] --> Provider
-
-        WA --> Ingest["Document Ingest"]
-        TG --> Ingest
-        DC --> Ingest
-        VC --> Ingest
-
-        WA --> RAG["RAG Retrieve"]
-        TG --> RAG
-        DC --> RAG
-        VC --> RAG
-
-        WA --> Provider["AI Provider Adapter"]
-        TG --> Provider
-        DC --> Provider
-        VC --> Provider
-
-        Ingest --> PG[("PostgreSQL + pgvector")]
-        RAG --> PG
-        Provider --> PG
-        PG --> Neo[("Neo4j (Knowledge Graph)")]
-    end
-
+    CH["WhatsApp, Telegram, Discord, voice, REST client"] --> API["Chat API"]
+    API --> EMP["AI employee: role, business profile, memory"]
+    EMP --> RET["Retrieve from your documents"]
+    RET --> PG[("PostgreSQL + pgvector")]
+    PG -.-> NEO[("Neo4j graph, optional")]
+    EMP --> LLM["Your LLM provider or local Ollama"]
+    LLM --> ANS["Answer with citations"]
+    EMP -->|proposes an action| GATE{"Approval gate<br/>autonomy: off, semi, full"}
+    GATE -->|"owner approves in a private chat or the dashboard<br/>bound to the exact action, expires after 7 days by default"| ACT["Opt-in actions: webhook, Slack, email, CRM, calendar, sandboxed tools"]
+    GATE -->|rejected, expired or changed| STOP["Nothing runs"]
+    ACT -->|result comes back as untrusted text| EMP
+    GATE --> LOG[("Audit log")]
+    ACT --> LOG
 ```
 
 **Optional background job queue.** The periodic integration sync job runs inline in the API process by default. Setting `REDIS_URL` switches it to a real Redis queue (RQ) instead, processed by separate `worker` process(es) that scale independently — horizontally via `docker compose up -d --scale worker=N`, or in Kubernetes via a queue-depth autoscaler like KEDA (see `examples/keda-scaledobject-worker.yaml` for a reference `ScaledObject`). Entirely optional — nothing changes if `REDIS_URL` is unset.
@@ -393,7 +386,7 @@ ragleap-core/
 │   ├── chunker.py
 │   ├── embedding.py       # Embeddings: Gemini (default, 3072-dim) or Ollama/OpenAI/Mistral/...
 │   ├── retrieval.py       # pgvector cosine search
-│   ├── generation.py      # 19-provider BYOK generation (Gemini, OpenAI, Anthropic, etc.)
+│   ├── generation.py      # 20-provider BYOK generation (Gemini, OpenAI, Anthropic, etc.)
 │   ├── ingest.py          # chunk -> embed -> store pipeline
 │   ├── parsers.py         # PDF/DOCX/TXT text extraction
 │   ├── employees/         # AI Employees — roles, business profile, learned memory
@@ -716,7 +709,7 @@ and CLI.
 
 **Known limitations:**
 - `langdetect` covers roughly 55 languages — noticeably fewer than the
-  hosted platform's 222+, which layers additional detection and
+  retired hosted platform's 222+, which layers additional detection and
   per-user language preferences on top
 - Short queries in closely-related languages can be misdetected (in
   testing, a short French query was detected as Italian) — this is an
@@ -748,27 +741,14 @@ and CLI.
 
 ```mermaid
 flowchart TD
-    subgraph Connectors["10 connectors, one shared interface"]
-        C1[MySQL] --- C2[PostgreSQL] --- C3[MongoDB]
-        C4[REST API] --- C5[Salesforce] --- C6[HubSpot]
-        C7[Shopify] --- C8[Google Sheets] --- C9[Stripe]
-        C10[CSV Upload]
-    end
-    Connectors --> Svc["RealTimeExternalDataService<br/>real-time query, 5-min cache, no separate sync step"]
-
-    Owner["Owner configures an action:<br/>trigger phrase or auto-match on SQL/field names<br/>+ a query template (SELECT / UPDATE / INSERT / DELETE)"] --> Svc
-
-    Svc --> Match["match_and_execute_action(workspace_id, user_message, user_identifier)<br/>extracts order_id / email / phone from the message,<br/>substitutes into the template, runs the query"]
-
-    Match --> Chat["Chat channels (WhatsApp/Telegram/Discord/Web)<br/>api/personal_bot_views.py"]
-    Match --> Voice["Voice channel<br/>memory/voice_views.py::twilio_voice_speech<br/>wired in 2026-08"]
-
-    Chat --> RAGCtx["Result injected as context<br/>into the RAG prompt"]
-    Voice --> RAGCtx
-    RAGCtx --> Answer["AI answers with real account/order/appointment<br/>data, not just document knowledge"]
+    OWN["Owner creates a data source<br/>POST /integrations, credentials encrypted"] --> CON["Connector: MySQL, PostgreSQL, MongoDB, REST, Salesforce, HubSpot, Shopify, Google Sheets, Stripe<br/>(more connectors are experimental)"]
+    CON --> TEST["Test: POST /integrations/{id}/test"]
+    TEST --> SYNC["Sync on demand: POST /integrations/{id}/sync"]
+    SYNC --> STORE[("Synced context per user identifier")]
+    STORE -.->|"not yet injected into chat answers"| CHAT["Chat pipeline"]
 ```
 
-**Verified live**, read from `api/addon_realtime.py`'s `RealTimeExternalDataService`. Two things worth being direct about: `match_and_execute_action` genuinely supports write queries (`UPDATE`/`INSERT`/`DELETE`), not just read-only lookups — owner-configured, so the safety boundary is whatever SQL the owner writes into the template, not something the framework restricts on its own. And until 2026-08, this action-matching step only ran on chat channels; voice calls had no equivalent, which is the gap closed in the Voice Channel Routing diagram above.
+Synced context is stored per user identifier. It is not yet injected into chat answers (see the known limitations below).
 
 RagLeap Core connects to external databases and business tools, syncing
 per-user context to personalize RAG responses. Nine connectors are included: MySQL, PostgreSQL, MongoDB, generic REST APIs, Salesforce, HubSpot, Shopify, Google Sheets, and Stripe. Newer connector code for CSV upload, Airtable, BigQuery, Snowflake, WooCommerce, Notion, Slack, Gmail and Razorpay is also in the repo; treat those as experimental until you have verified them against your own account (tracked in #27).
@@ -797,7 +777,7 @@ credential encryption (checked as actual ciphertext in the database,
 not just assumed) all confirmed working.
 
 **Known limitations:**
-- 9 of the 18 source types listed in the hosted platform's UI have
+- 9 of the 18 source types listed in the retired hosted platform's UI have
   real connectors here. CSV Upload, Snowflake, BigQuery, WooCommerce,
   Airtable, Notion, Razorpay, Slack, and Gmail are good-first-issue
   candidates for anyone wanting to add one
@@ -878,7 +858,7 @@ same live API.
 - [x] Bring-your-own-API-key support (20 providers)
 - [x] WhatsApp, Telegram, Discord, and Voice channel adapters (single-tenant)
 - [x] Knowledge Graph (Neo4j), language detection, database/CRM integrations
-- [x] Contribution guide and good-first-issue labels — 8+ issues labeled, with a real external contributor active on #134
+- [x] Contribution guide and good-first-issue labels
 - [x] Community Discord
 - [x] AI Office dashboard with settings and a setup checklist (v0.9.0)
 - [x] Approval-gated agent loop, sandboxed tools, MCP client and scheduled check-ins
@@ -892,12 +872,13 @@ same live API.
 - [ ] Triggers and autonomy controls in the dashboard
 - [ ] Slack and email inbound, SMS, and the web widget (these need a public HTTPS address)
 - [ ] Live verification of more LLM providers (see #10)
+- [ ] AI court: a court of agents that shows its evidence and its doubts. In design (#1831, [docs/ai-court.md](docs/ai-court.md))
 
 See [ROADMAP.md](ROADMAP.md) for the full phase-by-phase history.
 
 ## Tested by others
 
-We call a feature proven only when someone other than the maintainers has run it and reported the result. This table starts empty on purpose. It is filled in from reports on the [community testing issues](https://github.com/ragleap/ragleap-core/issues/787), and nothing counts as tested until a report is listed here.
+We call a feature proven only when someone other than the maintainers has run it and reported the result. This table lists the reports so far. It is filled in from reports on the [community testing issues](https://github.com/ragleap/ragleap-core/issues/787), and nothing counts as tested until a report is listed here.
 
 You do not need to write code to help: pick a test, run a few steps on sample files, and comment with what happened, even if everything worked. Please never share keys or real data.
 
@@ -909,15 +890,16 @@ You do not need to write code to help: pick a test, run a few steps on sample fi
 
 RagLeap Core is working, tested, and open for contributions now. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to get started, and check the [good first issue](https://github.com/ragleap/ragleap-core/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) label for scoped tasks.
 
-Want to see exactly what's being worked on and what's open to claim? Check the [Project board](https://github.com/users/antonyrag/projects/1) — issues are staged as Good First Issue, Ready (Scoped), or Needs Scoping, so you can pick something that matches how much design work you want to do versus just build.
-
 **Student, professor, or looking for a capstone/thesis project?** See [STUDENT_PROJECTS.md](STUDENT_PROJECTS.md) for scoped project ideas at starter, semester, and research-grade levels.
 
 ## Community
 
 - [GitHub Issues](https://github.com/ragleap/ragleap-core/issues) — bugs and feature requests
 - [GitHub Discussions](https://github.com/ragleap/ragleap-core/discussions) — ideas and questions
+- [Discord](https://discord.gg/mQwJuQDVrA) — chat with the community
 - [ragleap.com](https://ragleap.com) — the project website
+- [docs.ragleap.com](https://docs.ragleap.com) — RagLeap Core documentation
+- [packages.ragleap.com](https://packages.ragleap.com) — library documentation
 
 ## License
 
