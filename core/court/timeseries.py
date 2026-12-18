@@ -19,6 +19,7 @@ MAX_SHUFFLES = 5000
 MAX_WORK = 2_000_000
 MAX_TESTS = stats.MAX_TESTS
 MAX_SEED = 2 ** 32
+MAX_BITS = stats.MAX_BITS
 DEFAULT_SHUFFLES = 999
 DEFAULT_SEED = 1982
 DEFAULT_THRESHOLD = "3"
@@ -30,11 +31,6 @@ def _fail(code, **more):
     out = {"ok": False, "error": code}
     out.update(more)
     return out
-
-
-def _num(value: Fraction) -> dict:
-    exact = str(value.numerator) if value.denominator == 1 else f"{value.numerator}/{value.denominator}"
-    return {"exact": exact, "decimal": forensics.decimal_string(value, 12)}
 
 
 def _series(values, minimum):
@@ -107,7 +103,9 @@ def change_point(values, min_segment=2, shuffles=DEFAULT_SHUFFLES, seed=DEFAULT_
         return _fail("bad_tests_tried")
     if n * b > MAX_WORK:
         return _fail("too_big", work=n * b)
-    ints, _ = _scaled(xs)
+    ints, denominator = _scaled(xs)
+    if denominator.bit_length() > MAX_BITS:
+        return _fail("too_big", bits=denominator.bit_length())
     k, num, den = _best_split(ints, m)
     rng, shuffled, at_least = random.Random(s), list(ints), 0
     for _ in range(b):
@@ -116,8 +114,8 @@ def change_point(values, min_segment=2, shuffles=DEFAULT_SHUFFLES, seed=DEFAULT_
         at_least += snum * den >= num * sden
     p = Fraction(at_least + 1, b + 1)
     before, after = sum(xs[:k]) / k, sum(xs[k:]) / (n - k)
-    return {"ok": True, "split": k, "points_before": k, "points_after": n - k, "mean_before": _num(before), "mean_after": _num(after),
-            "difference": _num(after - before), "splits_tried": n - 2 * m + 1, "shuffles": b, "seed": s, "p_value": _num(p),
+    return {"ok": True, "split": k, "points_before": k, "points_after": n - k, "mean_before": stats._num(before), "mean_after": stats._num(after),
+            "difference": stats._num(after - before), "splits_tried": n - 2 * m + 1, "shuffles": b, "seed": s, "p_value": stats._num(p),
             "tests_tried": t, "adjusted_p_value": _adjusted(p, t), "approximate": True,
             "assumptions": ["if nothing changed, the points could have come in any order (no trend, no season, no link between neighbouring points)",
                             "at most one shift in level is looked for"],
@@ -147,14 +145,14 @@ def anomalies(values, base, threshold=DEFAULT_THRESHOLD) -> dict:
     def score(x):
         return abs(x - centre) / spread
 
-    flagged = [{"index": i, "value": _num(x), "score": _num(score(x))} for i, x in enumerate(xs) if score(x) > limit]
+    flagged = [{"index": i, "value": stats._num(x), "score": stats._num(score(x))} for i, x in enumerate(xs) if score(x) > limit]
     false_alarms = sum(1 for x in bs if score(x) > limit)
-    return {"ok": True, "base_median": _num(centre), "base_spread": _num(spread), "threshold": _num(limit), "points_checked": len(xs),
-            "flagged": flagged, "false_alarm_rate": _num(Fraction(false_alarms, len(bs))),
-            "expected_false_alarms": _num(Fraction(false_alarms, len(bs)) * len(xs)),
+    return {"ok": True, "base_median": stats._num(centre), "base_spread": stats._num(spread), "threshold": stats._num(limit), "points_checked": len(xs),
+            "flagged": flagged, "false_alarm_rate": stats._num(Fraction(false_alarms, len(bs))),
+            "expected_false_alarms": stats._num(Fraction(false_alarms, len(bs)) * len(xs)),
             "assumptions": ["the base period is normal for this series", "the points are judged one by one, without their neighbours"],
             "notes": ["Every point checked is one more chance of a false alarm: compare the flagged count with expected_false_alarms.",
-                      NOTE_WHY, NOTE_TRIED]}
+                      "A threshold chosen after looking at the points is one more thing tried: fix it before looking.", NOTE_WHY]}
 
 
 # ---------------------------------------------------------------- base period against a later period
@@ -183,16 +181,20 @@ def compare_periods(base, period, alternative="two-sided", tests_tried=1, shuffl
         if (len(bs) + len(ps)) * b > MAX_WORK:
             return _fail("too_big", work=(len(bs) + len(ps)) * b)
         p, method, approximate = _shuffled_difference(bs, ps, alternative, b, s), "shuffles", True
+        if p is None:
+            return _fail("too_big")
     diff = sum(ps) / len(ps) - sum(bs) / len(bs)
-    return {"ok": True, "method": method, "approximate": approximate, "difference": _num(diff), "base_points": len(bs), "period_points": len(ps),
-            "alternative": alternative, "p_value": _num(p), "tests_tried": t, "adjusted_p_value": _adjusted(p, t),
+    return {"ok": True, "method": method, "approximate": approximate, "difference": stats._num(diff), "base_points": len(bs), "period_points": len(ps),
+            "alternative": alternative, "p_value": stats._num(p), "tests_tried": t, "adjusted_p_value": _adjusted(p, t),
             "shuffles": b if approximate else 0, "seed": s if approximate else None,
             "assumptions": ["if nothing changed, any point could have fallen in either period (no trend, no season, no link between neighbouring points)"],
             "notes": [NOTE_WHY, NOTE_TRIED, stats.NOTE_P]}
 
 
 def _shuffled_difference(bs, ps, alternative, shuffles, seed):
-    ints, _ = _scaled(bs + ps)
+    ints, denominator = _scaled(bs + ps)
+    if denominator.bit_length() > MAX_BITS:
+        return None
     na, total = len(ps), sum(ints)
     nb = len(bs)
 
