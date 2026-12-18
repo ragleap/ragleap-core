@@ -16,6 +16,10 @@ Decimal digits of any script become ASCII digits with all number options.
 Other language strings raise ValueError; values other than booleans or
 strings raise TypeError.
 
+The bullets below describe the languages that were added before the table.
+A new language describes its rules in its own module docstring and adds no
+bullet here.
+
 - English number words become digits: a run of single digits is read digit by
   digit ("four seven two nine" -> "4729"); other supported runs are cardinals
   ("one hundred twenty" -> "120").
