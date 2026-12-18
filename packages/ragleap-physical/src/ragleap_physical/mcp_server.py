@@ -205,6 +205,13 @@ def make_server(tools: PhysicalTools, host: str = "127.0.0.1", port: int = 0, *,
                 self.server.lingered_bytes = getattr(self.server, "lingered_bytes", 0) + linger(self.connection)
                 self.server.lingered_calls = getattr(self.server, "lingered_calls", 0) + 1
 
+        def send_error(self, code: int, message: Optional[str] = None, explain: Optional[str] = None) -> None:
+            """Route standard-library errors through the bounded JSON refusal and lingering close."""
+            if getattr(self, "headers", None) is None:
+                self._body_done = True
+            body = None if getattr(self, "command", None) == "HEAD" else _rpc_error(None, -32600, "request rejected")
+            self._send(code, body)
+
         def _host_ok(self) -> bool:
             hostname = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
             port = self.server.server_address[1]
