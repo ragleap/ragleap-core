@@ -15,7 +15,7 @@ from collections import deque
 from fractions import Fraction
 from itertools import pairwise
 
-from core.court import forensics
+from core.court import forensics, stats
 
 MAX_EDGES = 2000
 MAX_RESULTS = 100
@@ -23,7 +23,7 @@ MAX_LENGTH = 12
 MAX_STEPS = 200_000
 MAX_UNIT = 20
 _ITEM = re.compile(r"[A-Za-z0-9_.:-]{1,60}", re.ASCII)
-_REF = re.compile(r"E[1-9][0-9]{0,5}", re.ASCII)
+_REF = re.compile(r"E[1-9][0-9]{0,10}", re.ASCII)          # the same refs ledger._ref_ok accepts
 _FIELDS = {"from", "to", "ref", "amount", "unit"}
 NOTE_LINK = "A link is what the cited evidence records between two items. It is not a relationship and it is not evidence of wrongdoing."
 NOTE_HUB = "An item on many paths or in a loop can simply be a bank, a shop or a school. Being central does not make an item suspicious."
@@ -34,11 +34,6 @@ def _fail(code, **more):
     out = {"ok": False, "error": code}
     out.update(more)
     return out
-
-
-def _num(value: Fraction) -> dict:
-    exact = str(value.numerator) if value.denominator == 1 else f"{value.numerator}/{value.denominator}"
-    return {"exact": exact, "decimal": forensics.decimal_string(value, 12)}
 
 
 def _item(value):
@@ -258,7 +253,7 @@ def _smallest(loop, amounts):
         totals.append(sum(amount for amount, _ in recorded))
     if len(units) > 1:
         return None
-    return {"amount": _num(min(totals)), "unit": units.pop()}
+    return {"amount": stats._num(min(totals)), "unit": units.pop()}
 
 
 # ---------------------------------------------------------------- money and goods in and out
@@ -296,11 +291,11 @@ def flow_balance(edges, expected=None) -> dict:
     unknown = sorted(set(claims) - set(flows))
     if unknown:
         return _fail("unknown_item", item=unknown[0])
-    rows = [{"item": x, "in": _num(f["in"]), "out": _num(f["out"]), "net": _num(f["in"] - f["out"]), "evidence": sorted(f["refs"], key=_ref_key)}
+    rows = [{"item": x, "in": stats._num(f["in"]), "out": stats._num(f["out"]), "net": stats._num(f["in"] - f["out"]), "evidence": sorted(f["refs"], key=_ref_key)}
             for x, f in sorted(flows.items())]
-    mismatches = [{"item": x, "claimed": _num(c), "computed": _num(flows[x]["in"] - flows[x]["out"])}
+    mismatches = [{"item": x, "claimed": stats._num(c), "computed": stats._num(flows[x]["in"] - flows[x]["out"])}
                   for x, c in sorted(claims.items()) if c != flows[x]["in"] - flows[x]["out"]]
-    return {"ok": True, "unit": units.pop() if checked else None, "items": rows, "total": _num(sum(e["amount"] for e in checked)),
+    return {"ok": True, "unit": units.pop() if checked else None, "items": rows, "total": stats._num(sum(e["amount"] for e in checked)),
             "mismatches": mismatches, "matches": not mismatches,
             "assumptions": ["every transfer in the case is in the list; one that is missing changes every net figure it touches"],
             "notes": [NOTE_LINK]}
