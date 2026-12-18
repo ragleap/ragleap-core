@@ -1649,3 +1649,48 @@ def test_run_stt_applies_french_and_records_version(tmp_path):
     _, json_path = write_results(tmp_path / "out", "fake", rows, environment_info())
     saved = json.loads(pathlib.Path(json_path).read_text(encoding="utf-8"))
     assert saved["meta"]["normalizer_version"] == "1+numbers-fr.2"
+
+def test_arabic_cardinal_number_words_and_metrics():
+    # The word forms follow CLDR's Arabic spellout data and standard Modern
+    # Standard Arabic number agreement: the dual forms (ألفان, مئتان), the
+    # accusative forms a transcript produces (ألفًا, عشرين) and the unit before
+    # the tens (واحد وعشرون). No external word list is bundled at runtime.
+    # https://raw.githubusercontent.com/unicode-org/cldr/main/common/rbnf/ar.xml
+    examples = [
+        ("صفر", "0"), ("واحد", "1"), ("اثنان", "2"), ("ثلاثة", "3"),
+        ("أربعة", "4"), ("خمسة", "5"), ("ستة", "6"), ("سبعة", "7"),
+        ("ثمانية", "8"), ("تسعة", "9"), ("عشرة", "10"), ("أحد عشر", "11"),
+        ("اثنا عشر", "12"), ("ثلاثة عشر", "13"), ("تسعة عشر", "19"),
+        ("عشرون", "20"), ("واحد وعشرون", "21"), ("مائة", "100"),
+        ("مائة وخمسة", "105"), ("ثلاثمائة", "300"), ("مئتان", "200"),
+        ("ألف", "1000"), ("ألفان", "2000"), ("ثلاثة آلاف", "3000"),
+        ("أحد عشر ألفًا", "11000"), ("مائة ألف", "100000"),
+        ("مليون", "1000000"), ("مليونان", "2000000"),
+        ("ثلاثة ملايين", "3000000"), ("مليار", "1000000000"),
+        ("تريليون", "1000000000000"), ("ألفان وخمسمائة", "2500"),
+        ("تسعمائة وتسعة وتسعون", "999"),
+    ]
+    for text, expected in examples:
+        assert normalize(text, numbers="ar") == expected
+    assert normalize("واحد وعشرون طالبا", numbers="ar") == "21 طالبا"
+    assert normalize("خمسة وعشرون ألف ريال", numbers="ar") == "25000 ريال"
+    # Arabic-Indic digits become ASCII digits with any number option.
+    assert normalize("١٢٣", numbers="ar") == "123"
+
+    # The ة-less unit forms that go with a feminine noun, the unit in front of a
+    # hundred written as two words, and the conjunction وأحد, which folding
+    # would otherwise turn into the number واحد.
+    assert normalize("ثماني عشرة", numbers="ar") == "18"
+    assert normalize("ثلاث سنوات", numbers="ar") == "3 سنوات"
+    assert normalize("خمس دقائق", numbers="ar") == "5 دقائق"
+    assert normalize("ثلاث مائة", numbers="ar") == "300"
+    assert normalize("ذهب وأحد الأشخاص", numbers="ar") == "ذهب وأحد الأشخاص"
+    assert normalize("وأحد عشر", numbers="ar") == "11"
+    # Two cardinals in a row stay two numbers, and a word that only looks like
+    # the head of "أحد عشر" is left alone.
+    assert normalize("ثلاثة أربعة", numbers="ar") == "3 4"
+    assert normalize("أحد الأشخاص", numbers="ar") == "أحد الأشخاص"
+    assert normalizer_version(numbers="ar") == "1+numbers-ar.1"
+    assert normalize("واحد وعشرون", numbers=False) == "واحد وعشرون"
+    assert wer("خمسة وعشرون", "25", numbers="ar") == 0
+    assert cer("خمسة وعشرون", "25", numbers="ar") == 0
