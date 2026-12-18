@@ -251,3 +251,23 @@ def test_generator_and_sink_are_checked():
         WithdrawalController(object(), Sink(), stop_bound=1.0)
     with pytest.raises(TypeError):
         WithdrawalController(FakeFrameGenerator(FAST), "not callable", stop_bound=1.0)
+
+
+def test_generator_that_ends_after_the_bound_is_forced_even_if_the_wait_saw_it_end():
+    now = [0.0]
+    pause = PauseAt(frame=1, chunk=0)
+    sink = Sink()
+
+    def late_exit(number, chunk):
+        pause(number, chunk)
+        if (number, chunk) == pause.at:
+            now[0] = 5.0
+
+    gen = FakeFrameGenerator(FAST, on_chunk=late_exit)
+    ctl = WithdrawalController(gen, sink, stop_bound=1.0, clock=lambda: now[0])
+    pause.controller = ctl
+    ctl.start()
+    assert pause.reached.wait(WAIT)
+    result = ctl.withdraw()
+    assert result.outcome == FORCED
+    assert result.stop_seconds >= result.stop_bound
