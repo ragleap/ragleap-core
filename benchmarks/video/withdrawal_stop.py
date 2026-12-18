@@ -78,8 +78,8 @@ def main(runs):
     print(f"Python {platform.python_version()}, {platform.system()} {platform.machine()}, {runs} runs per case, seed {SEED}")
     print(f"time.sleep(0.010) overshoot on this host: median {med:.1f} ms, max {worst:.1f} ms")
     print(f"time.sleep(0.025) overshoot on this host: median {med25:.1f} ms, max {worst25:.1f} ms\n")
-    print("| Case | Rate | Frame size | Simulated delay per frame | Bound | Outcomes | Gate closed, max | Stop, median | Stop, max | Frames cut or dropped |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print("| Case | Rate | Frame size | Simulated delay per frame | Bound | Outcomes | Gate closed, max | Last frame emitted after signal, max | Stop, median | Stop, max | Frames cut or dropped |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     for name, settings, bound, honours_stop, at_half in CASES:
         results, cut = [], 0
         for _ in range(runs):
@@ -87,13 +87,14 @@ def main(runs):
             results.append(result)
             cut += lost
         stops = [r.stop_seconds * 1000 for r in results]
+        emitted = max(r.emitted_after_withdrawal_seconds * 1000 for r in results)
         gate = max((r.gate_closed_at - r.withdrawn_at) * 1000 for r in results)
         clean = sum(r.is_clean for r in results)
         delay = f"{settings.production_seconds * 1000:.0f} ms in {settings.chunks_per_frame} chunk(s)"
         outcomes = f"{clean} clean, {runs - clean} forced"
         print(
             f"| {name} | {settings.rate_fps:g} fps | {settings.frame_size // KIB} KiB | {delay} | {bound * 1000:.0f} ms | {outcomes} "
-            f"| {gate:.2f} ms | {statistics.median(stops):.1f} ms | {max(stops):.1f} ms | {cut} |"
+            f"| {gate:.2f} ms | {emitted:.1f} ms | {statistics.median(stops):.1f} ms | {max(stops):.1f} ms | {cut} |"
         )
 
 
