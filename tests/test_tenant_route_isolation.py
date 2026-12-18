@@ -76,6 +76,9 @@ OVERRIDES = {
     "audit_events": {"at": OLD},
     "autonomy_log": {"created_at": OLD},
     "user_channels": {"channel": "telegram", "sender": lambda t: "7001000" + {"iso-a": "1", "iso-b": "2"}[t]},
+    "court_log": {"seq": 1},
+    "court_evidence_grades": {"log_seq": 1, "information_credibility": 1,                               # (case_id, log_seq) names the log record above
+                              "graded_by": lambda t: "CANARY-%s|court_evidence_grades|graded_by" % t},   # the CHECK's only literal is ''
 }
 SHARED_NAMES = {"role", "channel"}
 # Tables the generic seeder may fail on (a CHECK it cannot guess); a table not listed here that fails makes the test fail loudly.

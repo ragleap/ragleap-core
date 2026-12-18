@@ -211,3 +211,7 @@ ALTER TABLE court_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE court_log FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS ragleap_tenant_isolation ON court_log;
 CREATE POLICY ragleap_tenant_isolation ON court_log FOR ALL USING (tenant_id = ragleap_tenant()) WITH CHECK (tenant_id = ragleap_tenant());
+ALTER TABLE court_evidence_grades ENABLE ROW LEVEL SECURITY;
+ALTER TABLE court_evidence_grades FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS ragleap_tenant_isolation ON court_evidence_grades;
+CREATE POLICY ragleap_tenant_isolation ON court_evidence_grades FOR ALL USING (tenant_id = ragleap_tenant()) WITH CHECK (tenant_id = ragleap_tenant());
