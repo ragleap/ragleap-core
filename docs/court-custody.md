@@ -28,9 +28,8 @@ Unknown fields are refused, so a misspelled field cannot pass silently.
 
 `verify_chain(original, copies, contents=None)` takes a ledger evidence entry (`ref`, `sha256`,
 `added_at`) and its copies in the order they were recorded. Malformed input is refused with an error
-code (`bad_original`, `bad_copies`, `bad_copy_id`, `duplicate_copy_id`, `bad_operation`, `bad_time`,
-`bad_sha256`, `unknown_field` and others). A record that is well formed but inconsistent comes back
-with `intact: false` and a list of problems:
+code (see the list below). A record that is well formed but inconsistent comes back with `intact: false`
+and a list of problems:
 
 - `unknown_parent`: the parent is neither the original nor a copy in the chain.
 - `parent_not_earlier`: the parent is recorded after the copy made from it.
@@ -45,6 +44,23 @@ counted as passed.
 
 `lineage(copies, "C2")` returns the path back to the original (`["C2", "C1", "E1"]`) and the
 operations applied, newest first.
+
+## Error codes
+
+- `bad_original`: the original is not a ledger entry with an `E` ref, a sha256 and an `added_at` time with a zone.
+- `bad_copies`: the copies are not a list, or there are more than 500.
+- `bad_copy`: a copy is not a dictionary.
+- `unknown_field`: a copy has a field that is not listed above.
+- `bad_copy_id`, `duplicate_copy_id`: the id is not `C` followed by a number, or it is used twice.
+- `bad_parent`: the parent is not an `E` or `C` id.
+- `bad_operation`: the operation is not one of the list above.
+- `bad_actor`: the actor is missing, empty or too long.
+- `bad_text`: `tool` or `note` is not text, or too long.
+- `bad_sha256`: the hash is not 64 lowercase hex characters.
+- `bad_time`: the time is not ISO 8601 with a time zone.
+- `bad_contents`: `contents` is not a mapping of ids to text.
+- `unknown_copy`, `cycle`, `unknown_parent`: from `lineage`, when the copy is not in the list, the parents loop, or
+  the chain does not end at an `E` ref.
 
 ## Limits
 
