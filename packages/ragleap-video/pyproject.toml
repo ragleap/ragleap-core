@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "ragleap-video"
 version = "0.0.1"
-description = "Planned: video calls with a generated avatar for RagLeap. Research only: no code, no model selected."
+description = "Planned: video calls with a generated avatar for RagLeap. Research only: no model selected."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
