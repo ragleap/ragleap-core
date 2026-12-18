@@ -5,6 +5,23 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.9] - 2026-12-18
+
+### Changed
+
+- Prometheus image pinned to v3.17.0 (was v3.16.0), Alloy to v1.23.0 (was v1.22.0; Alloy stays off by default) and the PostgreSQL exporter to v0.21.1 (was v0.20.1). Compared on throwaway tags on the same commit and day, current images against the new ones: the alert test and the Alloy test passed in both (runs 50040531727 and 50040549546); the Trivy image scan had the same result in both, with `neo4j:5-community` the only failing job in each (that image is not part of this package; runs 50040537302 and 50040555660); the promtool rule tests and the live Prometheus rule test passed with v3.17.0 (run 50040561843).
+- Upstream notes for the PostgreSQL exporter v0.21.0: counters above 2^53 now wrap by default, so a one-time false rate spike is possible after the upgrade.
+- The live SLO test now runs on Prometheus v3.17.0 (was v3.13.4).
+
+### Added
+
+- The Kubernetes alert test now also requires `pg_up` to be 1, so an exporter that cannot log in to PostgreSQL is caught (`up` stays 1 in that case). Break proof: with a wrong database password the new check failed while `exporter target is up` still passed (run 50040569968).
+
+### Not verified
+
+- Prometheus v3.17.0 was released on 2026-12-10, a week before this change. The promtool and live test logs do not print the Prometheus version; it is pinned in the test scripts.
+- Grafana, Loki and AlertManager were not changed and not re-tested beyond the existing checks.
+
 ## [0.8.8] - 2026-11-29
 
 ### Changed
