@@ -298,6 +298,13 @@ def test_repeat_limits():
     assert row["occurrences"] == 200 and len(row["positions"]) == C.MAX_POSITIONS and row["positions_truncated"]
 
 
+def test_long_repeats_come_first_so_the_cap_keeps_them():
+    out = C.letter_profile(GETTYSBURG)
+    lengths = [len(r["letters"]) for r in out["repeats"]]
+    assert out["repeats_truncated"] and lengths[0] == C.MAX_REPEAT and lengths == sorted(lengths, reverse=True)
+    assert "THATT" in [r["letters"] for r in out["repeats"]]
+
+
 def test_results_carry_assumptions_and_no_identifying_words():
     for out in (C.letter_profile(GETTYSBURG), C.classify(GETTYSBURG, *TABLE), C.caesar_shifts(GETTYSBURG, *TABLE)):
         assert out["assumptions"] and out["notes"]

@@ -97,7 +97,7 @@ def _repeats(stream):
         for i in range(len(stream) - length + 1):
             seen.setdefault("".join(stream[i:i + length]), []).append(i + 1)
         found.extend((gram, where) for gram, where in seen.items() if len(where) > 1)
-    found.sort(key=lambda item: (-len(item[1]), -len(item[0]), item[1][0]))
+    found.sort(key=lambda item: (-len(item[0]), -len(item[1]), item[1][0]))       # longest first: long repeats carry the Kasiski signal
     rows = []
     for gram, where in found[:MAX_REPEATS]:
         shown = where[:MAX_POSITIONS]
