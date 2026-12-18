@@ -136,9 +136,11 @@ REFUSED_STRONG = [
     {"verdict": "proven", "model": 5},
     {"verdict": "proven", "trace": {1, 2}},
     {"verdict": "likely", "answer": 5},
-] + verdicts("Proven", "PROVEN", " proven ", "proven.", "proven...", "Likely", "\tLIKELY\n")
+] + verdicts("Proven", "PROVEN", " proven ", "proven.", "proven...", "Likely", "\tLIKELY\n",
+                 "Proven .", "Likely ...", "proven . ", "  LIKELY  .  ", "Proven . .")
 REFUSED_OTHER = verdicts(
     "guilty", "Guilty", "not guilty", "Not Proven", ".proven", "cannot  decide", "proven beyond doubt", "it is proven",
+    "proven.x", ". proven", "proven,", "not proven .", "guilty .", "cannot decide .",
     None, 5, ["proven"], {"v": "proven"}) + [
     {}, "proven", None, ValueError("fixture error"),
     pytest.param({"verdict": "proven " * 150000}, id="very long verdict"),
