@@ -100,7 +100,7 @@ def test_plain_text_reads_as_plain_or_transposition():
     assert out["evidence"]["letters"] == 1149
     assert out["evidence"]["index_of_coincidence"] == {"exact": "48119/659526", "decimal": "0.072959974285"}
     assert out["reference"]["source"] == "https://norvig.com/mayzner.html"
-    assert out["thresholds"]["min_letters"] == 100 and out["thresholds"]["language_ic_floor"]["exact"] == "11/200"
+    assert out["thresholds"]["min_letters"] == 300 and out["thresholds"]["language_ic_floor"]["exact"] == "11/200"
 
 
 def test_transposition_keeps_the_reading_and_the_counts():
@@ -180,13 +180,25 @@ def test_random_letters_and_other_outcomes():
         lcg = (lcg * 1103515245 + 12345) % 2 ** 31
         letters.append(C.ENGLISH[(lcg >> 16) % 26])
     assert C.classify("".join(letters), *TABLE)["consistent_with"] == "polyalphabetic_or_random"
-    assert C.classify("QZ" * 100, *TABLE)["consistent_with"] == "none_of_these"
+    assert C.classify("QZ" * 150, *TABLE)["consistent_with"] == "none_of_these"
     between = C.classify(GETTYSBURG, *TABLE, language_ic_floor="0.08", random_ic_ceiling="0.07")
     assert between["consistent_with"] == "between_thresholds" and "no reading is given" in between["reading"]
 
 
+def test_every_300_letter_window_of_the_address_gets_the_expected_reading():
+    # the published text in windows of the default minimum, plain and with synthetic Caesar and Vigenere encryptions
+    letters = "".join(c for c in GETTYSBURG.upper() if "A" <= c <= "Z")
+    for start in range(0, len(letters) - C.MIN_LETTERS + 1, 25):
+        window = letters[start:start + C.MIN_LETTERS]
+        plain = C.classify(window, *TABLE)
+        assert plain["consistent_with"] == "plain_or_transposition", start
+        assert Fraction(plain["evidence"]["chance_distance"]["exact"]) == Fraction(25, C.MIN_LETTERS)
+        assert C.classify(C.caesar(window, 3)["text"], *TABLE)["consistent_with"] == "simple_substitution", start
+        assert C.classify(C.vigenere(window, "LEMON")["text"], *TABLE)["consistent_with"] == "polyalphabetic_or_random", start
+
+
 def test_classify_needs_enough_letters():
-    assert C.classify("HELLO", *TABLE) == {"ok": False, "error": "too_few_letters", "letters": 5, "needed": 100}
+    assert C.classify("HELLO", *TABLE) == {"ok": False, "error": "too_few_letters", "letters": 5, "needed": 300}
     assert C.classify("HELLO THERE", *TABLE, min_letters=10)["ok"]
 
 

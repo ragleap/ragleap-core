@@ -39,11 +39,11 @@ def test_readings_reasons_and_choices_are_the_ones_in_the_code():
 
 def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
     assert (C.MAX_TEXT, C.MAX_KEY, C.MAX_ALPHABET, C.MIN_REPEAT, C.MAX_REPEAT, C.MAX_REPEATS, C.MAX_POSITIONS, C.MAX_DIGITS, C.MIN_LETTERS, C.PRECISION) == (
-        100000, 100, 64, 3, 5, 100, 50, 64, 100, 60)
+        100000, 100, 64, 3, 5, 100, 50, 64, 300, 60)
     assert ("At most 100000 characters of text, keys of at most 100 letters, alphabets of 2 to 64 characters, repeated runs of 3 to 5 letters with "
-            "at most 100 repeats and 50 positions each shown, and Luhn numbers of at most 64 digits. `classify` needs 100 letters unless told otherwise.") in DOC
-    assert (C.DEFAULT_LANGUAGE_IC_FLOOR, C.DEFAULT_RANDOM_IC_CEILING, C.DEFAULT_MAX_DISTANCE) == ("0.055", "0.047", "0.25")
-    for text in ("language floor (0.055 unless given)", "random ceiling (0.047 unless given)", "`max_distance` (0.25 unless given)",
+            "at most 100 repeats and 50 positions each shown, and Luhn numbers of at most 64 digits. `classify` needs 300 letters unless told otherwise.") in DOC
+    assert (C.DEFAULT_LANGUAGE_IC_FLOOR, C.DEFAULT_RANDOM_IC_CEILING, C.DEFAULT_MAX_DISTANCE) == ("0.055", "0.047", "0.5")
+    for text in ("language floor (0.055 unless given)", "random ceiling (0.047 unless given)", "`max_distance` (0.5 unless given)", "At least 300 letters are needed", "`chance_distance`",
                  "computed with 60 digits", "supplied shift of 0 to 25", "each of Caesar's 26 shifts", "repeated runs of 3 to 5 letters"):
         assert text in DOC, text
 

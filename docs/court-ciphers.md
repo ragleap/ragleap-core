@@ -26,9 +26,9 @@ The index of coincidence and the chi-squared statistics are exact fractions; eac
 
 ## classify
 
-`classify(text, table, version, min_letters, language_ic_floor, random_ic_ceiling, max_distance)` says which classical reading the letter counts are consistent with. An index of coincidence at or above the language floor (0.055 unless given) means one fixed alphabet. Then the distance between the text's letter shares and the reference shares is measured twice, letter by letter and with both lists sorted; a distance is the chi-squared statistic divided by the number of letters. A letter-by-letter distance at most `max_distance` (0.25 unless given) reads as `plain_or_transposition`; otherwise a sorted distance at most `max_distance` reads as `simple_substitution`; otherwise `none_of_these`. An index at or below the random ceiling (0.047 unless given) reads as `polyalphabetic_or_random`. An index between the two reads as `between_thresholds`, with no reading given. At least 100 letters are needed unless `min_letters` says otherwise. The result gives the reading as a sentence that starts "Under these assumptions", the evidence numbers, the thresholds used and the reference table.
+`classify(text, table, version, min_letters, language_ic_floor, random_ic_ceiling, max_distance)` says which classical reading the letter counts are consistent with. An index of coincidence at or above the language floor (0.055 unless given) means one fixed alphabet. Then the distance between the text's letter shares and the reference shares is measured twice, letter by letter and with both lists sorted; a distance is the chi-squared statistic divided by the number of letters. A letter-by-letter distance at most `max_distance` (0.5 unless given) reads as `plain_or_transposition`; otherwise a sorted distance at most `max_distance` reads as `simple_substitution`; otherwise `none_of_these`. An index at or below the random ceiling (0.047 unless given) reads as `polyalphabetic_or_random`. An index between the two reads as `between_thresholds`, with no reading given. At least 300 letters are needed unless `min_letters` says otherwise. Chance alone gives a distance of about 25 divided by the number of letters (the 25 degrees of freedom of 26 letters); the result shows it as `chance_distance`, and a reading is weak when it is near `max_distance`. The result gives the reading as a sentence that starts "Under these assumptions", the evidence numbers, the thresholds used and the reference table.
 
-The default thresholds are this module's own choices, not values from a published source. They separate the Gettysburg Address, Caesar and mixed-alphabet substitutions of it, and Vigenere encryptions of it with 3 to 7 letter keys, in the tests. A very short key (two letters, one of them `A`) can keep the index above the floor. Short texts and unusual texts (lists, names, other languages) can fit a reading by chance or fail to fit any.
+The default thresholds are this module's own choices, not values from a published source. In the tests they separate the Gettysburg Address, Caesar and mixed-alphabet substitutions of it, and Vigenere encryptions of it with 3 to 7 letter keys, and they give the expected reading for every 300-letter window of it. A very short key (two letters, one of them `A`) can keep the index above the floor. Short texts and unusual texts (lists, names, other languages) can fit a reading by chance or fail to fit any.
 
 ## caesar
 
@@ -56,7 +56,7 @@ The default thresholds are this module's own choices, not values from a publishe
 
 ## Limits
 
-At most 100000 characters of text, keys of at most 100 letters, alphabets of 2 to 64 characters, repeated runs of 3 to 5 letters with at most 100 repeats and 50 positions each shown, and Luhn numbers of at most 64 digits. `classify` needs 100 letters unless told otherwise.
+At most 100000 characters of text, keys of at most 100 letters, alphabets of 2 to 64 characters, repeated runs of 3 to 5 letters with at most 100 repeats and 50 positions each shown, and Luhn numbers of at most 64 digits. `classify` needs 300 letters unless told otherwise.
 
 ## Error codes
 

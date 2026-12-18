@@ -26,7 +26,7 @@ MAX_REPEAT = 5
 MAX_REPEATS = 100
 MAX_POSITIONS = 50
 MAX_DIGITS = 64
-MIN_LETTERS = 100
+MIN_LETTERS = 300
 PRECISION = stats.PRECISION
 ENGLISH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 DIRECTIONS = ("encode", "decode")
@@ -34,7 +34,7 @@ ENCODINGS = ("base64", "hex")
 SCHEMES = ("luhn", "isbn10", "isbn13")
 DEFAULT_LANGUAGE_IC_FLOOR = "0.055"
 DEFAULT_RANDOM_IC_CEILING = "0.047"
-DEFAULT_MAX_DISTANCE = "0.25"
+DEFAULT_MAX_DISTANCE = "0.5"
 _DIGITS = "0123456789"
 _HEX = "0123456789abcdefABCDEF"
 _ASCII_LETTERS = ENGLISH + ENGLISH.lower()
@@ -196,14 +196,17 @@ def classify(text, table, version, min_letters=MIN_LETTERS, language_ic_floor=DE
             "evidence": {"letters": n, "counts": dict(zip(ENGLISH, counts)), "index_of_coincidence": stats._num(ic),
                          "reference_index_of_coincidence": stats._num(sum(p * p for p in shares)),
                          "uniform_index_of_coincidence": stats._num(Fraction(1, 26)),
-                         "distance_letter_by_letter": stats._num(in_order), "distance_sorted": stats._num(sorted_pairs)},
+                         "distance_letter_by_letter": stats._num(in_order), "distance_sorted": stats._num(sorted_pairs),
+                         "chance_distance": stats._num(Fraction(25, n))},
             "thresholds": {"min_letters": int(need), "language_ic_floor": stats._num(floor), "random_ic_ceiling": stats._num(ceiling),
                            "max_distance": stats._num(distance)},
             "reference": metadata,
             "assumptions": ["the text is in the language of the reference table, written with the letters A to Z",
                             "the reference shares are the table's counts divided by their sum",
                             "a distance is the chi-squared statistic divided by the number of letters: the sum of (observed share - reference share) squared over the reference share"],
-            "notes": [NOTE_THRESHOLDS, "Short texts and unusual texts (lists, names, other languages) can fit a reading by chance or fail to fit any.", NOTE_READING]}
+            "notes": [NOTE_THRESHOLDS,
+                      "Chance alone gives a distance of about 25 / letters (the degrees of freedom over the number of letters), shown as chance_distance. When it is near max_distance the reading is weak.",
+                      "Short texts and unusual texts (lists, names, other languages) can fit a reading by chance or fail to fit any.", NOTE_READING]}
 
 
 # ---------------------------------------------------------------- classical ciphers with a supplied key
