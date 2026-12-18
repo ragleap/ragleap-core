@@ -7,23 +7,14 @@ of the normalized text.
 
 By default digits and spelled-out numbers are NOT unified (normalizer version
 "1", the one every published number so far was measured with). Pass
-numbers=True (or numbers="en") for English cardinal-number normalization
-(version "1+numbers-en.1"), or numbers="tr" for Turkish cardinal and ordinal
-normalization (version "1+numbers-tr.2"), or numbers="es" for Spanish cardinal
-normalization (version "1+numbers-es.1"), or numbers="de" for German cardinal
-normalization (version "1+numbers-de.1"), or numbers="it" for Italian cardinal
-normalization (version "1+numbers-it.2"), or numbers="id" for Indonesian
-cardinal normalization (version "1+numbers-id.1"); `numbers="pt-BR"` selects Brazilian
-Portuguese cardinals (version "1+numbers-pt-BR.1"), and `numbers="hi"` selects Hindi
-cardinals (version "1+numbers-hi.2"), and `numbers="zh"` selects Mandarin Chinese
-cardinals (version "1+numbers-zh.1"); `numbers="ja"` selects Japanese kanji
-cardinals (version "1+numbers-ja.1"); `numbers="fr"` selects standard French
-cardinals (version "1+numbers-fr.2"); `numbers="ar"` selects Modern Standard
-Arabic cardinals (version "1+numbers-ar.1"); `numbers="te"` selects Telugu
-cardinals (version "1+numbers-te.1"). Record normalizer_version(numbers)
-next to every result measured with any option. Decimal digits of any script
-become ASCII digits with all number options. Other language strings raise ValueError;
-values other than booleans or strings raise TypeError.
+numbers=True (the same as numbers="en") or a language code from the
+NUMBER_LANGUAGES table below for cardinal-number normalization in that
+language. Each row names the language module and its version string; for
+example normalizer_version(numbers="fr") is "1+numbers-fr.2". Record
+normalizer_version(numbers) next to every result measured with any option.
+Decimal digits of any script become ASCII digits with all number options.
+Other language strings raise ValueError; values other than booleans or
+strings raise TypeError.
 
 - English number words become digits: a run of single digits is read digit by
   digit ("four seven two nine" -> "4729"); other supported runs are cardinals
