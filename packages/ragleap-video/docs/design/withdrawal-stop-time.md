@@ -70,6 +70,7 @@ One host: Apple M5 Pro laptop, macOS, arm64, 2026-12-19, 20 runs per case, seed 
 
 - The gate closed within 0.2 ms of the withdrawal in every run. From then on no frame reached the sink. The tests check this for every run.
 - A cooperative generator stops at its next chunk boundary. With one chunk of 400 ms the worst stop was about 0.5 s; with the same 400 ms in 8 chunks it was below 0.2 s. So the stop time depends on how often a real model could check the signal, not on the frame rate.
+- In "half frame" each chunk is 25 ms, yet the stop took about 160 ms. On this host a 25 ms sleep took about 150 ms (see the overshoot lines above each table), so most of that time is the host's timer, not the design.
 - A generator that ignores the signal was reported as forced in every run, with the gate already closed.
 - The controller waits for the bound with `threading.Event.wait`. On this host that wait ran about 120 to 150 ms past the bound, so the forced stops came at about 320 to 350 ms for a 200 ms bound. A stated bound needs room for the host's timer behaviour.
 
