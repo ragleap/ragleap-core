@@ -36,6 +36,8 @@ lives in the bridge, in one place. The model cannot change the limits.
   `docs/first-hour.md`.
 - A simulation-only rotary hydraulic actuator driven by ideal pressure and flow inputs. Position and output-torque limits still
   pass through the Bridge envelope. See [the model and its assumptions](docs/industry/hydraulic-rotary-actuator.md).
+- A simulation-only geared joint model with explicit motor-side and output-side torque and speed. The Bridge envelope limits
+  output motion and torque; see [the equations and assumptions](docs/industry/geared-joint.md).
 - Not built: a second simulator, real hardware, Java and npm clients.
 - Simulation is not reality. Do not read a passing simulation test as proof for a real machine.
 
