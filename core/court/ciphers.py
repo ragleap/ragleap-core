@@ -442,7 +442,7 @@ _SCHEME_NOTES = {
              "For iban, weighted_sum_without_check_digit is the remainder mod 97 of the rearranged number with the check digits set to 00."],
     "ean13": [NOTE_GS1],
     "upca": [NOTE_GS1],
-    "vin": ["The position 9 check digit is the North American rule (US 49 CFR 565.15). Vehicles made for other markets need not use it, so a VIN from elsewhere can fail it and still be the number on a real vehicle.",
+    "vin": ["The position 9 check digit is the North American rule (US 49 CFR 565.15). It is also required in China but not in Europe, so a VIN from elsewhere can fail it and still be the number on a real vehicle.",
             "A valid check digit does not show that the VIN was assigned, which vehicle carries it or who owns it."],
     "issn": ["A valid ISSN check digit does not show that the ISSN was assigned or which publication it belongs to."],
 }
