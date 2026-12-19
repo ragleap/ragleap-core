@@ -77,6 +77,8 @@ def _day(value):
 
 
 def _exact(value, low=None):
+    if type(value) not in (str, int):          # parse_number passes a Fraction through without its length cap
+        return None
     v = forensics.parse_number(value)
     if v is None or (low is not None and v < low):
         return None

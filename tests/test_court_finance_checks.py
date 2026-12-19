@@ -8,6 +8,7 @@ ids of the bank-only items and the cleared cheque 5400 are synthetic. Every othe
 import inspect
 import json
 from decimal import Decimal
+from fractions import Fraction
 
 import pytest
 
@@ -256,7 +257,7 @@ def test_unknown_and_odd_fields():
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, 0, [], {}, set(), 1.5, "", "x", "not an id!", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {"a": []},
-       {1: "x", "zz": 2}, Decimal("NaN"), float("nan"), "E0", "2024-02-30", "1e999", "-5", "1/0"]
+       {1: "x", "zz": 2}, Decimal("NaN"), float("nan"), Fraction(10 ** 5000), Fraction(1, 3 ** 20000), Fraction(1, 2), "E0", "2024-02-30", "1e999", "-5", "1/0"]
 PAY = _pay("p1", "10", "2024-01-01", "E1", unit="EUR")
 LINE = _line("L1", "E1", "1", "2024-01-01", weight="1", weight_unit="kg", customs_code="8471.30")
 VALID = {
@@ -272,7 +273,7 @@ TEXT_OK = ("x", "not an id!", "E0", "2024-02-30", "1e999", "-5", "1/0")
 def _may_succeed(name, position, bad):
     """A few values from BAD are valid in some positions: an empty list of entries or keys, a window of 0, and any text as a source."""
     if type(bad) is list and bad == []:
-        return position < 2 or name == "reconcile"
+        return isinstance(VALID[name][position], list)
     if type(bad) is int and bad == 0:
         return position == len(VALID[name]) - 1
     return name == "split_payments" and position == 2 and bad in TEXT_OK

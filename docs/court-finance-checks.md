@@ -10,7 +10,7 @@ Money and goods cases often come down to two records that should agree and do no
 
 Every entry is a dictionary and carries `ref`: the evidence item that records it (`E1`, `E2`, ...), as the ledger writes it. An entry without one is refused. One evidence item can record many lines, so refs need not be unique; every finding lists each entry's position in the input (`index`) and its `ref`, so a person can check the record.
 
-- Amounts, quantities and weights are exact numbers written as text: whole numbers, fractions or decimals. A float is refused because it is not exact.
+- Amounts, quantities and weights are exact numbers written as text (whole numbers, fractions or decimals) or Python whole numbers. A float is refused because it is not exact. A `Fraction` object is refused too: write the fraction as text, so the length limit on number text applies.
 - Dates are ISO dates, `yyyy-mm-dd`, and must exist on the calendar.
 - Payees, document numbers and lines are opaque case-local ids (letters, digits and `_ . : -`, up to 60 characters). Use an id, never a person's name.
 - `unit` is a short label such as `EUR`. Amounts in different units are never added or compared: a mix is refused with `mixed_units`.
