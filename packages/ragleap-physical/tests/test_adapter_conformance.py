@@ -30,6 +30,9 @@ from ragleap_physical.adapters.machine import FakeMachineToolAdapter
 from ragleap_physical.adapters.mtconnect import FakeMTConnectAdapter, Item
 from ragleap_physical.adapters.ros2 import MockROS2ObserveAdapter
 from ragleap_physical.adapters.mujoco import MujocoAdapter, MujocoServoAdapter, ARM2_XML
+from ragleap_physical.adapters.geared_joint import FakeGearedJointAdapter
+from ragleap_physical.adapters.backlash_compliance import FakeBacklashComplianceAxisAdapter
+from ragleap_physical.adapters.gripper import FakeGripperAdapter
 
 
 def _mtconnect():
@@ -80,6 +83,12 @@ CASES = (
                 "control", "joint_1", "set_position_target", targets=("joint_1", "joint_2")),
     AdapterCase("mujoco_servo_three_joint_arm", _mujoco_arm3, "control", "joint_1",
                 "set_position_target", targets=("joint_1", "joint_2", "joint_3")),
+    AdapterCase("geared_joint", FakeGearedJointAdapter, "control",
+                "joint_1", "set_position_target", targets=("joint_1",)),
+    AdapterCase("fake_backlash_compliance_axis", FakeBacklashComplianceAxisAdapter, "control", "joint_1",
+                "set_position_target", targets=("joint_1",)),
+    AdapterCase("fake_gripper", FakeGripperAdapter, "control", "gripper_1", "set_position_target",
+                value=0.5, targets=("gripper_1",)),
 )
 
 

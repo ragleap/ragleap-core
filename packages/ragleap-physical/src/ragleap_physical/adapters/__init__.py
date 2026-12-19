@@ -6,7 +6,11 @@ from .machine import FakeMachineToolAdapter
 from .hydraulic import FakeHydraulicRotaryActuatorAdapter
 from .mtconnect import FakeMTConnectAdapter, Item, parse_streams
 from .ros2 import MockROS2ObserveAdapter
+from .geared_joint import FakeGearedJointAdapter
+from .backlash_compliance import FakeBacklashComplianceAxisAdapter
+from .gripper import FakeGripperAdapter
 
-__all__ = ["Adapter", "DryRun", "FakeArm3Adapter", "FakeArmAdapter", "FakeEnergySiteAdapter", "FakeHydraulicRotaryActuatorAdapter",
-           "FakeJointAdapter", "FakeMachineToolAdapter",
-           "FakeMTConnectAdapter", "Item", "MeterSpec", "MockROS2ObserveAdapter", "parse_streams"]
+__all__ = ["Adapter", "DryRun", "FakeArm3Adapter", "FakeArmAdapter", "FakeBacklashComplianceAxisAdapter",
+           "FakeEnergySiteAdapter", "FakeGearedJointAdapter", "FakeGripperAdapter",
+           "FakeHydraulicRotaryActuatorAdapter", "FakeJointAdapter", "FakeMTConnectAdapter",
+           "FakeMachineToolAdapter", "Item", "MeterSpec", "MockROS2ObserveAdapter", "parse_streams"]
