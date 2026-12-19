@@ -356,33 +356,44 @@ def _digits_ok(text, length):
     return len(text) == length and all(c in _DIGITS for c in text)
 
 
+def _luhn(digits):
+    if not 2 <= len(digits) <= MAX_DIGITS or not all(c in _DIGITS for c in digits):
+        return None
+    total = 0
+    for i, c in enumerate(reversed(digits[:-1])):
+        d = int(c) * (2 if i % 2 == 0 else 1)
+        total += d - 9 if d > 9 else d
+    return digits, digits[-1], str((10 - total % 10) % 10), total
+
+
+def _isbn10(digits):
+    if len(digits) != 10 or not _digits_ok(digits[:9], 9) or digits[9] not in _DIGITS + "Xx":
+        return None
+    total = sum((10 - i) * int(c) for i, c in enumerate(digits[:9]))
+    rest = (11 - total % 11) % 11
+    return digits, digits[9].upper(), "X" if rest == 10 else str(rest), total
+
+
+def _isbn13(digits):
+    if not _digits_ok(digits, 13):
+        return None
+    total = sum((1 if i % 2 == 0 else 3) * int(c) for i, c in enumerate(digits[:12]))
+    return digits, digits[-1], str((10 - total % 10) % 10), total
+
+
+_SCHEME_CHECKS = {"luhn": _luhn, "isbn10": _isbn10, "isbn13": _isbn13}
+
+
 def check_digit(value, scheme) -> dict:
     """Checks the check digit of a number: `luhn` (payment cards and other identifiers), `isbn10` or `isbn13`. Spaces and hyphens are removed first."""
     if not isinstance(value, str) or len(value) > MAX_DIGITS * 2:
         return _fail("bad_value")
-    if scheme not in SCHEMES:
+    if not isinstance(scheme, str) or scheme not in SCHEMES:
         return _fail("bad_scheme")
-    digits = value.replace(" ", "").replace("-", "")
-    if scheme == "luhn":
-        if not 2 <= len(digits) <= MAX_DIGITS or not all(c in _DIGITS for c in digits):
-            return _fail("bad_value")
-        total = 0
-        for i, c in enumerate(reversed(digits[:-1])):
-            d = int(c) * (2 if i % 2 == 0 else 1)
-            total += d - 9 if d > 9 else d
-        expected = str((10 - total % 10) % 10)
-    elif scheme == "isbn10":
-        if len(digits) != 10 or not _digits_ok(digits[:9], 9) or digits[9] not in _DIGITS + "Xx":
-            return _fail("bad_value")
-        total = sum((10 - i) * int(c) for i, c in enumerate(digits[:9]))
-        rest = (11 - total % 11) % 11
-        expected = "X" if rest == 10 else str(rest)
-    else:
-        if not _digits_ok(digits, 13):
-            return _fail("bad_value")
-        total = sum((1 if i % 2 == 0 else 3) * int(c) for i, c in enumerate(digits[:12]))
-        expected = str((10 - total % 10) % 10)
-    given = digits[-1].upper()
+    parts = _SCHEME_CHECKS[scheme](value.replace(" ", "").replace("-", ""))
+    if parts is None:
+        return _fail("bad_value")
+    digits, given, expected, total = parts
     return {"ok": True, "scheme": scheme, "digits": digits, "valid": given == expected, "check_digit_given": given, "check_digit_expected": expected,
             "weighted_sum_without_check_digit": total,
             "notes": ["A check digit catches most single typing errors. Passing it does not show that the number was issued, is in use or belongs to anyone."]}
