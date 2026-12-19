@@ -20,7 +20,7 @@ Durations, reach radii, drift velocities, the drift displacement box and its are
 
 It does arithmetic on the positions, times and speeds it is given. An implied speed above the stated maximum, or two places at one time, is a signal and not a conclusion: a clock error, a position error, spoofed broadcasts or two vessels under one identity are all possible. This does not say which. It says nothing about who was where, and a qualified human expert signs anything that names a cause, a person or a match (#1996). The grade of a source belongs to its evidence item in the ledger (see court-hypotheses.md); this module neither reads nor sets it.
 
-Not built yet (#1990): satellite and aerial imagery as evidence with its date and resolution, flight plan parsing, live feeds, weather record lookups and any reference table of vessel speeds or leeway rates. Nothing here identifies a person, from imagery or otherwise, and nothing ever will.
+Not built yet (#1990): satellite and aerial imagery as evidence with its date and resolution, flight plan parsing, live feeds, weather record lookups, the area of every position possible within a gap (an ellipse on the sphere, whose size needs spherical geometry rather than the plane), and any reference table of vessel speeds or leeway rates. Nothing here identifies a person, from imagery or otherwise, and nothing ever will.
 
 ## Functions
 
@@ -37,7 +37,7 @@ A leg strictly longer than `max_gap_s` seconds (above 0, at most 1000000000) is 
 
 ## gap_reach
 
-`gap_reach(fix_before, fix_after, max_speed_mps)` says what was possible in a gap. The reach is the stated speed times the gap, exact, as a range from the lowest to the highest speed. `verdict` is `outside_reach` (even the shortest possible distance is longer than the highest reach), `within_reach` (even the longest possible distance fits the lowest reach) or `unclear`, through `geometry.feasible_travel` at the highest and the lowest speed. `slack_m` is the reach minus the distance, from the lowest reach and the longest distance to the highest reach and the shortest distance, approximate. `possible_area` is where every position in the gap must lie: each place whose distance from the last fix plus its distance to the next fix is at most the highest reach. That is an ellipse with the two fixes as foci; `semi_major_m` is half the reach, exact, and `semi_minor_m_at_most` comes from plane geometry with the shortest possible distance, approximate. It is `None` when the next fix is outside reach. Land, traffic and currents are not considered. The second fix must be later than the first (`bad_order`).
+`gap_reach(fix_before, fix_after, max_speed_mps)` says what was possible in a gap. The reach is the stated speed times the gap, exact, as a range from the lowest to the highest speed. `verdict` is `outside_reach` (even the shortest possible distance is longer than the highest reach), `within_reach` (even the longest possible distance fits the lowest reach) or `unclear`, through `geometry.feasible_travel` at the highest and the lowest speed. `slack_m` is the reach minus the distance, from the lowest reach and the longest distance to the highest reach and the shortest distance, approximate. Land, traffic and currents are not considered. The second fix must be later than the first (`bad_order`).
 
 ## drift_box
 

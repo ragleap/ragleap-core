@@ -33,8 +33,7 @@ def test_error_codes_match_in_both_directions():
 def test_checks_verdicts_and_corners_are_the_ones_in_the_code():
     for word in (*T.SPEED_CHECKS, *T.GAP_VERDICTS, *T.CORNERS, *T.FIX_KEYS, *T.INTERVAL_KEYS, *T.COMPONENT_KEYS):
         assert f"`{word}`" in DOC, word
-    for key in ("out_of_order", "gaps", "too_fast", "unclear", "same_time", "speed_range_mps", "slack_m", "possible_area", "semi_major_m",
-                "semi_minor_m_at_most", "nearest_m", "farthest_m", "would_narrow"):
+    for key in ("out_of_order", "gaps", "too_fast", "unclear", "same_time", "speed_range_mps", "slack_m", "nearest_m", "farthest_m", "would_narrow"):
         assert f"`{key}`" in DOC and re.search(rf'"{key}"|\b{key}=', SRC), key
 
 
