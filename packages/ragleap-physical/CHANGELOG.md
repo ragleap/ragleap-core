@@ -16,6 +16,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ### Fixed
 - The MCP server and operator console now route standard-library HTTP errors through the bounded lingering-close path, including unsupported methods with request bodies.
+- The simulated machine-tool adapter has a default-off `thermal_drift_um_per_part` parameter for the invented drift study; the public API snapshot is updated.
 - The MCP server ignores spaces and tabs around the values of the MCP-Protocol-Version, Mcp-Method and Mcp-Name headers, and it refuses a stateless request that lacks the protocol version or the client capabilities in its `_meta` with error -32602 and HTTP 400 (a request is stateless if its `_meta` carries the protocol version, if its MCP-Protocol-Version header names 2026-07-28, or if it is a server/discover request). Requests of the handshake versions are answered exactly as before.
 
 ## [0.0.7] - 2026-12-13

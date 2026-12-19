@@ -159,6 +159,25 @@ def test_same_seed_same_parts():
     assert out[0] == out[1]
 
 
+def test_invented_thermal_bias_changes_measurements_but_not_wear_and_survives_tool_replacement():
+    baseline = FakeMachineToolAdapter(seed=7)
+    shifted = FakeMachineToolAdapter(seed=7, thermal_drift_um_per_part=0.2)
+    baseline.advance(25.0, 1000)
+    shifted.advance(25.0, 1000)
+
+    assert shifted.wear == baseline.wear
+    assert shifted.thermal_drift_um == pytest.approx(5.0)
+    assert shifted.last_measurement == pytest.approx(baseline.last_measurement + 5.0)
+    shifted.replace_tool()
+    assert shifted.thermal_drift_um == pytest.approx(5.0)
+
+
+def test_thermal_drift_parameter_must_be_finite_and_not_a_boolean():
+    for bad in (True, float("nan"), float("inf"), 10 ** 400):
+        with pytest.raises(ValueError):
+            FakeMachineToolAdapter(thermal_drift_um_per_part=bad)
+
+
 def test_wear_grows_and_uncorrected_parts_become_scrap():
     a = FakeMachineToolAdapter(seed=3)
     a.advance(150.0, 10000)
