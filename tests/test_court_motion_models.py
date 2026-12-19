@@ -178,6 +178,50 @@ def test_unstable_stepping_is_refused_not_raised_synthetic():
     assert r["ok"] is False and r["error"] in ("too_big", "function_failed")
 
 
+# ---------------------------------------------------------------- decay
+
+def test_openstax_31_4_shroud_of_turin():
+    r = M.decay_time(_iv("0.92", "0.92", source="OpenStax CP2e Example 31.4"), _iv(5730, 5730, "y", "OpenStax CP2e section 31.5"))
+    assert round(_f(r["elapsed"]["low"]), -1) == 690 and r["elapsed"]["unit"] == "y"
+    assert _f(r["elapsed"]["low"]) <= _f("689.28596") <= _f(r["elapsed"]["high"])
+    assert any("not a calibrated date" in n for n in r["notes"])
+
+
+def test_decay_with_the_pinned_nndc_half_life():
+    r = M.decay_time(_iv("0.92", "0.92"), {"table": "carbon-14-half-life", "version": "1", "coverage": 2})
+    assert r["inputs"]["half_life"]["low"] == "5640" and r["inputs"]["half_life"]["high"] == "5760"
+    assert r["reference"]["source"].startswith("https://www.nndc.bnl.gov/")
+    assert _f(r["elapsed"]["low"]) < 680 and _f(r["elapsed"]["high"]) > 690
+
+
+def test_decay_half_remaining_is_one_half_life_synthetic():
+    assert M.decay_time(_iv("1/2", "1/2"), _iv(8, 8, "day"))["elapsed"] == {"low": "7.999999", "high": "8.000001", "unit": "day"}
+
+
+def test_decay_with_nothing_lost_starts_at_zero_synthetic():
+    assert M.decay_time(_iv("1/2", "1"), _iv(10, 10, "h"))["elapsed"]["low"] == "0"
+
+
+def test_decay_bounds_contain_every_corner_synthetic():
+    r = M.decay_time(_iv("0.3", "0.4"), _iv("12.3", "12.4", "y"))
+    for f, t in product(("0.3", "0.4"), ("12.3", "12.4")):
+        with localcontext() as ctx:
+            ctx.prec = 40
+            value = Decimal(t) * (1 / Decimal(f)).ln() / Decimal(2).ln()
+        assert _f(r["elapsed"]["low"]) <= Fraction(value) <= _f(r["elapsed"]["high"])
+
+
+@pytest.mark.parametrize("fraction,half_life,code", [
+    (_iv(0, "0.5"), _iv(1, 1, "y"), "bad_fraction"), (_iv("0.5", "1.1"), _iv(1, 1, "y"), "bad_fraction"),
+    (_iv("0.5", "0.5"), _iv(0, 1, "y"), "not_positive"), (_iv("0.5", "0.5"), _iv(1, 1, "m"), "bad_unit"),
+    (_iv("0.5", "0.5"), {"table": "carbon-14-half-life", "version": "1", "coverage": 4}, "bad_coverage"),
+    (_iv("0.5", "0.5"), {"table": "carbon-14-half-life", "version": "2", "coverage": 1}, "bad_reference_table"),
+    (_iv("0.5", "0.5"), {"table": "standard-gravity", "version": "1", "coverage": 1}, "bad_reference_table"),
+])
+def test_decay_refusals(fraction, half_life, code):
+    assert M.decay_time(fraction, half_life)["error"] == code
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, [], {}, set(), 1.5, "x", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {"low": [], "high": {}, "source": None},
@@ -187,6 +231,7 @@ VALID = {
     "free_fall": (_iv(10, 10, "m"), _iv(0, 0, "m/s"), "standard-gravity", "1"),
     "projectile": (_iv(1, 1, "m/s"), _iv(1, 1, "m/s"), _iv(1, 1, "m"), "standard-gravity", "1"),
     "projectile_with_drag": (_iv(1, 1, "m/s"), _iv(1, 1, "m/s"), _iv(1, 1, "m"), _iv("0.1", "0.1", "1/m"), "quadratic", 4, 2, "standard-gravity", "1"),
+    "decay_time": (_iv("0.5", "0.5"), _iv(10, 10, "y")),
 }
 PUBLIC = sorted(VALID)
 
@@ -194,6 +239,7 @@ PUBLIC = sorted(VALID)
 def test_valid_arguments_work():
     for name, args in VALID.items():
         assert getattr(M, name)(*args)["ok"] is True, name
+    assert M.decay_time(VALID["decay_time"][0], {"table": "carbon-14-half-life", "version": "1", "coverage": 1})["ok"]
 
 
 @pytest.mark.parametrize("name", PUBLIC)
@@ -222,3 +268,10 @@ def test_every_bad_value_in_every_interval_field_never_raises(name):
                 if key in ("low", "high"):
                     assert out["ok"] is False, (name, position, key, bad)
 
+
+def test_every_bad_value_in_every_table_field_is_a_refusal():
+    good = {"table": "carbon-14-half-life", "version": "1", "coverage": 1}
+    for key in good:
+        for bad in BAD:
+            out = M.decay_time(VALID["decay_time"][0], {**good, key: bad})
+            assert type(out) is dict and out["ok"] is False, (key, bad)

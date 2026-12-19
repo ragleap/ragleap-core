@@ -328,3 +328,55 @@ def projectile_with_drag(horizontal, vertical, height, drag, model="quadratic", 
                        f"{REFINE_PASSES} times with solve_ode; the residual is the height above the ground the solver gives at that time, and "
                        "landing_time_error_s is the residual divided by the vertical speed there."),
                       NOTE_CORNERS, calculus.NOTE_ESTIMATE, NOTE_WORDING]}
+
+
+# ---------------------------------------------------------------- decay
+
+def _half_life(item):
+    """(low, high, unit, source, reference) for a half-life interval or a {table, version, coverage} reference, or a refusal last."""
+    if isinstance(item, dict) and "table" in item:
+        name, version, k = item.get("table"), item.get("version"), _whole(item.get("coverage"), 1, MAX_COVERAGE)
+        value, spread = reference_tables.lookup(name, version, "half_life"), reference_tables.lookup(name, version, "uncertainty")
+        if k is None:
+            return None, _fail("bad_coverage")
+        if not value["ok"] or not spread["ok"] or value["unit"] != spread["unit"] or value["unit"] not in TIME_UNITS:
+            return None, _fail("bad_reference_table")
+        centre, u = Fraction(value["exact"]), k * Fraction(spread["exact"])
+        source = f"{value['table']['name']} v{value['table']['version']}, value plus or minus {k} standard uncertainties"
+        return (centre - u, centre + u, value["unit"], source, value["table"]), None
+    low, high, source, bad = _checked(item)
+    if bad:
+        return None, bad
+    unit = item.get("unit")
+    if type(unit) is not str or unit not in TIME_UNITS:
+        return None, _fail("bad_unit")
+    return (low, high, unit, source, None), None
+
+
+def decay_time(fraction, half_life) -> dict:
+    """Elapsed time range for N(t) = N0 * 2^(-t / T), solved as t = T * log2(1 / f), from intervals of the remaining fraction f and half-life T."""
+    f_lo, f_hi, f_source, bad = _checked(fraction)
+    if bad:
+        return bad
+    if not 0 < f_lo or f_hi > 1:
+        return _fail("bad_fraction")
+    parsed, bad = _half_life(half_life)
+    if bad:
+        return bad
+    t_lo, t_hi, unit, source, ref = parsed
+    if t_lo <= 0:
+        return _fail("not_positive")
+    low = calculus._ln_bounds(1 / f_hi, LN2_HIGH / t_lo, "low")
+    low = "0" if Fraction(low) < 0 else low
+    high = calculus._ln_bounds(1 / f_lo, LN2_LOW / t_hi, "high")
+    return {"ok": True, "elapsed": {"low": low, "high": high, "unit": unit}, "formula": "t = T * ln(1 / f) / ln 2",
+            "reading": f"Under these assumptions the calculation gives an elapsed time between {low} and {high} {unit} since the fraction was 1.",
+            "inputs": {"fraction": {"low": str(f_lo), "high": str(f_hi), "source": f_source},
+                       "half_life": {"low": str(t_lo), "high": str(t_hi), "unit": unit, "source": source}},
+            "reference": ref,
+            "assumptions": ["one isotope or substance decays by first-order kinetics with a constant half-life in the given interval",
+                            "nothing was added or removed except by decay, and the starting fraction was exactly 1",
+                            "the measured fraction lies in its interval"],
+            "notes": [f"The logarithms are computed with {PRECISION} digits, widened and rounded outward to {BOUND_PLACES} decimal places.",
+                      "A table half-life comes with a standard uncertainty; value plus or minus `coverage` uncertainties is not a hard bound.",
+                      NOTE_DECAY, NOTE_WORDING]}
