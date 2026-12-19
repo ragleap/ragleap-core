@@ -422,3 +422,11 @@ def test_results_never_name_a_person_or_a_cause():
     text = repr(outs).lower()
     for w in words:
         assert w not in text, w
+
+
+def test_tiny_drift_is_placed_not_refused():
+    r = T.drift_box(START, "1e-5", velocity("1e-30", "1e-30", "0", "0"), ZERO_V)          # 3.6e-32 m: too small to pass as text
+    assert r["ok"] and r["corners"]["north_east"]["distance_m"].endswith("e-32")
+    assert abs(float(r["corners"]["north_east"]["latitude"])) < 1e-60 and abs(float(r["corners"]["north_east"]["longitude"])) < 1e-30
+    side = T.drift_box(START, "1", velocity("1e-30", "1e-30", "1", "1"), ZERO_V)          # a bearing of about 1e-30 degrees
+    assert side["ok"] and float(side["corners"]["north_east"]["latitude"]) == pytest.approx(math.degrees(3600 / R), rel=1e-12)

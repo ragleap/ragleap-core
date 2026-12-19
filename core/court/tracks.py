@@ -303,7 +303,7 @@ def _corner(start, east, north):
         e, n = geometry._as_decimal(east), geometry._as_decimal(north)
         dist = (e * e + n * n).sqrt()
         bearing = geometry._wrap(geometry._degrees(geometry._atan2(e, n)), Decimal(0), Decimal(360))
-    r = geometry.destination(start["lat"], start["lon"], geometry._dec(bearing), geometry._dec(dist))
+    r = geometry.destination(start["lat"], start["lon"], Fraction(bearing), Fraction(dist))       # exact values: a tiny text such as 1e-32 would be refused
     if not r.get("ok"):
         return None, _fail("geometry_refused", detail=r.get("error"))
     return {"east_m": stats._num(east), "north_m": stats._num(north), "distance_m": geometry._dec(dist), "bearing_degrees": geometry._dec(bearing),
