@@ -1,6 +1,10 @@
 # ragleap-phone
 
-**Status: pre-alpha, version 0.2.0. A media library, not a phone product.** It handles the audio of one call over RTP once something else (a PBX, a SIP server) has set the call up. It does not place or answer calls by itself, and it has never been tried against a real PBX or trunk.
+**Status: pre-alpha, version 0.3.0. A media library, not a phone product.** It handles the audio of one call over RTP once something else (a PBX, a SIP server) has set the call up. It does not place or answer calls by itself, and it has never been tried against a real PBX or trunk.
+
+## Experimental: Asterisk over ARI (0.3.0)
+
+Three modules let an Asterisk server hand the audio of one call to `RtpMediaEndpoint`: `ragleap_phone.ari_adapter` (the call sequence), `ragleap_phone.ari_client` (HTTP requests, standard library only) and `ragleap_phone.ari_events` (the event stream, needs the optional extra: `pip install "ragleap-phone[ari]"`, which installs `websockets` 16 or newer). They are not exported from the package: import them from their own submodules. They were run against Asterisk 22.12.0 on one laptop over loopback (a Local channel pair, 18 runs, and one SIP call from SIPp) and nowhere else. `hangup_caller` defaults to True so that the caller's channel is deleted when our side ends first; that default was tested with fakes and has not been run against Asterisk. Not tested: a real network, a SIP phone, a PBX or trunk, NAT, authentication, SRTP, DTMF from a SIP caller, several calls, other Asterisk versions. The sentence above about backend adapters being unbuilt is therefore out of date for Asterisk only: there is one experimental adapter, and none for jambonz, LiveKit, WebSocket or Twilio.
 
 ## What it has
 
