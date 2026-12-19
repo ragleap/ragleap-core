@@ -66,6 +66,19 @@ def test_one_shared_day_is_a_hand_over_and_two_are_an_overlap():
     assert row["shared_under_every_reading"] == {"from": "1938-05-12", "to": "1938-05-13", "days": 2}
 
 
+def test_an_overlap_that_reaches_into_the_period_by_one_day_is_still_an_overlap():
+    r = run([entry("E1", "H1", "1920-01-01", "1933-01-01"), entry("E2", "H2", "1925-01-01", "1950-01-01")])
+    (row,) = r["overlaps"]
+    assert row["kind"] == "certain" and row["shared_under_every_reading"] == {"from": "1933-01-01", "to": "1933-01-01", "days": 1}
+    outside = run([entry("E1", "H1", "1920-01-01", "1932-12-31"), entry("E2", "H2", "1925-01-01", "1950-01-01")])
+    assert outside["overlaps"] == []
+
+
+def test_a_year_only_start_at_the_window_edge_gives_a_possible_gap():
+    r = run([entry("E1", "H1", "1933", "1945-12-31")])
+    assert gaps(r, "possible") == [("1933-01-01", "1933-12-30")] and gaps(r, "certain") == []
+
+
 def test_the_same_holder_twice_is_not_an_overlap():
     r = run([entry("E1", "H1", "1930", "1940"), entry("E2", "H1", "1935", "1950")])
     assert r["overlaps"] == [] and r["overlaps_total"] == 0
@@ -161,10 +174,10 @@ def test_every_result_matches_a_brute_force_over_every_reading():
             for j in range(i + 1, len(raw)):
                 if not valid[i] or not valid[j] or raw[i]["holder"] == raw[j]["holder"]:
                     continue
-                shared = [len({d for d in range(a, b + 1) if lo <= d <= hi} & {d for d in range(c, e + 1) if lo <= d <= hi})
-                          for a, b in valid[i] for c, e in valid[j]]
-                if max(shared) >= 2:
-                    expected.append(([i, j], "certain" if min(shared) >= 2 else "possible"))
+                fits = [len(both) >= 2 and any(lo <= d <= hi for d in both)
+                        for a, b in valid[i] for c, e in valid[j] for both in [set(range(a, b + 1)) & set(range(c, e + 1))]]
+                if any(fits):
+                    expected.append(([i, j], "certain" if all(fits) else "possible"))
         assert [(row["entries"], row["kind"]) for row in r["overlaps"]] == expected, (raw, r["overlaps"])
 
 
@@ -217,6 +230,11 @@ def test_before_and_after_with_uncertain_dates_is_already_solve_timeline():
 
 # ---------------------------------------------------------------- never raises
 
+class _BadLen(str):
+    def __len__(self):
+        raise RuntimeError("boom")
+
+
 class _Odd:
     def __eq__(self, other):
         raise RuntimeError("boom")
@@ -227,7 +245,7 @@ class _Odd:
 BAD = [None, True, False, 0, 1, -1, 1.5, float("nan"), float("inf"), 10 ** 5000, -10 ** 5000, Fraction(1, 3), "", " ", "a b", "١٩٣٨",
        "１９３８", "1938/05", "1938-05-12T10:00", b"1938", bytearray(b"E1"),
        {}, {1: 0, "zz": 0}, {"earliest": "1938"}, {"earliest": "1939", "latest": "1938"}, {"earliest": {"earliest": "1938", "latest": "1939"}, "latest": "1940"},
-       [[]], [None], ["1938"], (1, 2), {1, 2}, frozenset(), object(), _Odd(), {_Odd(): 1}, "E" * 5000, "9" * 5000, "x" * 65, "-H1"]
+       [[]], [None], ["1938"], (1, 2), {1, 2}, frozenset(), object(), _Odd(), {_Odd(): 1}, "E" * 5000, "9" * 5000, "x" * 65, "-H1", _BadLen("E1")]
 DATE_JUNK = ["1938-13", "1938-02-30", "1938-00", "0000", "10000", "1938-5", "19380", "E1", "H1"]   # valid ids, but not dates
 REF_JUNK = ["E0", "E01", "E1x", "e1", "H1", "1938", "E1234567890123"]                           # valid ids, but not ledger refs
 EXTRA = {1: [], 2: DATE_JUNK, 3: DATE_JUNK}
@@ -288,6 +306,8 @@ def test_refusals_name_the_entry_and_field():
     assert P.provenance_gaps("o", [entry("E1", "a b", "1933", "1934")], *WINDOW) == {"ok": False, "error": "bad_holder", "index": 0}
     assert P.provenance_gaps("o", [entry("e1", "H1", "1933", "1934")], *WINDOW) == {"ok": False, "error": "bad_ref", "index": 0}
     assert P.provenance_gaps("o", [], "1946", "1945") == {"ok": False, "error": "bad_period"}
+    window = {"earliest": "1933", "latest": "1934"}
+    assert P.provenance_gaps("o", [], window, "1945") == P.provenance_gaps("o", [], "1933", window) == {"ok": False, "error": "bad_period"}
 
 
 def test_the_module_is_plain_code():

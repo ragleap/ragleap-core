@@ -42,6 +42,7 @@ ASSUMPTIONS = [
     "each date of each entry is read on its own: a transfer date that two records share is not linked between them",
     "only readings where from is not after to are used",
     "one shared day between two holders is read as a hand-over, not an overlap: an overlap needs at least two shared days",
+    "an overlap is listed only when at least one shared day lies inside the period, and only the shared days inside the period are shown",
     "the period is the caller's choice and is read from the first day of start to the last day of end",
 ]
 
@@ -101,7 +102,7 @@ def _read_entry(index, raw):
     """The entry as a dict of ordinals, or a refusal."""
     if type(raw) is not dict or len(raw) != len(FIELDS) or not all(type(k) is str for k in raw) or set(raw) != set(FIELDS):
         return _fail("bad_entry", index=index)
-    if not ledger._ref_ok(raw["ref"], "E"):
+    if type(raw["ref"]) is not str or not ledger._ref_ok(raw["ref"], "E"):
         return _fail("bad_ref", index=index)
     if not _id(raw["holder"]):
         return _fail("bad_holder", index=index)
@@ -160,12 +161,13 @@ def _days(ranges) -> int:
     return sum(high - low + 1 for low, high in ranges)
 
 
-def _shared(a, b):
-    """The days two clipped spans share, or None when they share fewer than two (one shared day is a hand-over)."""
+def _shared(a, b, period):
+    """The days of the period two full spans share, or None. They must share at least two days in all (one shared day is a hand-over) and
+    at least one of them inside the period."""
     if a is None or b is None:
         return None
     low, high = max(a[0], b[0]), min(a[1], b[1])
-    return (low, high) if high - low >= 1 else None
+    return _clip((low, high), period) if high - low >= 1 else None
 
 
 def _inconsistent(entry):
@@ -179,28 +181,28 @@ def _inconsistent(entry):
     return None
 
 
-def _spans(entry, period):
-    """(certain span, possible span), clipped to the period. The certain span is covered under every reading, the possible span under some."""
+def _spans(entry):
+    """(certain span, possible span), not clipped. The certain span is covered under every reading (None when no day is), the possible span
+    under some."""
     (fe, fl), (te, tl) = entry["from"], entry["to"]
-    possible = _clip((fe, tl), period)
     low, high = min(fl, tl), max(te, fe)
-    certain = _clip((low, high), period) if low <= high else None
-    return certain, possible
+    return ((low, high) if low <= high else None), (fe, tl)
 
 
-def _overlaps(used):
-    """Rows for pairs of different holders that share at least two days under some reading, in order of entry index."""
+def _overlaps(used, period):
+    """Rows for pairs of different holders that share at least two days, one of them inside the period, under some reading, in order of
+    entry index."""
     rows, total = [], 0
     for i, a in enumerate(used):
         for b in used[i + 1:]:
             if a["holder"] == b["holder"]:
                 continue
-            some = _shared(a["possible"], b["possible"])
+            some = _shared(a["full_possible"], b["full_possible"], period)
             if some is None:
                 continue
             total += 1
             if len(rows) < MAX_REPORTED:
-                every = _shared(a["certain"], b["certain"])
+                every = _shared(a["full_certain"], b["full_certain"], period)
                 rows.append({"kind": "certain" if every else "possible", "entries": [a["index"], b["index"]], "refs": [a["ref"], b["ref"]],
                              "holders": [a["holder"], b["holder"]], "shared_under_every_reading": _range(*every) if every else None,
                              "shared_under_some_reading": _range(*some)})
@@ -245,18 +247,20 @@ def provenance_gaps(object_id, entries, start, end) -> dict:
             inconsistent.append(row)
             if row["kind"] == "certain":
                 continue
-        certain, possible = _spans(entry, period)
+        full_certain, full_possible = _spans(entry)
+        possible = _clip(full_possible, period)
         if possible is None:
             outside.append(entry["index"])
             continue
-        used.append({**entry, "certain": certain, "possible": possible})
+        certain = _clip(full_certain, period) if full_certain is not None else None
+        used.append({**entry, "certain": certain, "possible": possible, "full_certain": full_certain, "full_possible": full_possible})
 
     widest = _union([e["possible"] for e in used])
     narrowest = _union([e["certain"] for e in used if e["certain"] is not None])
     certain_gaps = _minus(period, widest)
     possible_gaps = [g for r in _minus(period, narrowest) for g in _minus(r, certain_gaps)]
     gaps = sorted([(g, "certain") for g in certain_gaps] + [(g, "possible") for g in possible_gaps])
-    overlaps, overlap_total = _overlaps(used)
+    overlaps, overlap_total = _overlaps(used, period)
 
     total = period[1] - period[0] + 1
     every, some = _days(narrowest), _days(widest)
