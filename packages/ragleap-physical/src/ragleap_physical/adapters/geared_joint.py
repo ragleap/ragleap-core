@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import threading
 from typing import Any, Mapping
 
 from .base import Adapter, DryRun
@@ -94,6 +95,7 @@ class FakeGearedJointAdapter(Adapter):
         self.step = 0
         self.stopped = False
         self.applied: list[tuple[str, str, float]] = []
+        self._command_lock, self._commands_refused = threading.RLock(), False
         self._output_torque_nm = torque * ratio * loss
         self._output_speed_rad_s = speed / ratio
         model = [torque, speed, ratio, loss, dt, position, lower, upper]
@@ -177,11 +179,12 @@ class FakeGearedJointAdapter(Adapter):
         return DryRun(position, max_velocity, max_output_torque, time >= until - 1e-9)
 
     def apply(self, target: str, command: str, value: float) -> None:
-        if self.stopped:
-            raise ValueError("the adapter is stopped: clear the stop first")
-        output_target = self._command(target, command, value)
-        self.target = output_target
-        self.applied.append((target, command, output_target))
+        with self._command_lock:  # check and write under one lock, so a stop cannot land in between (#1339)
+            if self.stopped or self._commands_refused:
+                raise ValueError("the adapter is stopped: clear the stop first")
+            output_target = self._command(target, command, value)
+            self.target = output_target
+            self.applied.append((target, command, output_target))
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
         target_time = self._time(to_sim_time_s, "to_sim_time_s")
@@ -199,5 +202,10 @@ class FakeGearedJointAdapter(Adapter):
         self.target = self.position
         self.velocity = 0.0
 
+    def refuse_commands(self) -> None:
+        with self._command_lock:
+            self._commands_refused = True
+
     def clear_stop(self) -> None:
-        self.stopped = False
+        with self._command_lock:
+            self.stopped = self._commands_refused = False

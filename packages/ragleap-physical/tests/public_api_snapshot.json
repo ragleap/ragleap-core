@@ -2379,6 +2379,16 @@
         }
        ]
       },
+      "refuse_commands": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
       "simulated": {
        "kind": "property"
       },
