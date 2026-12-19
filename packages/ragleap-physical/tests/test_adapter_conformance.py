@@ -25,10 +25,14 @@ import pytest
 from ragleap_physical import Bridge, Capability, Envelope
 from ragleap_physical.adapters.energy import FakeEnergySiteAdapter
 from ragleap_physical.adapters.fake import FakeArm3Adapter, FakeArmAdapter, FakeJointAdapter
+from ragleap_physical.adapters.hydraulic import FakeHydraulicRotaryActuatorAdapter
 from ragleap_physical.adapters.machine import FakeMachineToolAdapter
 from ragleap_physical.adapters.mtconnect import FakeMTConnectAdapter, Item
 from ragleap_physical.adapters.ros2 import MockROS2ObserveAdapter
 from ragleap_physical.adapters.mujoco import MujocoAdapter, MujocoServoAdapter, ARM2_XML
+from ragleap_physical.adapters.geared_joint import FakeGearedJointAdapter
+from ragleap_physical.adapters.backlash_compliance import FakeBacklashComplianceAxisAdapter
+from ragleap_physical.adapters.gripper import FakeGripperAdapter
 
 
 def _mtconnect():
@@ -67,6 +71,8 @@ CASES = (
                 targets=("joint_1", "joint_2", "joint_3")),
     AdapterCase("fake_machine_tool", FakeMachineToolAdapter, "control", "tool_1", "set_tool_offset",
                 value=0.5, targets=("tool_1",)),
+    AdapterCase("hydraulic_rotary_actuator", FakeHydraulicRotaryActuatorAdapter, "control",
+                "joint_1", "set_position_target", targets=("joint_1",)),
     AdapterCase("ros2_mock", MockROS2ObserveAdapter, "observe_only", targets=()),
     AdapterCase("energy_mock", FakeEnergySiteAdapter, "observe_only", targets=()),
     AdapterCase("mtconnect_mock", _mtconnect, "observe_only", targets=()),
@@ -77,6 +83,12 @@ CASES = (
                 "control", "joint_1", "set_position_target", targets=("joint_1", "joint_2")),
     AdapterCase("mujoco_servo_three_joint_arm", _mujoco_arm3, "control", "joint_1",
                 "set_position_target", targets=("joint_1", "joint_2", "joint_3")),
+    AdapterCase("geared_joint", FakeGearedJointAdapter, "control",
+                "joint_1", "set_position_target", targets=("joint_1",)),
+    AdapterCase("fake_backlash_compliance_axis", FakeBacklashComplianceAxisAdapter, "control", "joint_1",
+                "set_position_target", targets=("joint_1",)),
+    AdapterCase("fake_gripper", FakeGripperAdapter, "control", "gripper_1", "set_position_target",
+                value=0.5, targets=("gripper_1",)),
 )
 
 

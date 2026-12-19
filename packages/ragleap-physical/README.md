@@ -34,6 +34,14 @@ lives in the bridge, in one place. The model cannot change the limits.
   document reader with strict limits (it refuses DTDs and entities, and caps size). These adapters are observe-only: they only
   read the documents you give them and send nothing. See `docs/industry/observe-only-adapters.md` and the first-hour guide
   `docs/first-hour.md`.
+- A simulation-only rotary hydraulic actuator driven by ideal pressure and flow inputs. Position and output-torque limits still
+  pass through the Bridge envelope. See [the model and its assumptions](docs/industry/hydraulic-rotary-actuator.md).
+- A simulation-only geared joint model with explicit motor-side and output-side torque and speed. The Bridge envelope limits
+  output motion and torque; see [the equations and assumptions](docs/industry/geared-joint.md).
+- A simulation-only rotary-axis model with backlash, finite torsional stiffness and an output-side envelope; see
+  [its equations and limits](docs/industry/backlash-compliance-axis.md).
+- A simulation-only hinged gripper with explicit open/close angle targets and predicted contact force; the Bridge rejects force
+  above the envelope limit rather than clamping it. See [the model notes](docs/industry/simulated-gripper.md).
 - Not built: a second simulator, real hardware, Java and npm clients.
 - Simulation is not reality. Do not read a passing simulation test as proof for a real machine.
 
