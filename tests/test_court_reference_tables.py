@@ -68,3 +68,11 @@ def test_english_letter_counts_are_pinned_as_published():
     assert all(r["ok"] for r in letters)
     assert sum(int(r["exact"]) for r in letters) == 3_563_505_777_820
     assert lookup("english-letter-counts", "1", "e") == {"ok": False, "error": "unknown_reference_key"}
+
+
+def test_standard_gravity_is_exact_and_sourced():
+    result = lookup("standard-gravity", "1", "g_n")
+    assert result["ok"] and Fraction(result["exact"]) == Fraction(980665, 100000) and result["unit"] == "m/s^2"
+    assert result["table"]["source"] == "https://physics.nist.gov/cgi-bin/cuu/Value?gn"
+    assert "2022 CODATA" in result["table"]["source_date"]
+    assert validate_replay_record(result) == result
