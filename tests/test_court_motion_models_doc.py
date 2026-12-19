@@ -60,4 +60,4 @@ def test_the_page_says_what_it_does_not_do():
                  "the latest table is never substituted", "no drag table is pinned", "fragment paths", "Heavier solvers come only after review"):
         assert text in DOC, text
     assert "not a calibrated date" in M.NOTE_DECAY and "not a claim about any real outbreak" in M.NOTE_SIR and "need not bound" in M.NOTE_CORNERS
-    assert SRC.count('"Under these assumptions the') + SRC.count('f"Under these assumptions the') >= 4
+    assert SRC.count("Under these assumptions the") == 5
