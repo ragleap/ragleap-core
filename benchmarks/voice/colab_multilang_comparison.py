@@ -1,4 +1,4 @@
-"""Whisper large-v3 vs IndicConformer-600M on five Indian languages (60 FLEURS clips each).
+"""Whisper large-v3 vs IndicConformer-600M on Marathi (60 FLEURS clips).
 
 Run in Google Colab (T4 GPU runtime), pasted into one cell. Needs network, about 25 minutes.
 Prerequisite: a Hugging Face account that has accepted the conditions on
@@ -11,7 +11,7 @@ IndicConformer runs on and re-runs Whisper with library-default decoding.
 import subprocess, sys, csv, wave, pathlib, glob, ctypes, site, random, importlib.metadata as md
 
 N = 60  # clips per language
-LANGS = {"hi": "hi_in", "ta": "ta_in", "te": "te_in", "ml": "ml_in", "kn": "kn_in"}
+LANGS = {"mr": "mr_in"}
 
 def run(*a): return subprocess.run(list(a), capture_output=True, text=True)
 def pip(*pk):
@@ -165,8 +165,8 @@ print("-> IndicConformer ran on:", "GPU" if after - before > 500 else "CPU")
 def whisper_default(path, lang):
     segs, _ = wm.transcribe(load_wav(path), language=lang, beam_size=5)
     return " ".join(s.text.strip() for s in segs)
-sub = [i for i in items if i.language in ("te", "ml", "kn")]
+sub = [i for i in items if i.language == "mr"]
 res_w2 = run_stt(whisper_default, sub)
 s2 = summarize(res_w2)
-for k in ("te", "ml", "kn"):
+for k in ("mr",):
     print("whisper DEFAULT decoding  %s  WER %.3f  CER %.3f  RTF %.3f  failed %d" % (k, s2[k]["wer"], s2[k]["cer"], s2[k]["rtf"], s2[k]["failed"]))
