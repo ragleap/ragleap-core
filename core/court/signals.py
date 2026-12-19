@@ -20,6 +20,10 @@ MAX_BITS = 4096
 MAX_RATE = 10 ** 9
 MAX_ROWS = 100
 MAX_FREQUENCIES = 100
+MAX_ALIGN = 20_000
+MAX_WORK = 2_000_000
+MAX_RANKED = 5
+DEFAULT_MIN_OVERLAP = 8
 RATE_UNIT = "frames per second"
 NOTE_NORMAL = ("Variable frame rate recordings, streams listed in decode order and timestamps rounded by a tool (for example to milliseconds) "
                "give uneven or out-of-order intervals in normal use. Set the tolerance to the rounding of the tool that printed them.")
@@ -183,4 +187,70 @@ def sampling_check(sample_rate, frequencies) -> dict:
                             "the frequencies and the sample rate are in the same unit, written here as Hz"],
             "notes": ["This says what a sample rate can hold, not what a recording holds. A filter before sampling usually removes content near and above the Nyquist frequency.",
                       "Content above the Nyquist frequency that was not filtered out shows up at its alias frequency and cannot be told apart from real content there.",
+                      NOTE_WHY]}
+
+
+# ---------------------------------------------------------------- time alignment
+
+def _whole(raw, low, high):
+    return raw if type(raw) is int and low <= raw <= high else None
+
+
+def _scaled(values):
+    denominator = _common_denominator(values)
+    return (None, None) if denominator is None else ([int(v * denominator) for v in values], denominator)
+
+
+def align(a, b, max_lag, min_overlap=DEFAULT_MIN_OVERLAP) -> dict:
+    """The whole-sample lag that lines up two recordings best: for each lag L from -max_lag to max_lag, the sum of a[i] * b[i + L] over the
+    samples that overlap. The largest sum wins; every lag with the same sum is reported. A positive lag means the same content comes L samples
+    later in b than in a. Lags where fewer than `min_overlap` samples overlap are skipped."""
+    xs = _series(a, 1, MAX_ALIGN)
+    if xs is None:
+        return _fail("bad_a")
+    ys = _series(b, 1, MAX_ALIGN)
+    if ys is None:
+        return _fail("bad_b")
+    lag_limit = _whole(max_lag, 0, MAX_ALIGN)
+    if lag_limit is None:
+        return _fail("bad_max_lag")
+    need = _whole(min_overlap, 1, MAX_ALIGN)
+    if need is None:
+        return _fail("bad_min_overlap")
+    work = (2 * lag_limit + 1) * min(len(xs), len(ys))
+    if work > MAX_WORK:
+        return _fail("too_big", work=work)
+    ia, da = _scaled(xs)
+    ib, db = _scaled(ys)
+    if ia is None or ib is None:
+        return _fail("too_big")
+    scores, skipped = {}, 0
+    for lag in range(-lag_limit, lag_limit + 1):
+        start, stop = max(0, -lag), min(len(ia), len(ib) - lag)
+        if stop - start < need:
+            skipped += 1
+            continue
+        scores[lag] = sum(ia[i] * ib[i + lag] for i in range(start, stop))
+    if not scores:
+        return _fail("no_overlap")
+    order = sorted(scores, key=lambda lag: (-scores[lag], abs(lag), lag))
+    best = scores[order[0]]
+    tied = sorted(lag for lag in order if scores[lag] == best)
+    others = [scores[lag] for lag in order if scores[lag] != best]
+    scale = da * db
+
+    def shown(score):
+        return stats._num(Fraction(score, scale))
+
+    ranking = [{"lag": lag, "overlap": min(len(ia), len(ib) - lag) - max(0, -lag), "score": shown(scores[lag])} for lag in order[:MAX_RANKED]]
+    return {"ok": True, "best_lags": tied, "best_score": shown(best), "runner_up_score": shown(others[0]) if others else None,
+            "lags_tried": len(scores), "lags_skipped": skipped, "ranking": ranking,
+            "reading": (f"Under these assumptions the calculation gives the largest sum of products at a lag of {tied[0]} samples"
+                        + (f" ({len(tied)} lags tie)." if len(tied) > 1 else ".")),
+            "assumptions": ["both sequences have the same, constant sample rate and no clock drift",
+                            "one recording is the other shifted by a whole number of samples; shifts between samples are not estimated",
+                            "the score is the plain sum of products over the overlap, not divided by anything"],
+            "notes": ["A positive lag means the content comes later in b. Divide the lag by the sample rate for seconds.",
+                      "Because the score is not normalised, loud passages and a constant offset favour lags with a long overlap. Subtract the mean first if that matters.",
+                      "Repeating content (a steady tone, mains hum, music with a beat) gives several lags with similar scores: compare best_score with runner_up_score.",
                       NOTE_WHY]}
