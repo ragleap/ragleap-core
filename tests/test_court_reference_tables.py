@@ -76,3 +76,12 @@ def test_standard_gravity_is_exact_and_sourced():
     assert result["table"]["source"] == "https://physics.nist.gov/cgi-bin/cuu/Value?gn"
     assert "2022 CODATA" in result["table"]["source_date"]
     assert validate_replay_record(result) == result
+
+
+def test_carbon_14_half_life_is_pinned_with_its_uncertainty():
+    value, spread = lookup("carbon-14-half-life", "1", "half_life"), lookup("carbon-14-half-life", "1", "uncertainty")
+    assert value["ok"] and value["exact"] == "5700" and value["unit"] == "y"
+    assert spread["ok"] and spread["exact"] == "30" and spread["unit"] == "y"
+    assert value["table"]["source"] == "https://www.nndc.bnl.gov/nudat3/decaysearchdirect.jsp?nuc=14C&unc=NDS"
+    assert "Ajzenberg-Selove" in value["table"]["source_date"] and "2026-12-19" in value["table"]["source_date"]
+    assert validate_replay_record(value) == value and validate_replay_record(spread) == spread
