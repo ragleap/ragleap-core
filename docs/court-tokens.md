@@ -22,7 +22,7 @@ One token for about four characters, the same rough count the rest of the produc
 
 ## build_context
 
-`build_context(evidence, ids, per_item_tokens=300, total_tokens=2000)` builds what one agent is shown: only the items it cites, in order, written as `[id] text`, each cut to `per_item_tokens` and stopping at `total_tokens`. It says which ids were included, cut, left out for room, or missing.
+`build_context(evidence, ids, per_item_tokens=300, total_tokens=2000)` builds what one agent is shown: only the items it cites, in order, written as `[id] text`, each cut to `per_item_tokens` and stopping at `total_tokens`. It says which ids were included, cut, left out for room, or missing. An id that is not text is listed as missing.
 
 ## cited_ids and require_citations
 
