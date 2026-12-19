@@ -1,10 +1,11 @@
 """Known-answer tests for core/court/calculus.py.
 
 Published: Simpson's rule is exact for cubics and one RK4 step on y' = y equals the Taylor polynomial 1 + h + h^2/2 + h^3/6 + h^4/24 (standard
-numerical analysis texts); the integrals of x^2, x^3, 1/x (ln 2), 4 / (1 + x^2) (pi) and e^x (e - 1); Burden and Faires, Numerical Analysis,
-Example 5.4 / Table 5.8 (RK4 on y' = y - t^2 + 1, y(0) = 0.5, h = 0.2 gives 5.3053630 at t = 2, exact 5.3054720); the free-fall formula.
-The skid-mark inputs (mu_k = 0.50, 65 m) are from a textbook exercise (Knight, Physics for Scientists and Engineers, chapter 7, a 1500 kg
-car skidding to a halt); the printed answer was not available, so the expected speed is computed from v = sqrt(2 mu g d) here.
+numerical analysis texts); the integrals of x^2, x^3, 1/x (ln 2), 4 / (1 + x^2) (pi) and e^x (e - 1); the RK4 example in Burden and Faires,
+Numerical Analysis (y' = y - t^2 + 1, y(0) = 0.5, h = 0.2, 5.3053630 at t = 2; the exact 5.3054720 is 9 - e^2 / 2 from the closed form
+(t + 1)^2 - e^t / 2; the RK4 figure is quoted from the book's table from memory, not checked against a copy); the free-fall formula.
+The skid-mark inputs (mu_k = 0.50, 65 m skid marks, a 1500 kg car) are Knight, Physics for Scientists and Engineers: A Strategic Approach,
+2nd edition, chapter 6, problem 21; the printed answer was not available, so the expected speed is computed from v = sqrt(2 mu g d) here.
 Tests marked "synthetic" use hand-made inputs with closed-form answers.
 """
 from decimal import Decimal, localcontext
@@ -178,7 +179,7 @@ def test_sensitivity_with_a_zero_base_says_undefined():
 # ---------------------------------------------------------------- skid_speed
 
 def test_skid_speed_textbook_inputs():
-    r = C.skid_speed(_iv("0.50", "0.50", "Knight ch. 7 exercise"), _iv(65, 65, unit="m"))
+    r = C.skid_speed(_iv("0.50", "0.50", "Knight 2nd ed. ch. 6 problem 21"), _iv(65, 65, unit="m"))
     low, high = Fraction(r["speed_m_s"]["low"]), Fraction(r["speed_m_s"]["high"])
     assert low <= Fraction("25.24742") <= high and high - low <= Fraction(1, 10 ** 6) and abs(low - 25) < 1
     assert r["reading"].startswith("Under these assumptions the calculation gives a speed between")
