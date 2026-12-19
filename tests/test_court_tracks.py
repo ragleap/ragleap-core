@@ -88,7 +88,9 @@ def test_synthetic_track_gap_too_fast_pair_and_same_time():
         assert float(leg["distance_m"]) == pytest.approx(haversine(0, lo1, 0, lo2), rel=1e-9)
         assert float(leg["speed_mps"]) == pytest.approx(haversine(0, lo1, 0, lo2) / secs, rel=1e-9)
     assert r["legs"][3]["speed_mps"] is None and r["legs"][3]["speed_range_mps"] is None
-    assert r["summary"].startswith("Under these assumptions the calculation gives 4 legs between 5 fixes: 1 with")
+    assert r["summary"] == ("Under these assumptions the calculation gives, for 5 fixes and 4 legs: implied speed above the stated maximum or "
+                            "two places at one time, 1; unclear, 0; longer than 3600 seconds, 1; zero duration, 1; fixes earlier than the fix "
+                            "before them in the input, 0.")
     assert r["max_speed_mps"] == {"low": {"exact": "10", "decimal": "10"}, "high": {"exact": "10", "decimal": "10"}, "unit": "m/s",
                                   "source": "invented design speed"}
     assert r["max_gap_seconds"]["exact"] == "3600"

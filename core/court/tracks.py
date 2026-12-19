@@ -206,10 +206,10 @@ def _track(fixes, max_speed_mps, max_gap_s):
     too_fast = [k for k, r in numbered if r["speed_check"] in ("above_stated_maximum", "same_time_different_place")]
     unclear = [k for k, r in numbered if r["speed_check"] == "unclear"]
     same_time = [k for k, r in numbered if r["speed_check"].startswith("same_time")]
-    summary = (f"Under these assumptions the calculation gives {len(legs)} legs between {len(track)} fixes: {len(too_fast)} with an implied "
-               f"speed above the stated maximum or two places at one time, {len(unclear)} unclear, {len(gaps)} gaps longer than "
-               f"{stats._num(max_gap)['decimal']} seconds, {len(same_time)} pairs of fixes at the same time and {len(out_of_order)} fixes "
-               f"earlier than the fix before them in the input.")
+    summary = (f"Under these assumptions the calculation gives, for {len(track)} fixes and {len(legs)} legs: implied speed above the stated "
+               f"maximum or two places at one time, {len(too_fast)}; unclear, {len(unclear)}; longer than "
+               f"{stats._num(max_gap)['decimal']} seconds, {len(gaps)}; zero duration, {len(same_time)}; fixes earlier than the fix "
+               f"before them in the input, {len(out_of_order)}.")
     return {"ok": True, "fixes": len(track), "in_input_order": not out_of_order, "out_of_order": out_of_order, "legs": legs, "gaps": gaps,
             "too_fast": too_fast, "unclear": unclear, "same_time": same_time, "max_speed_mps": _speed_echo(lo, hi, source),
             "max_gap_seconds": stats._num(max_gap), "summary": summary,
