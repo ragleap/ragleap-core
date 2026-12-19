@@ -31,3 +31,14 @@ gravity `g_n`, exactly `9.80665` m/s^2, as listed by
 It is exact by definition (3rd CGPM, 1901). It is a conventional value: local
 gravity differs by up to about 0.3 percent with latitude and height.
 `core/court/calculus.py` uses it for the skid-mark speed range.
+
+Table `video-frame-rates`, version `1`, holds the eight exact frame rates of
+Table 6-4 (`frame_rate_value`) in ITU-T Rec. H.262 | ISO/IEC 13818-2, for
+`frame_rate_code` 0001 to 1000. The keys are the rounded rates written with
+a decimal point (the table prints them with decimal commas, such as 29,97):
+`23.976` is exactly 24000/1001, `29.97` is
+30000/1001 and `59.94` is 60000/1001; `24`, `25`, `30`, `50` and `60` are
+whole numbers. The unit is `frames per second`. The values were checked
+against the Draft International Standard (ISO/IEC JTC1/SC29/WG11 N0702,
+25 March 1994). `core/court/signals.py` accepts a lookup result from this
+table as the stated frame rate.
