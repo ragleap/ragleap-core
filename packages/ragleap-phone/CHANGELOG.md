@@ -3,8 +3,13 @@
 All notable changes to ragleap-phone are recorded here, in the Keep a Changelog style.
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-19
+### Status
+- Pre-alpha. Still a media library, not a phone product. New since 0.2.0: three experimental modules for letting Asterisk deliver one call's audio to the media endpoint through its REST interface (ARI) and an optional extra `ari` (websockets 16 or newer). The modules are imported from their own submodules (`ragleap_phone.ari_adapter`, `ragleap_phone.ari_client`, `ragleap_phone.ari_events`) and are not exported from the package, so the 16 public names are unchanged and the core still has no runtime dependencies. Evidence: tests with fakes and a fake ARI server (324 passed, 1 skipped with the repository's voice source on the path); 18 runs against Asterisk 22.12.0 on one laptop over loopback with a Local channel pair (the last 10 delivered the whole 15 s tone; 7 earlier runs lost 0.6 to 0.9 s each for a reason that was not found); three runs on Python 3.10.22 with websockets 16.1.1; one SIP call from SIPp through the PJSIP stack of the same Asterisk. NOT built or never tested: a real network, a SIP phone, a PBX or trunk, NAT, authentication on the SIP leg, SRTP, DTMF from a SIP caller, hold or transfer, sending audio back, several calls, other Asterisk versions, websockets 15. The CI jobs do not install the extra, so the test that uses the real library is skipped there. Emergency calling is never supported.
+
 ### Changed
-- ari_adapter: hangup_caller now defaults to True, so the caller's own channel is deleted when our side ends first (in the SIP test the caller stayed on a silent line); pass hangup_caller=False to keep it. The adapter is unreleased and not exported; the change was tested with fakes and not re-run against Asterisk.
+- ari_adapter: hangup_caller now defaults to True, so the caller's own channel is deleted when our side ends first (in the SIP test the caller stayed on a silent line); pass hangup_caller=False to keep it. The extra `ari` now requires websockets 16 or newer (15 was never run). The adapter is unreleased and not exported; the change was tested with fakes and not re-run against Asterisk.
 
 ### Added
 - Adapter core for Asterisk externalMedia over ARI (ari_adapter.py): the sequence (media channel, address read from the channel variables, expect_remote, bridge) and the failure rules, with the HTTP requests and the event stream handed in. Tested with fakes only; no event stream, not exported, never run against Asterisk.
