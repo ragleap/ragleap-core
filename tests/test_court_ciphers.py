@@ -112,11 +112,12 @@ def test_iban_published_example():
 
 
 @pytest.mark.parametrize("bban,expected,other", [("WEST00000009", "98", "01"), ("WEST00000027", "97", "00"), ("WEST00000088", "02", "99")])
-def test_iban_check_digits_00_01_99_are_never_valid(bban, expected, other):
-    # synthetic: the other pair also leaves remainder 1 mod 97, but ISO 7064 never produces it
+def test_iban_check_digits_00_01_99_pass_the_remainder_rule(bban, expected, other):
+    # synthetic: the other pair also leaves remainder 1 mod 97; the standard is silent on it, so it passes and the usual pair is shown
     assert C.check_digit("GB" + expected + bban, "iban")["valid"]
     out = C.check_digit("GB" + other + bban, "iban")
-    assert out["ok"] and not out["valid"] and out["check_digit_expected"] == expected
+    assert out["ok"] and out["valid"] and out["check_digit_given"] == other and out["check_digit_expected"] == expected
+    assert not C.check_digit("GB" + f"{(int(other) + 1) % 100:02d}" + bban, "iban")["valid"]
 
 
 @pytest.mark.parametrize("value", ["GB82", "12WEST1234", "GB8AWEST1", "G182WEST", "GB82WEST!", "GB82" + "1" * 31, "GB82WEST١٢٣", "GB82ſEST1", "ĞB82WEST1"])

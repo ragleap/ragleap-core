@@ -421,7 +421,7 @@ def _gs1(digits, length):
 
 
 def _iban(text):
-    """ISO 13616 IBAN, ISO 7064 MOD 97-10: the country code and 00 move behind the rest, letters become 10 to 35, and the check digits are 98 minus the remainder mod 97."""
+    """ISO 13616 IBAN, ISO 7064 MOD 97-10: the country code and 00 move behind the rest, letters become 10 to 35, and the usual check digits are 98 minus the remainder mod 97."""
     if not all(c in _ASCII_LETTERS + _DIGITS for c in text):
         return None
     text = text.upper()
@@ -438,7 +438,7 @@ NOTE_GS1 = "A valid GS1 check digit does not show that the company prefix was li
 NOTE_CHECK_DIGIT = "A check digit catches most single typing errors. Passing it does not show that the number was issued, is in use or belongs to anyone."
 _SCHEME_NOTES = {
     "iban": ["Only the ISO 7064 MOD 97-10 rule and the general shape (2 letters, 2 digits, then 1 to 30 letters or digits) are checked. The length for each country and whether the country code is in use are not checked.",
-             "The check digits are valid when they equal 98 minus the remainder, which is the same as the whole number leaving remainder 1, except that 00, 01 and 99 are never valid.",
+             "Valid means the whole rearranged number leaves remainder 1 when divided by 97. The expected check digits are the pair from 02 to 98 that the usual method makes (98 minus the remainder with 00); 00, 01 and 99 can also leave remainder 1, and the standard is silent on whether they may be used, so they are reported as valid.",
              "For iban, weighted_sum_without_check_digit is the remainder mod 97 of the rearranged number with the check digits set to 00."],
     "ean13": [NOTE_GS1],
     "upca": [NOTE_GS1],
@@ -458,7 +458,8 @@ def check_digit(value, scheme) -> dict:
     if parts is None:
         return _fail("bad_value")
     digits, given, expected, total = parts
-    return {"ok": True, "scheme": scheme, "digits": digits, "valid": given == expected, "check_digit_given": given, "check_digit_expected": expected,
+    valid = (total + int(given)) % 97 == 1 if scheme == "iban" else given == expected
+    return {"ok": True, "scheme": scheme, "digits": digits, "valid": valid, "check_digit_given": given, "check_digit_expected": expected,
             "weighted_sum_without_check_digit": total,
             "notes": [NOTE_CHECK_DIGIT, *_SCHEME_NOTES.get(scheme, [])]}
 
