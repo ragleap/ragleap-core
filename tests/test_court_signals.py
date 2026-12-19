@@ -190,3 +190,41 @@ def test_spectrum_refusals_and_limits():
     assert S.spectrum([1, 2, 3, 4], "0")["error"] == "bad_sample_rate"
     assert S.spectrum([f"1/{2 ** 250 + k}" for k in range(30)], 8)["error"] == "too_big"
     assert S.spectrum([str(k % 7) for k in range(S.MAX_SAMPLES)], 48000)["ok"]
+
+
+# ---------------------------------------------------------------- fuzz: odd input never raises
+
+BAD = [None, [], {}, set(), (), 1.5, float("nan"), True, "x", "", b"x", object(), 10 ** 400, 10 ** 5000, -(10 ** 5000), Fraction(10 ** 5000),
+       Fraction(1, 10 ** 5000), [[1]], [[1, 2], [3]], [1.5, 2.5], ["1", 1.5], ["1", None], ["1", ["2"]], ["1", 10 ** 5000], ["1", {}],
+       ["1", "x"], {"ok": True}, {1: [2]}, "1" * 5000, "1/0", "1e99999",
+       dict(NTSC, exact="x"), dict(NTSC, exact=[1]), dict(NTSC, unit="letters"), dict(NTSC, table={"name": []}), dict(NTSC, key=None)]
+VALID = {
+    S.frame_timing: (_ntsc(12), "30000/1001", "0"),
+    S.sampling_check: ("44100", ["1000", "30000"]),
+    S.align: (BARKER_13, BARKER_13, 4, 2),
+    S.spectrum: (["0", "1", "0", "-1"] * 2, "8"),
+}
+
+
+def test_every_public_function_is_in_the_fuzz_table():
+    import inspect
+    public = {f for n, f in inspect.getmembers(S, inspect.isfunction) if not n.startswith("_") and f.__module__ == S.__name__}
+    assert public == set(VALID)
+
+
+def test_valid_arguments_pass_so_the_fuzz_checks_one_argument_at_a_time():
+    for function, args in VALID.items():
+        assert function(*args)["ok"] is True, function.__name__
+
+
+def test_every_argument_position_refuses_every_bad_value_without_raising():
+    for function, args in VALID.items():
+        for position in range(len(args)):
+            for bad in BAD:
+                call = list(args)
+                call[position] = bad
+                out = function(*call)
+                assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (function.__name__, position, repr(bad)[:40])
+        for bad in BAD:
+            out = function(*[bad] * len(args))
+            assert type(out) is dict and out["ok"] is False, (function.__name__, repr(bad)[:40])
