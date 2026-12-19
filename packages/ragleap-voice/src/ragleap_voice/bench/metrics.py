@@ -7,23 +7,18 @@ of the normalized text.
 
 By default digits and spelled-out numbers are NOT unified (normalizer version
 "1", the one every published number so far was measured with). Pass
-numbers=True (or numbers="en") for English cardinal-number normalization
-(version "1+numbers-en.1"), or numbers="tr" for Turkish cardinal and ordinal
-normalization (version "1+numbers-tr.2"), or numbers="es" for Spanish cardinal
-normalization (version "1+numbers-es.1"), or numbers="de" for German cardinal
-normalization (version "1+numbers-de.1"), or numbers="it" for Italian cardinal
-normalization (version "1+numbers-it.2"), or numbers="id" for Indonesian
-cardinal normalization (version "1+numbers-id.1"); `numbers="pt-BR"` selects Brazilian
-Portuguese cardinals (version "1+numbers-pt-BR.1"), and `numbers="hi"` selects Hindi
-cardinals (version "1+numbers-hi.2"), and `numbers="zh"` selects Mandarin Chinese
-cardinals (version "1+numbers-zh.1"); `numbers="ja"` selects Japanese kanji
-cardinals (version "1+numbers-ja.1"); `numbers="fr"` selects standard French
-cardinals (version "1+numbers-fr.2"); `numbers="ar"` selects Modern Standard
-Arabic cardinals (version "1+numbers-ar.1"); `numbers="te"` selects Telugu
-cardinals (version "1+numbers-te.1"). Record normalizer_version(numbers)
-next to every result measured with any option. Decimal digits of any script
-become ASCII digits with all number options. Other language strings raise ValueError;
-values other than booleans or strings raise TypeError.
+numbers=True (the same as numbers="en") or a language code from the
+NUMBER_LANGUAGES table below for cardinal-number normalization in that
+language. Each row names the language module and its version string; for
+example normalizer_version(numbers="fr") is "1+numbers-fr.2". Record
+normalizer_version(numbers) next to every result measured with any option.
+Decimal digits of any script become ASCII digits with all number options.
+Other language strings raise ValueError; values other than booleans or
+strings raise TypeError.
+
+The bullets below describe the languages that were added before the table.
+A new language describes its rules in its own module docstring and adds no
+bullet here.
 
 - English number words become digits: a run of single digits is read digit by
   digit ("four seven two nine" -> "4729"); other supported runs are cardinals
@@ -123,24 +118,37 @@ Portuguese modes likewise cannot determine whether a cardinal (notably "satu"
 in Indonesian or "um" in Portuguese) is being used figuratively or as ordinary
 prose.
 """
+import importlib
 import re
 import unicodedata
+from typing import NamedTuple
 
 NORMALIZER_VERSION = "1"
-NUMBERS_VERSION = "numbers-en.1"
-NUMBERS_TR_VERSION = "numbers-tr.2"
-NUMBERS_ES_VERSION = "numbers-es.1"
-NUMBERS_DE_VERSION = "numbers-de.1"
-NUMBERS_IT_VERSION = "numbers-it.2"
-NUMBERS_ID_VERSION = "numbers-id.1"
-NUMBERS_PT_BR_VERSION = "numbers-pt-BR.1"
-NUMBERS_HI_VERSION = "numbers-hi.2"
-NUMBERS_MS_VERSION = "numbers-ms.1"
-NUMBERS_ZH_VERSION = "numbers-zh.1"
-NUMBERS_JA_VERSION = "numbers-ja.1"
-NUMBERS_FR_VERSION = "numbers-fr.2"
-NUMBERS_AR_VERSION = "numbers-ar.1"
-NUMBERS_TE_VERSION = "numbers-te.1"
+
+
+class NumberLanguage(NamedTuple):
+    code: str  # the value callers pass as numbers=
+    module: str | None  # module in this package with numbers_to_digits(words); None: built in
+    version: str  # recorded as NORMALIZER_VERSION + "+" + version
+
+
+# Adding a language: one module next to this file plus one row here.
+NUMBER_LANGUAGES = (
+    NumberLanguage("en", None, "numbers-en.1"),
+    NumberLanguage("tr", "numbers_tr", "numbers-tr.2"),
+    NumberLanguage("es", "numbers_es", "numbers-es.1"),
+    NumberLanguage("de", "numbers_de", "numbers-de.1"),
+    NumberLanguage("it", "numbers_it", "numbers-it.2"),
+    NumberLanguage("id", "numbers_id", "numbers-id.1"),
+    NumberLanguage("pt-BR", "numbers_pt_br", "numbers-pt-BR.1"),
+    NumberLanguage("hi", "numbers_hi", "numbers-hi.2"),
+    NumberLanguage("ms", "numbers_ms", "numbers-ms.1"),
+    NumberLanguage("zh", "numbers_zh", "numbers-zh.1"),
+    NumberLanguage("ja", "numbers_ja", "numbers-ja.1"),
+    NumberLanguage("fr", "numbers_fr", "numbers-fr.2"),
+    NumberLanguage("ar", "numbers_ar", "numbers-ar.1"),
+    NumberLanguage("te", "numbers_te", "numbers-te.1"),
+)
 
 _APOSTROPHES = {"'", "\u2019", "\u02bc"}
 
@@ -172,18 +180,21 @@ _MALAY_NUMBER_SEQUENCE = re.compile(
 _MALAY_GROUPED_NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?(?:[,.])?")
 
 
+def _number_language(mode):
+    return next(language for language in NUMBER_LANGUAGES if language.code == mode)
+
+
 def _number_mode(numbers):
     if numbers is False:
         return None
     if numbers is True:
         return "en"
-    if numbers in ("en", "tr", "es", "de", "it", "id", "pt-BR", "hi", "ms", "zh", "ja", "fr", "ar", "te"):
+    if numbers in tuple(language.code for language in NUMBER_LANGUAGES):
         return numbers
     if isinstance(numbers, str):
         raise ValueError(f"unsupported number-normalization language: {numbers!r}")  # noqa: TRY004
-    raise TypeError(
-        "numbers must be False, True, 'en', 'tr', 'es', 'de', 'it', 'id', 'pt-BR', 'hi', 'ms', 'zh', 'ja', 'fr', 'ar', or 'te'"
-    )
+    choices = ["False", "True"] + [repr(language.code) for language in NUMBER_LANGUAGES]
+    raise TypeError("numbers must be " + ", ".join(choices[:-1]) + ", or " + choices[-1])
 
 
 def normalizer_version(numbers=False):
@@ -191,13 +202,7 @@ def normalizer_version(numbers=False):
     mode = _number_mode(numbers)
     if mode is None:
         return NORMALIZER_VERSION
-    version = {"en": NUMBERS_VERSION, "tr": NUMBERS_TR_VERSION,
-               "es": NUMBERS_ES_VERSION, "de": NUMBERS_DE_VERSION,
-               "it": NUMBERS_IT_VERSION, "id": NUMBERS_ID_VERSION,
-               "pt-BR": NUMBERS_PT_BR_VERSION, "hi": NUMBERS_HI_VERSION,
-               "ms": NUMBERS_MS_VERSION, "zh": NUMBERS_ZH_VERSION, "ja": NUMBERS_JA_VERSION,
-               "fr": NUMBERS_FR_VERSION, "ar": NUMBERS_AR_VERSION, "te": NUMBERS_TE_VERSION}[mode]
-    return NORMALIZER_VERSION + "+" + version
+    return NORMALIZER_VERSION + "+" + _number_language(mode).version
 
 
 def normalize(text, numbers=False):
@@ -287,47 +292,13 @@ def normalize(text, numbers=False):
         else:
             out.append(ch)
     words = "".join(out).split()
-    if mode == "en":
-        words = _numbers_to_digits(words)
-    elif mode == "tr":
-        from .numbers_tr import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "es":
-        from .numbers_es import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "de":
-        from .numbers_de import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "it":
-        from .numbers_it import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "id":
-        from .numbers_id import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "pt-BR":
-        from .numbers_pt_br import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "hi":
-        from .numbers_hi import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "ms":
-        from .numbers_ms import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "zh":
-        from .numbers_zh import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "ar":
-        from .numbers_ar import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "ja":
-        from .numbers_ja import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "fr":
-        from .numbers_fr import numbers_to_digits
-        words = numbers_to_digits(words)
-    elif mode == "te":
-        from .numbers_te import numbers_to_digits
-        words = numbers_to_digits(words)
+    if mode is not None:
+        module = _number_language(mode).module
+        if module is None:
+            words = _numbers_to_digits(words)
+        else:
+            # Imported on first use, so a language costs nothing until it is asked for.
+            words = importlib.import_module("." + module, __package__).numbers_to_digits(words)
     return " ".join(words)
 
 
