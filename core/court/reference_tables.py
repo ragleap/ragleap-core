@@ -62,7 +62,8 @@ _TABLES = MappingProxyType({
         version="1",
         source="ITU-T Rec. H.262 | ISO/IEC 13818-2, Table 6-4 frame_rate_value (https://www.itu.int/rec/T-REC-H.262)",
         source_date="checked against the Draft International Standard, ISO/IEC JTC1/SC29/WG11 N0702, 25 March 1994",
-        # The eight frame_rate_value entries for frame_rate_code 0001 to 1000; the key is the rounded name the table prints beside each rate.
+        # The eight frame_rate_value entries for frame_rate_code 0001 to 1000. The key is the rounded rate written with a decimal point;
+        # the table prints 23,976, 29,97 and 59,94 with decimal commas.
         values=(
             ("23.976", "24000/1001", "frames per second"),
             ("24", "24", "frames per second"),
