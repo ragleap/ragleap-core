@@ -289,7 +289,7 @@ This repo is honest about being early. Status words used here: Released, Pre-alp
 | Phone (`ragleap-phone`) | Pre-alpha media library. Never tried on a real network or PBX. Not a phone product. |
 | Physical (`ragleap-physical`) | Pre-alpha, simulation only, not for real machines. |
 | Video (`ragleap-video`) | Planned. The package is a placeholder with no code. |
-| AI court | In design ([docs/ai-court.md](docs/ai-court.md), #1831). Parts are merged on main but not released and nothing calls them yet. |
+| AI court | In design ([docs/ai-court.md](docs/ai-court.md), #1831). The case file, ledger, checkers, token budget and proof gates are in v0.14.0 as code and tables, off by default; nothing in the app calls them yet. |
 | Managed cloud | There is no planned RagLeap-managed cloud SaaS launch. |
 
 ## Why RagLeap exists
