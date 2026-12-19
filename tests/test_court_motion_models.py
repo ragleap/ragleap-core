@@ -18,6 +18,8 @@ Model identities (derived from the model equations, not quoted from a source): w
 linear drag has the closed form y(t) = (vy + g/k)(1 - e^(-kt))/k - g t/k; in SIR, I' = 0 where S = gamma / beta, and I + S - (gamma / beta) ln S
 is conserved, so the peak is 1 - (gamma / beta)(1 + ln(beta S0 / gamma)). Tests marked "synthetic" use hand-made inputs.
 """
+import pathlib
+import re
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from itertools import product
@@ -175,7 +177,15 @@ def test_never_landing_within_the_chunk_limit_is_refused_synthetic():
 
 def test_unstable_stepping_is_refused_not_raised_synthetic():
     r = M.projectile_with_drag(_iv(0, 0, "m/s"), _iv(0, 0, "m/s"), _iv(10 ** 6, 10 ** 6, "m"), _iv(10 ** 9, 10 ** 9, "1/s"), "linear", chunks=4, steps=1)
-    assert r["ok"] is False and r["error"] in ("too_big", "function_failed")
+    assert r == {"ok": False, "error": "function_failed", "reason": "too_large"}
+
+
+def test_a_root_that_cannot_be_bracketed_is_not_converged_synthetic():
+    def func(t, s):
+        return [Fraction(1)]
+    found = (Fraction(0), [Fraction(1)], Fraction(1), [Fraction(2)], Fraction(0))
+    assert M._crossing(func, found, 0, Fraction(5), 2) == (None, {"ok": False, "error": "not_converged"})
+
 
 
 # ---------------------------------------------------------------- decay
@@ -273,7 +283,7 @@ def test_sir_rates_must_share_a_time_unit():
 
 def test_sir_blow_up_is_refused_not_raised_synthetic():
     r = _sir(beta=(10 ** 70, 10 ** 70), chunks=2, steps=1)
-    assert r["ok"] is False and r["error"] in ("too_big", "function_failed")
+    assert r == {"ok": False, "error": "function_failed", "reason": "too_large"}
 
 
 # ---------------------------------------------------------------- never raises
@@ -330,3 +340,21 @@ def test_every_bad_value_in_every_table_field_is_a_refusal():
         for bad in BAD:
             out = M.decay_time(VALID["decay_time"][0], {**good, key: bad})
             assert type(out) is dict and out["ok"] is False, (key, bad)
+
+
+LARGE = [10 ** 61, -10 ** 61, Fraction(1, 3 ** 3100), Fraction(3 ** 3100 + 1, 3 ** 3100), Fraction(-1, 3 ** 3100)]
+DOC = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "court-motion-models.md").read_text()
+DOCUMENTED = set(re.findall(r"`([a-z0-9_]+)`", DOC.split("## Error codes", 1)[1]))
+
+
+@pytest.mark.parametrize("name", PUBLIC)
+def test_large_values_that_pass_the_interval_check_give_documented_codes(name):
+    args = VALID[name]
+    for position, item in enumerate(args):
+        for big in LARGE:
+            trials = [{**item, "low": big, "high": big}, {**item, "high": big}] if type(item) is dict else [big]
+            for value in trials:
+                trial = list(args)
+                trial[position] = value
+                out = getattr(M, name)(*trial)
+                assert type(out) is dict and (out["ok"] is True or out["error"] in DOCUMENTED), (name, position, value, out)

@@ -189,7 +189,7 @@ def _step(func, t0, state, t1, steps):
     """One calculus.solve_ode chunk: (state, error estimate, None) or (None, None, refusal)."""
     r = calculus.solve_ode(func, t0, state, t1, method="rk4", steps=steps)
     if not r["ok"]:
-        return None, None, r
+        return None, None, r if r["error"] in ("function_failed", "too_big") else _fail("too_big")
     return [Fraction(v["exact"]) for v in r["value"]], Fraction(r["error_estimate"]["exact"]), None
 
 
@@ -232,7 +232,7 @@ def _crossing(func, found, index, target, steps):
     for _ in range(REFINE_PASSES):
         root = _hermite_root(t0, t1, before[index], after[index], func(t0, before)[index], func(t1, after)[index], target)
         if not root["ok"]:
-            return None, root
+            return None, root if root["error"] in ("function_failed", "too_big") else _fail("not_converged")
         t = Fraction(root["low"]["exact"])
         if t == t0:
             state = before
