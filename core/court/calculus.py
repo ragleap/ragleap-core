@@ -82,6 +82,8 @@ def _returned(raw):
             return None, "too_small"
         raw = Fraction(raw)
     value = _exact(raw)
+    if value is None and isinstance(raw, Fraction) and _bits(raw) > MAX_BITS:
+        return None, "too_precise"
     if value is None:
         return None, "too_large" if type(raw) is int and raw.bit_length() > MAX_BITS else "not_an_exact_number"
     if abs(value) > MAX_MAGNITUDE:
@@ -258,20 +260,20 @@ def _derivative(func, t, y, vector):
     reason = next((r for _, r in checked if r), None)
     if reason:
         return None, _fail("function_failed", reason=reason)
-    return [v for v, _ in checked], None
+    return [_round(v) for v, _ in checked], None
 
 
 def _rk4_step(func, t, y, h, vector):
     k1, bad = _derivative(func, t, y, vector)
     if bad:
         return None, bad
-    k2, bad = _derivative(func, t + h / 2, [a + h / 2 * k for a, k in zip(y, k1)], vector)
+    k2, bad = _derivative(func, t + h / 2, [_round(a + h / 2 * k) for a, k in zip(y, k1)], vector)
     if bad:
         return None, bad
-    k3, bad = _derivative(func, t + h / 2, [a + h / 2 * k for a, k in zip(y, k2)], vector)
+    k3, bad = _derivative(func, t + h / 2, [_round(a + h / 2 * k) for a, k in zip(y, k2)], vector)
     if bad:
         return None, bad
-    k4, bad = _derivative(func, t + h, [a + h * k for a, k in zip(y, k3)], vector)
+    k4, bad = _derivative(func, t + h, [_round(a + h * k) for a, k in zip(y, k3)], vector)
     if bad:
         return None, bad
     new = [_round(a + h / 6 * (p + 2 * q + 2 * r + s)) for a, p, q, r, s in zip(y, k1, k2, k3, k4)]
@@ -356,7 +358,7 @@ def solve_ode(func, t0, y0, t1, method="rk4", steps=DEFAULT_STEPS, tolerance=DEF
             "steps": out["steps"], "rejected_steps": out["rejected_steps"], "smallest_step": _show(out["smallest_step"]),
             "largest_step": _show(out["largest_step"]),
             "assumptions": ["func is smooth near the solution, so RK4's local error shrinks like the fifth power of the step",
-                            f"the state is rounded to {PLACES} decimal places after each step"],
+                            f"the state, each stage value and each slope are rounded to {PLACES} decimal places"],
             "notes": ["rk4: the error estimate is 16/15 of the difference from a second run with half the step (Richardson).",
                       "rk4_doubling: each step is taken once whole and once as two halves; the error estimate adds up the local estimates.",
                       NOTE_ESTIMATE, NOTE_WORDING]}
@@ -478,15 +480,14 @@ def skid_speed(friction, distance, table="standard-gravity", version="1") -> dic
                       NOTE_WORDING]}
 
 
-def _ln_bounds(ratio, rate_lo_or_hi, side):
-    """An outward-rounded bound on ln(ratio) / rate at BOUND_PLACES places: computed with PRECISION digits, then widened."""
+def _ln_bounds(ratio, rate, side):
+    """An outward-rounded bound on ln(ratio) / rate at BOUND_PLACES places: ln computed with PRECISION digits, widened, then divided exactly."""
     with localcontext() as ctx:
         ctx.prec = PRECISION
-        value = (Decimal(ratio.numerator) / Decimal(ratio.denominator)).ln()
-    exact = Fraction(value) / rate_lo_or_hi
-    slack = (abs(exact) + 1) / 10 ** (PRECISION - 10)
+        value = Fraction((Decimal(ratio.numerator) / Decimal(ratio.denominator)).ln())
+    slack = (abs(value) + 1) / 10 ** (PRECISION - 10)
     scale = 10 ** BOUND_PLACES
-    scaled = (exact - slack if side == "low" else exact + slack) * scale
+    scaled = (value - slack if side == "low" else value + slack) / rate * scale
     whole = scaled.numerator // scaled.denominator if side == "low" else -((-scaled.numerator) // scaled.denominator)
     return forensics.decimal_string(Fraction(whole, scale), BOUND_PLACES)
 
