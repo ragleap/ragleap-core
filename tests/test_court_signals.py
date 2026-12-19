@@ -1,7 +1,7 @@
 """Known-answer tests for core/court/signals.py.
 
 Published values: the exact frame rates of ITU-T H.262 Table 6-4 (30000/1001 for NTSC, through the video-frame-rates reference table), the
-CD audio sample rate of 44100 Hz (IEC 60908) with its Nyquist frequency of 22050 Hz, the G.711 telephone sample rate of 8000 Hz with the ITU-T G.712
+CD audio sample rate of 44100 Hz (IEC 60908) with its Nyquist frequency of 22050 Hz, the G.711 telephone sample rate of 8000 Hz with the
 300 to 3400 Hz speech band, and the Barker code of length 13, whose autocorrelation has a peak of 13 and side lobes of 0 or 1.
 The timestamp lists, sample sequences and recordings built in these tests are synthetic.
 """
