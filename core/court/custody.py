@@ -31,8 +31,11 @@ def _fail(code, **more):
 
 
 def digest(content):
-    """The sha256 the ledger uses for a piece of text (UTF-8)."""
-    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+    """The sha256 the ledger uses for a piece of text (UTF-8), or None if `content` is not text that UTF-8 can write (never raises)."""
+    try:
+        return hashlib.sha256(content.encode("utf-8")).hexdigest()
+    except (AttributeError, UnicodeError):
+        return None
 
 
 def _time(value):
@@ -157,7 +160,7 @@ def lineage(copies, copy_id):
     if not checked["ok"]:
         return checked
     by_id = {c["id"]: c for c in checked["copies"]}
-    if copy_id not in by_id:
+    if not isinstance(copy_id, str) or copy_id not in by_id:
         return _fail("unknown_copy")
     path, operations, current = [copy_id], [], copy_id
     while current in by_id:

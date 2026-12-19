@@ -20,7 +20,7 @@ redaction.
 - `operation`: one of `copy`, `transcribe`, `translate`, `crop`, `redact`, `convert`, `extract`, `other`.
 - `actor`: who made the copy (required). `tool` and `note` are optional text.
 - `at`: ISO 8601 with a time zone. A time without a zone is refused, because it cannot be ordered.
-- `sha256`: the copy's own hash, as the ledger computes it (`digest(text)`).
+- `sha256`: the copy's own hash, as the ledger computes it (`digest(text)`; it gives `None` for something that is not text UTF-8 can write, and a content like that counts as a `hash_mismatch`).
 
 Unknown fields are refused, so a misspelled field cannot pass silently.
 

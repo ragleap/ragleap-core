@@ -126,3 +126,23 @@ def test_inputs_are_not_changed():
 
 def test_digest_matches_the_ledger_hash():
     assert custody.digest(TRANSCRIPT) == sha(TRANSCRIPT)
+
+
+def test_digest_never_raises_on_odd_input():
+    assert custody.digest("\ud800") is None            # a lone surrogate cannot be written as UTF-8
+    for odd in (None, 5, b"x", [], {}, 2.5):
+        assert custody.digest(odd) is None
+    assert custody.digest("") == sha("")
+
+
+def test_lineage_refuses_an_unhashable_or_odd_copy_id():
+    for odd in ([], {}, None, 5, ["C1"], ("C1",)):
+        out = custody.lineage(copies(), odd)
+        assert out["ok"] is False and out["error"] == "unknown_copy"
+    assert custody.lineage(copies(), "C2")["ok"] is True
+
+
+def test_verify_chain_counts_unreadable_content_as_a_mismatch():
+    out = custody.verify_chain(ORIGINAL, copies(), {"E1": "\ud800"})
+    assert out["ok"] is True and out["intact"] is False
+    assert {"code": "hash_mismatch", "item": "E1"} in out["problems"]
