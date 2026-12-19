@@ -227,7 +227,7 @@ def provenance_gaps(object_id, entries, start, end) -> dict:
     `entries` is a list of {ref, holder, from, to}: `ref` cites the ledger (E1, E2 ...), `holder` is an opaque id, and `from` and `to` are
     dates ("1938", "1938-05", "1938-05-12" or {"earliest": ..., "latest": ...}). `start` and `end` are date texts chosen by the caller. A day
     is in a certain gap when no entry covers it under any reading of the dates, in a possible gap when some reading leaves it uncovered but
-    not every one. The documented share is given as an exact range, from the days covered under every reading to the days covered under some.
+    not every one. The documented share is given twice, as exact fractions: the days covered under every reading and the days covered under some.
     """
     if not _id(object_id):
         return _fail("bad_object")
@@ -259,11 +259,11 @@ def provenance_gaps(object_id, entries, start, end) -> dict:
     overlaps, overlap_total = _overlaps(used)
 
     total = period[1] - period[0] + 1
-    at_least, at_most = _days(narrowest), _days(widest)
+    every, some = _days(narrowest), _days(widest)
     certain_days, possible_days = _days(certain_gaps), _days(possible_gaps)
     summary = (f"Under these assumptions the calculation gives {certain_days} of {total} days in the period with no record found under every "
-               f"reading of the dates, and {possible_days} more days with no record found under some readings. The records document at least "
-               f"{at_least} and at most {at_most} days.")
+               f"reading of the dates, and {possible_days} more days with no record found under some readings. {every} days are covered "
+               f"under every reading and {some} under some reading.")
     notes = [GAP_NOTE, HOLDER_NOTE, INPUT_NOTE]
     if overlaps:
         notes.append(OVERLAP_NOTE)
@@ -273,6 +273,6 @@ def provenance_gaps(object_id, entries, start, end) -> dict:
             "gap_days": {"certain": certain_days, "possible": possible_days},
             "overlaps": overlaps, "overlaps_total": overlap_total, "overlaps_truncated": overlap_total > len(overlaps),
             "inconsistent": inconsistent,
-            "documented_days": {"at_least": at_least, "at_most": at_most},
-            "documented_share": {"at_least": stats._num(Fraction(at_least, total)), "at_most": stats._num(Fraction(at_most, total))},
+            "documented_days": {"under_every_reading": every, "under_some_reading": some},
+            "documented_share": {"under_every_reading": stats._num(Fraction(every, total)), "under_some_reading": stats._num(Fraction(some, total))},
             "summary": summary, "assumptions": list(ASSUMPTIONS), "notes": notes}
