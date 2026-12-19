@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import threading
 from typing import Any, Mapping
 
 from .base import Adapter, DryRun
@@ -89,6 +90,7 @@ class FakeGripperAdapter(Adapter):
         self.step = 0
         self.stopped = False
         self.applied: list[tuple[str, str, float]] = []
+        self._command_lock, self._commands_refused = threading.RLock(), False
         model = [contact, stiffness, speed, dt, position, lower, upper]
         self._model_sha = hashlib.sha256(json.dumps(model, separators=(",", ":")).encode("utf-8")).hexdigest()
 
@@ -178,11 +180,12 @@ class FakeGripperAdapter(Adapter):
         return DryRun(position, max_velocity, max_force, time >= until - 1e-9)
 
     def apply(self, target: str, command: str, value: float) -> None:
-        if self.stopped:
-            raise ValueError("the adapter is stopped: clear the stop first")
-        opening_angle = self._position_target(target, command, value)
-        self.target = opening_angle
-        self.applied.append((target, command, opening_angle))
+        with self._command_lock:  # check and write under one lock, so a stop cannot land in between (#1339)
+            if self.stopped or self._commands_refused:
+                raise ValueError("the adapter is stopped: clear the stop first")
+            opening_angle = self._position_target(target, command, value)
+            self.target = opening_angle
+            self.applied.append((target, command, opening_angle))
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
         target_time = self._time_target(to_sim_time_s, "to_sim_time_s")
@@ -200,5 +203,10 @@ class FakeGripperAdapter(Adapter):
         self.target = self.position
         self.velocity = 0.0
 
+    def refuse_commands(self) -> None:
+        with self._command_lock:
+            self._commands_refused = True
+
     def clear_stop(self) -> None:
-        self.stopped = False
+        with self._command_lock:
+            self.stopped = self._commands_refused = False
