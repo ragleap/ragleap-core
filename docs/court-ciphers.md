@@ -4,11 +4,11 @@ Status: **library only, nothing calls it yet** (part of issue #1981, in the math
 
 ## What it is for
 
-Historical mysteries, anonymous messages and evidence that looks encrypted. The module measures a text (letter counts, index of coincidence, entropy, repeated runs of letters) and says which classical reading the counts are consistent with, with the evidence numbers and the thresholds. It runs the classical ciphers with a key the caller supplies, so a person can check a claimed decryption. It checks base64 and hex text and the check digits of Luhn numbers, ISBNs, IBANs, GS1 product numbers, ISSNs and North American VINs, and returns facts about them.
+Historical mysteries, anonymous messages and evidence that looks encrypted. The module measures a text (letter counts, index of coincidence, entropy, repeated runs of letters) and says which classical reading the counts are consistent with, with the evidence numbers and the thresholds. It runs the classical ciphers with a key the caller supplies, so a person can check a claimed decryption. It checks base64 and hex text and the check digits of Luhn numbers, ISBNs, IBANs, GS1 product numbers, ISSNs and North American VINs, computes CRC-32 checksums, and returns facts about them.
 
 ## What it does not do
 
-It does not break modern encryption. It does not guess keys or passwords and does not try keys against any account. The only key it ever tries by itself is each of Caesar's 26 shifts, a classical check. It does not reach any system. It does not hash: the evidence ledger (`core/court/ledger.py`, see court-ledger.md) already records sha256 for the chain of custody (#1848). A reading such as "consistent with a simple substitution cipher" holds under the listed assumptions and thresholds only. It does not name an author, a cause or a match; a qualified human expert signs anything that does (#1996).
+It does not break modern encryption. It does not guess keys or passwords and does not try keys against any account. The only key it ever tries by itself is each of Caesar's 26 shifts, a classical check. It does not reach any system. It does not hash: CRC-32 in `checksum` is an error-detecting checksum, not a cryptographic hash, and the evidence ledger (`core/court/ledger.py`, see court-ledger.md) already records sha256 for the chain of custody (#1848). A reading such as "consistent with a simple substitution cipher" holds under the listed assumptions and thresholds only. It does not name an author, a cause or a match; a qualified human expert signs anything that does (#1996).
 
 ## Exact and approximate results
 
@@ -70,10 +70,16 @@ Sources for the rules and the published examples in the tests (each page fetched
 - `issn`: the ISSN International Centre page "What is an ISSN?" (https://www.issn.org/understanding-the-issn/what-is-an-issn/), which says the eighth digit is a check digit from a modulus 11 algorithm, may be `X` for 10, and gives the examples 0317-8471 and 1050-124X. The weights 8 to 2 are from the English Wikipedia article "International Standard Serial Number" (https://en.wikipedia.org/wiki/International_Standard_Serial_Number), which works 0378-5955 (weighted sum 160).
 - `vin`: 49 CFR 565.15(c), read on the Cornell LII copy (https://www.law.cornell.edu/cfr/text/49/565.15), which gives the values (Table III), the weights (Table IV), the X rule (Table V) and the worked sample 1G4AH59H?5G118341 with weighted sum 411 and check digit 4 (Table VI); 49 CFR 565.2 (https://www.law.cornell.edu/cfr/text/49/565.2) for the vehicles it applies to. The English Wikipedia article "Vehicle identification number" (https://en.wikipedia.org/wiki/Vehicle_identification_number) works 1M8GDM9AXKP042788 (weighted sum 351, remainder 10, check digit X).
 
+## checksum
+
+`checksum(data, kind, expected)` computes the `crc32` checksum of bytes, or of text encoded as UTF-8, with the standard library's `zlib.crc32`. This is the CRC-32 of zlib, PNG and ZIP (CRC-32/ISO-HDLC in the RevEng catalogue: polynomial 0x04C11DB7, reflected, initial value and final XOR 0xFFFFFFFF). It returns the number of bytes and the value as 8 lower-case hex digits. When `expected` is given (exactly 8 hex digits, either case) it also returns whether the value matches; otherwise `matches` is `None`. Text that cannot be written as UTF-8 (a lone surrogate) is refused. CRC-32 catches accidental changes such as a flipped bit. It is not a cryptographic hash: anyone can make different data with the same CRC-32, so a match does not show that the data is genuine or unchanged on purpose. For the chain of custody the evidence ledger records sha256.
+
+Source: the RevEng "Catalogue of parametrised CRC algorithms" (https://reveng.sourceforge.io/crc-catalogue/17plus.htm, fetched on 2026-12-19) lists CRC-32/ISO-HDLC with check value 0xCBF43926, and its legend (https://reveng.sourceforge.io/crc-catalogue/legend.htm) defines the check value as the CRC of the string "123456789".
+
 ## Limits
 
-At most 100000 characters of text, keys of at most 100 letters, alphabets of 2 to 64 characters, repeated runs of 3 to 5 letters with at most 100 repeats and 50 positions each shown, Luhn numbers of at most 64 digits and IBANs of at most 34 characters. `classify` needs 300 letters unless told otherwise.
+At most 100000 characters of text, keys of at most 100 letters, alphabets of 2 to 64 characters, repeated runs of 3 to 5 letters with at most 100 repeats and 50 positions each shown, Luhn numbers of at most 64 digits, IBANs of at most 34 characters, and at most 1000000 bytes (or characters of text) for `checksum`. `classify` needs 300 letters unless told otherwise.
 
 ## Error codes
 
-`bad_text`, `too_big`, `bad_alphabet`, `too_few_letters`, `bad_reference_table`, `bad_threshold`, `bad_min_letters`, `bad_shift`, `bad_direction`, `bad_key`, `bad_encoding`, `bad_value` and `bad_scheme`.
+`bad_text`, `too_big`, `bad_alphabet`, `too_few_letters`, `bad_reference_table`, `bad_threshold`, `bad_min_letters`, `bad_shift`, `bad_direction`, `bad_key`, `bad_encoding`, `bad_value`, `bad_scheme`, `bad_data`, `bad_kind` and `bad_expected`.

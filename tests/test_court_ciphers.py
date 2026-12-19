@@ -2,10 +2,11 @@
 
 Published examples: the Caesar, Vigenere and columnar transposition examples on the English Wikipedia pages for those ciphers, the classic
 ATTACKATDAWN / LEMON Vigenere textbook example, the RFC 4648 section 10 test vectors, the Luhn example 79927398713 and the ISBN examples
-0-306-40615-2 and 978-0-306-40615-7, and the IBAN example GB82 WEST 1234 5698 7654 32 from the Wikipedia IBAN article,
+0-306-40615-2 and 978-0-306-40615-7, the IBAN example GB82 WEST 1234 5698 7654 32 from the Wikipedia IBAN article,
 the EAN-13 example 4006381333931 and the UPC-A example 036000291452 from the Wikipedia EAN and UPC articles,
 the ISSN examples 0317-8471 and 1050-124X from issn.org and 0378-5955 from the Wikipedia ISSN article,
-the VIN sample in 49 CFR 565.15 Table VI (1G4AH59H45G118341) and the VIN 1M8GDM9AXKP042788 from the Wikipedia VIN article. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
+the VIN sample in 49 CFR 565.15 Table VI (1G4AH59H45G118341) and the VIN 1M8GDM9AXKP042788 from the Wikipedia VIN article,
+and the CRC-32 check value 0xCBF43926 for "123456789" from the RevEng CRC catalogue. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
 text; the ciphertexts made from it in these tests are synthetic. Tests marked "synthetic" use hand-made inputs.
 """
 import base64
@@ -189,6 +190,38 @@ def test_vin_wrong_or_non_digit_position_9_is_a_fact_not_a_refusal():
                                    "1M8GDM9AXKP04278٨", "1M8GDM9AXKP04278!", "1M8GDM9AXKP04278ſ"])
 def test_vin_bad_shape(value):
     assert C.check_digit(value, "vin") == {"ok": False, "error": "bad_value"}
+
+
+def test_crc32_published_check_value():
+    # published: CRC-32/ISO-HDLC check value 0xCBF43926 for "123456789" in the RevEng CRC catalogue
+    out = C.checksum("123456789", "crc32")
+    assert out == {**out, "ok": True, "kind": "crc32", "bytes": 9, "value": "cbf43926", "expected": None, "matches": None}
+    assert C.checksum(b"123456789", "crc32", "CBF43926")["matches"] is True
+    assert C.checksum(bytearray(b"123456789"), "crc32", "cbf43926")["matches"] is True
+    miss = C.checksum("123456780", "crc32", "cbf43926")
+    assert miss["ok"] and miss["matches"] is False and miss["expected"] == "cbf43926"
+    assert any("not a cryptographic hash" in n for n in out["notes"])
+
+
+def test_crc32_text_is_utf8_and_empty_data_is_zero():
+    # synthetic: text is read as UTF-8, and the CRC-32 of nothing is 0
+    assert C.checksum("é", "crc32")["value"] == C.checksum("é".encode(), "crc32")["value"] and C.checksum("é", "crc32")["bytes"] == 2
+    assert C.checksum("", "crc32")["value"] == "00000000" and C.checksum(b"", "crc32", "00000000")["matches"]
+
+
+@pytest.mark.parametrize("data,kind,expected,code", [
+    ("\ud800", "crc32", None, "bad_data"), (None, "crc32", None, "bad_data"), (123, "crc32", None, "bad_data"), (memoryview(b"x"), "crc32", None, "bad_data"),
+    ("x", "md5", None, "bad_kind"), ("x", ["crc32"], None, "bad_kind"), ("x", "crc32", "cbf4392", "bad_expected"), ("x", "crc32", "0xcbf439", "bad_expected"),
+    ("x", "crc32", "cbf4_926", "bad_expected"), ("x", "crc32", " cbf4392", "bad_expected"), ("x", "crc32", 0xCBF43926, "bad_expected"),
+    ("x", "crc32", "cbf4392٦", "bad_expected"),
+    ("x" * (C.MAX_BYTES + 1), "crc32", None, "too_big"), (b"x" * (C.MAX_BYTES + 1), "crc32", None, "too_big"), ("é" * (C.MAX_BYTES // 2 + 1), "crc32", None, "too_big"),
+])
+def test_checksum_refusals(data, kind, expected, code):
+    assert C.checksum(data, kind, expected) == {"ok": False, "error": code}
+
+
+def test_largest_checksum_input_is_accepted():
+    assert C.checksum(b"\0" * C.MAX_BYTES, "crc32")["bytes"] == C.MAX_BYTES
 
 
 # ---------------------------------------------------------------- the Gettysburg Address and synthetic ciphertexts made from it

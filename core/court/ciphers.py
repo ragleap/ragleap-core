@@ -1,4 +1,4 @@
-"""AI court checks for encrypted-looking text: letter counts, classical ciphers, encodings and check digits (part of #1981, toolkit #1973).
+"""AI court checks for encrypted-looking text: letter counts, classical ciphers, encodings, check digits and CRC-32 (part of #1981, toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Rates and test statistics are exact fractions; the Shannon entropy is irrational in general
@@ -6,11 +6,13 @@ and is given as a decimal from 60-digit arithmetic, with the counts so a reader 
 
 What this does and does not do: it measures text and runs the classical ciphers (Caesar, Vigenere, columnar transposition) with a key the
 caller supplies. The only key it ever tries by itself is each of Caesar's 26 shifts. It does not break modern encryption, does not guess keys
-or passwords, does not reach any system and does not hash (the evidence ledger already records sha256). A reading such as "consistent with a
-simple substitution cipher" holds under the listed assumptions and thresholds only; it does not name an author, a cause or a match.
+or passwords, does not reach any system and does not hash (the evidence ledger already records sha256); CRC-32 here is an error-detecting
+checksum, not a cryptographic hash. A reading such as "consistent with a simple substitution cipher" holds under the listed assumptions and
+thresholds only; it does not name an author, a cause or a match.
 """
 import base64
 import binascii
+import zlib
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from itertools import pairwise
@@ -27,11 +29,13 @@ MAX_REPEATS = 100
 MAX_POSITIONS = 50
 MAX_DIGITS = 64
 MAX_IBAN_BBAN = 30
+MAX_BYTES = 1_000_000
 MIN_LETTERS = 300
 PRECISION = stats.PRECISION
 ENGLISH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 DIRECTIONS = ("encode", "decode")
 ENCODINGS = ("base64", "hex")
+KINDS = ("crc32",)
 SCHEMES = ("luhn", "isbn10", "isbn13", "iban", "ean13", "upca", "issn", "vin")
 DEFAULT_LANGUAGE_IC_FLOOR = "0.055"
 DEFAULT_RANDOM_IC_CEILING = "0.047"
@@ -457,3 +461,35 @@ def check_digit(value, scheme) -> dict:
     return {"ok": True, "scheme": scheme, "digits": digits, "valid": given == expected, "check_digit_given": given, "check_digit_expected": expected,
             "weighted_sum_without_check_digit": total,
             "notes": [NOTE_CHECK_DIGIT, *_SCHEME_NOTES.get(scheme, [])]}
+
+
+def _data_bytes(data):
+    """The bytes to check: bytes as given, text as UTF-8. None when the data cannot be used."""
+    if isinstance(data, (bytes, bytearray)):
+        return bytes(data)
+    if isinstance(data, str):
+        try:
+            return data.encode("utf-8")
+        except UnicodeEncodeError:
+            return None
+    return None
+
+
+def checksum(data, kind, expected=None) -> dict:
+    """CRC-32 (the zlib, PNG and ZIP checksum) of bytes, or of text as UTF-8, as 8 lower-case hex digits, compared with an expected value if one is given."""
+    if isinstance(data, (str, bytes, bytearray)) and len(data) > MAX_BYTES:
+        return _fail("too_big")
+    raw = _data_bytes(data)
+    if raw is None:
+        return _fail("bad_data")
+    if len(raw) > MAX_BYTES:
+        return _fail("too_big")
+    if not isinstance(kind, str) or kind not in KINDS:
+        return _fail("bad_kind")
+    if expected is not None and not (isinstance(expected, str) and len(expected) == 8 and all(c in _HEX for c in expected)):
+        return _fail("bad_expected")
+    value = format(zlib.crc32(raw), "08x")
+    want = expected.lower() if expected is not None else None
+    return {"ok": True, "kind": kind, "bytes": len(raw), "value": value, "expected": want, "matches": None if want is None else value == want,
+            "notes": ["CRC-32 catches accidental changes such as a flipped bit or a short burst of errors. It is not a cryptographic hash: anyone can make different data with the same CRC-32.",
+                      "A matching value does not show that the data is genuine, unchanged on purpose or from any source. The evidence ledger records sha256 for the chain of custody."]}
