@@ -222,6 +222,60 @@ def test_decay_refusals(fraction, half_life, code):
     assert M.decay_time(fraction, half_life)["error"] == code
 
 
+# ---------------------------------------------------------------- SIR
+
+def _sir(beta=("0.5", "0.5"), gamma=("0.1", "0.1"), infected=("0.001", "0.001"), window=100, per="day", **more):
+    return M.sir_epidemic(_iv(*beta, per=per), _iv(*gamma, per=per), _iv(*infected), window, **more)
+
+
+def test_sir_peak_is_where_s_equals_gamma_over_beta():
+    r = _sir()
+    corner = r["corners"][0]
+    assert abs(_d(corner["susceptible_at_peak"]) - Fraction(1, 5)) < Fraction(1, 10 ** 6) and _d(r["peak_time_error"]) < Fraction(1, 10 ** 4)
+    assert abs(_d(r["peak_infected_fraction"]["low"]) - _d(r["closed_form_peak"]["low"])) < 2 * _d(r["error_estimate"]) + Fraction(1, 10 ** 6)
+    assert r["basic_reproduction_number"]["low"]["exact"] == "5" and r["peak_time"]["unit"] == "day"
+    assert 15 < _d(r["peak_time"]["low"]) < 30
+
+
+def test_sir_closed_form_peak_value():
+    s0 = 1 - Fraction("0.001")
+    with localcontext() as ctx:
+        ctx.prec = 40
+        expected = 1 - Decimal("0.2") * (1 + (Decimal(5) * Decimal("0.999")).ln())
+    assert abs(_d(_sir()["closed_form_peak"]["low"]) - Fraction(expected)) < Fraction(1, 10 ** 30) and s0 * 5 > 1
+
+
+def test_sir_over_intervals_reports_eight_corners_and_says_it_is_a_sketch_synthetic():
+    r = _sir(beta=("0.4", "0.6"), gamma=("0.1", "0.12"), infected=("0.001", "0.002"))
+    assert len(r["corners"]) == 8 and _d(r["peak_time"]["low"]) < _d(r["peak_time"]["high"])
+    assert any("not a claim about any real outbreak" in n for n in r["notes"])
+    assert r["reading"].startswith("Under these assumptions the model sketch gives")
+
+
+def test_sir_without_growth_peaks_at_the_start_synthetic():
+    r = _sir(beta=("0.1", "0.1"), gamma=("0.2", "0.2"))
+    assert r["peak_time"]["low"]["exact"] == "0" and r["peak_infected_fraction"]["low"]["exact"] == "1/1000"
+
+
+@pytest.mark.parametrize("kwargs,code", [
+    ({"window": 5}, "peak_after_window"), ({"window": 0}, "bad_window"), ({"window": 1.5}, "bad_window"),
+    ({"infected": ("0", "0.1")}, "bad_fraction"), ({"infected": ("0.1", "1")}, "bad_fraction"), ({"beta": ("0", "1")}, "not_positive"),
+    ({"per": "m"}, "bad_unit"), ({"chunks": 1}, "bad_steps"), ({"beta": ("0.4", "0.5"), "gamma": ("0.1", "0.2"), "infected": ("0.01", "0.02"), "steps": M.MAX_CHUNK_STEPS, "chunks": M.MAX_CHUNKS}, "too_big"),
+])
+def test_sir_refusals(kwargs, code):
+    assert _sir(**kwargs)["error"] == code
+
+
+def test_sir_rates_must_share_a_time_unit():
+    r = M.sir_epidemic(_iv("0.5", "0.5", per="day"), _iv("0.1", "0.1", per="h"), _iv("0.01", "0.01"), 100)
+    assert r["error"] == "unit_mismatch"
+
+
+def test_sir_blow_up_is_refused_not_raised_synthetic():
+    r = _sir(beta=(10 ** 70, 10 ** 70), chunks=2, steps=1)
+    assert r["ok"] is False and r["error"] in ("too_big", "function_failed")
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, [], {}, set(), 1.5, "x", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {"low": [], "high": {}, "source": None},
@@ -232,6 +286,7 @@ VALID = {
     "projectile": (_iv(1, 1, "m/s"), _iv(1, 1, "m/s"), _iv(1, 1, "m"), "standard-gravity", "1"),
     "projectile_with_drag": (_iv(1, 1, "m/s"), _iv(1, 1, "m/s"), _iv(1, 1, "m"), _iv("0.1", "0.1", "1/m"), "quadratic", 4, 2, "standard-gravity", "1"),
     "decay_time": (_iv("0.5", "0.5"), _iv(10, 10, "y")),
+    "sir_epidemic": (_iv("0.5", "0.5", per="day"), _iv("0.1", "0.1", per="day"), _iv("0.01", "0.01"), 100, 10, 2),
 }
 PUBLIC = sorted(VALID)
 

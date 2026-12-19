@@ -380,3 +380,99 @@ def decay_time(fraction, half_life) -> dict:
             "notes": [f"The logarithms are computed with {PRECISION} digits, widened and rounded outward to {BOUND_PLACES} decimal places.",
                       "A table half-life comes with a standard uncertainty; value plus or minus `coverage` uncertainties is not a hard bound.",
                       NOTE_DECAY, NOTE_WORDING]}
+
+
+# ---------------------------------------------------------------- SIR
+
+def _rate(item):
+    low, high, source, bad = _checked(item)
+    if bad:
+        return None, bad
+    per = item.get("per")
+    if type(per) is not str or per not in TIME_UNITS:
+        return None, _fail("bad_unit")
+    if low <= 0:
+        return None, _fail("not_positive")
+    return (low, high, per, source), None
+
+
+def _closed_peak(b, gm, s0):
+    """I_max = 1 - (gamma / beta) (1 + ln(beta S0 / gamma)) when S0 + I0 = 1, with PRECISION digits; from the conserved I + S - (gamma / beta) ln S."""
+    ratio = b * s0 / gm
+    with localcontext() as ctx:
+        ctx.prec = PRECISION
+        log = Fraction((Decimal(ratio.numerator) / Decimal(ratio.denominator)).ln())
+    return 1 - gm / b * (1 + log)
+
+
+def _sir_corner(corner, chunk, chunks, steps):
+    b, gm, i0 = corner
+    s0, target = 1 - i0, gm / b
+    row = {"inputs": {"beta": _show(b), "gamma": _show(gm), "infected_start": _show(i0)}, "time_error": Fraction(0), "error_estimate": Fraction(0)}
+    if b * s0 <= gm:
+        return {**row, "peak_time": Fraction(0), "peak_infected": i0, "susceptible_at_peak": s0, "closed_form": i0, "growth": False}
+
+    def func(t, s):
+        return [-b * s[0] * s[1], b * s[0] * s[1] - gm * s[1]]
+    found = _march(func, [s0, i0], chunk, chunks, steps, lambda s: s[0] <= target)
+    if found is None:
+        return _fail("peak_after_window")
+    if isinstance(found, dict):
+        return found
+    peak, bad = _crossing(func, found, 0, target, steps)
+    if bad:
+        return bad
+    t, at, error, _, time_error = peak
+    return {**row, "peak_time": t, "peak_infected": at[1], "susceptible_at_peak": at[0], "closed_form": _closed_peak(b, gm, s0), "growth": True,
+            "time_error": time_error, "error_estimate": error}
+
+
+def sir_epidemic(beta, gamma, infected, window, chunks=DEFAULT_SIR_CHUNKS, steps=DEFAULT_CHUNK_STEPS) -> dict:
+    """Peak time and peak infected fraction of the SIR model S' = -beta S I, I' = beta S I - gamma I over the corners of the intervals."""
+    b, bad = _rate(beta)
+    gm, bad = (None, bad) if bad else _rate(gamma)
+    if bad:
+        return bad
+    if b[2] != gm[2]:
+        return _fail("unit_mismatch")
+    i_lo, i_hi, i_source, bad = _checked(infected)
+    if bad:
+        return bad
+    if not 0 < i_lo or i_hi >= 1:
+        return _fail("bad_fraction")
+    w = _exact(window)
+    if w is None or w <= 0:
+        return _fail("bad_window")
+    n, m = _whole(chunks, 2, MAX_CHUNKS), _whole(steps, 1, MAX_CHUNK_STEPS)
+    if n is None or m is None:
+        return _fail("bad_steps")
+    corners = list(dict.fromkeys(product(b[:2], gm[:2], (i_lo, i_hi))))
+    if len(corners) * n * (3 * m + 3) > MAX_WORK:
+        return _fail("too_big")
+    rows = []
+    for corner in corners:
+        row = _sir_corner(corner, w / n, n, m)
+        if row.get("ok") is False:
+            return row
+        rows.append(row)
+    t, peak, per = _span(rows, "peak_time"), _span(rows, "peak_infected"), b[2]
+    return {"ok": True, "basic_reproduction_number": {"low": _show(b[0] / gm[1]), "high": _show(b[1] / gm[0])},
+            "peak_time": {**t, "unit": per}, "peak_infected_fraction": peak, "closed_form_peak": _span(rows, "closed_form"),
+            "step": {**_show(w / n / m), "unit": per}, "error_estimate": _show(max(r["error_estimate"] for r in rows)),
+            "peak_time_error": _show(max(r["time_error"] for r in rows)),
+            "corners": [{**r["inputs"], "growth": r["growth"], **{key: _show(r[key]) for key in ("peak_time", "peak_infected", "susceptible_at_peak", "closed_form")}}
+                        for r in rows],
+            "reading": (f"Under these assumptions the model sketch gives a peak infected fraction between {peak['low']['decimal']} and "
+                        f"{peak['high']['decimal']} between {t['low']['decimal']} and {t['high']['decimal']} {per} after the start, at the corners of the inputs."),
+            "inputs": {"beta": {"low": str(b[0]), "high": str(b[1]), "per": per, "source": b[3]},
+                       "gamma": {"low": str(gm[0]), "high": str(gm[1]), "per": per, "source": gm[3]},
+                       "infected": {"low": str(i_lo), "high": str(i_hi), "source": i_source}, "window": _show(w)},
+            "assumptions": ["S, I and R are fractions of one closed, well-mixed population; at the start R = 0 and S = 1 - I",
+                            "beta and gamma are constant and lie in their intervals", "the peak comes before the end of the window"],
+            "notes": [("The peak is where S falls to gamma / beta (I' = 0 there). It is found on a cubic Hermite curve through the chunk "
+                       f"ends with calculus.find_root and narrowed {REFINE_PASSES} times with solve_ode; peak_time_error is the miss in S "
+                       "divided by S' there."),
+                      ("closed_form_peak is 1 - (gamma / beta) (1 + ln(beta S0 / gamma)), from the conserved quantity I + S - (gamma / beta) "
+                       "ln S; it checks the stepped peak."),
+                      "If beta S0 is at most gamma, I falls from the start and the peak is the start.",
+                      NOTE_SIR, NOTE_CORNERS, calculus.NOTE_ESTIMATE, NOTE_WORDING]}
