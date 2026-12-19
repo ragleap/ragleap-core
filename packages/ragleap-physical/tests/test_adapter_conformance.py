@@ -10,6 +10,8 @@ Contract:
   ValueError, PermissionError, and NotImplementedError are accepted refusals.
 * Control adapters must raise ValueError for malformed values, unknown targets,
   and unknown commands. TypeError is not a valid refusal.
+* After refuse_commands(), called from any thread, a control adapter refuses
+  apply() until clear_stop(). Checked in tests/test_stop_at_adapter_call.py.
 
 Place this file in the package tests/ directory. It is a test-only module.
 """
