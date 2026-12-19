@@ -524,6 +524,7 @@ FETCH_FAILED = "Page fetch: failed; see server logs."
 
 
 def refused(wording):
+    """The text of a page fetch refusal with this wording."""
     return f"Page fetch: refused ({wording})"
 
 
@@ -536,15 +537,18 @@ def page(status=200, ctype="text/html", body=b"", location=""):
 
 
 def redirect(location="/y"):
+    """A redirect answer of the shared client to this location."""
     return page(302, "", location=location)
 
 
 def off(monkeypatch):
+    """The page fetch is switched off; no request is expected."""
     monkeypatch.delenv("BROWSER_FETCH_ENABLED")
     return []
 
 
 def other_tenant(monkeypatch):
+    """The resolved tenant is not the default one; no request is expected."""
     monkeypatch.setattr(page_fetch.egress_scope, "not_default_tenant", lambda: True)
     return []
 
@@ -573,6 +577,10 @@ PAGE_OUTCOMES = [
     ("credentials", "https://u:p@docs.example.com/x", lambda mp: [], "not_run", "refused_target", refused("credentials not allowed")),
     ("port", "https://docs.example.com:8443/x", lambda mp: [], "not_run", "refused_target", refused("port not allowed")),
     ("bad host", "https://d\u00f3cs.example.com/x", lambda mp: [], "not_run", "refused_target", refused("bad host")),
+    ("unclosed bracket in the host", "https://[docs.example.com/x", lambda mp: [], "not_run", "refused_target", refused("bad host")),
+    ("stray bracket in the host", "https://docs.example.com]/x", lambda mp: [], "not_run", "refused_target", refused("bad host")),
+    ("bracketed host that is not an address", "https://[docs.example.com]/x", lambda mp: [], "not_run", "refused_target",
+     refused("bad host")),
     ("ip address", "https://127.0.0.1/x", lambda mp: [], "not_run", "refused_target", refused("ip addresses not allowed")),
     ("off the allow list", "https://evil.example.net/x", lambda mp: [], "not_run", "refused_target", refused("host not on the allowlist")),
     ("non-public address", PAGE, lambda mp: [http_client.Refused("private_refused")], "not_run", "refused_target",
