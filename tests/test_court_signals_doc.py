@@ -37,13 +37,14 @@ def test_statuses_are_the_ones_in_the_code():
 
 def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
     assert (S.MAX_FRAMES, S.MAX_FREQUENCIES, S.MAX_ALIGN, S.MAX_WORK, S.MIN_SAMPLES, S.MAX_SAMPLES, S.MAX_RATE, S.MAX_VALUE_BITS, S.MAX_BITS,
-            S.MAX_ROWS, S.MAX_RANKED, S.DEFAULT_MIN_OVERLAP, S.PRECISION, S.GUARD_DIGITS, S.PLACES) == (
-        100000, 100, 20000, 2000000, 4, 1024, 10 ** 9, 256, 4096, 100, 5, 8, 60, 20, 12)
-    assert ("At most 100000 timestamps, 100 frequencies, 20000 samples in each sequence for `align` with at most 2000000 products in all, "
-            "and 4 to 1024 samples for `spectrum`. Rates are at most 1000000000. Each value has at most 256 bits in its numerator and "
+            S.MAX_ROWS, S.MAX_RANKED, S.DEFAULT_MIN_OVERLAP, S.PRECISION, S.GUARD_DIGITS, S.PLACES, S.WORD_BITS) == (
+        100000, 100, 20000, 2000000, 4, 1024, 10 ** 9, 256, 4096, 100, 5, 8, 60, 20, 12, 128)
+    assert ("At most 100000 timestamps, 100 frequencies, 20000 samples in each sequence for `align`, and 4 to 1024 samples for `spectrum`. "
+            "`align` and `spectrum` do at most 2000000 units of work, where a product of numbers up to 128 bits is one unit and each further "
+            "128 bits adds one. Rates are at most 1000000000. Each value has at most 256 bits in its numerator and "
             "denominator, and the common denominator of a list at most 4096 bits. Lists of rows show at most 100 entries.") in DOC
     for text in ('("0" unless given', "(8 unless given)", "the top 5 lags", "computed with 60 digits", "20 guard digits", "10^-60",
-                 "rounded to 12 decimal places", "the first 100", "more than 256 bits"):
+                 "rounded to 12 decimal places", "the first 100", "more than 256 bits", "`accumulated_drift`", "no lag is preferred"):
         assert text in DOC, text
 
 
