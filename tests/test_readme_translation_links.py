@@ -2,9 +2,10 @@
 
 A link is resolved against the file's own directory, so a link copied from the root README.md
 ("core/...") is dead in readmes/ unless it is adjusted, and GitHub paths are case-sensitive
-("../readme.md" is not "../README.md"). A link that leaves the repository ("../../issues") works on
-github.com but is a 404 on the GitHub Pages site, which publishes readmes/ too, so it is dead as well
-(the same rule as test_pages_jekyll_safe.py applies to the root pages). The files and paths come from
+("../readme.md" is not "../README.md"). A link that leaves the repository ("../../issues") is a 404 on
+the GitHub Pages site, which publishes readmes/ too, and from readmes/ it is a 404 on github.com as
+well, so it is dead; so is a link that starts with "/", which on the Pages project site points outside
+it (test_pages_jekyll_safe.py applies the same rule to the root pages). The files and paths come from
 `git ls-files`, so the check is case-sensitive on every operating system.
 """
 import os
@@ -16,20 +17,27 @@ from urllib.parse import unquote
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+# A backtick fence's info string holds no backtick, so "```code``` text" is inline code, not a fence.
+FENCE = re.compile(r"^ {0,3}(`{3,}(?!.*`)|~{3,})")
 INLINE = re.compile(r"\]\(\s*<?([^)\s>]*)")
-REFERENCE = re.compile(r"^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)")
-HTML = re.compile(r"""\b(?:href|src)\s*=\s*["']([^"']*)["']""", re.IGNORECASE)
+REFERENCE = re.compile(r"^ {0,3}\[[^\]^][^\]]*\]:\s*<?([^\s>]+)")  # "[^1]: ..." is a footnote, not a link
+HTML = re.compile(r"""\b(?:href|src)\s*=\s*(?:["']([^"']*)["']|([^\s>"']+))""", re.IGNORECASE)
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-OUTSIDE = ("leaves the repository: works on github.com but is a 404 on GitHub Pages; "
+OUTSIDE = ("leaves the repository, so it is a 404 on GitHub Pages; "
            "use a full https://github.com/ragleap/ragleap-core/... link")
 MISSING = "no tracked file or directory"
 
 
 def _tracked_files():
-    """Return the repository's tracked paths, spelled exactly as git stores them."""
-    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout
-    return {p for p in out.decode("utf-8").split("\0") if p}
+    """Return the repository's tracked paths, spelled exactly as git stores them, and why listing failed."""
+    try:
+        out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout
+        names = out.decode("utf-8", "surrogateescape").split("\0")
+    except subprocess.CalledProcessError as exc:
+        return set(), "git ls-files failed: " + exc.stderr.decode("utf-8", "replace").strip()
+    except OSError as exc:
+        return set(), "git ls-files could not run: %s" % exc
+    return {p for p in names if p}, None
 
 
 def _tracked_dirs(files):
@@ -43,7 +51,7 @@ def _tracked_dirs(files):
     return dirs
 
 
-TRACKED = _tracked_files()
+TRACKED, GIT_ERROR = _tracked_files()
 TRACKED_DIRS = _tracked_dirs(TRACKED)
 READMES = sorted(p for p in TRACKED if posixpath.dirname(p) == "readmes" and p.endswith(".md"))
 
@@ -63,7 +71,7 @@ def _link_targets(text):
             continue
         for pattern in (INLINE, REFERENCE, HTML):
             for match in pattern.finditer(line):
-                yield number, match.group(1)
+                yield number, match.group(match.lastindex)
 
 
 def _dead_reason(source, target):
@@ -74,9 +82,8 @@ def _dead_reason(source, target):
     if not path:
         return None
     if path.startswith("/"):
-        resolved = posixpath.normpath(path.lstrip("/") or ".")
-    else:
-        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
+        return OUTSIDE
+    resolved = posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
     if resolved == ".." or resolved.startswith("../"):
         return OUTSIDE
     if resolved not in TRACKED and resolved not in TRACKED_DIRS:
@@ -85,6 +92,7 @@ def _dead_reason(source, target):
 
 
 def test_the_translated_readmes_are_found():
+    assert GIT_ERROR is None, GIT_ERROR
     assert READMES, "git ls-files lists no readmes/*.md"
 
 
