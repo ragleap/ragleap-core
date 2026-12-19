@@ -106,6 +106,7 @@ def gate_answer(status, result):
 
 
 def new_run(**fields):
+    """A run that has started and done nothing yet, with these fields changed."""
     return {"id": None, "role": None, "query": QUERY, "context_answer": "", "status": "running", "steps": [], "tainted": False,
             "pending_action_id": None, "summary": "", **fields}
 

@@ -604,12 +604,13 @@ PAGE_OUTCOMES = [
     ("any other exception", PAGE, lambda mp: [RuntimeError("boom")], "unknown", "outcome_unknown", FETCH_FAILED),
     ("redirect without a location", PAGE, lambda mp: [redirect("")], "unknown", "outcome_unknown", refused("redirect without a location")),
     ("too many redirects", PAGE, lambda mp: [redirect("/a")] * 4, "unknown", "outcome_unknown", refused("too many redirects")),
-    ("redirect off the allow list", PAGE, lambda mp: [redirect("https://evil.example.net/")], "unknown", "outcome_unknown",
+    # after a redirect a request went out, so the effect is unknown; a refusal keeps its own reason
+    ("redirect off the allow list", PAGE, lambda mp: [redirect("https://evil.example.net/")], "unknown", "refused_target",
      refused("host not on the allowlist")),
     ("redirect to a non-public address", PAGE, lambda mp: [redirect(), http_client.Refused("private_refused")], "unknown",
-     "outcome_unknown", refused("host resolves to a non-public address")),
+     "refused_target", refused("host resolves to a non-public address")),
     ("redirect to a name that does not resolve", PAGE, lambda mp: [redirect(), http_client.Failed("no_resolve")], "unknown",
-     "outcome_unknown", refused("host did not resolve")),
+     "host_unreachable", refused("host did not resolve")),
     ("redirect, then no connection", PAGE, lambda mp: [redirect(), http_client.Failed("connect")], "unknown", "outcome_unknown",
      FETCH_FAILED),
 ]
