@@ -32,7 +32,7 @@ PRECISION = stats.PRECISION
 ENGLISH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 DIRECTIONS = ("encode", "decode")
 ENCODINGS = ("base64", "hex")
-SCHEMES = ("luhn", "isbn10", "isbn13", "iban", "ean13", "upca")
+SCHEMES = ("luhn", "isbn10", "isbn13", "iban", "ean13", "upca", "issn")
 DEFAULT_LANGUAGE_IC_FLOOR = "0.055"
 DEFAULT_RANDOM_IC_CEILING = "0.047"
 DEFAULT_MAX_DISTANCE = "0.5"
@@ -382,6 +382,15 @@ def _isbn13(digits):
     return digits, digits[-1], str((10 - total % 10) % 10), total
 
 
+def _issn(digits):
+    """ISSN, mod 11: weights 8 down to 2 on the first 7 digits; a check value of 10 is written X."""
+    if len(digits) != 8 or not _digits_ok(digits[:7], 7) or digits[7] not in _DIGITS + "Xx":
+        return None
+    total = sum((8 - i) * int(c) for i, c in enumerate(digits[:7]))
+    rest = (11 - total % 11) % 11
+    return digits, digits[7].upper(), "X" if rest == 10 else str(rest), total
+
+
 def _gs1(digits, length):
     """GS1 mod 10: from the right, the digit next to the check digit has weight 3, then 1, 3, 1 and so on."""
     if not _digits_ok(digits, length):
@@ -403,7 +412,7 @@ def _iban(text):
 
 
 _SCHEME_CHECKS = {"luhn": _luhn, "isbn10": _isbn10, "isbn13": _isbn13, "iban": _iban,
-                  "ean13": lambda d: _gs1(d, 13), "upca": lambda d: _gs1(d, 12)}
+                  "ean13": lambda d: _gs1(d, 13), "upca": lambda d: _gs1(d, 12), "issn": _issn}
 NOTE_GS1 = "A valid GS1 check digit does not show that the company prefix was licensed by GS1 or that the number is on any product."
 NOTE_CHECK_DIGIT = "A check digit catches most single typing errors. Passing it does not show that the number was issued, is in use or belongs to anyone."
 _SCHEME_NOTES = {
@@ -412,11 +421,12 @@ _SCHEME_NOTES = {
              "For iban, weighted_sum_without_check_digit is the remainder mod 97 of the rearranged number with the check digits set to 00."],
     "ean13": [NOTE_GS1],
     "upca": [NOTE_GS1],
+    "issn": ["A valid ISSN check digit does not show that the ISSN was assigned or which publication it belongs to."],
 }
 
 
 def check_digit(value, scheme) -> dict:
-    """Checks the check digit of a number: `luhn` (payment cards and other identifiers), `isbn10`, `isbn13`, `iban`, `ean13` or `upca`. Spaces and hyphens are removed first."""
+    """Checks the check digit of a number: `luhn` (payment cards and other identifiers), `isbn10`, `isbn13`, `iban`, `ean13`, `upca` or `issn`. Spaces and hyphens are removed first."""
     if not isinstance(value, str) or len(value) > MAX_DIGITS * 2:
         return _fail("bad_value")
     if not isinstance(scheme, str) or scheme not in SCHEMES:

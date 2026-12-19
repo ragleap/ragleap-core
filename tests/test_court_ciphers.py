@@ -3,7 +3,8 @@
 Published examples: the Caesar, Vigenere and columnar transposition examples on the English Wikipedia pages for those ciphers, the classic
 ATTACKATDAWN / LEMON Vigenere textbook example, the RFC 4648 section 10 test vectors, the Luhn example 79927398713 and the ISBN examples
 0-306-40615-2 and 978-0-306-40615-7, and the IBAN example GB82 WEST 1234 5698 7654 32 from the Wikipedia IBAN article,
-the EAN-13 example 4006381333931 and the UPC-A example 036000291452 from the Wikipedia EAN and UPC articles. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
+the EAN-13 example 4006381333931 and the UPC-A example 036000291452 from the Wikipedia EAN and UPC articles,
+the ISSN examples 0317-8471 and 1050-124X from issn.org and 0378-5955 from the Wikipedia ISSN article. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
 text; the ciphertexts made from it in these tests are synthetic. Tests marked "synthetic" use hand-made inputs.
 """
 import base64
@@ -148,6 +149,22 @@ def test_a_upca_with_a_leading_zero_is_the_same_ean13():
                                           ("03600029145٢", "upca"), ("4006381333931", "upca")])
 def test_gs1_bad_shape(value, scheme):
     assert C.check_digit(value, scheme) == {"ok": False, "error": "bad_value"}
+
+
+def test_issn_published_examples():
+    # published: 0317-8471 and 1050-124X from issn.org ("What is an ISSN?"), 0378-5955 (weighted sum 160) from the Wikipedia ISSN article
+    out = C.check_digit("0317-8471", "issn")
+    assert out["valid"] and out["digits"] == "03178471" and out["check_digit_expected"] == "1" and set(out) == LUHN_KEYS
+    assert C.check_digit("0378-5955", "issn")["weighted_sum_without_check_digit"] == 160
+    x = C.check_digit("1050-124X", "issn")
+    assert x["valid"] and x["check_digit_expected"] == "X"
+    assert C.check_digit("1050-124x", "issn")["check_digit_given"] == "X"
+    assert not C.check_digit("0317-8472", "issn")["valid"] and C.check_digit("1050-1240", "issn")["check_digit_expected"] == "X"
+
+
+@pytest.mark.parametrize("value", ["0317-847", "0317-84711", "X317-8471", "0317-847Y", "0317-847١"])
+def test_issn_bad_shape(value):
+    assert C.check_digit(value, "issn") == {"ok": False, "error": "bad_value"}
 
 
 # ---------------------------------------------------------------- the Gettysburg Address and synthetic ciphertexts made from it
