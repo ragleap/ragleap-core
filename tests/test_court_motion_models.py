@@ -140,7 +140,7 @@ def test_linear_drag_matches_its_closed_form_within_the_estimate():
     exact = _linear_landing("21.2", "0.1")
     t = _d(r["time_s"]["low"])
     assert abs(t - exact) < Fraction(1, 10 ** 6) and _d(r["error_estimate"]) < Fraction(1, 10 ** 5)
-    assert _d(r["landing_time_error_s"]) < Fraction(1, 10 ** 6) and abs(_d(r["landing_residual_m"])) < Fraction(1, 10 ** 6)
+    assert _d(r["landing_time_error_estimate_s"]) < Fraction(1, 10 ** 6) and abs(_d(r["landing_residual_m"])) < Fraction(1, 10 ** 6)
     assert t < 2 * _f("21.2") / G and _d(r["step_s"]["low"]) > 0
 
 
@@ -252,7 +252,7 @@ def _sir(beta=("0.5", "0.5"), gamma=("0.1", "0.1"), infected=("0.001", "0.001"),
 def test_sir_peak_is_where_s_equals_gamma_over_beta():
     r = _sir()
     corner = r["corners"][0]
-    assert abs(_d(corner["susceptible_at_peak"]) - Fraction(1, 5)) < Fraction(1, 10 ** 6) and _d(r["peak_time_error"]) < Fraction(1, 10 ** 4)
+    assert abs(_d(corner["susceptible_at_peak"]) - Fraction(1, 5)) < Fraction(1, 10 ** 6) and _d(r["peak_time_error_estimate"]) < Fraction(1, 10 ** 3)
     assert abs(_d(r["peak_infected_fraction"]["low"]) - _d(r["closed_form_peak"]["low"])) < 2 * _d(r["error_estimate"]) + Fraction(1, 10 ** 6)
     assert r["basic_reproduction_number"]["low"]["exact"] == "5" and r["peak_time"]["unit"] == "day"
     assert 15 < _d(r["peak_time"]["low"]) < 30

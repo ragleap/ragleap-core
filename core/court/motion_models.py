@@ -226,7 +226,8 @@ def _drag_func(k, g, model):
 
 def _crossing(func, found, index, target, steps):
     """Narrows a chunk [t0, t1] around where state[index] meets `target`: the root of a Hermite cubic, the state there from solve_ode, then the
-    half with the sign change, REFINE_PASSES times. Returns ((t, state, error, miss, time_error), None) or (None, refusal)."""
+    half with the sign change, REFINE_PASSES times. Returns ((t, state, error, miss, time_error), None) or (None, refusal). The time error
+    estimate is the miss plus the summed solver error estimate, divided by the slope of state[index] there."""
     t0, before, t1, after, error = found
     t, state = t0, before
     for _ in range(REFINE_PASSES):
@@ -250,7 +251,7 @@ def _crossing(func, found, index, target, steps):
     slope, miss = func(t, state)[index], state[index] - target
     if slope == 0:
         return None, _fail("not_converged")
-    return (t, state, error, miss, abs(miss / slope)), None
+    return (t, state, error, miss, (abs(miss) + error) / abs(slope)), None
 
 
 def _drag_corner(corner, g, model, chunks, steps):
@@ -314,11 +315,12 @@ def projectile_with_drag(horizontal, vertical, height, drag, model="quadratic", 
     t, x = _span(rows, "time_s"), _span(rows, "range_m")
     return {"ok": True, "model": model, "time_s": t, "range_m": x, "impact_speed_m_s": _span(rows, "impact_speed_m_s"),
             "step_s": _span(rows, "step_s"), "error_estimate": _show(max(r["error_estimate"] for r in rows)),
-            "landing_time_error_s": _show(max(r["time_error"] for r in rows)), "landing_residual_m": _show(max(abs(r["residual_m"]) for r in rows)),
+            "landing_time_error_estimate_s": _show(max(r["time_error"] for r in rows)), "landing_residual_m": _show(max(abs(r["residual_m"]) for r in rows)),
             "corners": [{**r["inputs"], **{key: _show(r[key]) for key in ("time_s", "range_m", "impact_speed_m_s", "error_estimate", "residual_m")}}
                         for r in rows],
             "reading": (f"Under these assumptions the calculation gives a time of flight between {t['low']['decimal']} and {t['high']['decimal']} s "
-                        f"and a horizontal range between {x['low']['decimal']} and {x['high']['decimal']} m at the corners of the inputs."),
+                        f"and a horizontal range between {x['low']['decimal']} and {x['high']['decimal']} m at the corners of the inputs, with an "
+                        f"estimated time error of {_show(max(r['time_error'] for r in rows))['decimal']} s at each corner."),
             "inputs": {**_echo("horizontal", vx), **_echo("vertical", vy), **_echo("height", h), **_echo("drag", k)}, "reference": ref,
             "assumptions": ["drag per unit mass is k v (linear, k in 1/s) or k |v| v (quadratic, k in 1/m), with k in the caller's interval",
                             "no wind and no spin; standard gravity; flat ground with the landing point `height` below the launch point",
@@ -326,7 +328,7 @@ def projectile_with_drag(horizontal, vertical, height, drag, model="quadratic", 
             "notes": ["Each chunk is one calculus.solve_ode run with fixed-step rk4; the error estimate adds up the chunk estimates (Richardson).",
                       ("The landing time is found on a cubic Hermite curve through the chunk ends with calculus.find_root, then narrowed "
                        f"{REFINE_PASSES} times with solve_ode; the residual is the height above the ground the solver gives at that time, and "
-                       "landing_time_error_s is the residual divided by the vertical speed there."),
+                       "landing_time_error_estimate_s is the residual plus the error estimate, divided by the vertical speed there."),
                       NOTE_CORNERS, calculus.NOTE_ESTIMATE, NOTE_WORDING]}
 
 
@@ -459,19 +461,20 @@ def sir_epidemic(beta, gamma, infected, window, chunks=DEFAULT_SIR_CHUNKS, steps
     return {"ok": True, "basic_reproduction_number": {"low": _show(b[0] / gm[1]), "high": _show(b[1] / gm[0])},
             "peak_time": {**t, "unit": per}, "peak_infected_fraction": peak, "closed_form_peak": _span(rows, "closed_form"),
             "step": {**_show(w / n / m), "unit": per}, "error_estimate": _show(max(r["error_estimate"] for r in rows)),
-            "peak_time_error": _show(max(r["time_error"] for r in rows)),
+            "peak_time_error_estimate": _show(max(r["time_error"] for r in rows)),
             "corners": [{**r["inputs"], "growth": r["growth"], **{key: _show(r[key]) for key in ("peak_time", "peak_infected", "susceptible_at_peak", "closed_form")}}
                         for r in rows],
             "reading": (f"Under these assumptions the model sketch gives a peak infected fraction between {peak['low']['decimal']} and "
-                        f"{peak['high']['decimal']} between {t['low']['decimal']} and {t['high']['decimal']} {per} after the start, at the corners of the inputs."),
+                        f"{peak['high']['decimal']} between {t['low']['decimal']} and {t['high']['decimal']} {per} after the start, at the corners of the inputs, "
+                        f"with an estimated time error of {_show(max(r['time_error'] for r in rows))['decimal']} {per} at each corner."),
             "inputs": {"beta": {"low": str(b[0]), "high": str(b[1]), "per": per, "source": b[3]},
                        "gamma": {"low": str(gm[0]), "high": str(gm[1]), "per": per, "source": gm[3]},
                        "infected": {"low": str(i_lo), "high": str(i_hi), "source": i_source}, "window": _show(w)},
             "assumptions": ["S, I and R are fractions of one closed, well-mixed population; at the start R = 0 and S = 1 - I",
                             "beta and gamma are constant and lie in their intervals", "the peak comes before the end of the window"],
             "notes": [("The peak is where S falls to gamma / beta (I' = 0 there). It is found on a cubic Hermite curve through the chunk "
-                       f"ends with calculus.find_root and narrowed {REFINE_PASSES} times with solve_ode; peak_time_error is the miss in S "
-                       "divided by S' there."),
+                       f"ends with calculus.find_root and narrowed {REFINE_PASSES} times with solve_ode; peak_time_error_estimate is the miss "
+                       "in S plus the error estimate, divided by S' there."),
                       ("closed_form_peak is 1 - (gamma / beta) (1 + ln(beta S0 / gamma)), from the conserved quantity I + S - (gamma / beta) "
                        "ln S; it checks the stepped peak."),
                       "If beta S0 is at most gamma, I falls from the start and the peak is the start.",
