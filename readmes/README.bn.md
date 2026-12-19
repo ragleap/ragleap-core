@@ -29,7 +29,7 @@
 
 RagLeap Core হলো RagLeap-এর পেছনের ওপেন-সোর্স ইঞ্জিন — একটি সেলফ-হোস্টেড, এজেন্টিক সিস্টেম যা তোমার নিজস্ব ডকুমেন্ট থেকে, তোমার নিজস্ব সার্ভারে তোমার ব্যবসা পরিচালনা করে — কোনো ভেন্ডরের উপর নির্ভরতা ছাড়াই।
 
-**৪৬টি ভূমিকাভিত্তিক AI কর্মী:** ৯টি মূল সাধারণ ভূমিকা (AI ম্যানেজার, সেক্রেটারি, CEO, সেলস, সাপোর্ট, HR, ফাইন্যান্স, মার্কেটিং, অপারেশনস) এবং ৩৭টি বিশেষায়িত গ্লোবাল ভূমিকা (রিক্রুটার, রিয়েল এস্টেট এজেন্ট, লিগাল ইনটেক, হেলথকেয়ার ইনটেক, ইন্স্যুরেন্স এজেন্ট, আরও অনেক) — সম্পূর্ণ তালিকা [`core/employees/defaults.py`](core/employees/defaults.py)-তে।
+**৪৬টি ভূমিকাভিত্তিক AI কর্মী:** ৯টি মূল সাধারণ ভূমিকা (AI ম্যানেজার, সেক্রেটারি, CEO, সেলস, সাপোর্ট, HR, ফাইন্যান্স, মার্কেটিং, অপারেশনস) এবং ৩৭টি বিশেষায়িত গ্লোবাল ভূমিকা (রিক্রুটার, রিয়েল এস্টেট এজেন্ট, লিগাল ইনটেক, হেলথকেয়ার ইনটেক, ইন্স্যুরেন্স এজেন্ট, আরও অনেক) — সম্পূর্ণ তালিকা [`core/employees/defaults.py`](../core/employees/defaults.py)-তে।
 
 **এটি কী করে:**
 - স্ব-শিক্ষামূলক, ফলাফল-ভারিত মেমরি
@@ -605,7 +605,7 @@ RagLeap Core বাহ্যিক ডেটাবেস ও ব্যবসা�
 
 ## অবদান
 
-RagLeap Core কার্যকরী, পরীক্ষিত, এবং এখনই অবদানের জন্য উন্মুক্ত। শুরু করতে [CONTRIBUTING.md](../CONTRIBUTING.md) দেখো, এবং স্কোপড টাস্কের জন্য [good first issue](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) লেবেল চেক করো।
+RagLeap Core কার্যকরী, পরীক্ষিত, এবং এখনই অবদানের জন্য উন্মুক্ত। শুরু করতে [CONTRIBUTING.md](../CONTRIBUTING.md) দেখো, এবং স্কোপড টাস্কের জন্য [good first issue](https://github.com/ragleap/ragleap-core/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) লেবেল চেক করো।
 
 ঠিক কী কাজ হচ্ছে ও কী নেওয়ার জন্য উন্মুক্ত দেখতে চাও? [প্রজেক্ট বোর্ড](https://github.com/users/antonyrag/projects/1) চেক করো — ইস্যুগুলো Good First Issue, Ready (Scoped), বা Needs Scoping হিসেবে স্তরীভূত, তাই তুমি শুধু বিল্ডিং বনাম কতটা ডিজাইন কাজ করতে চাও তার সাথে মানানসই কিছু বেছে নিতে পারো।
 
@@ -613,8 +613,8 @@ RagLeap Core কার্যকরী, পরীক্ষিত, এবং এ�
 
 ## কমিউনিটি
 
-- [GitHub Issues](../../issues) — বাগ ও ফিচার অনুরোধ
-- [GitHub Discussions](../../discussions) — ধারণা ও প্রশ্ন
+- [GitHub Issues](https://github.com/ragleap/ragleap-core/issues) — বাগ ও ফিচার অনুরোধ
+- [GitHub Discussions](https://github.com/ragleap/ragleap-core/discussions) — ধারণা ও প্রশ্ন
 - [ragleap.com](https://ragleap.com) — প্রজেক্ট ওয়েবসাইট
 
 ## লাইসেন্স

@@ -29,7 +29,7 @@
 
 RagLeap Core és el motor de codi obert darrere de RagLeap — un sistema agèntic d'auto-allotjament que gestiona el teu negoci a partir dels teus propis documents, al teu propi servidor, sense dependències de proveïdor.
 
-**46 empleats d'IA per rol:** 9 rols generalistes bàsics (gestor d'IA, secretari, CEO, vendes, suport, RRHH, finances, màrqueting, operacions) més 37 rols globals especialitzats (seleccionador, agent immobiliari, recepció legal, recepció sanitària, agent d'assegurances, i molts més) — llista completa a [`core/employees/defaults.py`](core/employees/defaults.py).
+**46 empleats d'IA per rol:** 9 rols generalistes bàsics (gestor d'IA, secretari, CEO, vendes, suport, RRHH, finances, màrqueting, operacions) més 37 rols globals especialitzats (seleccionador, agent immobiliari, recepció legal, recepció sanitària, agent d'assegurances, i molts més) — llista completa a [`core/employees/defaults.py`](../core/employees/defaults.py).
 
 **Què fa:**
 - Memòria autoaprenent ponderada per resultats
@@ -605,7 +605,7 @@ No has d'escriure codi per ajudar: tria una prova, executa uns quants passos en 
 
 ## Contribució
 
-RagLeap Core funciona, és provat i està obert a contribucions ara. Consulta [CONTRIBUTING.md](../CONTRIBUTING.md) per saber com començar i comprova l'etiqueta [good first issue](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) per a tasques delimitades.
+RagLeap Core funciona, és provat i està obert a contribucions ara. Consulta [CONTRIBUTING.md](../CONTRIBUTING.md) per saber com començar i comprova l'etiqueta [good first issue](https://github.com/ragleap/ragleap-core/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) per a tasques delimitades.
 
 Vols veure exactament en què s'està treballant i el que està obert per agafar? Consulta el [tauler del projecte](https://github.com/users/antonyrag/projects/1) — els issues estan estrats com Good First Issue, Ready (Scoped) o Needs Scoping, de manera que pots triar quelcom que s'adapti a la quantitat de treball de disseny que vols fer davant de simplement construir.
 
@@ -613,8 +613,8 @@ Vols veure exactament en què s'està treballant i el que està obert per agafar
 
 ## Comunitat
 
-- [GitHub Issues](../../issues) — errors i sol·licituds de funcionalitats
-- [GitHub Discussions](../../discussions) — idees i preguntes
+- [GitHub Issues](https://github.com/ragleap/ragleap-core/issues) — errors i sol·licituds de funcionalitats
+- [GitHub Discussions](https://github.com/ragleap/ragleap-core/discussions) — idees i preguntes
 - [ragleap.com](https://ragleap.com) — el lloc web del projecte
 
 ## Llicència
