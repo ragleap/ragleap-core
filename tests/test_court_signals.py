@@ -228,3 +228,11 @@ def test_every_argument_position_refuses_every_bad_value_without_raising():
         for bad in BAD:
             out = function(*[bad] * len(args))
             assert type(out) is dict and out["ok"] is False, (function.__name__, repr(bad)[:40])
+
+
+def test_results_carry_assumptions_and_no_cause_or_match_words():
+    for function, args in VALID.items():
+        out = function(*args)
+        assert out["assumptions"] and S.NOTE_WHY in out["notes"] and out["reading"].startswith("Under these assumptions the calculation gives")
+        text = str(out).lower()
+        assert "the cause was" not in text and "this is a match" not in text and "speaker" not in text
