@@ -4,7 +4,7 @@ Status: **library only, nothing calls it yet** (part of issue #1981, in the math
 
 ## What it is for
 
-Historical mysteries, anonymous messages and evidence that looks encrypted. The module measures a text (letter counts, index of coincidence, entropy, repeated runs of letters) and says which classical reading the counts are consistent with, with the evidence numbers and the thresholds. It runs the classical ciphers with a key the caller supplies, so a person can check a claimed decryption. It checks base64 and hex text and the check digits of Luhn numbers, ISBNs and IBANs, and returns facts about them.
+Historical mysteries, anonymous messages and evidence that looks encrypted. The module measures a text (letter counts, index of coincidence, entropy, repeated runs of letters) and says which classical reading the counts are consistent with, with the evidence numbers and the thresholds. It runs the classical ciphers with a key the caller supplies, so a person can check a claimed decryption. It checks base64 and hex text and the check digits of Luhn numbers, ISBNs, IBANs and GS1 product numbers, and returns facts about them.
 
 ## What it does not do
 
@@ -58,10 +58,13 @@ The default thresholds are this module's own choices, not values from a publishe
 - `isbn10`: the last character may be `X` (either case).
 - `isbn13`: 13 digits, weights 1 and 3.
 - `iban`: an International Bank Account Number (ISO 13616), either case. The shape checked is 2 letters, 2 digits, then 1 to 30 letters or digits. The country code and its 2 check digits move behind the rest with the check digits set to 00, each letter becomes a number (A = 10 to Z = 35), and the expected check digits are 98 minus the remainder of that number divided by 97 (ISO 7064 MOD 97-10). This matches the usual test that the whole IBAN leaves remainder 1, except that check digits 00, 01 and 99 are never valid. For `iban` the `weighted_sum_without_check_digit` field holds that remainder. The length for each country and whether the country code is in use are not checked.
+- `ean13` and `upca`: GS1 numbers of 13 digits (EAN-13, GTIN-13) and 12 digits (UPC-A, GTIN-12), GS1 mod 10. From the right, the digit next to the check digit has weight 3, the next weight 1, and so on; the check digit brings the weighted sum up to a multiple of 10. A valid check digit does not show that the company prefix was licensed by GS1 or that the number is on any product.
 
 Sources for the rules and the published examples in the tests (each page fetched on 2026-12-19):
 
 - `iban`: the English Wikipedia article "International Bank Account Number" (https://en.wikipedia.org/wiki/International_Bank_Account_Number), which cites ISO 13616 and ISO/IEC 7064 MOD 97-10 and gives the example GB82 WEST 1234 5698 7654 32.
+- `ean13`: the English Wikipedia article "International Article Number" (https://en.wikipedia.org/wiki/International_Article_Number), which cites the GS1 US check digit calculator and works the example 4006381333931 (weighted sum 89). GS1's own check digit pages (gs1.org) refused the fetch with HTTP 403, and the GS1 US pages that loaded give no weights or example.
+- `upca`: the English Wikipedia article "Universal Product Code" (https://en.wikipedia.org/wiki/Universal_Product_Code), which works the example 036000291452 (weighted sum 58).
 
 ## Limits
 

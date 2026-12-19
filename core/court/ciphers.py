@@ -32,7 +32,7 @@ PRECISION = stats.PRECISION
 ENGLISH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 DIRECTIONS = ("encode", "decode")
 ENCODINGS = ("base64", "hex")
-SCHEMES = ("luhn", "isbn10", "isbn13", "iban")
+SCHEMES = ("luhn", "isbn10", "isbn13", "iban", "ean13", "upca")
 DEFAULT_LANGUAGE_IC_FLOOR = "0.055"
 DEFAULT_RANDOM_IC_CEILING = "0.047"
 DEFAULT_MAX_DISTANCE = "0.5"
@@ -382,6 +382,14 @@ def _isbn13(digits):
     return digits, digits[-1], str((10 - total % 10) % 10), total
 
 
+def _gs1(digits, length):
+    """GS1 mod 10: from the right, the digit next to the check digit has weight 3, then 1, 3, 1 and so on."""
+    if not _digits_ok(digits, length):
+        return None
+    total = sum((3 if (length - 2 - i) % 2 == 0 else 1) * int(c) for i, c in enumerate(digits[:-1]))
+    return digits, digits[-1], str((10 - total % 10) % 10), total
+
+
 def _iban(text):
     """ISO 13616 IBAN, ISO 7064 MOD 97-10: the country code and 00 move behind the rest, letters become 10 to 35, and the check digits are 98 minus the remainder mod 97."""
     if not all(c in _ASCII_LETTERS + _DIGITS for c in text):
@@ -394,17 +402,21 @@ def _iban(text):
     return text, text[2:4], f"{98 - rest:02d}", rest
 
 
-_SCHEME_CHECKS = {"luhn": _luhn, "isbn10": _isbn10, "isbn13": _isbn13, "iban": _iban}
+_SCHEME_CHECKS = {"luhn": _luhn, "isbn10": _isbn10, "isbn13": _isbn13, "iban": _iban,
+                  "ean13": lambda d: _gs1(d, 13), "upca": lambda d: _gs1(d, 12)}
+NOTE_GS1 = "A valid GS1 check digit does not show that the company prefix was licensed by GS1 or that the number is on any product."
 NOTE_CHECK_DIGIT = "A check digit catches most single typing errors. Passing it does not show that the number was issued, is in use or belongs to anyone."
 _SCHEME_NOTES = {
     "iban": ["Only the ISO 7064 MOD 97-10 rule and the general shape (2 letters, 2 digits, then 1 to 30 letters or digits) are checked. The length for each country and whether the country code is in use are not checked.",
              "The check digits are valid when they equal 98 minus the remainder, which is the same as the whole number leaving remainder 1, except that 00, 01 and 99 are never valid.",
              "For iban, weighted_sum_without_check_digit is the remainder mod 97 of the rearranged number with the check digits set to 00."],
+    "ean13": [NOTE_GS1],
+    "upca": [NOTE_GS1],
 }
 
 
 def check_digit(value, scheme) -> dict:
-    """Checks the check digit of a number: `luhn` (payment cards and other identifiers), `isbn10`, `isbn13` or `iban`. Spaces and hyphens are removed first."""
+    """Checks the check digit of a number: `luhn` (payment cards and other identifiers), `isbn10`, `isbn13`, `iban`, `ean13` or `upca`. Spaces and hyphens are removed first."""
     if not isinstance(value, str) or len(value) > MAX_DIGITS * 2:
         return _fail("bad_value")
     if not isinstance(scheme, str) or scheme not in SCHEMES:

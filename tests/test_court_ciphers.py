@@ -2,7 +2,8 @@
 
 Published examples: the Caesar, Vigenere and columnar transposition examples on the English Wikipedia pages for those ciphers, the classic
 ATTACKATDAWN / LEMON Vigenere textbook example, the RFC 4648 section 10 test vectors, the Luhn example 79927398713 and the ISBN examples
-0-306-40615-2 and 978-0-306-40615-7, and the IBAN example GB82 WEST 1234 5698 7654 32 from the Wikipedia IBAN article. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
+0-306-40615-2 and 978-0-306-40615-7, and the IBAN example GB82 WEST 1234 5698 7654 32 from the Wikipedia IBAN article,
+the EAN-13 example 4006381333931 and the UPC-A example 036000291452 from the Wikipedia EAN and UPC articles. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
 text; the ciphertexts made from it in these tests are synthetic. Tests marked "synthetic" use hand-made inputs.
 """
 import base64
@@ -121,6 +122,32 @@ def test_iban_bad_shape(value):
 
 def test_longest_iban_is_accepted():
     assert C.check_digit("GB00" + "1" * C.MAX_IBAN_BBAN, "iban")["ok"]
+
+
+def test_ean13_published_example():
+    # published: 4006381333931 from the Wikipedia EAN article (products 4, 0, 0, 18, 3, 24, 1, 9, 3, 9, 9, 9, sum 89)
+    out = C.check_digit("4006381333931", "ean13")
+    assert out["valid"] and out["weighted_sum_without_check_digit"] == 89 and out["check_digit_expected"] == "1" and set(out) == LUHN_KEYS
+    assert not C.check_digit("4006381333932", "ean13")["valid"]
+    assert any("GS1" in n for n in out["notes"])
+
+
+def test_upca_published_example():
+    # published: 036000291452 from the Wikipedia UPC article (14 * 3 + 16 = 58, check digit 10 - 8 = 2)
+    out = C.check_digit("0 36000 29145 2", "upca")
+    assert out["valid"] and out["weighted_sum_without_check_digit"] == 58 and out["digits"] == "036000291452"
+    assert C.check_digit("036000291450", "upca")["check_digit_expected"] == "2"
+
+
+def test_a_upca_with_a_leading_zero_is_the_same_ean13():
+    # synthetic: GS1 weights count from the right, so a leading 0 does not change the check digit
+    assert C.check_digit("0036000291452", "ean13")["valid"] and C.check_digit("0036000291452", "ean13")["weighted_sum_without_check_digit"] == 58
+
+
+@pytest.mark.parametrize("value,scheme", [("400638133393", "ean13"), ("40063813339311", "ean13"), ("400638133393X", "ean13"), ("03600029145", "upca"),
+                                          ("03600029145٢", "upca"), ("4006381333931", "upca")])
+def test_gs1_bad_shape(value, scheme):
+    assert C.check_digit(value, scheme) == {"ok": False, "error": "bad_value"}
 
 
 # ---------------------------------------------------------------- the Gettysburg Address and synthetic ciphertexts made from it
