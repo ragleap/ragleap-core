@@ -75,7 +75,7 @@ def test_webhook_request_exception_returns_false():
 
 def test_slack_requires_slack_hosted_url():
     for bad in ("", "https://evil.example.com/x", "http://hooks.slack.com/x"):
-        with patch.dict(os.environ, {"SLACK_WEBHOOK_URL": bad}), patch.object(a.requests, "post") as post:
+        with patch.dict(os.environ, {"SLACK_WEBHOOK_URL": bad}), patch.object(a.http_client, "request") as post:
             assert a.send_slack("x", "hi") is False
         post.assert_not_called()
 
@@ -83,10 +83,12 @@ def test_slack_requires_slack_hosted_url():
 def test_slack_posts_when_configured():
     url = "https://hooks.slack.com/services/T/B/x"
     with patch.dict(os.environ, {"SLACK_WEBHOOK_URL": url}), \
-         patch.object(a.requests, "post", return_value=MagicMock(status_code=200)) as post:
+         patch.object(a.http_client, "request", return_value=MagicMock(status=200)) as post:
         assert a.send_slack("label", "hello") is True
-    assert post.call_args.args[0] == url and post.call_args.kwargs["json"]["text"] == "hello"
-    assert post.call_args.kwargs["allow_redirects"] is False
+    assert post.call_args.args[:2] == ("POST", url) and post.call_args.kwargs["json"]["text"] == "hello"
+    kw = post.call_args.kwargs
+    assert kw["trust"] == "owner" and kw["enforce"] is True and kw["allow_http"] is False and kw["truncate"] is True and kw["purpose"] == "slack"
+    assert kw.get("max_redirects", 0) == 0
 
 
 def test_email_empty_allowlist_sends_nothing():
@@ -1506,8 +1508,21 @@ def _send_slack(content, http):
     """One slack send with the guard's input truthy (the configured
     hooks.slack.com URL) and the whole HTTP layer replaced by the strict
     fake; the slack tests touch no webhook/email env or code path."""
+    class _AsResponse:
+        def __init__(self, r):
+            self._r = r
+
+        @property
+        def status(self):
+            return self._r.status_code
+
+    def request(method, url, *, json=None, timeout=None, max_redirects=0, **kw):
+        assert method == "POST" and kw.get("trust") == "owner" and kw.get("enforce") is True and kw.get("allow_http") is False, kw
+        assert kw.get("purpose") == "slack" and kw.get("truncate") is True, kw
+        return _AsResponse(http(url, json=json, timeout=timeout, allow_redirects=(False if max_redirects == 0 else True)))
+
     with patch.dict(os.environ, SLACK_LEAK_ENV, clear=True), \
-         patch.object(a.requests, "post", http):
+         patch.object(a.http_client, "request", request):
         return a.send_slack("label", content)
 
 
