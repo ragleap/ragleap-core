@@ -33,6 +33,7 @@ import logging
 import os
 import re
 import smtplib
+import ssl
 from datetime import datetime
 from email.message import EmailMessage
 from typing import Dict, Optional
@@ -176,6 +177,23 @@ def _recipient_allowed(addr: str) -> bool:
     return False
 
 
+_TLS_OFF_VALUES = ("0", "false", "no", "off")
+
+
+def _smtp_tls_context() -> ssl.SSLContext:
+    """The TLS context of the mail connection (STARTTLS and port 465). smtplib's own default checks neither the certificate nor the host name, so a
+    person on the network path to the mail server could read the SMTP password and the mail. Here the server is verified against the system
+    certificate store and the configured SMTP_HOST name. An operator with a self-signed internal relay can set SMTP_TLS_VERIFY=false; only an explicit
+    off value turns checking off (a typo keeps it on), and the choice is logged on every send."""
+    if os.environ.get("SMTP_TLS_VERIFY", "true").strip().lower() in _TLS_OFF_VALUES:
+        logger.warning("SMTP_TLS_VERIFY is off: the mail server's certificate and name are NOT checked")
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return ctx
+    return ssl.create_default_context()
+
+
 def send_email(target: str, content: str) -> bool:
     """Optional first line 'Subject: ...' becomes the subject; rest is the body."""
     try:
@@ -200,14 +218,15 @@ def send_email(target: str, content: str) -> bool:
         msg.set_content(body[:MAX_TEXT * 4])
         port = int(os.environ.get("SMTP_PORT", "587") or 587)
         password = os.environ.get("SMTP_PASSWORD", "")
+        tls = _smtp_tls_context()
         if port == 465:
-            with smtplib.SMTP_SSL(host, port, timeout=20) as smtp:
+            with smtplib.SMTP_SSL(host, port, timeout=20, context=tls) as smtp:
                 if user:
                     smtp.login(user, password)
                 smtp.send_message(msg)
         else:
             with smtplib.SMTP(host, port, timeout=20) as smtp:
-                smtp.starttls()
+                smtp.starttls(context=tls)
                 if user:
                     smtp.login(user, password)
                 smtp.send_message(msg)
