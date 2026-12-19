@@ -763,3 +763,22 @@ CREATE TABLE IF NOT EXISTS court_log (
     UNIQUE (case_id, seq)
 );
 ALTER TABLE court_log ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+
+-- AI court, stage C1c (docs/court-hypotheses.md): the grades of evidence items. Additive and idempotent. Apply AFTER the court tables and the proof log above.
+-- One row for each time an item is graded; the grade of an item is its newest row, and an item with no row is not graded. Rows are only added by the
+-- application, each in the transaction that writes its proof log record (log_seq); erasing a tenant removes them through the foreign keys.
+CREATE TABLE IF NOT EXISTS court_evidence_grades (
+    id BIGSERIAL PRIMARY KEY,
+    case_id UUID NOT NULL REFERENCES court_cases(id) ON DELETE CASCADE,
+    evidence_id UUID NOT NULL REFERENCES court_evidence(id) ON DELETE CASCADE,
+    source_reliability TEXT NOT NULL CHECK (source_reliability IN ('A', 'B', 'C', 'D', 'E', 'F')),
+    information_credibility SMALLINT NOT NULL CHECK (information_credibility BETWEEN 1 AND 6),
+    graded_by_kind TEXT NOT NULL CHECK (graded_by_kind IN ('person', 'rule')),
+    graded_by TEXT NOT NULL CHECK (graded_by <> ''),
+    log_seq INTEGER NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (case_id, log_seq),
+    FOREIGN KEY (case_id, log_seq) REFERENCES court_log (case_id, seq) ON DELETE CASCADE
+);
+ALTER TABLE court_evidence_grades ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+CREATE INDEX IF NOT EXISTS court_evidence_grades_evidence_idx ON court_evidence_grades (evidence_id, id DESC);

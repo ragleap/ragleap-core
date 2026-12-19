@@ -117,3 +117,6 @@ ALTER TABLE court_verdicts DISABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS ragleap_tenant_isolation ON court_log;
 ALTER TABLE court_log NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE court_log DISABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS ragleap_tenant_isolation ON court_evidence_grades;
+ALTER TABLE court_evidence_grades NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE court_evidence_grades DISABLE ROW LEVEL SECURITY;
