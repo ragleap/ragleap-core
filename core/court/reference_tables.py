@@ -57,6 +57,14 @@ _TABLES = MappingProxyType({
             ("Z", "3205398166", "letters"),
         ),
     ),
+    ("standard-gravity", "1"): _Table(
+        name="standard-gravity",
+        version="1",
+        source="https://physics.nist.gov/cgi-bin/cuu/Value?gn",
+        source_date="2022 CODATA recommended values; exact by definition since the 3rd CGPM (1901)",
+        # NIST lists the standard acceleration of gravity g_n as 9.806 65 m s^-2, exact. It is a conventional value, not local gravity.
+        values=(("g_n", "9.80665", "m/s^2"),),
+    ),
 })
 
 
