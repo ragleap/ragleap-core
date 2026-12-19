@@ -10,6 +10,7 @@ and the CRC-32 check value 0xCBF43926 for "123456789" from the RevEng CRC catalo
 text; the ciphertexts made from it in these tests are synthetic. Tests marked "synthetic" use hand-made inputs.
 """
 import base64
+from decimal import Decimal
 from fractions import Fraction
 
 import pytest
@@ -456,3 +457,42 @@ def test_results_carry_assumptions_and_no_identifying_words():
         assert C.NOTE_READING in out["notes"]
         text = str(out).lower()
         assert "the cause was" not in text and "this is a match" not in text
+
+
+# ---------------------------------------------------------------- never raises, synthetic
+
+BAD = [None, True, False, 0, -1, 1.5, float("nan"), Decimal("NaN"), 10 ** 5000, -10 ** 5000, "", "x", " ", "\ud800", "٣", "ſ", "\0" * 3,
+       "9" * 5000, "X" * (C.MAX_TEXT + 1), b"x", bytearray(b"x"), [], {}, set(), (), [[1, [2]]], {"a": []}, object(), C.check_digit, Fraction(1, 3)]
+VALID = {
+    "letter_profile": ("ABCABC", C.ENGLISH),
+    "classify": (GETTYSBURG, *TABLE, 300, "0.055", "0.047", "0.5"),
+    "caesar": ("ABC", 3, "encode"),
+    "caesar_shifts": ("ABC", *TABLE),
+    "vigenere": ("ABC", "KEY", "encode"),
+    "columnar_transposition": ("ABC", "KEY", "encode"),
+    "check_encoding": ("Zm9v", "base64"),
+    "checksum": ("123456789", "crc32", "cbf43926"),
+}
+SCHEME_EXAMPLES = {"luhn": "79927398713", "isbn10": "0-306-40615-2", "isbn13": "978-0-306-40615-7", "iban": "GB82 WEST 1234 5698 7654 32",
+                   "ean13": "4006381333931", "upca": "036000291452", "issn": "0317-8471", "vin": "1M8GDM9AXKP042788"}
+VALID.update({f"check_digit:{scheme}": (value, scheme) for scheme, value in SCHEME_EXAMPLES.items()})
+
+
+def test_every_public_function_and_scheme_is_fuzzed():
+    public = {n for n in dir(C) if not n.startswith("_") and callable(getattr(C, n)) and getattr(getattr(C, n), "__module__", "") == C.__name__}
+    assert public == {name.split(":")[0] for name in VALID}
+    assert set(SCHEME_EXAMPLES) == set(C.SCHEMES)
+
+
+@pytest.mark.parametrize("name", sorted(VALID))
+def test_every_bad_value_in_every_argument_position_never_raises(name):
+    func, args = getattr(C, name.split(":")[0]), VALID[name]
+    assert func(*args)["ok"] is True, name
+    for position in range(len(args)):
+        for bad in BAD:
+            trial = list(args)
+            trial[position] = bad
+            out = func(*trial)
+            assert type(out) is dict and out["ok"] in (True, False), (name, position, bad)
+            if out["ok"] is False:
+                assert type(out["error"]) is str, (name, position, bad)
