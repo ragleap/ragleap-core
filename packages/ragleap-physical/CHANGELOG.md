@@ -5,6 +5,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- A stop from another thread that landed after the Bridge's last check could still let the command through (#1339): while an apply held the Bridge lock, `stop()` only set the Bridge's flag, so the adapter was not stopped yet. A busy `stop()` now calls the new `Adapter.refuse_commands()` at once, without the Bridge lock, and the Bridge reports the adapter's refusal as `SafetyStop`. Every control adapter in this package checks the refusal and sets the command under one lock that `refuse_commands()` also takes, so the stop cannot land between the check and the write (`tests/test_stop_at_adapter_call.py`). The public API snapshot is updated. The default `refuse_commands()` does nothing, so an adapter outside this package that keeps it is not covered. Simulation only; this says nothing about real devices.
 - Energy adapter inputs above the finite-float range now raise the documented validation errors instead of leaking `OverflowError`.
 
 ### Added

@@ -5,7 +5,8 @@ fresh re-check -> dry run -> apply in short slices -> outcome check. Any unexpec
 safe state. Only simulated adapters are accepted in this version.
 
 Threads: all calls take one lock, except ``stop()``. ``stop()`` sets a flag at once and never waits for a
-running apply; the apply notices the flag between slices (``chunk_s`` of simulated time) and stops.
+running apply; the apply notices the flag between slices (``chunk_s`` of simulated time) and stops. A busy
+``stop()`` also tells the adapter to refuse commands, so a stop that lands after the last check still stops the command.
 Memory: pending proposals, kept records and the in-memory audit list are all capped.
 """
 from __future__ import annotations
@@ -397,7 +398,12 @@ class Bridge:
                 raise CapabilityError("real hardware is not supported in this version")
             rec["state"] = "dry_run_ok"
             self._applied_at.append(self._clock())
-            self._adapter.apply(proposal.target, proposal.command, proposal.value)
+            try:
+                self._adapter.apply(proposal.target, proposal.command, proposal.value)
+            except ValueError:
+                if self._stop_flag.is_set():  # the adapter refused because a stop overtook the check above (#1339)
+                    raise _StopRequested() from None
+                raise
             actuated = True
             rec["state"] = "applied"
             self._run_to(o.by_sim_time_s, obs.step)
@@ -460,7 +466,9 @@ class Bridge:
         """Safe state. Needs no approval, no capability and never waits for a running apply.
 
         The flag is set at once. If nothing is running we hold the adapter now; otherwise the running call
-        holds it (an apply notices within ``chunk_s``, any other call does it when it finishes).
+        holds it (an apply notices within ``chunk_s``, any other call does it when it finishes). While a call is
+        running, ``adapter.refuse_commands()`` is called at once, so a command the running apply has not sent yet
+        is refused by the adapter. It waits only for an adapter call that is setting a command at that moment.
         """
         self._stop_flag.set()
         if self._lock.acquire(blocking=False):
@@ -469,7 +477,12 @@ class Bridge:
             finally:
                 self._lock.release()
         else:
-            self._log("stop_requested_while_busy")
+            refuse = getattr(self._adapter, "refuse_commands", None)  # a duck-typed adapter may not have it
+            try:
+                if callable(refuse):
+                    refuse()  # reaches the adapter without the bridge lock, so a command not yet sent is refused (#1339)
+            finally:
+                self._log("stop_requested_while_busy")
 
     @_locked
     def clear_stop(self) -> None:
