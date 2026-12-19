@@ -138,7 +138,10 @@ def validate_url(url: str) -> Tuple[str, str]:
         raise _Refused("length")
     if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
         raise _Refused("chars")
-    p = urlsplit(url)
+    try:
+        p = urlsplit(url)
+    except ValueError:                  # a bracketed host that is not an IP address, or an unbalanced bracket
+        raise _Refused("host")
     if p.scheme != "https":
         raise _Refused("scheme")
     if p.username or p.password or "@" in p.netloc:
