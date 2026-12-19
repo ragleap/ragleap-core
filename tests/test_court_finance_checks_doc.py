@@ -62,7 +62,7 @@ def test_the_page_says_what_it_does_not_do():
 
 
 def test_the_page_has_no_dashes_or_accusing_words():
-    assert "—" not in DOC and "–" not in DOC and " -- " not in DOC
+    assert "\u2014" not in DOC and "\u2013" not in DOC and " -- " not in DOC
     low = DOC.lower()
     for word in ("fraud", "launder", "suspicious", "guilty"):
         assert word not in low, word
