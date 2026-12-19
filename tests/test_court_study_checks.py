@@ -198,6 +198,8 @@ def test_sample_size_refusals(kwargs, code):
 
 def test_count_limits():
     assert S.nonresponse_bounds(10 ** 9 + 1, 0, 0)["error"] == "too_big"
+    assert S.nonresponse_bounds(10 ** 5000, 0, 0)["error"] == "too_big"
+    assert S.sample_size_for_proportion("0.05", confidence="95", population=10 ** 100)["error"] == "too_big"
     assert S.nonresponse_bounds(-1, 0, 0)["error"] == "bad_yes"
     assert S.nonresponse_bounds(1, "1/2", 0)["error"] == "bad_no"
     assert S.two_by_two(10 ** 9 + 1, 1, 1, 1)["error"] == "too_big"

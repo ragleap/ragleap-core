@@ -60,6 +60,8 @@ def _exact(raw):
 
 def _count(raw, low, high, bad):
     """(whole number, None) or (None, refusal): a number that is not whole, or below low, is `bad`; above high it is too_big."""
+    if type(raw) is int and raw > high:
+        return None, _fail("too_big")
     value = _exact(raw)
     if value is None or value.denominator != 1 or value < low:
         return None, _fail(bad)
@@ -184,7 +186,7 @@ def two_by_two(a, b, c, d, correction="none") -> dict:
             "notes": ["For significance use stats.fisher_exact; for intervals of the risk ratio and odds ratio use stats.risk_comparison.",
                       "An association is not a cause: confounding and selection can produce it.",
                       "The odds ratio is close to the risk ratio only when the event is rare in both rows."]
-            + (["The corrected ratios are biased toward 1 by the added halves; report them with the raw counts."] if applied else [])
+            + (["Adding 1/2 to each cell is a convention, not a measurement: the corrected ratios depend on it. Report them with the raw counts."] if applied else [])
             + [NOTE_PROVES]}
 
 
