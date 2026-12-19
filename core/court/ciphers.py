@@ -32,7 +32,7 @@ PRECISION = stats.PRECISION
 ENGLISH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 DIRECTIONS = ("encode", "decode")
 ENCODINGS = ("base64", "hex")
-SCHEMES = ("luhn", "isbn10", "isbn13", "iban", "ean13", "upca", "issn")
+SCHEMES = ("luhn", "isbn10", "isbn13", "iban", "ean13", "upca", "issn", "vin")
 DEFAULT_LANGUAGE_IC_FLOOR = "0.055"
 DEFAULT_RANDOM_IC_CEILING = "0.047"
 DEFAULT_MAX_DISTANCE = "0.5"
@@ -391,6 +391,23 @@ def _issn(digits):
     return digits, digits[7].upper(), "X" if rest == 10 else str(rest), total
 
 
+_VIN_VALUES = dict(zip("ABCDEFGHJKLMNPRSTUVWXYZ", (1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 7, 9, 2, 3, 4, 5, 6, 7, 8, 9)))
+_VIN_VALUES.update((d, int(d)) for d in _DIGITS)
+_VIN_WEIGHTS = (8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2)
+
+
+def _vin(text):
+    """VIN check digit in position 9 (US 49 CFR 565.15): letters become values, each position has a weight, and the sum mod 11 is the check digit (10 is X)."""
+    if len(text) != 17 or not all(c in _ASCII_LETTERS + _DIGITS for c in text):
+        return None
+    text = text.upper()
+    if not all(c in _VIN_VALUES for c in text):
+        return None
+    total = sum(_VIN_VALUES[c] * w for c, w in zip(text, _VIN_WEIGHTS))
+    rest = total % 11
+    return text, text[8], "X" if rest == 10 else str(rest), total
+
+
 def _gs1(digits, length):
     """GS1 mod 10: from the right, the digit next to the check digit has weight 3, then 1, 3, 1 and so on."""
     if not _digits_ok(digits, length):
@@ -412,7 +429,7 @@ def _iban(text):
 
 
 _SCHEME_CHECKS = {"luhn": _luhn, "isbn10": _isbn10, "isbn13": _isbn13, "iban": _iban,
-                  "ean13": lambda d: _gs1(d, 13), "upca": lambda d: _gs1(d, 12), "issn": _issn}
+                  "ean13": lambda d: _gs1(d, 13), "upca": lambda d: _gs1(d, 12), "issn": _issn, "vin": _vin}
 NOTE_GS1 = "A valid GS1 check digit does not show that the company prefix was licensed by GS1 or that the number is on any product."
 NOTE_CHECK_DIGIT = "A check digit catches most single typing errors. Passing it does not show that the number was issued, is in use or belongs to anyone."
 _SCHEME_NOTES = {
@@ -421,12 +438,14 @@ _SCHEME_NOTES = {
              "For iban, weighted_sum_without_check_digit is the remainder mod 97 of the rearranged number with the check digits set to 00."],
     "ean13": [NOTE_GS1],
     "upca": [NOTE_GS1],
+    "vin": ["The position 9 check digit is the North American rule (US 49 CFR 565.15). Vehicles made for other markets need not use it, so a VIN from elsewhere can fail it and still be the number on a real vehicle.",
+            "A valid check digit does not show that the VIN was assigned, which vehicle carries it or who owns it."],
     "issn": ["A valid ISSN check digit does not show that the ISSN was assigned or which publication it belongs to."],
 }
 
 
 def check_digit(value, scheme) -> dict:
-    """Checks the check digit of a number: `luhn` (payment cards and other identifiers), `isbn10`, `isbn13`, `iban`, `ean13`, `upca` or `issn`. Spaces and hyphens are removed first."""
+    """Checks the check digit of a number: `luhn` (payment cards and other identifiers), `isbn10`, `isbn13`, `iban`, `ean13`, `upca`, `issn` or `vin`. Spaces and hyphens are removed first."""
     if not isinstance(value, str) or len(value) > MAX_DIGITS * 2:
         return _fail("bad_value")
     if not isinstance(scheme, str) or scheme not in SCHEMES:

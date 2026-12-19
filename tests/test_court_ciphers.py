@@ -4,7 +4,8 @@ Published examples: the Caesar, Vigenere and columnar transposition examples on 
 ATTACKATDAWN / LEMON Vigenere textbook example, the RFC 4648 section 10 test vectors, the Luhn example 79927398713 and the ISBN examples
 0-306-40615-2 and 978-0-306-40615-7, and the IBAN example GB82 WEST 1234 5698 7654 32 from the Wikipedia IBAN article,
 the EAN-13 example 4006381333931 and the UPC-A example 036000291452 from the Wikipedia EAN and UPC articles,
-the ISSN examples 0317-8471 and 1050-124X from issn.org and 0378-5955 from the Wikipedia ISSN article. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
+the ISSN examples 0317-8471 and 1050-124X from issn.org and 0378-5955 from the Wikipedia ISSN article,
+the VIN sample in 49 CFR 565.15 Table VI (1G4AH59H45G118341) and the VIN 1M8GDM9AXKP042788 from the Wikipedia VIN article. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
 text; the ciphertexts made from it in these tests are synthetic. Tests marked "synthetic" use hand-made inputs.
 """
 import base64
@@ -165,6 +166,29 @@ def test_issn_published_examples():
 @pytest.mark.parametrize("value", ["0317-847", "0317-84711", "X317-8471", "0317-847Y", "0317-847١"])
 def test_issn_bad_shape(value):
     assert C.check_digit(value, "issn") == {"ok": False, "error": "bad_value"}
+
+
+def test_vin_published_examples():
+    # published: the 49 CFR 565.15 Table VI sample 1G4AH59H?5G118341 (sum 411, check digit 4) and 1M8GDM9AXKP042788 from the Wikipedia VIN article (sum 351)
+    cfr = C.check_digit("1G4AH59H45G118341", "vin")
+    assert cfr["valid"] and cfr["weighted_sum_without_check_digit"] == 411 and cfr["check_digit_expected"] == "4" and set(cfr) == LUHN_KEYS
+    wiki = C.check_digit("1M8GDM9AXKP042788", "vin")
+    assert wiki["valid"] and wiki["weighted_sum_without_check_digit"] == 351 and wiki["check_digit_expected"] == "X"
+    assert C.check_digit("1m8gdm9axkp042788", "vin")["valid"]
+    assert any("North American" in n for n in wiki["notes"])
+
+
+def test_vin_wrong_or_non_digit_position_9_is_a_fact_not_a_refusal():
+    # synthetic: a changed check digit, and a letter in position 9 as some non North American VINs have
+    for value in ("1M8GDM9A1KP042788", "1M8GDM9AZKP042788"):
+        out = C.check_digit(value, "vin")
+        assert out["ok"] and not out["valid"] and out["check_digit_expected"] == "X"
+
+
+@pytest.mark.parametrize("value", ["1M8GDM9AXKP04278", "1M8GDM9AXKP0427888", "1M8GDM9AXKP04278I", "OM8GDM9AXKP042788", "1M8GDM9AXKP04278Q",
+                                   "1M8GDM9AXKP04278٨", "1M8GDM9AXKP04278!", "1M8GDM9AXKP04278ſ"])
+def test_vin_bad_shape(value):
+    assert C.check_digit(value, "vin") == {"ok": False, "error": "bad_value"}
 
 
 # ---------------------------------------------------------------- the Gettysburg Address and synthetic ciphertexts made from it
