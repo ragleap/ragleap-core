@@ -3,7 +3,8 @@
 Why not a hidden agent-to-agent language: separate hosted models exchange tokens, not internal states, and a hidden channel would
 make the reasoning unreadable, which is the opposite of what a court needs. Instead every message is a small typed record that
 machines read fast, that carries ids and hashes instead of long prose or whole documents (the main token saving), and that a human
-can read when asked "why". Every accepted message gets a digest, so the proof log (#1882) can chain it.
+can read when asked "why". Every accepted message gets a digest, so the proof log (#1882) can chain it. The kind "question" belongs to
+the cross-examination (core/court/crossexam.py, #2058).
 
 Plain code: no network, no files, no model, no regular expression on untrusted text. Functions return dicts with "ok" and never raise.
 """
@@ -12,9 +13,10 @@ import json
 
 from core.court.tokens import VERDICTS
 
-KINDS = ("claim", "evidence_request", "check_result", "objection", "vote")
-FIELDS = ("v", "case", "seq", "from", "to", "kind", "claim", "evidence", "evidence_hash", "text", "tokens")
+KINDS = ("claim", "evidence_request", "check_result", "objection", "vote", "question")
+FIELDS = ("v", "case", "seq", "from", "to", "kind", "claim", "evidence", "evidence_hash", "text", "tokens", "ask")
 REQUIRED = ("v", "case", "seq", "from", "to", "kind")
+ASKS = ("why", "where", "what", "when", "who", "how", "how much", "what if", "what else")
 VERSION = 1
 MAX_TEXT = 500
 MAX_NAME = 60
@@ -104,6 +106,13 @@ def validate(msg) -> dict:
         return _fail("vote_needs_verdict")
     if msg["kind"] == "evidence_request" and not msg.get("text", "").strip():
         return _fail("request_needs_text")
+    if msg["kind"] == "question":
+        if type(msg.get("ask")) is not str or msg["ask"] not in ASKS:
+            return _fail("bad_ask")
+        if "claim" not in msg:
+            return _fail("question_needs_claim")
+    elif "ask" in msg:
+        return _fail("bad_ask")
     if tokens is not None and tokens != _estimate(canonical({k: v for k, v in msg.items() if k != "tokens"})):
         return _fail("tokens_mismatch")
     if "digest" in msg and msg["digest"] != digest(msg):
@@ -111,8 +120,10 @@ def validate(msg) -> dict:
     return {"ok": True}
 
 
-def make(case, seq, sender, to, kind, claim=None, evidence=(), evidence_hash_value=None, text="") -> dict:
+def make(case, seq, sender, to, kind, claim=None, evidence=(), evidence_hash_value=None, text="", ask=None) -> dict:
     """Build a valid message with its token count and digest, or {"ok": False, "error": code}."""
+    if ask is not None and type(ask) is not str:
+        return _fail("bad_ask")
     msg = {"v": VERSION, "case": case, "seq": seq, "from": sender, "to": to, "kind": kind}
     if claim is not None:
         msg["claim"] = claim
@@ -122,6 +133,8 @@ def make(case, seq, sender, to, kind, claim=None, evidence=(), evidence_hash_val
         msg["evidence_hash"] = evidence_hash_value
     if text:
         msg["text"] = text
+    if ask is not None:
+        msg["ask"] = ask
     msg["tokens"] = _estimate(canonical(msg))
     checked = validate(msg)
     if not checked["ok"]:

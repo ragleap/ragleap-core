@@ -16,12 +16,13 @@ A message is a dictionary with these fields. `v`, `case`, `seq`, `from`, `to` an
 | `case` | the case id, a lower-case UUID of 36 characters |
 | `seq` | the number of the message in the case, a whole number from 1 |
 | `from`, `to` | sender and receiver, ASCII letters, digits, `-`, `_` and `.`, at most 60 characters |
-| `kind` | `claim`, `evidence_request`, `check_result`, `objection` or `vote` |
+| `kind` | `claim`, `evidence_request`, `check_result`, `objection`, `vote` or `question` |
 | `claim` | a claim id such as `C1` |
 | `evidence` | a list of evidence ids such as `E1`, at most 50, no repeats |
 | `evidence_hash` | 64 lower-case hex characters, from `evidence_hash` |
 | `text` | at most 500 characters, no control characters except newline and tab |
 | `tokens` | the token count, computed by the code from the message itself |
+| `ask` | only in a `question`, and required there: one of the nine words below |
 | `digest` | the SHA-256 of the canonical form of every other field |
 
 Ids are checked with ASCII digits only, no leading zero. A key that is not in this list is refused with `unknown_field`, so a document cannot be smuggled through an extra field.
@@ -32,12 +33,13 @@ Ids are checked with ASCII digits only, no leading zero. A key that is not in th
 - `evidence_request` needs text: it asks for more material and cites none.
 - `check_result`, `objection` carry text and the ids they refer to.
 - `vote` needs one of the four verdicts as its text: `proven`, `likely`, `not proven` or `cannot decide` (the same words as in ai-court.md).
+- `question` needs a claim id and an `ask` word: `why`, `where`, `what`, `when`, `who`, `how`, `how much`, `what if` or `what else`, written exactly like that. Text and evidence ids are optional. Questions and their answers are described in court-crossexam.md.
 
 ## Functions
 
 ## make
 
-`make(case, seq, sender, to, kind, claim=None, evidence=(), evidence_hash_value=None, text="")` builds a valid message with its token count and digest, or returns the error.
+`make(case, seq, sender, to, kind, claim=None, evidence=(), evidence_hash_value=None, text="", ask=None)` builds a valid message with its token count and digest, or returns the error.
 
 ## validate
 
@@ -65,7 +67,7 @@ Ids are checked with ASCII digits only, no leading zero. A key that is not in th
 
 ## Error codes
 
-`not_a_message`, `unknown_field`, `missing_field`, `bad_version`, `bad_case`, `bad_seq`, `bad_name`, `bad_kind`, `bad_claim_ref`, `bad_evidence_refs`, `bad_evidence_hash`, `bad_text`, `bad_tokens`, `tokens_mismatch`, `tokens_missing`, `claim_needs_ref`, `vote_needs_verdict`, `request_needs_text`, `digest_mismatch`, `digest_missing`, `too_big` and `not_json`.
+`not_a_message`, `unknown_field`, `missing_field`, `bad_version`, `bad_case`, `bad_seq`, `bad_name`, `bad_kind`, `bad_claim_ref`, `bad_evidence_refs`, `bad_evidence_hash`, `bad_text`, `bad_tokens`, `tokens_mismatch`, `tokens_missing`, `claim_needs_ref`, `vote_needs_verdict`, `request_needs_text`, `bad_ask`, `question_needs_claim`, `digest_mismatch`, `digest_missing`, `too_big` and `not_json`.
 
 ## Limits
 

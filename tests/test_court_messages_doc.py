@@ -10,7 +10,7 @@ SRC = inspect.getsource(M)
 PUBLIC = sorted(n for n, f in inspect.getmembers(M, inspect.isfunction) if not n.startswith("_") and f.__module__ == M.__name__)
 CODES = ["not_a_message", "unknown_field", "missing_field", "bad_version", "bad_case", "bad_seq", "bad_name", "bad_kind", "bad_claim_ref",
          "bad_evidence_refs", "bad_evidence_hash", "bad_text", "bad_tokens", "tokens_mismatch", "tokens_missing", "claim_needs_ref",
-         "vote_needs_verdict", "request_needs_text", "digest_mismatch", "digest_missing", "too_big", "not_json"]
+         "vote_needs_verdict", "request_needs_text", "bad_ask", "question_needs_claim", "digest_mismatch", "digest_missing", "too_big", "not_json"]
 
 
 def test_no_jekyll_tags():
@@ -33,7 +33,7 @@ def test_every_error_code_is_in_the_code_and_in_the_page_and_the_other_way_round
 
 
 def test_the_fields_and_kinds_in_the_page_are_the_ones_in_the_code():
-    assert M.FIELDS == ("v", "case", "seq", "from", "to", "kind", "claim", "evidence", "evidence_hash", "text", "tokens")
+    assert M.FIELDS == ("v", "case", "seq", "from", "to", "kind", "claim", "evidence", "evidence_hash", "text", "tokens", "ask")
     for field in M.FIELDS + ("digest",):
         assert ("| `%s`" % field) in DOC or ("`%s`" % field) in DOC, field
     for kind in M.KINDS:
@@ -41,6 +41,14 @@ def test_the_fields_and_kinds_in_the_page_are_the_ones_in_the_code():
     from core.court.tokens import VERDICTS
     for verdict in VERDICTS:
         assert ("`%s`" % verdict) in DOC, verdict
+
+
+def test_the_page_describes_the_question_kind_its_ask_words_and_the_new_make_signature():
+    assert "question" in M.KINDS and "`question`" in DOC and "| `ask`" in DOC
+    for word in ("why", "where", "what", "when", "who", "how", "how much", "what if", "what else"):
+        assert word in M.ASKS and ("`%s`" % word) in DOC, word
+    assert 'make(case, seq, sender, to, kind, claim=None, evidence=(), evidence_hash_value=None, text="", ask=None)' in DOC
+    assert "court-crossexam.md" in DOC
 
 
 def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
