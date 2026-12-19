@@ -72,13 +72,21 @@ def _whole(raw, low, high):
 
 
 def _returned(raw):
-    """A callable's return value as an exact Fraction, or None."""
+    """A callable's return value as (exact Fraction, None), or (None, reason)."""
     if isinstance(raw, Decimal):
-        if not raw.is_finite() or abs(raw.adjusted()) > 100:
-            return None
+        if not raw.is_finite():
+            return None, "not_an_exact_number"
+        if raw.adjusted() > 100:
+            return None, "too_large"
+        if raw.adjusted() < -1000 and not raw.is_zero():
+            return None, "too_small"
         raw = Fraction(raw)
     value = _exact(raw)
-    return value if value is not None and abs(value) <= MAX_MAGNITUDE else None
+    if value is None:
+        return None, "too_large" if type(raw) is int and raw.bit_length() > MAX_BITS else "not_an_exact_number"
+    if abs(value) > MAX_MAGNITUDE:
+        return None, "too_large"
+    return value, None
 
 
 def _call(func, *args, **kwargs):
@@ -87,9 +95,9 @@ def _call(func, *args, **kwargs):
         raw = func(*args, **kwargs)
     except Exception:  # noqa: BLE001  the caller's function may raise anything; the contract is a refusal, never a raise
         return None, _fail("function_failed", reason="raised")
-    value = _returned(raw)
-    if value is None:
-        return None, _fail("function_failed", reason="not_an_exact_number")
+    value, reason = _returned(raw)
+    if reason:
+        return None, _fail("function_failed", reason=reason)
     return value, None
 
 
@@ -246,10 +254,11 @@ def _derivative(func, t, y, vector):
     items = raw if vector and type(raw) in (list, tuple) else [raw] if not vector else None
     if items is None or len(items) != len(y):
         return None, _fail("function_failed", reason="wrong_shape")
-    values = [_returned(v) for v in items]
-    if any(v is None for v in values):
-        return None, _fail("function_failed", reason="not_an_exact_number")
-    return values, None
+    checked = [_returned(v) for v in items]
+    reason = next((r for _, r in checked if r), None)
+    if reason:
+        return None, _fail("function_failed", reason=reason)
+    return [v for v, _ in checked], None
 
 
 def _rk4_step(func, t, y, h, vector):
