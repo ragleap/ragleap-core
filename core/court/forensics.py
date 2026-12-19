@@ -9,7 +9,7 @@ import ast
 import difflib
 import unicodedata
 from datetime import datetime
-from decimal import Decimal, localcontext
+from decimal import MAX_EMAX, MIN_EMIN, Decimal, localcontext
 from fractions import Fraction
 
 MAX_EXPRESSION = 500
@@ -24,6 +24,8 @@ MAX_ANSWER = 100_000
 MAX_SENTENCES = 5000
 MIN_QUOTE = 8
 MAX_NUMBER_TEXT = 400
+# Python refuses to turn an int of more than 4300 digits into text; stay well below that bit length before calling str()
+MAX_TEXT_BITS = 13_000
 
 _PARSE_ERRORS = (SyntaxError, RecursionError, MemoryError, ValueError, OverflowError)
 
@@ -43,7 +45,13 @@ def _text(value) -> str:
 def decimal_string(value: Fraction, places: int = 12) -> str:
     """The value as a decimal with at most `places` digits (rounded half to even, trailing zeros removed)."""
     places = max(0, min(int(places), MAX_PLACES))
-    scaled = round(Fraction(value) * 10 ** places)
+    value = Fraction(value)
+    scaled = round(value * 10 ** places)
+    if scaled.bit_length() > MAX_TEXT_BITS:
+        # too many digits to print in full: scientific form with places + 1 significant digits
+        with localcontext() as ctx:
+            ctx.prec, ctx.Emax, ctx.Emin = places + 1, MAX_EMAX, MIN_EMIN
+            return str(Decimal(value.numerator) / Decimal(value.denominator))
     sign = "-" if scaled < 0 else ""
     digits = str(abs(scaled)).rjust(places + 1, "0")
     whole, frac = (digits[:-places], digits[-places:].rstrip("0")) if places else (digits, "")
@@ -56,6 +64,8 @@ def parse_number(text) -> Fraction | None:
         return text
     if isinstance(text, bool) or not isinstance(text, (str, int)):
         return None
+    if isinstance(text, int) and text.bit_length() > MAX_NUMBER_TEXT * 4:
+        return None  # more than MAX_NUMBER_TEXT digits; checked before str(), which raises on very large ints
     s = str(text).strip()
     if not s or len(s) > MAX_NUMBER_TEXT:
         return None
