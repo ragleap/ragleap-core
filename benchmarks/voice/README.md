@@ -150,6 +150,33 @@ Limits specific to this measurement:
 - Kokoro's Hindi path uses the GPLv3 espeak-ng package according to its model card; it was installed from the OS package manager for this measurement only.
 - `colab_tts_roundtrip.py` was assembled from three cells that were each run successfully. The combined script has not been run end to end as one piece.
 
+## Marathi, 60 clips (Whisper large-v3 vs IndicConformer-600M)
+
+Measurement: the first 60 FLEURS test clips for Marathi (`mr_in`), using the same normalizer. Whisper was run with temperature 0, beam 5 and no context carry-over; IndicConformer with CTC and RNNT decoding. Intervals are 95% bootstrap intervals over clips (2000 resamples).
+
+| System | WER (95% interval) | CER (95% interval) | RTF |
+|---|---|---|---|
+| Whisper large-v3 | 78.1% [72.4, 83.8] | 26.9% [22.7, 31.2] | 0.199 |
+| IndicConformer CTC | 19.8% [16.4, 23.6] | 5.9% [4.2, 8.0] | 0.259 |
+| IndicConformer RNNT | 18.2% [15.0, 21.8] | 5.6% [3.9, 7.7] | 0.274 |
+
+All three systems processed 60 clips with no failures. RTF is inference time divided by total audio duration; lower is faster.
+
+What it shows:
+
+- On this sample, IndicConformer had lower observed WER and CER than Whisper large-v3.
+- RNNT had slightly lower observed WER and CER than CTC, but their confidence intervals overlap. This measurement does not establish a statistically significant difference between the two.
+- Whisper had the lowest RTF in this run.
+
+Device and reproducibility: all systems ran on a Tesla T4 GPU in Google Colab. Python 3.12.16, PyTorch 2.11.0+cu128, faster-whisper 1.1.1, transformers 5.18.0, ONNX Runtime GPU 1.31.0, ONNX 1.20.1, torchaudio 2.11.0, huggingface-hub 1.31.0 and datasets 3.6.0. Model and dataset revisions are pinned in the benchmark run.
+
+Limits specific to this measurement:
+
+- The 60 clips are the first consecutive clips of the FLEURS test split, so speakers and sentences may repeat. The bootstrap treats clips as independent, so intervals may be too narrow.
+- FLEURS is read speech. Phone calls, noise and spontaneous speech may behave very differently. Whether either model saw FLEURS-like data in training has not been checked.
+- This is one run on one GPU, comparing two open models. It does not compare against a commercial service.
+- IndicConformer is gated and loads its own repository code using `trust_remote_code=True`. Its model metadata lists MIT, but the remote loader code and training-data provenance have not been independently audited. It is not eligible as a default model.
+
 ## TTS round trip: ZONOS3-Mini (first measurement, not a recommendation)
 
 The same intelligibility proxy as the section above, on a smaller set: 5 sentences per language (the first five of the 20 used above; the two scripts apply the same filter in the same order, which was read in both and not compared line by line), synthesized by ZONOS3-Mini with its two stock voices (Ananya, Hindi, female; Sravya, Telugu, female), read back by IndicConformer-600m and compared with the text. Tamil, Malayalam and Kannada have no stock voice, so those sentences were spoken by the Hindi or the Telugu voice.
