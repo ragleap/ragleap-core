@@ -10,7 +10,7 @@ Public tracking data (ship identification broadcasts, aircraft broadcasts, weath
 
 A fix is a dictionary with exactly four keys: `ref`, `at`, `lat` and `lon`. `ref` is an evidence ledger id such as `E3` (see court-ledger.md); one ledger item may hold many fixes, so every finding gives the fix's input `index` next to its `ref`. `at` is an ISO 8601 time with a zone offset (`Z` or `+HH:MM`), for example `2024-03-01T10:00:00.5+02:00`; a time without an offset is refused. `lat` (-90 to 90) and `lon` (-180 to 180) are degrees. Numbers are whole numbers, fractions or decimals written as text; a float is refused because it is not exact.
 
-A speed is an interval `{"low", "high", "source"}` in metres per second, for example a vessel's published design speed with the document it comes from. A single value has `low` equal to `high`. A drift velocity is a pair `{"east", "north"}` of such intervals. The source is echoed in the result. The module does not check that the source says what the caller claims.
+A speed is an interval with exactly the keys `low`, `high` and `source`, in metres per second, for example a vessel's published design speed with the document it comes from. A single value has `low` equal to `high`. A drift velocity is a dictionary with exactly the keys `east` and `north`, each such an interval. The source is echoed in the result. The module does not check that the source says what the caller claims.
 
 ## Exact and approximate results
 
@@ -51,4 +51,4 @@ At most 500 fixes in a track and at least 2. Speeds above 0 and at most 1000000 
 
 ## Error codes
 
-`bad_fixes`, `too_few_fixes`, `too_big`, `bad_fix`, `bad_ref`, `bad_time`, `bad_latitude`, `bad_longitude`, `bad_speed`, `bad_source`, `bad_gap`, `bad_order`, `bad_hours`, `bad_velocity` and `geometry_refused`. A refusal about one fix also gives its input `index`. `geometry_refused` means geometry.py refused a value this module had already checked; it carries the inner code as `detail` and should not happen.
+`bad_fixes`, `too_few_fixes`, `too_big`, `bad_fix`, `bad_ref`, `bad_time`, `bad_latitude`, `bad_longitude`, `bad_speed`, `bad_source`, `bad_gap`, `bad_order`, `bad_hours`, `bad_velocity` and `geometry_refused`. A refusal about one fix also gives the input index of that fix. `geometry_refused` means geometry.py refused a value this module had already checked; it carries the inner code as its detail and should not happen.
