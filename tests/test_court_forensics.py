@@ -350,3 +350,16 @@ def test_boundaries():
     assert f.calculate("1+" * 67 + "1") == {"ok": False, "error": "too_complex"}                   # 203 are not
     assert f.convert("1", "m", "m", places=0)["decimal"] == "1"
     assert f.describe([1, 2], places=0)["mean"] == "2"                       # 1.5 rounds half to even
+
+
+def test_huge_int_is_refused_not_raised():
+    # Python refuses str() on ints above 4300 digits; parse_number must check size first
+    assert f.parse_number(10**5000) is None
+    assert f.parse_number(-(10**5000)) is None
+    assert f.parse_number(10**399) == 10**399
+
+
+def test_huge_value_prints_in_scientific_form():
+    assert f.decimal_string(Fraction(10**5000 + 7, 3)) == "3.333333333333E+4999"
+    assert f.decimal_string(Fraction(-(2**20000)), 3) == "-3.980E+6020"
+    assert f.decimal_string(Fraction(1, 3)) == "0.333333333333"
