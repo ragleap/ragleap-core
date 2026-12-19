@@ -3,6 +3,8 @@
 import copy
 from fractions import Fraction
 
+import pytest
+
 from core.court import graph as G
 
 
@@ -165,3 +167,9 @@ def test_refs_as_long_as_the_ledger_allows_are_accepted():
 def test_huge_int_amount_is_refused_not_raised():
     edge = {"from": "a", "to": "b", "ref": "E1", "amount": 10**5000, "unit": "x"}
     assert G.flow_balance([edge])["error"] == "bad_amount"
+
+
+@pytest.mark.parametrize("edge", [{1: 0, "zz": 0}, {None: 1, "b": 2}, {(1,): 2, "from": "a"}])
+def test_mixed_type_field_names_are_refused_not_raised(edge):
+    for result in (G.components([edge]), G.paths([edge], "a", "b"), G.cycles([edge]), G.flow_balance([edge])):
+        assert result["ok"] is False and result["error"] == "unknown_field"
