@@ -132,6 +132,17 @@ def test_free_fall_system_is_exact_for_a_quadratic_path():
     assert height == 20 * 2 - g * 2 * 2 / 2 and speed == 20 - 2 * g
 
 
+def test_cubic_decay_matches_its_closed_form_synthetic():
+    for method in C.ODE_METHODS:
+        r = C.solve_ode(lambda t, y: -y ** 3, 0, 1, 1, method=method)
+        value = _value(r["value"])
+        assert r["ok"] and abs(value * value * 3 - 1) < Fraction(1, 10 ** 8), method
+
+
+def test_high_powers_stay_bounded_synthetic():
+    assert C.solve_ode(lambda t, y: y ** 5 / 10, 0, "0.5", 1)["ok"]
+
+
 def test_blow_up_is_refused_not_raised_synthetic():
     assert C.solve_ode(lambda t, y: y * y, 0, 1, 2, steps=100) == {"ok": False, "error": "function_failed", "reason": "too_large"}
 
@@ -280,11 +291,28 @@ def _raises(*_args, **_kwargs):
 
 MISBEHAVING = [_raises, lambda *a, **k: None, lambda *a, **k: 1.5, lambda *a, **k: "x", lambda *a, **k: 10 ** 5000, lambda *a, **k: True,
                lambda *a, **k: Decimal("Infinity"), lambda *a, **k: Decimal("1e999999"), lambda *a, **k: Decimal("1e-999999"), lambda *a, **k: [1, [2]], lambda *a, **k: object(),
-               lambda *a, **k: {}, lambda *a, **k: 10 ** 61]
+               lambda *a, **k: {}, lambda *a, **k: 10 ** 61,
+               lambda *a, **k: Fraction(1, 3 ** 4000)]
 
 
 @pytest.mark.parametrize("name", ["integrate", "find_root", "solve_ode", "sensitivity"])
 @pytest.mark.parametrize("func", MISBEHAVING)
 def test_misbehaving_callables_give_function_failed(name, func):
     out = getattr(C, name)(func, *VALID[name][1:])
-    assert out["ok"] is False and out["error"] == "function_failed" and out["reason"] in ("raised", "not_an_exact_number", "too_large", "too_small", "wrong_shape")
+    assert out["ok"] is False and out["error"] == "function_failed" and out["reason"] in ("raised", "not_an_exact_number", "too_large", "too_small", "too_precise", "wrong_shape")
+
+
+@pytest.mark.parametrize("name", ["skid_speed", "cooling_time"])
+def test_every_bad_value_in_every_interval_field_never_raises(name):
+    args = VALID[name]
+    for position, item in enumerate(args):
+        if type(item) is not dict:
+            continue
+        for key in ("low", "high", "source", "unit", "per"):
+            for bad in BAD:
+                trial = list(args)
+                trial[position] = {**item, key: bad}
+                out = getattr(C, name)(*trial)
+                assert type(out) is dict and out["ok"] in (True, False), (name, position, key, bad)
+                if key in ("low", "high"):
+                    assert out["ok"] is False, (name, position, key, bad)
