@@ -40,6 +40,8 @@ lives in the bridge, in one place. The model cannot change the limits.
   output motion and torque; see [the equations and assumptions](docs/industry/geared-joint.md).
 - A simulation-only rotary-axis model with backlash, finite torsional stiffness and an output-side envelope; see
   [its equations and limits](docs/industry/backlash-compliance-axis.md).
+- A simulation-only hinged gripper with explicit open/close angle targets and predicted contact force; the Bridge rejects force
+  above the envelope limit rather than clamping it. See [the model notes](docs/industry/simulated-gripper.md).
 - Not built: a second simulator, real hardware, Java and npm clients.
 - Simulation is not reality. Do not read a passing simulation test as proof for a real machine.
 
