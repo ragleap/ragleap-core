@@ -226,12 +226,12 @@ def _license_values(card_data: Any) -> list[str]:
     return []
 
 
-def _dataset(stream_audio: bool):
+def _dataset(stream_audio: bool, config: str = FLEURS_CONFIG):
     from datasets import Audio, load_dataset
 
     dataset = load_dataset(
         FLEURS_REPO,
-        FLEURS_CONFIG,
+        config,
         split=FLEURS_SPLIT,
         streaming=True,
         revision=FLEURS_REVISION,
@@ -244,12 +244,14 @@ def _dataset(stream_audio: bool):
     return dataset if stream_audio else dataset.remove_columns(["audio"])
 
 
-def _audio_examples(limit: int) -> tuple[list[dict[str, Any]], float]:
+def _audio_examples(
+    limit: int, config: str = FLEURS_CONFIG
+) -> tuple[list[dict[str, Any]], float]:
     import numpy as np
     import soundfile as sf
 
     started = time.perf_counter()
-    dataset = _dataset(stream_audio=True)
+    dataset = _dataset(stream_audio=True, config=config)
     rows = []
     for row in dataset:
         audio_ref = row["audio"]

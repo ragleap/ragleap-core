@@ -1011,3 +1011,97 @@ overlap with model training was not established. An attempted
 faster-whisper large-v3 load in the same 8-GiB environment was terminated
 with exit code 137 before inference; it has no reported measurement. No
 human audio or model weights are committed.
+
+
+## Sherpa worker: time from the end of the audio to the text (Hindi, Apple M5 Pro CPU)
+
+Script: sherpa_worker_latency.py. It times one `engine.run()` call on the sherpa-onnx engine and worker of packages/ragleap-voice (sherpa_engine.py, sherpa_worker.py; not registered, not exported). The engine is batch only, so the whole clip goes in when the audio ends and the timed span is the end of the audio to the returned text: the WAV file write, the JSON round trip, the worker's WAV read and the decode. End-of-speech detection is not part of it. Issue #2089; the estimate it replaces is in packages/ragleap-voice/docs/design/worker-streaming.md.
+
+Design: Hindi only, clip lengths 3, 6, 10, 20 and 30 s. FLEURS has no natural 3 s or 30 s Hindi test clips (the first 80 run from 4.1 to 24.5 s), so the script joins the first 40 `hi_in` test clips in order in memory and cuts 5 consecutive pieces of each exact length. First call: a fresh worker for each row, 3 rows per length (the model file is built on the first `run`, not at `load`). Warm: one worker, one warm-up call, then the 25 inputs 3 times each in a seeded random order (75 calls). The worker uses 4 threads (`THREADS = 4` in sherpa_worker.py), CPU only.
+
+Machine: Apple M5 Pro, 18 cores, 48 GB RAM, macOS 26.6.2. Worker environment: Python 3.11.15, sherpa-onnx 2.0.3 (the version of the earlier laptop run). The model files were pulled with `models pull indic-conformer-sherpa-int8 --allow-unverified` and checked against the lock (6 files). The worker checks all five language files at load, so the pull fetches about 3.3 GB, not only the Hindi file (628 MiB).
+
+### Predictions (written and committed before the run)
+
+Two predictions per cell. (a) is the arithmetic of the design note: warm real-time factor 0.18 to 0.20 and a first call of 6.0 to 7.1 s, both from a Ryzen 5 7520U. (b) is my own estimate for this machine.
+
+Reasoning for (b): the same int8 files and the same 4 threads, on newer and faster cores. I expect the arm64 int8 kernels of onnxruntime on the M5 Pro to decode about 2 to 3 times faster than the Zen 2 laptop at 4 threads, so a warm real-time factor of about 0.08 (0.06 to 0.11). On top of the decode, each call writes a file, sends JSON and builds a Python list of floats in the worker: about 0.01 s plus 0.002 s per second of audio. The first call adds building the 628 MiB model from the page cache (the pull has just read every file). On the Ryzen that took roughly 4 to 5 s (6.0 to 7.1 s minus the decode of a typical clip). I expect about half here, 2.2 s (1.3 to 3.3), plus a first decode about 20% slower than a warm one.
+
+| Clip length | Warm, (a) design note | Warm, (b) mine: median (range) | First call, (a) design note | First call, (b) mine: median (range) |
+|---|---|---|---|---|
+| 3 s | 0.54 to 0.60 s | 0.26 s (0.18 to 0.38) | 6.0 to 7.1 s | 2.5 s (1.5 to 3.8) |
+| 6 s | 1.08 to 1.20 s | 0.50 s (0.36 to 0.71) | 6.0 to 7.1 s | 2.8 s (1.7 to 4.2) |
+| 10 s | 1.8 to 2.0 s | 0.83 s (0.60 to 1.15) | 6.0 to 7.1 s | 3.2 s (1.9 to 4.7) |
+| 20 s | 3.6 to 4.0 s | 1.65 s (1.20 to 2.25) | 6.0 to 7.1 s | 4.2 s (2.5 to 6.0) |
+| 30 s | 5.4 to 6.0 s | 2.47 s (1.80 to 3.35) | 6.0 to 7.1 s | 5.2 s (3.1 to 7.3) |
+
+Further predictions (b):
+- Warm time grows about linearly with length. The time per second of audio at 30 s is at most 15% above that at 10 s.
+- First call minus the warm median (the model build) is about the same at every length, within 0.5 s.
+- Worker start and the `load` op (no model file read yet) take under 0.3 s.
+- For 6 s and longer, the slowest warm call of a length is at most 1.25 times its fastest, if the load average stays low. 3 s calls are noisier.
+- (a) will miss every warm cell by a factor of 2 or more, because it comes from a slower CPU.
+
+A miss is a measured median outside the stated range.
+
+### Results (one run, 2026-12-19)
+
+Results file: sherpa_worker_latency_hi_results.json (timings, character counts and FLEURS ids only; no audio, no text). Code at commit d3100eeb. Worker threads 4 (read from the worker's notes). Load average (1, 5, 15 min): 4.14, 3.61, 3.44 before; 4.50, 3.73, 3.48 between the phases; 6.58, 4.42, 3.75 after. No heavy job was started during the run, but the machine was not idle.
+
+| Clip length | Warm median (min to max), 15 calls | Warm s per s of audio | First call median (min to max), 3 calls | First call minus warm median |
+|---|---|---|---|---|
+| 3 s | 0.139 s (0.089 to 0.303) | 0.046 | 1.03 s (0.99 to 1.23) | 0.90 s |
+| 6 s | 0.270 s (0.184 to 0.323) | 0.045 | 1.12 s (0.97 to 1.14) | 0.85 s |
+| 10 s | 0.433 s (0.399 to 0.564) | 0.043 | 1.19 s (1.07 to 1.35) | 0.75 s |
+| 20 s | 0.854 s (0.760 to 1.310) | 0.043 | 1.56 s (1.53 to 1.68) | 0.70 s |
+| 30 s | 1.248 s (1.180 to 1.639) | 0.042 | 1.93 s (1.80 to 1.98) | 0.68 s |
+
+Worker start and the `load` op took 0.03 to 0.06 s. The first call of the warm worker (a 10 s input) took 1.30 s. Every decode returned text. No worker process was left after close(). The largest resident set of any finished worker was 1526 MiB (macOS `getrusage` of child processes; not comparable with the Linux `VmHWM` figure of the laptop run).
+
+### Predictions against the result
+
+| Prediction | Result | Hit or miss |
+|---|---|---|
+| Warm, (b): 3 s 0.18 to 0.38 | 0.139 | miss, faster |
+| Warm, (b): 6 s 0.36 to 0.71 | 0.270 | miss, faster |
+| Warm, (b): 10 s 0.60 to 1.15 | 0.433 | miss, faster |
+| Warm, (b): 20 s 1.20 to 2.25 | 0.854 | miss, faster |
+| Warm, (b): 30 s 1.80 to 3.35 | 1.248 | miss, faster |
+| First call, (b): 3 s 1.5 to 3.8 | 1.03 | miss, faster |
+| First call, (b): 6 s 1.7 to 4.2 | 1.12 | miss, faster |
+| First call, (b): 10 s 1.9 to 4.7 | 1.19 | miss, faster |
+| First call, (b): 20 s 2.5 to 6.0 | 1.56 | miss, faster |
+| First call, (b): 30 s 3.1 to 7.3 | 1.93 | miss, faster |
+| Warm, (a) design note, misses every cell by a factor of 2 or more | measured warm time is 0.22 to 0.24 of (a) | hit |
+| First call, (a) 6.0 to 7.1 s | 1.03 to 1.93 | (a) misses, as expected |
+| Per-second cost at 30 s at most 15% above that at 10 s | 0.042 against 0.043 (lower) | hit |
+| Model build about the same at every length, within 0.5 s | 0.68 to 0.90 s | hit |
+| Worker start and `load` under 0.3 s | 0.03 to 0.06 s | hit |
+| Slowest warm call at most 1.25 times the fastest, 6 s and longer | 1.39 to 1.76 (3.4 at 3 s) | miss |
+
+What the misses say:
+- All ten latency cells of my own prediction missed on the fast side. The warm cost was about 0.042 to 0.046 s per second of audio, against the 0.06 to 0.11 I expected: about 4.3 times faster than the Ryzen figure, not 2 to 3 times. A straight line through the warm medians gives about 0.041 s per second of audio plus about 0.016 s per call, so the fixed overhead was close to what I guessed and the decode was the part I overestimated.
+- The model build was 0.7 to 0.9 s, against my 2.2 s. The files were in the page cache, so this is building the onnxruntime session, not reading the disk.
+- The spread miss: warm calls varied more than I expected (1.39 to 1.76 times between fastest and slowest from 6 s up). The load average rose from about 4 to 6.6 during the warm phase, and the slow calls are spread through the run, so other activity on the machine is a likely cause; this run cannot separate it.
+- The design note's arithmetic (0.18 to 0.20 real-time factor) is a Ryzen 5 7520U figure and does not carry over to this machine. On this machine a 10 s utterance came back about 0.43 s after it ended when the worker was warm, and about 1.2 s when the call also built the model.
+
+Limits: one run, one machine, one language (Hindi), 5 inputs per length cut from the first 40 FLEURS test clips (read speech; cuts and joins fall mid-sentence, so the inputs are not natural utterances), 3 first-call rows per length. No real traffic, no concurrent requests, no end-of-speech detection, no accuracy scoring. The first calls ran with the model files in the page cache; a cold disk read was not measured. The worker uses 4 of the 18 cores. The model packaging is third party and its provenance is not verified (packages/ragleap-voice/docs/design/indian-asr-audit.md; the entry stays unverified), so these numbers are not a product claim. No comparison with any hosted service.
+
+Reproduction (from the repository root; the cache folder is outside the repository and nothing in it is committed):
+
+```sh
+export RAGLEAP_VOICE_HOME=~/.cache/ragleap-2089/voice-home
+PYTHONPATH=packages/ragleap-voice/src uv run --no-project --python 3.11 \
+  python -m ragleap_voice models pull indic-conformer-sherpa-int8 --allow-unverified
+uv venv --python 3.11 ~/.cache/ragleap-2089/sherpa_env
+uv pip install --python ~/.cache/ragleap-2089/sherpa_env/bin/python sherpa-onnx==2.0.3
+PYTHONPATH=packages/ragleap-voice/src uv run --no-project --python 3.11 \
+  --with datasets==3.6.0 --with numpy==2.4.6 --with soundfile==0.14.0 \
+  --with huggingface-hub==2.7.0 \
+  benchmarks/voice/sherpa_worker_latency.py --language hi \
+  --worker-python ~/.cache/ragleap-2089/sherpa_env/bin/python \
+  --work-dir ~/.cache/ragleap-2089/work \
+  --output benchmarks/voice/sherpa_worker_latency_hi_results.json
+```
+
+FLEURS (Google, CC-BY-4.0) is read at revision 70bb2e84b976b7e960aa89f1c648e09c59f894dd; the script checks the licence field of the dataset card at that revision before it runs.
