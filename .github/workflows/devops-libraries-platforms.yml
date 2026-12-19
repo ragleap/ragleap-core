@@ -1,0 +1,81 @@
+name: DevOps libraries on Windows, macOS and arm64
+
+# Issues 1859 (Windows and macOS) and 1860 (arm64). CI runs the six DevOps libraries on x86_64 Linux only.
+# This job installs each library from source, imports it and runs its unit tests on the other GitHub-hosted runners.
+# Informative for now (continue-on-error), like ragleap-physical-os-matrix.yml. It becomes blocking only after its results are understood.
+# Additive: this file does not change ci.yml. Lowest and highest supported Python on each runner.
+on:
+  pull_request:
+    paths:
+      - 'packages/ragleap-observability/**'
+      - 'packages/ragleap-ops/**'
+      - 'packages/ragleap-app-chart/**'
+      - 'packages/ragleap-terraform/**'
+      - 'packages/ragleap-ansible/**'
+      - 'packages/ragleap-trace/**'
+      - '.github/workflows/devops-libraries-platforms.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/ragleap-observability/**'
+      - 'packages/ragleap-ops/**'
+      - 'packages/ragleap-app-chart/**'
+      - 'packages/ragleap-terraform/**'
+      - 'packages/ragleap-ansible/**'
+      - 'packages/ragleap-trace/**'
+      - '.github/workflows/devops-libraries-platforms.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devops-libraries-platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.os }} (${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04-arm]
+        python-version: ['3.10', '3.15']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Show the system this run used
+        run: |
+          python -c "import platform; print(platform.platform()); print('machine:', platform.machine())"
+          python --version
+      - name: Install, import and test each library
+        run: |
+          python -m pip install --upgrade pip
+          failed=""
+          for lib in ragleap-observability ragleap-ops ragleap-app-chart ragleap-terraform ragleap-ansible ragleap-trace; do
+            echo "::group::$lib"
+            extra=""
+            if [ "$lib" = "ragleap-trace" ]; then extra="[test]"; fi
+            module="${lib//-/_}"
+            if pip install -e "packages/$lib$extra" pytest \
+              && python -c "import $module; print('$lib', $module.__version__)" \
+              && (cd "packages/$lib" && python -m pytest tests/ -q -p no:cacheprovider -rfEs); then
+              echo "RESULT $lib: passed"
+            else
+              echo "RESULT $lib: FAILED"
+              failed="$failed $lib"
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "Failed:$failed"
+            exit 1
+          fi
