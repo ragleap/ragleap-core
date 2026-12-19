@@ -24,16 +24,20 @@ def test_connector_code_has_no_new_network_environment_or_subprocess_use():
     assert scan.check_connectors(ROOT, BASELINE) == []
 
 
-def test_the_baseline_only_lists_real_legacy_files_and_can_only_shrink():
+def test_the_baseline_only_lists_real_legacy_files_and_can_only_shrink(tmp_path):
     rep, _ = scan.connector_report(ROOT)
     for f in list(BASELINE["legacy_connectors"]) + list(BASELINE["host_side"]):
         assert (ROOT / "core" / "integrations" / f).exists(), f"baseline names a missing file: {f}"
     # every baseline entry is still needed (check_connectors reports a stale one), shown here on a shrunk copy
     shrunk = json.loads(json.dumps(BASELINE))
-    # (rest_api.py was the example here until it moved onto core/http_client.py, then slack_connector.py; woocommerce_connector.py is the
-    # last direct caller left, and the PR that moves it has to give this check another example)
-    shrunk["legacy_connectors"].pop("woocommerce_connector.py")
-    assert any("woocommerce_connector.py" in p for p in scan.check_connectors(ROOT, shrunk))
+    # (rest_api.py was the example here until it moved onto core/http_client.py, then slack_connector.py, then woocommerce_connector.py, the last
+    # direct caller; no real file is left, so the example is a synthetic tree)
+    assert shrunk["legacy_connectors"] == {}
+    # a synthetic tree: a file that still uses requests must be listed, and listing it makes the scan clean
+    (tmp_path / "core" / "integrations").mkdir(parents=True)
+    (tmp_path / "core" / "integrations" / "old_connector.py").write_text("import requests\n")
+    assert any("old_connector.py" in p for p in scan.check_connectors(tmp_path, {"legacy_connectors": {}, "host_side": {}}))
+    assert scan.check_connectors(tmp_path, {"legacy_connectors": {"old_connector.py": ["requests"]}, "host_side": {}}) == []
     grown = json.loads(json.dumps(BASELINE))
     grown["legacy_connectors"]["csv_connector.py"] = ["requests"]
     assert any("no longer needed" in p and "csv_connector.py" in p for p in scan.check_connectors(ROOT, grown))

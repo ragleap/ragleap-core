@@ -61,14 +61,6 @@
    "class": "internal-service",
    "plan": "None planned: asks the sandbox runner to stage folder files (SANDBOX_URL); stays in the baseline as classified."
   },
-  "core/integrations/woocommerce_connector.py": {
-   "refs": 4,
-   "modules": [
-    "requests"
-   ],
-   "class": "owner-configured-url",
-   "plan": "D2: move to core/http_client.py; the store URL is operator-configured, so it needs the private-address rules."
-  },
   "core/oidc.py": {
    "refs": 3,
    "modules": [
