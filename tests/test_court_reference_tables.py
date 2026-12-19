@@ -58,3 +58,13 @@ def test_no_unknown_version_or_bad_record_fallback():
     record["table"]["version"] = "later"
     assert validate_replay_record(record) == {"ok": False, "error": "unknown_table_version"}
     assert validate_replay_record({"table": []}) == {"ok": False, "error": "bad_reference_record"}
+
+
+def test_english_letter_counts_are_pinned_as_published():
+    result = lookup("english-letter-counts", "1", "E")
+    assert result["ok"] and result["exact"] == "445155370175" and result["unit"] == "letters"
+    assert result["table"]["source"] == "https://norvig.com/mayzner.html"
+    letters = [lookup("english-letter-counts", "1", chr(65 + i)) for i in range(26)]
+    assert all(r["ok"] for r in letters)
+    assert sum(int(r["exact"]) for r in letters) == 3_563_505_777_820
+    assert lookup("english-letter-counts", "1", "e") == {"ok": False, "error": "unknown_reference_key"}

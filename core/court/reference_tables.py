@@ -21,6 +21,42 @@ _TABLES = MappingProxyType({
         source_date="2026",
         values=(("kilo", "1000", "1"), ("centi", "1/100", "1"), ("milli", "1/1000", "1")),
     ),
+    ("english-letter-counts", "1"): _Table(
+        name="english-letter-counts",
+        version="1",
+        source="https://norvig.com/mayzner.html",
+        source_date="Google Books Ngrams English 20120701 corpus; the page itself is undated",
+        # Peter Norvig, "English Letter Frequency Counts: Mayzner Revisited": the exact counts in the page's letter chart; they add up to the
+        # page's stated total of 3,563,505,777,820 letters.
+        values=(
+            ("A", "286527429118", "letters"),
+            ("B", "52905544693", "letters"),
+            ("C", "119155568598", "letters"),
+            ("D", "136017528785", "letters"),
+            ("E", "445155370175", "letters"),
+            ("F", "85635440629", "letters"),
+            ("G", "66615316232", "letters"),
+            ("H", "180074687596", "letters"),
+            ("I", "269731642485", "letters"),
+            ("J", "5657910830", "letters"),
+            ("K", "19261229433", "letters"),
+            ("L", "144998552911", "letters"),
+            ("M", "89506734085", "letters"),
+            ("N", "257770795264", "letters"),
+            ("O", "272276534337", "letters"),
+            ("P", "76112599849", "letters"),
+            ("Q", "4292916949", "letters"),
+            ("R", "223767519675", "letters"),
+            ("S", "232082812755", "letters"),
+            ("T", "330535289102", "letters"),
+            ("U", "97273082907", "letters"),
+            ("V", "37532682260", "letters"),
+            ("W", "59712390260", "letters"),
+            ("X", "8369138754", "letters"),
+            ("Y", "59331661972", "letters"),
+            ("Z", "3205398166", "letters"),
+        ),
+    ),
 })
 
 

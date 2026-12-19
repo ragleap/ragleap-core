@@ -1,0 +1,325 @@
+"""Known-answer tests for core/court/ciphers.py.
+
+Published examples: the Caesar, Vigenere and columnar transposition examples on the English Wikipedia pages for those ciphers, the classic
+ATTACKATDAWN / LEMON Vigenere textbook example, the RFC 4648 section 10 test vectors, the Luhn example 79927398713 and the ISBN examples
+0-306-40615-2 and 978-0-306-40615-7. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
+text; the ciphertexts made from it in these tests are synthetic. Tests marked "synthetic" use hand-made inputs.
+"""
+import base64
+from fractions import Fraction
+
+import pytest
+
+from core.court import ciphers as C
+
+TABLE = ("english-letter-counts", "1")
+GETTYSBURG = (
+    'Four score and seven years ago our fathers brought forth on this continent, a new nation, conceived in Liberty, and '
+    'dedicated to the proposition that all men are created equal. Now we are engaged in a great civil war, testing whether '
+    'that nation, or any nation so conceived and so dedicated, can long endure. We are met on a great battle-field of that '
+    'war. We have come to dedicate a portion of that field, as a final resting place for those who here gave their lives that'
+    ' that nation might live. It is altogether fitting and proper that we should do this. But, in a larger sense, we can not '
+    'dedicate -- we can not consecrate -- we can not hallow -- this ground. The brave men, living and dead, who struggled '
+    'here, have consecrated it, far above our poor power to add or detract. The world will little note, nor long remember '
+    'what we say here, but it can never forget what they did here. It is for us the living, rather, to be dedicated here to '
+    'the unfinished work which they who fought here have thus far so nobly advanced. It is rather for us to be here dedicated'
+    ' to the great task remaining before us -- that from these honored dead we take increased devotion to that cause for '
+    'which they gave the last full measure of devotion -- that we here highly resolve that these dead shall not have died in '
+    'vain -- that this nation, under God, shall have a new birth of freedom -- and that government of the people, by the '
+    'people, for the people, shall not perish from the earth.'
+)
+
+
+# ---------------------------------------------------------------- published known answers
+
+def test_vigenere_textbook_example():
+    assert C.vigenere("ATTACKATDAWN", "LEMON")["text"] == "LXFOPVEFRNHR"
+    assert C.vigenere("LXFOPVEFRNHR", "LEMON", "decode")["text"] == "ATTACKATDAWN"
+
+
+def test_vigenere_wikipedia_example_keeps_case_and_spaces_without_using_the_key():
+    out = C.vigenere("attacking tonight", "oculorhinolaryngology")
+    assert out["ok"] and out["text"] == "ovnlqbpvt hznzeuz" and out["key_length"] == 21
+    assert C.vigenere("ovnlqbpvt hznzeuz", "OCULORHINOLARYNGOLOGY", "decode")["text"] == "attacking tonight"
+
+
+def test_caesar_wikipedia_example_left_shift_of_3_is_right_shift_of_23():
+    plain, cipher = "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG", "QEB NRFZH YOLTK CLU GRJMP LSBO QEB IXWV ALD"
+    assert C.caesar(plain, 23)["text"] == cipher
+    assert C.caesar(cipher, 3)["text"] == plain
+    assert C.caesar(cipher, 23, "decode")["text"] == plain
+
+
+def test_columnar_transposition_wikipedia_example_without_padding():
+    out = C.columnar_transposition("WEAREDISCOVEREDFLEEATONCE", "ZEBRAS")
+    assert out["text"] == "EVLNACDTESEAROFODEECWIREE"
+    assert out["column_order"] == [5, 3, 2, 4, 6, 1]
+    assert C.columnar_transposition("EVLNACDTESEAROFODEECWIREE", "zebras", "decode")["text"] == "WEAREDISCOVEREDFLEEATONCE"
+
+
+@pytest.mark.parametrize("plain,b64,b16", [
+    ("", "", ""), ("f", "Zg==", "66"), ("fo", "Zm8=", "666F"), ("foo", "Zm9v", "666F6F"),
+    ("foob", "Zm9vYg==", "666F6F62"), ("fooba", "Zm9vYmE=", "666F6F6261"), ("foobar", "Zm9vYmFy", "666F6F626172"),
+])
+def test_rfc4648_vectors(plain, b64, b16):
+    for text, encoding in ((b64, "base64"), (b16, "hex"), (b16.lower(), "hex")):
+        out = C.check_encoding(text, encoding)
+        assert out["ok"] and out["valid"] and out["reason"] is None
+        assert out["decoded_text"] == plain and out["decoded_bytes"] == len(plain) and out["decodes_as_utf8"]
+
+
+def test_luhn_published_example():
+    out = C.check_digit("79927398713", "luhn")
+    assert out["valid"] and out["check_digit_expected"] == "3" and out["weighted_sum_without_check_digit"] == 67
+    wrong = C.check_digit("79927398710", "luhn")
+    assert wrong["ok"] and not wrong["valid"] and wrong["check_digit_given"] == "0" and wrong["check_digit_expected"] == "3"
+
+
+def test_isbn_published_examples():
+    ten = C.check_digit("0-306-40615-2", "isbn10")
+    assert ten["valid"] and ten["digits"] == "0306406152" and ten["weighted_sum_without_check_digit"] == 130
+    thirteen = C.check_digit("978-0-306-40615-7", "isbn13")
+    assert thirteen["valid"] and thirteen["weighted_sum_without_check_digit"] == 93
+    assert not C.check_digit("0-306-40615-3", "isbn10")["valid"]
+    assert C.check_digit("978 0 306 40615 6", "isbn13")["check_digit_expected"] == "7"
+
+
+def test_isbn10_check_digit_x():
+    # synthetic: 0-8044-2957 needs a remainder of 10, written X
+    assert C.check_digit("0-8044-2957-X", "isbn10")["valid"]
+    assert C.check_digit("080442957x", "isbn10")["check_digit_given"] == "X"
+    assert C.check_digit("0-8044-2957-1", "isbn10")["check_digit_expected"] == "X"
+
+
+# ---------------------------------------------------------------- the Gettysburg Address and synthetic ciphertexts made from it
+
+def test_plain_text_reads_as_plain_or_transposition():
+    out = C.classify(GETTYSBURG, *TABLE)
+    assert out["ok"] and out["consistent_with"] == "plain_or_transposition"
+    assert out["reading"].startswith("Under these assumptions the letter counts are consistent with")
+    assert out["evidence"]["letters"] == 1149
+    assert out["evidence"]["index_of_coincidence"] == {"exact": "48119/659526", "decimal": "0.072959974285"}
+    assert out["reference"]["source"] == "https://norvig.com/mayzner.html"
+    assert out["thresholds"]["min_letters"] == 300 and out["thresholds"]["language_ic_floor"]["exact"] == "11/200"
+
+
+def test_transposition_keeps_the_reading_and_the_counts():
+    moved = C.columnar_transposition(GETTYSBURG, "LINCOLN")["text"]
+    assert sorted(moved) == sorted(GETTYSBURG)
+    a, b = C.classify(GETTYSBURG, *TABLE), C.classify(moved, *TABLE)
+    assert b["consistent_with"] == "plain_or_transposition" and a["evidence"] == b["evidence"]
+    assert C.columnar_transposition(moved, "LINCOLN", "decode")["text"] == GETTYSBURG
+
+
+def test_caesar_shift_reads_as_simple_substitution_and_the_ranking_finds_it():
+    shifted = C.caesar(GETTYSBURG, 3)["text"]
+    out = C.classify(shifted, *TABLE)
+    assert out["consistent_with"] == "simple_substitution"
+    assert "simple substitution cipher" in out["reading"]
+    ranking = C.caesar_shifts(shifted, *TABLE)
+    assert ranking["ok"] and len(ranking["ranking"]) == 26 and ranking["ranking"][0]["shift"] == 3
+    assert C.caesar(shifted, ranking["ranking"][0]["shift"], "decode")["text"] == GETTYSBURG
+
+
+def test_mixed_alphabet_substitution_reads_as_simple_substitution():
+    key = "QWERTYUIOPASDFGHJKLZXCVBNM"
+    table = str.maketrans(C.ENGLISH + C.ENGLISH.lower(), key + key.lower())
+    out = C.classify(GETTYSBURG.translate(table), *TABLE)
+    assert out["consistent_with"] == "simple_substitution"
+
+
+@pytest.mark.parametrize("key", ["LEMON", "KEY", "LINCOLN"])
+def test_vigenere_reads_as_polyalphabetic(key):
+    cipher = C.vigenere(GETTYSBURG, key)["text"]
+    assert C.classify(cipher, *TABLE)["consistent_with"] == "polyalphabetic_or_random"
+    assert C.vigenere(cipher, key, "decode")["text"] == GETTYSBURG
+
+
+def test_kasiski_repeats_in_a_vigenere_text():
+    # synthetic: a repeated plain phrase under a 5-letter key repeats in the ciphertext at a multiple of 5
+    cipher = C.vigenere("THEMANANDTHEWOMANSAW" * 2, "LEMON")["text"]
+    rows = {r["letters"]: r for r in C.letter_profile(cipher)["repeats"]}
+    long_ones = [r for r in rows.values() if len(r["letters"]) == 5]
+    assert long_ones and all(r["spacing_gcd"] == 20 for r in long_ones)
+
+
+# ---------------------------------------------------------------- letter_profile, synthetic
+
+def test_index_of_coincidence_and_entropy_of_small_texts():
+    out = C.letter_profile("aa bb!")
+    assert out["letters"] == 4 and out["characters"] == 6
+    assert out["index_of_coincidence"] == {"exact": "1/3", "decimal": "0.333333333333"}
+    assert out["entropy_bits_per_letter"] == "1"
+    assert out["counts"]["A"] == 2 and out["counts"]["Z"] == 0
+    assert C.letter_profile("AAAA")["entropy_bits_per_letter"] == "0"
+    assert C.letter_profile("AAAA")["index_of_coincidence"]["exact"] == "1"
+    uniform = C.letter_profile(C.ENGLISH)
+    assert uniform["index_of_coincidence"]["exact"] == "0" and uniform["entropy_bits_per_letter"] == "4.70043971814"
+    assert uniform["maximum_entropy_bits_per_letter"] == "4.70043971814"
+    assert uniform["uniform_index_of_coincidence"]["exact"] == "1/26"
+
+
+def test_custom_alphabet_and_upper_casing():
+    out = C.letter_profile("0110 1001", "01")
+    assert out["counts"] == {"0": 4, "1": 4} and Fraction(out["index_of_coincidence"]["exact"]) == Fraction(24, 56)
+    assert C.letter_profile("straße", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")["letters"] == 7
+
+
+def test_repeat_positions_and_spacings():
+    out = C.letter_profile("ABCXXABCYYABC")
+    row = next(r for r in out["repeats"] if r["letters"] == "ABC")
+    assert row == {"letters": "ABC", "occurrences": 3, "positions": [1, 6, 11], "spacings": [5, 5], "spacing_gcd": 5, "positions_truncated": False}
+    assert not out["repeats_truncated"]
+
+
+# ---------------------------------------------------------------- classify outcomes and thresholds, synthetic
+
+def test_random_letters_and_other_outcomes():
+    lcg, letters = 12345, []
+    for _ in range(2000):
+        lcg = (lcg * 1103515245 + 12345) % 2 ** 31
+        letters.append(C.ENGLISH[(lcg >> 16) % 26])
+    assert C.classify("".join(letters), *TABLE)["consistent_with"] == "polyalphabetic_or_random"
+    assert C.classify("QZ" * 150, *TABLE)["consistent_with"] == "none_of_these"
+    between = C.classify(GETTYSBURG, *TABLE, language_ic_floor="0.08", random_ic_ceiling="0.07")
+    assert between["consistent_with"] == "between_thresholds" and "no reading is given" in between["reading"]
+
+
+def test_every_300_letter_window_of_the_address_gets_the_expected_reading():
+    # the published text in windows of the default minimum, plain and with synthetic Caesar and Vigenere encryptions
+    letters = "".join(c for c in GETTYSBURG.upper() if "A" <= c <= "Z")
+    for start in range(0, len(letters) - C.MIN_LETTERS + 1, 25):
+        window = letters[start:start + C.MIN_LETTERS]
+        plain = C.classify(window, *TABLE)
+        assert plain["consistent_with"] == "plain_or_transposition", start
+        assert Fraction(plain["evidence"]["chance_distance"]["exact"]) == Fraction(25, C.MIN_LETTERS)
+        assert C.classify(C.caesar(window, 3)["text"], *TABLE)["consistent_with"] == "simple_substitution", start
+        assert C.classify(C.vigenere(window, "LEMON")["text"], *TABLE)["consistent_with"] == "polyalphabetic_or_random", start
+
+
+def test_classify_needs_enough_letters():
+    assert C.classify("HELLO", *TABLE) == {"ok": False, "error": "too_few_letters", "letters": 5, "needed": 300}
+    assert C.classify("HELLO THERE", *TABLE, min_letters=10)["ok"]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"language_ic_floor": 0.055}, {"language_ic_floor": "1"}, {"random_ic_ceiling": "0"}, {"random_ic_ceiling": "0.06"},
+    {"max_distance": "0"}, {"max_distance": "x"}, {"max_distance": 0.25},
+])
+def test_bad_thresholds_and_floats_are_refused(kwargs):
+    assert C.classify(GETTYSBURG, *TABLE, **kwargs) == {"ok": False, "error": "bad_threshold"}
+
+
+@pytest.mark.parametrize("value", ["1", 1.5, "100001", "x", True])
+def test_bad_min_letters(value):
+    assert C.classify(GETTYSBURG, *TABLE, min_letters=value) == {"ok": False, "error": "bad_min_letters"}
+
+
+@pytest.mark.parametrize("table", [("english-letter-counts", "2"), ("si-prefix-scale", "1"), ("nope", "1"), (None, "1")])
+def test_unknown_or_unsuitable_reference_table(table):
+    assert C.classify(GETTYSBURG, *table) == {"ok": False, "error": "bad_reference_table"}
+    assert C.caesar_shifts(GETTYSBURG, *table) == {"ok": False, "error": "bad_reference_table"}
+
+
+# ---------------------------------------------------------------- refusals and limits
+
+def test_text_refusals_and_size_limit():
+    big = "A" * (C.MAX_TEXT + 1)
+    calls = [lambda t: C.letter_profile(t), lambda t: C.classify(t, *TABLE), lambda t: C.caesar(t, 1), lambda t: C.caesar_shifts(t, *TABLE),
+             lambda t: C.vigenere(t, "A"), lambda t: C.columnar_transposition(t, "AB"), lambda t: C.check_encoding(t, "hex")]
+    for call in calls:
+        assert call(None) == {"ok": False, "error": "bad_text"}
+        assert call(b"ABC") == {"ok": False, "error": "bad_text"}
+        assert call(big) == {"ok": False, "error": "too_big"}
+    assert C.letter_profile("A" * C.MAX_TEXT)["ok"]
+
+
+def test_too_few_letters():
+    assert C.letter_profile("A 1 2") == {"ok": False, "error": "too_few_letters"}
+    assert C.caesar_shifts("123", *TABLE) == {"ok": False, "error": "too_few_letters"}
+
+
+@pytest.mark.parametrize("alphabet", ["A", "AA", "ab", "A B", 5, "X" * 65, ""])
+def test_bad_alphabet(alphabet):
+    assert C.letter_profile("AAAA", alphabet) == {"ok": False, "error": "bad_alphabet"}
+
+
+@pytest.mark.parametrize("shift", [-1, 26, "3.5", 3.0, True, None, "x"])
+def test_bad_shift(shift):
+    assert C.caesar("ABC", shift) == {"ok": False, "error": "bad_shift"}
+
+
+def test_shift_given_as_text_and_zero():
+    assert C.caesar("abc", "25")["text"] == "zab" and C.caesar("abc", 0)["text"] == "abc"
+
+
+@pytest.mark.parametrize("key", ["", "LEM ON", "KEY1", "É", None, "A" * (C.MAX_KEY + 1)])
+def test_bad_key(key):
+    assert C.vigenere("ABC", key) == {"ok": False, "error": "bad_key"}
+    assert C.columnar_transposition("ABC", key) == {"ok": False, "error": "bad_key"}
+
+
+def test_longest_key_is_accepted():
+    assert C.vigenere("ABC", "A" * C.MAX_KEY)["ok"] and C.columnar_transposition("ABC", "B" * C.MAX_KEY)["text"] == "ABC"
+
+
+@pytest.mark.parametrize("call", [lambda: C.caesar("A", 1, "up"), lambda: C.vigenere("A", "B", "Decode"), lambda: C.columnar_transposition("A", "B", None)])
+def test_bad_direction(call):
+    assert call() == {"ok": False, "error": "bad_direction"}
+
+
+def test_bad_encoding_and_scheme():
+    assert C.check_encoding("AA", "base32") == {"ok": False, "error": "bad_encoding"}
+    assert C.check_digit("79927398713", "mod97") == {"ok": False, "error": "bad_scheme"}
+
+
+@pytest.mark.parametrize("value,scheme", [
+    ("7", "luhn"), ("7992-73a", "luhn"), ("1" * (C.MAX_DIGITS + 1), "luhn"), ("²¹", "luhn"), (79927398713, "luhn"), (None, "isbn10"),
+    ("030640615", "isbn10"), ("X306406152", "isbn10"), ("97803064061577", "isbn13"), ("978030640615X", "isbn13"), ("1" * (C.MAX_DIGITS * 2 + 1), "luhn"),
+])
+def test_bad_value(value, scheme):
+    assert C.check_digit(value, scheme) == {"ok": False, "error": "bad_value"}
+
+
+def test_longest_luhn_number_is_accepted():
+    assert C.check_digit("0" * C.MAX_DIGITS, "luhn")["valid"]
+
+
+@pytest.mark.parametrize("text,encoding,reason", [
+    ("Zg=", "base64", "length_not_a_multiple_of_4"), ("Z===", "base64", "bad_padding"), ("Zg=A", "base64", "bad_padding"),
+    ("Zm9v!A==", "base64", "character_outside_alphabet"), ("Zm9v YmFy", "base64", "length_not_a_multiple_of_4"),
+    ("abc", "hex", "odd_length"), ("zz", "hex", "character_outside_alphabet"), ("66 6F", "hex", "odd_length"),
+])
+def test_invalid_encodings_are_facts_not_errors(text, encoding, reason):
+    out = C.check_encoding(text, encoding)
+    assert out["ok"] and not out["valid"] and out["reason"] == reason and out["decoded_bytes"] is None and out["decoded_text"] is None
+
+
+def test_bytes_that_are_not_utf8():
+    out = C.check_encoding(base64.b64encode(b"\xff\xfe").decode(), "base64")
+    assert out["valid"] and out["decoded_bytes"] == 2 and not out["decodes_as_utf8"] and out["decoded_text"] is None
+    assert C.check_encoding("FFFE", "hex")["decodes_as_utf8"] is False
+
+
+def test_repeat_limits():
+    # synthetic: many distinct repeated runs, and one run repeated many times
+    many = "".join(C.ENGLISH[i % 26] + C.ENGLISH[(i * 7) % 26] + C.ENGLISH[(i * 11) % 26] for i in range(400)) * 2
+    out = C.letter_profile(many)
+    assert len(out["repeats"]) == C.MAX_REPEATS and out["repeats_truncated"]
+    row = next(r for r in C.letter_profile("ABC" * 200)["repeats"] if r["letters"] == "ABC")
+    assert row["occurrences"] == 200 and len(row["positions"]) == C.MAX_POSITIONS and row["positions_truncated"]
+
+
+def test_long_repeats_come_first_so_the_cap_keeps_them():
+    out = C.letter_profile(GETTYSBURG)
+    lengths = [len(r["letters"]) for r in out["repeats"]]
+    assert out["repeats_truncated"] and lengths[0] == C.MAX_REPEAT and lengths == sorted(lengths, reverse=True)
+    assert "THATT" in [r["letters"] for r in out["repeats"]]
+
+
+def test_results_carry_assumptions_and_no_identifying_words():
+    for out in (C.letter_profile(GETTYSBURG), C.classify(GETTYSBURG, *TABLE), C.caesar_shifts(GETTYSBURG, *TABLE)):
+        assert out["assumptions"] and out["notes"]
+        assert C.NOTE_READING in out["notes"]
+        text = str(out).lower()
+        assert "the cause was" not in text and "this is a match" not in text

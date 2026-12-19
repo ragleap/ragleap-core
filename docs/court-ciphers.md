@@ -1,0 +1,63 @@
+# AI court checks: ciphers, encodings and check digits
+
+Status: **library only, nothing calls it yet** (part of issue #1981, in the mathematics and science toolkit, issue #1973, see ai-court.md). This page describes `core/court/ciphers.py`. It is plain code: standard library only, no network, no database, no files and no model. It is off by default because no checker, route or pack calls it. Every function returns a dictionary with `ok` and never raises. A refusal comes back as `{"ok": False, "error": code}`.
+
+## What it is for
+
+Historical mysteries, anonymous messages and evidence that looks encrypted. The module measures a text (letter counts, index of coincidence, entropy, repeated runs of letters) and says which classical reading the counts are consistent with, with the evidence numbers and the thresholds. It runs the classical ciphers with a key the caller supplies, so a person can check a claimed decryption. It checks base64 and hex text and the check digits of Luhn numbers and ISBNs, and returns facts about them.
+
+## What it does not do
+
+It does not break modern encryption. It does not guess keys or passwords and does not try keys against any account. The only key it ever tries by itself is each of Caesar's 26 shifts, a classical check. It does not reach any system. It does not hash: the evidence ledger (`core/court/ledger.py`, see court-ledger.md) already records sha256 for the chain of custody (#1848). A reading such as "consistent with a simple substitution cipher" holds under the listed assumptions and thresholds only. It does not name an author, a cause or a match; a qualified human expert signs anything that does (#1996).
+
+## Exact and approximate results
+
+The index of coincidence and the chi-squared statistics are exact fractions; each is shown with an exact form and a decimal with 12 places. The Shannon entropy is irrational in general: it is computed with 60 digits and rounded to 12 significant digits, and the counts are returned so a reader can compute it again. Numbers are given as whole numbers, fractions or decimals written as text; a float is refused because it is not exact.
+
+## Reference table
+
+`classify` and `caesar_shifts` take the reference as an explicit table name and version, for example `("english-letter-counts", "1")`, read through `core.court.reference_tables.lookup` (see court-reference-tables.md). That table holds Peter Norvig's published English letter counts from the Google Books Ngrams corpus. Each reference share is a count divided by the sum of the 26 counts. An unknown table or version is refused; the latest table is never substituted. The result carries the table's name, version, source and source date.
+
+## Functions
+
+## letter_profile
+
+`letter_profile(text, alphabet)` counts the letters of the alphabet (A to Z unless given) after upper-casing the text, and returns the counts, the index of coincidence (sum of n_i * (n_i - 1) over N * (N - 1)) with the value for a uniform alphabet, the Shannon entropy in bits per letter with its formula and the maximum for the alphabet, and the repeated runs of 3 to 5 letters. Each repeat lists its positions (counted in letters of the alphabet only, starting at 1), the spacings between them and their greatest common divisor. Spacings that share a factor are the Kasiski signal for a repeating key of that length; short repeats also happen by chance.
+
+## classify
+
+`classify(text, table, version, min_letters, language_ic_floor, random_ic_ceiling, max_distance)` says which classical reading the letter counts are consistent with. An index of coincidence at or above the language floor (0.055 unless given) means one fixed alphabet. Then the distance between the text's letter shares and the reference shares is measured twice, letter by letter and with both lists sorted; a distance is the chi-squared statistic divided by the number of letters. A letter-by-letter distance at most `max_distance` (0.5 unless given) reads as `plain_or_transposition`; otherwise a sorted distance at most `max_distance` reads as `simple_substitution`; otherwise `none_of_these`. An index at or below the random ceiling (0.047 unless given) reads as `polyalphabetic_or_random`. An index between the two reads as `between_thresholds`, with no reading given. At least 300 letters are needed unless `min_letters` says otherwise. Chance alone gives a distance of about 25 divided by the number of letters (the 25 degrees of freedom of 26 letters); the result shows it as `chance_distance`, and a reading is weak when it is near `max_distance`. The result gives the reading as a sentence that starts "Under these assumptions", the evidence numbers, the thresholds used and the reference table.
+
+The default thresholds are this module's own choices, not values from a published source. In the tests they separate the Gettysburg Address, Caesar and mixed-alphabet substitutions of it, and Vigenere encryptions of it with 3 to 7 letter keys, and they give the expected reading for every 300-letter window of it. A very short key (two letters, one of them `A`) can keep the index above the floor. Short texts and unusual texts (lists, names, other languages) can fit a reading by chance or fail to fit any.
+
+## caesar
+
+`caesar(text, shift, direction)` runs the Caesar cipher with a supplied shift of 0 to 25. `encode` moves each letter A to Z forward, `decode` moves it back. Case is kept and other characters are left as they are.
+
+## caesar_shifts
+
+`caesar_shifts(text, table, version)` decodes the text with each of the 26 shifts and ranks them by the exact chi-squared statistic of the decoded letter counts against the reference table, smallest first. The first shift is the one whose counts are closest to the reference; on a short text it can be the wrong one. No other key is tried.
+
+## vigenere
+
+`vigenere(text, key, direction)` runs the Vigenere cipher with a supplied key of letters A to Z (either case). Each key letter shifts a text letter by its place in the alphabet (A = 0). Other characters are left as they are and do not use up the key.
+
+## columnar_transposition
+
+`columnar_transposition(text, key, direction)` writes the text in rows under a supplied keyword and reads the columns in the alphabetical order of the key letters (equal letters from left to right). The last row may be short: nothing is added. Every character counts, spaces included, so remove spaces first if the source did. The result lists the column order.
+
+## check_encoding
+
+`check_encoding(text, encoding)` checks whether the text is valid `base64` (RFC 4648 section 4, padded, no spaces or line breaks) or `hex` (RFC 4648 section 8, either case, no spaces). It returns `valid`, a `reason` when it is not (`length_not_a_multiple_of_4`, `bad_padding`, `character_outside_alphabet`, `odd_length` or `does_not_decode`), the number of decoded bytes and the decoded text when the bytes are UTF-8. An invalid text is a fact, not a refusal. Text can be valid in more than one encoding (hex digits are also base64 characters); being valid does not show that the text was meant as that encoding.
+
+## check_digit
+
+`check_digit(value, scheme)` checks the check digit of a number written as text, with `luhn` (payment cards and other identifiers), `isbn10` (the last character may be `X`) or `isbn13`. Spaces and hyphens are removed first. It returns whether the check digit is valid, the digit given, the digit expected and the weighted sum of the other digits. Passing the check does not show that the number was issued, is in use or belongs to anyone.
+
+## Limits
+
+At most 100000 characters of text, keys of at most 100 letters, alphabets of 2 to 64 characters, repeated runs of 3 to 5 letters with at most 100 repeats and 50 positions each shown, and Luhn numbers of at most 64 digits. `classify` needs 300 letters unless told otherwise.
+
+## Error codes
+
+`bad_text`, `too_big`, `bad_alphabet`, `too_few_letters`, `bad_reference_table`, `bad_threshold`, `bad_min_letters`, `bad_shift`, `bad_direction`, `bad_key`, `bad_encoding`, `bad_value` and `bad_scheme`.
