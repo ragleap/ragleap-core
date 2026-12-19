@@ -34,7 +34,12 @@ def test_ntsc_timestamps_checked_against_30_fps_drift_off_the_grid():
     r = S.frame_timing(_ntsc(301), "30", tolerance="1/1000")
     assert r["ok"] and r["observed_rate"]["exact"] == "30000/1001"
     assert r["counts"]["off_grid"] == 0                          # each interval is only 1/30000 s long
-    assert r["largest_offset_from_first_frame_grid"]["exact"] == "1/100"  # 300 frames later the drift is 300/30000 s
+    assert r["accumulated_drift"]["exact"] == "1/100"            # 300 frames later the drift is 300/30000 s
+
+
+def test_drift_keeps_growing_past_half_a_frame():
+    r = S.frame_timing(_ntsc(1002), "30", tolerance="1/1000")
+    assert r["counts"]["off_grid"] == 0 and r["accumulated_drift"]["exact"] == "1001/30000"   # a whole 30000/1001 frame period
 
 
 def test_dropped_repeated_and_out_of_order_frames_synthetic():
@@ -137,7 +142,8 @@ def test_periodic_and_silent_signals_tie():
     r = S.align([1, -1] * 8, [1, -1] * 8, 4)
     assert r["best_lags"] == [0] and r["runner_up_score"]["exact"] == "14"
     silent = S.align([0] * 10, [0] * 10, 2)
-    assert silent["best_lags"] == [-2, -1, 0, 1, 2] and "5 lags tie" in silent["reading"]
+    assert silent["best_lags"] == [-2, -1, 0, 1, 2]
+    assert silent["reading"] == "Under these assumptions the calculation gives the same sum of products at all 5 lags tried, so no lag is preferred."
 
 
 def test_align_refusals():
@@ -148,6 +154,8 @@ def test_align_refusals():
     assert S.align([1], [1], 0, min_overlap=0)["error"] == "bad_min_overlap"
     assert S.align([1, 2], [1, 2], 1)["error"] == "no_overlap"              # the default needs 8 overlapping samples
     assert S.align([1] * 20_000, [1] * 20_000, 100)["error"] == "too_big"
+    assert S.align([str(2 ** 200)] * 20_000, [1] * 20_000, 49)["error"] == "too_big"           # big numbers cost more
+    assert S.align([1] * 20_000, [1] * 20_000, 49)["ok"]
 
 
 # ---------------------------------------------------------------- spectrum
@@ -170,7 +178,12 @@ def test_dft_of_an_exactly_sampled_period_6_cosine_synthetic():
 def test_irrational_magnitudes_match_the_closed_form_to_12_places():
     r = S.spectrum([1, 1, 0, 0, 0, 0, 0, 0], 8)                  # |X_k| = 2 |cos(pi k / 8)|
     assert [b["magnitude"] for b in r["bins"]] == ["2", "1.847759065023", "1.414213562373", "0.76536686473", "0"]   # trailing zeros dropped
-    assert r["error_bound"]["exact"] == "1/" + "25" + "0" * 58     # 2 * 2 / 10^60
+    assert r["error_bound"] == {"exact": "1/" + "25" + "0" * 58, "scientific": "4.000E-60"}     # 2 * 2 / 10^60
+
+
+def test_odd_length_dft_of_a_period_3_cosine_synthetic():
+    r = S.spectrum(["1", "-1/2", "-1/2"] * 3, "9")              # cos(2 pi n / 3): 3 cycles in 9 samples
+    assert [b["magnitude"] for b in r["bins"]] == ["0", "0", "0", "4.5", "0"] and r["peak_bins"] == [3]
 
 
 def test_an_impulse_has_a_flat_spectrum_so_every_bin_ties():
@@ -190,6 +203,7 @@ def test_spectrum_refusals_and_limits():
     assert S.spectrum([1, 2, 3, 4], "0")["error"] == "bad_sample_rate"
     assert S.spectrum([f"1/{2 ** 250 + k}" for k in range(30)], 8)["error"] == "too_big"
     assert S.spectrum([str(k % 7) for k in range(S.MAX_SAMPLES)], 48000)["ok"]
+    assert S.spectrum([f"{k}/{2 ** 254 + k % 16}" for k in range(S.MAX_SAMPLES)], 48000)["error"] == "too_big"   # big numbers cost more
 
 
 # ---------------------------------------------------------------- fuzz: odd input never raises

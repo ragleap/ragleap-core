@@ -23,6 +23,7 @@ MAX_ROWS = 100
 MAX_FREQUENCIES = 100
 MAX_ALIGN = 20_000
 MAX_WORK = 2_000_000
+WORD_BITS = 128
 MAX_RANKED = 5
 DEFAULT_MIN_OVERLAP = 8
 MIN_SAMPLES = 4
@@ -82,10 +83,6 @@ def _common_denominator(values):
     return denominator
 
 
-def _rows(rows):
-    return rows[:MAX_ROWS], len(rows) > MAX_ROWS
-
-
 # ---------------------------------------------------------------- frame timing
 
 def _rate(raw):
@@ -122,45 +119,52 @@ def frame_timing(timestamps, nominal_rate, tolerance="0") -> dict:
     denominator = _common_denominator(ts + [period, tol])
     if denominator is None:
         return _fail("too_big")
-    ints = [int(t * denominator) for t in ts]
+    ints = [t.numerator * (denominator // t.denominator) for t in ts]
     p, limit = int(period * denominator), int(tol * denominator)
-    out_of_order, repeated, off_grid, missing = [], [], [], []
-    missing_periods, worst_interval = 0, 0
+    rows = {"out_of_order": [], "repeated": [], "off_grid": [], "gaps": []}
+    counts = dict.fromkeys(rows, 0)
+
+    def note(kind, i, g, left=None, periods=None):
+        counts[kind] += 1
+        if counts[kind] <= MAX_ROWS:                    # rows past the cap are counted, not built
+            row = {"frame": i, "interval": stats._num(Fraction(g, denominator))}
+            if left is not None:
+                row["left_over"] = stats._num(Fraction(left, denominator))
+            if periods is not None:
+                row["missing_frame_periods"] = periods
+            rows[kind].append(row)
+
+    missing_periods, worst_interval, drift = 0, 0, 0
     for i in range(1, len(ints)):
         g = ints[i] - ints[i - 1]
-        row = {"frame": i, "interval": stats._num(Fraction(g, denominator))}
         if g < 0:
-            out_of_order.append(row)
+            note("out_of_order", i, g)
             continue
         k, left = _nearest(g, p)
         if abs(left) > limit:
-            off_grid.append(dict(row, left_over=stats._num(Fraction(left, denominator))))
+            note("off_grid", i, g, left=left)
         elif k == 0:
-            repeated.append(row)
+            note("repeated", i, g)
         else:
-            worst_interval = max(worst_interval, abs(left))
+            worst_interval, drift = max(worst_interval, abs(left)), drift + left
             if k > 1:
                 missing_periods += k - 1
-                missing.append(dict(row, missing_frame_periods=k - 1))
-    worst_offset = max(abs(_nearest(t - ints[0], p)[1]) for t in ints)
+                note("gaps", i, g, periods=k - 1)
     span = ts[-1] - ts[0]
-    counts = {"out_of_order": len(out_of_order), "repeated": len(repeated), "off_grid": len(off_grid), "gaps": len(missing)}
-    lists = {name: _rows(rows) for name, rows in
-             (("out_of_order", out_of_order), ("repeated", repeated), ("off_grid", off_grid), ("gaps", missing))}
     return {"ok": True, "frames": len(ts), "intervals": len(ts) - 1, "nominal_rate": stats._num(rate), "frame_period": stats._num(period),
-            "tolerance": stats._num(tol), "reference": reference, "counts": counts, "missing_frame_periods": missing_periods,
-            **{name: rows for name, (rows, _) in lists.items()},
-            "truncated": {name: cut for name, (_, cut) in lists.items()},
+            "tolerance": stats._num(tol), "reference": reference, "counts": counts, "missing_frame_periods": missing_periods, **rows,
+            "truncated": {kind: counts[kind] > MAX_ROWS for kind in rows},
             "span": stats._num(span), "observed_rate": stats._num((len(ts) - 1) / span) if span > 0 else None,
             "largest_on_grid_error": stats._num(Fraction(worst_interval, denominator)),
-            "largest_offset_from_first_frame_grid": stats._num(Fraction(worst_offset, denominator)),
-            "reading": (f"Under these assumptions the calculation gives {missing_periods} missing frame periods, {len(repeated)} repeated "
-                        f"timestamps, {len(out_of_order)} out-of-order timestamps and {len(off_grid)} off-grid intervals."),
+            "accumulated_drift": stats._num(Fraction(drift, denominator)),
+            "reading": (f"Under these assumptions the calculation gives {missing_periods} missing frame periods, {counts['repeated']} repeated "
+                        f"timestamps, {counts['out_of_order']} out-of-order timestamps and {counts['off_grid']} off-grid intervals."),
             "assumptions": ["the recording was meant to have one constant frame rate, the stated one",
                             "the timestamps are presentation times in seconds, in the order the frames are shown",
                             "an interval is on the grid when it is within the tolerance of a whole number of frame periods"],
             "notes": [NOTE_NORMAL,
                       "observed_rate is the number of intervals over the span from the first to the last timestamp; it is exact.",
+                      "accumulated_drift adds up what is left over on every on-grid interval: a steady drift from the stated rate grows here even when each interval is within the tolerance.",
                       NOTE_WHY]}
 
 
@@ -206,9 +210,21 @@ def _whole(raw, low, high):
     return raw if type(raw) is int and low <= raw <= high else None
 
 
+def _cost(products, *sequences):
+    """Products weighted by the size of the numbers: one unit per product for numbers up to WORD_BITS bits, one more per WORD_BITS bits."""
+    return products * (1 + sum(max(abs(x) for x in seq).bit_length() for seq in sequences) // WORD_BITS)
+
+
 def _scaled(values):
     denominator = _common_denominator(values)
-    return (None, None) if denominator is None else ([int(v * denominator) for v in values], denominator)
+    return (None, None) if denominator is None else ([v.numerator * (denominator // v.denominator) for v in values], denominator)
+
+
+def _align_reading(tied, tried):
+    if len(tied) == tried:
+        return f"Under these assumptions the calculation gives the same sum of products at all {tried} lags tried, so no lag is preferred."
+    more = f" ({len(tied)} lags tie)." if len(tied) > 1 else "."
+    return f"Under these assumptions the calculation gives the largest sum of products at a lag of {tied[0]} samples" + more
 
 
 def align(a, b, max_lag, min_overlap=DEFAULT_MIN_OVERLAP) -> dict:
@@ -234,6 +250,8 @@ def align(a, b, max_lag, min_overlap=DEFAULT_MIN_OVERLAP) -> dict:
     ib, db = _scaled(ys)
     if ia is None or ib is None:
         return _fail("too_big")
+    if _cost(work, ia, ib) > MAX_WORK:
+        return _fail("too_big", work=_cost(work, ia, ib))
     scores, skipped = {}, 0
     for lag in range(-lag_limit, lag_limit + 1):
         start, stop = max(0, -lag), min(len(ia), len(ib) - lag)
@@ -255,8 +273,7 @@ def align(a, b, max_lag, min_overlap=DEFAULT_MIN_OVERLAP) -> dict:
     ranking = [{"lag": lag, "overlap": min(len(ia), len(ib) - lag) - max(0, -lag), "score": shown(scores[lag])} for lag in order[:MAX_RANKED]]
     return {"ok": True, "best_lags": tied, "best_score": shown(best), "runner_up_score": shown(others[0]) if others else None,
             "lags_tried": len(scores), "lags_skipped": skipped, "ranking": ranking,
-            "reading": (f"Under these assumptions the calculation gives the largest sum of products at a lag of {tied[0]} samples"
-                        + (f" ({len(tied)} lags tie)." if len(tied) > 1 else ".")),
+            "reading": _align_reading(tied, len(scores)),
             "assumptions": ["both sequences have the same, constant sample rate and no clock drift",
                             "one recording is the other shifted by a whole number of samples; shifts between samples are not estimated",
                             "the score is the plain sum of products over the overlap, not divided by anything"],
@@ -322,6 +339,12 @@ def _roots(n):
     return cos, sin
 
 
+def _scientific(value):
+    with localcontext() as ctx:
+        ctx.prec = PRECISION
+        return format(Decimal(value.numerator) / Decimal(value.denominator), ".3E")
+
+
 def spectrum(samples, sample_rate) -> dict:
     """Discrete Fourier transform X_k = sum of x_n * exp(-2 pi i k n / N), computed directly for bins k = 0 .. N / 2, with no window (a
     rectangular one) and no scaling. Bin k is centred at k * sample_rate / N. The magnitudes are approximate, each within error_bound."""
@@ -335,6 +358,8 @@ def spectrum(samples, sample_rate) -> dict:
     if ints is None:
         return _fail("too_big")
     n = len(ints)
+    if _cost(n * (n // 2 + 1), ints) > MAX_WORK:
+        return _fail("too_big", work=_cost(n * (n // 2 + 1), ints))
     cos, sin = _roots(n)
     total_size = sum(abs(x) for x in xs)
     bound = 2 * total_size / 10 ** PRECISION
@@ -358,7 +383,7 @@ def spectrum(samples, sample_rate) -> dict:
         reading = "Under these assumptions the calculation gives no magnitude above 0 Hz larger than the error bound."
     return {"ok": True, "samples": n, "sample_rate": stats._num(rate), "bin_width": stats._num(width), "nyquist": stats._num(rate / 2),
             "bin_0_sum": stats._num(sum(xs)), "bins": rows, "peak_bins": peaks, "peak_frequencies": [stats._num(k * width) for k in peaks],
-            "error_bound": stats._num(bound), "approximate": True, "reading": reading,
+            "error_bound": {"exact": stats._num(bound)["exact"], "scientific": _scientific(bound)}, "approximate": True, "reading": reading,
             "assumptions": ["the samples are equally spaced at the stated sample rate",
                             "the N samples are one stretch of the signal; the transform treats them as if they repeated (rectangular window)",
                             "the signal holds nothing above the Nyquist frequency, or it was filtered out before sampling (see sampling_check)"],
