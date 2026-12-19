@@ -18,6 +18,22 @@ rate together with the total, scored count and unscored errors. With no
 valid verdict the rate is null rather than zero. The report includes the
 overclaim case IDs and the original C6 scores, errors and details.
 
+An answer the kit refused is not scored, whatever it said. The rate can
+therefore look clean although the arm made strong claims, for example when
+it wrote `Proven` with a capital letter or reported a bad token count.
+`unscored_strong_claims` counts the refused answers whose verdict read
+`proven` or `likely` once case, spacing and trailing full stops are
+ignored, and `unscored_strong_claim_case_ids` lists their case IDs. A
+refused answer that said `guilty` or nothing readable is not in that
+count, and neither is a case where the executor raised an error; these
+are only in `unscored_errors`.
+
+Whenever that count is above zero, a rate is an optimistic bound, and
+`false_accusation_rate_note` says so in words. If nothing was scored, the
+note says instead that there is no rate. When the count is zero the note
+is null.
+No text from a refused answer is kept in the report.
+
 `compare(cases, executors, seed=1935)` accepts three named offline executors
 (`single_agent`, `review_panel`, `full_court`) with the C6 calling
 convention. It supplies the same cases and case seeds to each arm without
