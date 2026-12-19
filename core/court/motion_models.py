@@ -103,7 +103,7 @@ def _flight(vx, vy, h, g):
     """Closed-form vacuum flight over the box: exact where possible, else outward-rounded bounds."""
     (vx_lo, vx_hi), (vy_lo, vy_hi), (h_lo, h_hi) = vx[:2], vy[:2], h[:2]
     root_lo, root_hi = _sqrt_range(vy_lo * vy_lo + 2 * g * h_lo, vy_hi * vy_hi + 2 * g * h_hi)
-    t_lo, t_hi = (vy_lo + root_lo) / g, (vy_hi + root_hi) / g
+    t_lo, t_hi = max((vy_lo + root_lo) / g, Fraction(0)), (vy_hi + root_hi) / g
     vy2_lo = 0 if vy_lo <= 0 <= vy_hi else min(vy_lo * vy_lo, vy_hi * vy_hi)
     v2_lo = vx_lo * vx_lo + vy2_lo + 2 * g * h_lo
     v2_hi = vx_hi * vx_hi + max(vy_lo * vy_lo, vy_hi * vy_hi) + 2 * g * h_hi
@@ -121,9 +121,9 @@ def _echo(name, parsed):
     return {name: {"low_si": _show(low), "high_si": _show(high), "unit_given": unit, "source": source}}
 
 
-VACUUM_ASSUMPTIONS = ["no air resistance, no wind and no spin", "g is standard gravity, the same everywhere on the path; local gravity differs by up to about 0.3 percent",
+VACUUM_ASSUMPTIONS = ("no air resistance, no wind and no spin", "g is standard gravity, the same everywhere on the path; local gravity differs by up to about 0.3 percent",
                       "the ground is flat and level: the landing point is `height` below the launch point (negative means above)",
-                      "the launch velocity components lie in their intervals"]
+                      "the launch velocity components lie in their intervals")
 
 
 def free_fall(height, vertical, table="standard-gravity", version="1") -> dict:
@@ -144,7 +144,7 @@ def free_fall(height, vertical, table="standard-gravity", version="1") -> dict:
     return {"ok": True, **out, "formula": "t = (vy + sqrt(vy^2 + 2 g h)) / g, v = sqrt(vy^2 + 2 g h)",
             "reading": f"Under these assumptions the calculation gives a fall time between {t['low']} and {t['high']} s and an impact speed between {v['low']} and {v['high']} m/s.",
             "inputs": {**_echo("vertical", vy), **_echo("height", h)}, "reference": ref,
-            "assumptions": VACUUM_ASSUMPTIONS,
+            "assumptions": list(VACUUM_ASSUMPTIONS),
             "notes": [f"Times and speeds are bounded with exact integer square roots and rounded outward to {BOUND_PLACES} decimal places; the apex and v^2 are exact.",
                       "Air resistance slows a real fall, so a real fall from a height takes longer and lands slower than this.", NOTE_WORDING]}
 
@@ -166,7 +166,7 @@ def projectile(horizontal, vertical, height, table="standard-gravity", version="
             "reading": (f"Under these assumptions the calculation gives a time of flight between {t['low']} and {t['high']} s, a horizontal range "
                         f"between {x['low']} and {x['high']} m and an impact speed between {v['low']} and {v['high']} m/s."),
             "inputs": {**_echo("horizontal", vx), **_echo("vertical", vy), **_echo("height", h)}, "reference": ref,
-            "assumptions": VACUUM_ASSUMPTIONS + ["the velocity is given as components, so no angle and no sine or cosine enters the calculation"],
+            "assumptions": [*VACUUM_ASSUMPTIONS, "the velocity is given as components, so no angle and no sine or cosine enters the calculation"],
             "notes": [f"Times, ranges and speeds are bounded with exact integer square roots and rounded outward to {BOUND_PLACES} decimal places.",
                       ("The time grows with vy and with h, so the end points give the bounds; the impact speed uses the smallest vy^2 in the "
                        "interval, which is 0 when the interval contains 0."), NOTE_WORDING]}

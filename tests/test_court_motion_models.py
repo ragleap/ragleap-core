@@ -187,6 +187,17 @@ def test_a_root_that_cannot_be_bracketed_is_not_converged_synthetic():
     assert M._crossing(func, found, 0, Fraction(5), 2) == (None, {"ok": False, "error": "not_converged"})
 
 
+def test_tiny_fall_lower_bound_is_clamped_at_zero_synthetic():
+    r = M.free_fall(_iv("1e-30", "1e-30", "m"), _iv(-1, -1, "m/s"))
+    assert r["time_s"]["low"] == "0" and _f(r["time_s"]["high"]) > 0
+
+
+def test_assumptions_are_copies_synthetic():
+    first = M.free_fall(_iv(10, 10, "m"), _iv(0, 0, "m/s"))
+    first["assumptions"].append("changed")
+    assert "changed" not in M.free_fall(_iv(10, 10, "m"), _iv(0, 0, "m/s"))["assumptions"]
+    assert "changed" not in M.projectile(_iv(1, 1, "m/s"), _iv(1, 1, "m/s"), _iv(1, 1, "m"))["assumptions"]
+
 
 # ---------------------------------------------------------------- decay
 
