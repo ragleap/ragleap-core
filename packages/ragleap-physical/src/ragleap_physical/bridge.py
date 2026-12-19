@@ -400,7 +400,7 @@ class Bridge:
             self._applied_at.append(self._clock())
             try:
                 self._adapter.apply(proposal.target, proposal.command, proposal.value)
-            except Exception:
+            except ValueError:
                 if self._stop_flag.is_set():  # the adapter refused because a stop overtook the check above (#1339)
                     raise _StopRequested() from None
                 raise
