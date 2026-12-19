@@ -476,7 +476,7 @@ def _data_bytes(data):
 
 
 def checksum(data, kind, expected=None) -> dict:
-    """CRC-32 (the zlib, PNG and ZIP checksum) of bytes, or of text as UTF-8, as 8 lower-case hex digits, compared with an expected value if one is given."""
+    """CRC-32 (zlib.crc32, CRC-32/ISO-HDLC) of bytes, or of text as UTF-8, as 8 lower-case hex digits, compared with an expected value if one is given."""
     if isinstance(data, (str, bytes, bytearray)) and len(data) > MAX_BYTES:
         return _fail("too_big")
     raw = _data_bytes(data)
