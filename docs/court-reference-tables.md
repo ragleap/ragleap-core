@@ -25,6 +25,13 @@ is undated. The 26 counts add up to the page's stated total of
 3,563,505,777,820 letters. `core/court/ciphers.py` divides each count by that
 sum.
 
+Table `standard-gravity`, version `1`, holds the standard acceleration of
+gravity `g_n`, exactly `9.80665` m/s^2, as listed by
+[NIST in the 2022 CODATA recommended values](https://physics.nist.gov/cgi-bin/cuu/Value?gn).
+It is exact by definition (3rd CGPM, 1901). It is a conventional value: local
+gravity differs by up to about 0.3 percent with latitude and height.
+`core/court/calculus.py` uses it for the skid-mark speed range.
+
 Table `video-frame-rates`, version `1`, holds the eight exact frame rates of
 Table 6-4 (`frame_rate_value`) in ITU-T Rec. H.262 | ISO/IEC 13818-2, for
 `frame_rate_code` 0001 to 1000. The keys are the rounded rates written with

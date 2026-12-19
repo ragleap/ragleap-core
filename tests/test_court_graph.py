@@ -160,3 +160,8 @@ def test_a_total_too_long_to_print_is_shown_as_too_large_and_never_raises():
 def test_refs_as_long_as_the_ledger_allows_are_accepted():
     assert G.components([edge("a", "b", "E12345678901")])["ok"] is True
     assert G.components([edge("a", "b", "E123456789012")])["error"] == "bad_ref"
+
+
+def test_huge_int_amount_is_refused_not_raised():
+    edge = {"from": "a", "to": "b", "ref": "E1", "amount": 10**5000, "unit": "x"}
+    assert G.flow_balance([edge])["error"] == "bad_amount"

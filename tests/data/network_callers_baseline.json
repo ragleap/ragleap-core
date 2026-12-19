@@ -21,13 +21,13 @@
  },
  "callers": {
   "core/action_senders.py": {
-   "refs": 6,
+   "refs": 5,
    "modules": [
     "requests",
     "smtplib"
    ],
    "class": "outbound-executor",
-   "plan": "D3: move the Slack, CRM and calendar senders to core/http_client.py one by one (each PR names its trust level and adds its row to the callers table); the SMTP sender has no shared-client seam: decision pending."
+   "plan": "D3: the webhook and Slack senders are on core/http_client.py; move the CRM and calendar senders one by one (each PR names its trust level and adds its row to the callers table); the SMTP sender has no shared-client seam: the design waits for the reviewer's written read."
   },
   "core/code_exec.py": {
    "refs": 1,

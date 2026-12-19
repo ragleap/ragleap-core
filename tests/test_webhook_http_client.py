@@ -160,7 +160,8 @@ def test_the_counters_key_is_the_target_name_cleaned():
 
 def test_no_other_sender_in_the_module_changed_its_transport():
     src = open(a.__file__, encoding="utf-8").read()
-    assert src.count("http_client.request(") == 1 and src.count("requests.post(") >= 3     # slack, crm, calendar and the rest stay on requests
+    # the webhook and the Slack sender are on the client (Step D3, first two senders); the CRM update and the calendar sender stay on requests
+    assert src.count("http_client.request(") == 2 and src.count("requests.post(") == 2 and src.count("requests.patch(") == 1
 
 
 # ---- a delivered webhook with a long answer is a SENT webhook (Boardy, after #1787) ----

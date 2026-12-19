@@ -30,15 +30,15 @@ Rules for every function: it takes plain data and returns a plain dict with `ok`
 
 ## numbers_in
 
-`numbers_in(text)` reads every figure by hand: `1,234,567`, `12.5`, a leading minus. The digits of a name such as `S12` (an evidence id) are not figures; a number inside brackets is. Digits of any script are read (Arabic-Indic, full-width and so on), so a figure cannot be hidden by writing it in other digits. A superscript, subscript or circled digit that stands alone is read as a figure; after a letter or a digit it is a unit or an exponent (`50 m` with a superscript two, or 10 with a superscript two) and is not.
+`numbers_in(text)` reads every figure by hand: `1,234,567`, `12.5`, a leading minus. The digits of a name such as `S12` (an evidence id) are not figures; a number inside brackets is. Digits of any script are read (Arabic-Indic, full-width and so on), so a figure cannot be hidden by writing it in other digits. A superscript, subscript or circled digit that stands alone is read as a figure; after a letter or a digit it is a unit or an exponent (`50 m` with a superscript two, or 10 with a superscript two) and is not. A run of up to 20000 digits is read exactly; a longer run is returned with the value `None` (it cannot be read safely, and it is never skipped).
 
 ## check_numbers
 
-`check_numbers(answer, evidence_texts, computed=())`: every figure in an answer must appear in the evidence or be a computed value (given as numbers, not formulas). Returns the figures that do not, with their position. The sign is ignored (a fall of 5 and -5 are the same figure). It does not judge whether a figure is used correctly, only whether it has support.
+`check_numbers(answer, evidence_texts, computed=())`: every figure in an answer must appear in the evidence or be a computed value (given as numbers, not formulas). Returns the figures that do not, with their position. The sign is ignored (a fall of 5 and -5 are the same figure). It does not judge whether a figure is used correctly, only whether it has support. A figure in the answer that cannot be read (more than 20000 digits) is reported with the code `unreadable_number`.
 
 ## decimal_string and parse_number
 
-Helpers: `decimal_string(fraction, places)` writes an exact fraction as a decimal; `parse_number(text)` reads `12`, `-0.25`, `3/4` or `1e3` exactly (exponent up to 30) and returns nothing for anything else.
+Helpers: `decimal_string(fraction, places)` writes an exact fraction as a decimal; `parse_number(text)` reads `12`, `-0.25`, `3/4` or `1e3` exactly (exponent up to 30) and returns nothing for anything else. A whole number with more than 400 digits also returns nothing. A value too long to print in full (more than about 3900 digits) is written by `decimal_string` in scientific form, such as `3.333333333333E+4999`.
 
 ## What these do not do
 

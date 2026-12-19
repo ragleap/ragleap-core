@@ -472,3 +472,10 @@ def test_the_module_does_no_io_no_regex_and_no_float():
     src = inspect.getsource(t)
     for token in ("socket", "requests", "subprocess", "open(", "os.system", "import re\n", "re.compile", "re.search", "float(", "ev" + "al(", "ex" + "ec(", "pickle", "random"):
         assert token not in src, token
+
+
+def test_build_context_lists_an_id_that_is_not_text_as_missing_and_does_not_raise():
+    ev = {"E1": "first"}
+    out = t.build_context(ev, ["E1", {"a": 1}, ["E1"], 5, None, "E1"])
+    assert out["included"] == ["E1"] and out["missing"] == ["{'a': 1}", "['E1']", "5", "None"]
+    assert t.build_context(ev, [["y" * 100]])["missing"] == ["['" + "y" * 38]

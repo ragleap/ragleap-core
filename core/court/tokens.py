@@ -160,6 +160,9 @@ def build_context(evidence, ids, per_item_tokens=300, total_tokens=2000) -> dict
     included, cut, omitted, missing, lines, used = [], [], [], [], [], 0
     seen = set()
     for eid in ids if isinstance(ids, (list, tuple)) else []:
+        if not isinstance(eid, str):
+            missing.append(str(eid)[:40])         # an id that is not text can never name an item (and may not be hashable)
+            continue
         if eid in seen:
             continue
         seen.add(eid)
