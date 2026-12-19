@@ -11,12 +11,10 @@ import copy
 import threading
 
 import pytest
-
+from helpers import cfg, make, outcome, propose
 from ragleap_physical.adapters import FakeJointAdapter
 from ragleap_physical.adapters.base import Adapter
 from ragleap_physical.errors import SafetyStop
-
-from helpers import cfg, make, outcome, propose
 from test_adapter_conformance import CASES
 
 PERSON = "person:alice"
