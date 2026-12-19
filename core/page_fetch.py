@@ -240,7 +240,8 @@ def _total_seconds() -> float:
 _REFUSAL_CODES = {"private_refused": "non_public", "blocked_metadata": "non_public", "blocked_link_local": "non_public",
                   "blocked_other": "non_public", "scheme": "scheme", "creds": "creds", "host": "host", "url": "host"}
 _FAILURE_CODES = {"no_resolve": "no_resolve", "timeout": "too_slow", "too_large": "too_large", "budget": "budget"}
-# A refusal that comes before anything is sent -> its reason code. Any other refusal comes after a request went out, or may have.
+# A refusal that comes before its request is sent -> its reason code (not run on the first hop, unknown after a redirect).
+# Any other refusal comes after a request went out, or may have.
 _NOT_RUN_REASONS = {"length": "refused_input", "chars": "refused_input", "tenant": "not_for_tenant", "no_resolve": "host_unreachable",
                     "scheme": "refused_target", "creds": "refused_target", "port": "refused_target", "host": "refused_target",
                     "ip": "refused_target", "allowlist": "refused_target", "non_public": "refused_target", "not_allowed": "refused_target"}
@@ -309,7 +310,7 @@ def fetch_page(url: str) -> ActionResult:
         text = "Page fetch: refused (" + _REASONS.get(e.code, "not allowed") + ")"
         if not sent and e.code in _NOT_RUN_REASONS:
             return not_run(text, _NOT_RUN_REASONS[e.code])
-        return unknown(text, "outcome_unknown")
+        return unknown(text, _NOT_RUN_REASONS.get(e.code, "outcome_unknown"))      # a request went out; a refusal keeps its reason
     except Exception as e:
         logger.error("Page fetch failed: %s", e)
         if not sent and isinstance(e, http_client.Failed) and e.code in _NEVER_WRITTEN:
