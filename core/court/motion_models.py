@@ -15,7 +15,7 @@ from decimal import Decimal, localcontext
 from fractions import Fraction
 from itertools import product
 
-from core.court import calculus, forensics, reference_tables
+from core.court import calculus, dimensions, forensics, reference_tables
 
 _fail, _show, _checked, _exact, _whole = calculus._fail, calculus._show, calculus._checked, calculus._exact, calculus._whole
 PRECISION = calculus.PRECISION
@@ -85,7 +85,7 @@ def _launch(horizontal, vertical, height):
     vy, bad = (None, bad) if bad else _unit_interval(vertical, SPEED_UNITS)
     if bad:
         return None, bad
-    length = calculus.dimensions._SIMPLE_UNITS
+    length = dimensions._SIMPLE_UNITS
     h, bad = _unit_interval(height, {u: s for u, (kind, s) in length.items() if kind == "length"})
     if bad:
         return None, bad
@@ -116,9 +116,9 @@ def _flight(vx, vy, h, g):
             "apex_time_s": {"low": _show(up_lo / g), "high": _show(up_hi / g)}}
 
 
-def _echo(name, parsed):
+def _echo(name, parsed, si):
     low, high, unit, source = parsed
-    return {name: {"low_si": _show(low), "high_si": _show(high), "unit_given": unit, "source": source}}
+    return {name: {"low": str(low), "high": str(high), "unit": si, "converted_from": unit, "source": source}}
 
 
 VACUUM_ASSUMPTIONS = ("no air resistance, no wind and no spin", "g is standard gravity, the same everywhere on the path; local gravity differs by up to about 0.3 percent",
@@ -143,7 +143,7 @@ def free_fall(height, vertical, table="standard-gravity", version="1") -> dict:
     t, v = out["time_s"], out["impact_speed_m_s"]
     return {"ok": True, **out, "formula": "t = (vy + sqrt(vy^2 + 2 g h)) / g, v = sqrt(vy^2 + 2 g h)",
             "reading": f"Under these assumptions the calculation gives a fall time between {t['low']} and {t['high']} s and an impact speed between {v['low']} and {v['high']} m/s.",
-            "inputs": {**_echo("vertical", vy), **_echo("height", h)}, "reference": ref,
+            "inputs": {**_echo("vertical", vy, "m/s"), **_echo("height", h, "m")}, "reference": ref,
             "assumptions": list(VACUUM_ASSUMPTIONS),
             "notes": [f"Times and speeds are bounded with exact integer square roots and rounded outward to {BOUND_PLACES} decimal places; the apex and v^2 are exact.",
                       "Air resistance slows a real fall, so a real fall from a height takes longer and lands slower than this.", NOTE_WORDING]}
@@ -165,7 +165,7 @@ def projectile(horizontal, vertical, height, table="standard-gravity", version="
     return {"ok": True, **out, "formula": "t = (vy + sqrt(vy^2 + 2 g h)) / g, x = vx t, v = sqrt(vx^2 + vy^2 + 2 g h)",
             "reading": (f"Under these assumptions the calculation gives a time of flight between {t['low']} and {t['high']} s, a horizontal range "
                         f"between {x['low']} and {x['high']} m and an impact speed between {v['low']} and {v['high']} m/s."),
-            "inputs": {**_echo("horizontal", vx), **_echo("vertical", vy), **_echo("height", h)}, "reference": ref,
+            "inputs": {**_echo("horizontal", vx, "m/s"), **_echo("vertical", vy, "m/s"), **_echo("height", h, "m")}, "reference": ref,
             "assumptions": [*VACUUM_ASSUMPTIONS, "the velocity is given as components, so no angle and no sine or cosine enters the calculation"],
             "notes": [f"Times, ranges and speeds are bounded with exact integer square roots and rounded outward to {BOUND_PLACES} decimal places.",
                       ("The time grows with vy and with h, so the end points give the bounds; the impact speed uses the smallest vy^2 in the "
@@ -321,7 +321,7 @@ def projectile_with_drag(horizontal, vertical, height, drag, model="quadratic", 
             "reading": (f"Under these assumptions the calculation gives a time of flight between {t['low']['decimal']} and {t['high']['decimal']} s "
                         f"and a horizontal range between {x['low']['decimal']} and {x['high']['decimal']} m at the corners of the inputs, with an "
                         f"estimated time error of {_show(max(r['time_error'] for r in rows))['decimal']} s at each corner."),
-            "inputs": {**_echo("horizontal", vx), **_echo("vertical", vy), **_echo("height", h), **_echo("drag", k)}, "reference": ref,
+            "inputs": {**_echo("horizontal", vx, "m/s"), **_echo("vertical", vy, "m/s"), **_echo("height", h, "m"), **_echo("drag", k, k[2])}, "reference": ref,
             "assumptions": ["drag per unit mass is k v (linear, k in 1/s) or k |v| v (quadratic, k in 1/m), with k in the caller's interval",
                             "no wind and no spin; standard gravity; flat ground with the landing point `height` below the launch point",
                             f"the speed |v| in quadratic drag is a square root computed with {PRECISION} digits"],
