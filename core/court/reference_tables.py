@@ -57,6 +57,23 @@ _TABLES = MappingProxyType({
             ("Z", "3205398166", "letters"),
         ),
     ),
+    ("video-frame-rates", "1"): _Table(
+        name="video-frame-rates",
+        version="1",
+        source="ITU-T Rec. H.262 | ISO/IEC 13818-2, Table 6-4 frame_rate_value (https://www.itu.int/rec/T-REC-H.262)",
+        source_date="checked against the Draft International Standard, ISO/IEC JTC1/SC29/WG11 N0702, 25 March 1994",
+        # The eight frame_rate_value entries for frame_rate_code 0001 to 1000; the key is the rounded name the table prints beside each rate.
+        values=(
+            ("23.976", "24000/1001", "frames per second"),
+            ("24", "24", "frames per second"),
+            ("25", "25", "frames per second"),
+            ("29.97", "30000/1001", "frames per second"),
+            ("30", "30", "frames per second"),
+            ("50", "50", "frames per second"),
+            ("59.94", "60000/1001", "frames per second"),
+            ("60", "60", "frames per second"),
+        ),
+    ),
 })
 
 

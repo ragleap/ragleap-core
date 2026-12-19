@@ -24,3 +24,13 @@ computed from the Google Books Ngrams English 20120701 corpus. The page itself
 is undated. The 26 counts add up to the page's stated total of
 3,563,505,777,820 letters. `core/court/ciphers.py` divides each count by that
 sum.
+
+Table `video-frame-rates`, version `1`, holds the eight exact frame rates of
+Table 6-4 (`frame_rate_value`) in ITU-T Rec. H.262 | ISO/IEC 13818-2, for
+`frame_rate_code` 0001 to 1000. The keys are the rounded names the table
+prints beside each rate: `23.976` is exactly 24000/1001, `29.97` is
+30000/1001 and `59.94` is 60000/1001; `24`, `25`, `30`, `50` and `60` are
+whole numbers. The unit is `frames per second`. The values were checked
+against the Draft International Standard (ISO/IEC JTC1/SC29/WG11 N0702,
+25 March 1994). `core/court/signals.py` accepts a lookup result from this
+table as the stated frame rate.
