@@ -254,19 +254,10 @@ def _reach(fix_before, fix_after, max_speed_mps):
         ctx.prec = PRECISION
         shortest, longest = Decimal(r["shortest_possible_m"]), Decimal(r["longest_possible_m"])
         slack = [geometry._as_decimal(reach_lo) - longest, geometry._as_decimal(reach_hi) - shortest]
-        half = geometry._as_decimal(reach_hi) / 2
-        minor = (half * half - shortest * shortest / 4).sqrt() if half > shortest / 2 else None
-    area = None
-    if verdict != "outside_reach":
-        area = {"rule": "every place whose distance from the last fix plus its distance to the next fix is at most the highest reach",
-                "semi_major_m": stats._num(reach_hi / 2),
-                "semi_minor_m_at_most": geometry._dec(minor) if minor is not None else "0",
-                "method": "an ellipse with the two fixes as foci; the semi-minor axis is from plane geometry with the shortest possible "
-                          "distance, approximate"}
     return {"ok": True, "verdict": verdict, "summary": GAP_VERDICTS[verdict], "from": _point(a), "to": _point(b),
             "seconds": stats._num(t), "reach_m": {"low": stats._num(reach_lo), "high": stats._num(reach_hi)},
             "distance_m": r["distance_m"], "shortest_possible_m": r["shortest_possible_m"], "longest_possible_m": r["longest_possible_m"],
-            "slack_m": [geometry._dec(s) for s in slack], "speed_needed_mps": r["speed_needed_mps"], "possible_area": area,
+            "slack_m": [geometry._dec(s) for s in slack], "speed_needed_mps": r["speed_needed_mps"],
             "max_speed_mps": _speed_echo(lo, hi, source),
             "assumptions": ["the stated speed interval is the caller's input, with its source", "the times and positions are as recorded",
                             "the Earth is a sphere within half a percent", "the route is not shorter than the great circle",
@@ -276,8 +267,8 @@ def _reach(fix_before, fix_after, max_speed_mps):
 
 def gap_reach(fix_before, fix_after, max_speed_mps) -> dict:
     """What was possible in a gap between two fixes: the reach (speed times gap, exact), whether the next fix lies within it (through
-    geometry.feasible_travel, at the highest and lowest stated speed), the slack and the area every position in the gap must lie in. The second
-    fix must be later (`bad_order`)."""
+    geometry.feasible_travel, at the highest and lowest stated speed), and the slack. The second fix must be later
+    (`bad_order`)."""
     return _reach(fix_before, fix_after, max_speed_mps)
 
 

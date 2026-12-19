@@ -206,16 +206,13 @@ def test_gap_reach_on_the_equator():
     assert r["verdict"] == "within_reach" and r["reach_m"]["high"]["exact"] == "36000" and r["seconds"]["exact"] == "3600"
     assert float(r["distance_m"]) == pytest.approx(d, rel=1e-9)
     assert float(r["slack_m"][0]) == pytest.approx(36000 - d * 1.005, rel=1e-9) and float(r["slack_m"][1]) == pytest.approx(36000 - d * 0.995, rel=1e-9)
-    area = r["possible_area"]
-    assert area["semi_major_m"]["exact"] == "18000"
-    assert float(area["semi_minor_m_at_most"]) == pytest.approx(math.sqrt(18000 ** 2 - (d * 0.995 / 2) ** 2), rel=1e-9)
     assert r["summary"].startswith("Under these assumptions")
 
 
-def test_gap_reach_outside_has_no_area_and_negative_slack():
+def test_gap_reach_outside_has_negative_slack():
     a, b = fix("E1", at("10:00"), "0", "0"), fix("E2", at("10:10"), "0", "1")
     r = T.gap_reach(a, b, SPEED)
-    assert r["verdict"] == "outside_reach" and r["possible_area"] is None and Decimal(r["slack_m"][1]) < 0
+    assert r["verdict"] == "outside_reach" and Decimal(r["slack_m"][1]) < 0
 
 
 def test_gap_reach_needs_a_later_second_fix():
