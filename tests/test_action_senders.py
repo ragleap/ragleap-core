@@ -1694,3 +1694,46 @@ def test_email_exception_log_message_is_constant_across_exceptions(caplog):
             messages.append([r.getMessage() for r in caplog.records
                              if r.name == "core.action_senders"][0])
     assert messages[0] == messages[1]
+
+
+# ---- the TLS context of the mail connection (the sender checks the server's certificate and name; smtplib's own default does neither) ----
+import ssl as _ssl
+
+
+def _sent_context(env_extra=None, port="587"):
+    """Send one email with smtplib replaced; return the keyword that carried the TLS context (starttls or SMTP_SSL)."""
+    cls, smtp = _smtp()
+    ssl_cls = MagicMock()
+    ssl_cls.return_value.__enter__.return_value = smtp
+    env = {**EMAIL_ENV, "SMTP_PORT": port, **(env_extra or {})}
+    with patch.dict(os.environ, env), patch.object(a.smtplib, "SMTP", cls), patch.object(a.smtplib, "SMTP_SSL", ssl_cls):
+        assert a.send_email("boss@acme.com", "hi") is True
+    if port == "465":
+        return ssl_cls.call_args.kwargs.get("context")
+    return smtp.starttls.call_args.kwargs.get("context")
+
+
+@pytest.mark.parametrize("port", ["587", "465"])
+def test_email_verifies_the_server_certificate_and_name_by_default(port):
+    ctx = _sent_context(port=port)
+    assert isinstance(ctx, _ssl.SSLContext)
+    assert ctx.verify_mode == _ssl.CERT_REQUIRED and ctx.check_hostname is True
+
+
+@pytest.mark.parametrize("value", ["false", "FALSE", " no ", "0", "off"])
+def test_only_an_explicit_off_value_turns_the_check_off_and_it_is_logged(value, caplog):
+    with caplog.at_level("WARNING"):
+        ctx = _sent_context({"SMTP_TLS_VERIFY": value})
+    assert ctx.verify_mode == _ssl.CERT_NONE and ctx.check_hostname is False
+    assert any("NOT checked" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("value", ["", "true", "flase", "yes", "1", "maybe"])
+def test_anything_else_keeps_the_check_on(value):
+    ctx = _sent_context({"SMTP_TLS_VERIFY": value})
+    assert ctx.verify_mode == _ssl.CERT_REQUIRED and ctx.check_hostname is True
+
+
+def test_both_ports_pass_the_context_and_never_the_old_unchecked_default():
+    for port in ("587", "465"):
+        assert _sent_context(port=port) is not None
