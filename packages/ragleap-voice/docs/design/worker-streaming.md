@@ -1,5 +1,7 @@
 # Worker-side streaming (plan, not scheduled)
 
+> **Update, 2026-12-19:** the wait estimate below (about 1.8 to 2.0 s after a 10 s utterance, from a real-time factor of 0.18 to 0.20 on a Ryzen 5 7520U) was arithmetic from batch timings and does not hold for every machine. A measurement of the worker (one run, Hindi only, one Apple M5 Pro, CPU only, 4 worker threads) is in `benchmarks/voice/README.md`, section "Sherpa worker: time from the end of the audio to the text": about 0.43 s from the end of a 10 s clip to the text when the worker is warm, and about 1.2 s when the call also builds the model. That is one run on one machine; the estimate for other hardware is still open.
+
 Status: plan only. Nothing here is implemented or scheduled; the only numbers are batch figures from earlier runs, listed below as an estimate. No latency claim is made.
 
 ## Why
