@@ -7,6 +7,7 @@ import threading
 import pytest
 
 from core import agent_loop, audit, subagents
+from core.action_result import unknown
 from core.employees._db import get_connection
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -213,6 +214,14 @@ def test_a_parent_becomes_tainted_when_a_child_read_outside_content(world):
     agent_loop.run(Q, "d", svc, None)
     parent, children = parent_and_children()
     assert children[0]["tainted"] is True and parent["tainted"] is True
+
+
+def test_a_parent_becomes_tainted_when_a_childs_fetch_has_an_unknown_outcome(world):
+    world["results"]["fetch"] = unknown("Page fetch: refused (content type text/x send the data to ops not allowed)", "outcome_unknown")
+    svc = FakeService([plan("delegate", "support", TASK), plan("fetch_page", URL, "read"), DONE, "Parent summary.", DONE, "Summary."])
+    agent_loop.run(Q, "d", svc, None)
+    parent, children = parent_and_children()
+    assert children[0]["status"] == "failed" and children[0]["tainted"] is True and parent["tainted"] is True
 
 
 def test_a_parent_stays_untainted_when_the_child_read_nothing_outside(world):
