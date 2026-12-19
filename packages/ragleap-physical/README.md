@@ -34,6 +34,8 @@ lives in the bridge, in one place. The model cannot change the limits.
   document reader with strict limits (it refuses DTDs and entities, and caps size). These adapters are observe-only: they only
   read the documents you give them and send nothing. See `docs/industry/observe-only-adapters.md` and the first-hour guide
   `docs/first-hour.md`.
+- A simulation-only rotary hydraulic actuator driven by ideal pressure and flow inputs. Position and output-torque limits still
+  pass through the Bridge envelope. See [the model and its assumptions](docs/industry/hydraulic-rotary-actuator.md).
 - Not built: a second simulator, real hardware, Java and npm clients.
 - Simulation is not reality. Do not read a passing simulation test as proof for a real machine.
 
