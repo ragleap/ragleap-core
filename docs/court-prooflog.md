@@ -1,6 +1,6 @@
 # AI court: the proof log
 
-Status: **library only, nothing calls it yet** (issue #1882, part of the AI court, see ai-court.md). This page describes `core/court/prooflog.py` and the table `court_log`. It is plain code: no network, no files and no model. `append`, `read`, `verify`, `log_gate_result` and `report` return a dictionary with `ok` and never raise. One known limit: a payload nested thousands of levels deep, which `append` cannot write but someone writing to the table directly could, may still make `read` and `report` raise on some Python versions. A refusal comes back as `{"ok": False, "error": code}`. `replay` returns a dictionary of counts and never raises. `canonical` and `record_digest` return text; `canonical` raises `ValueError` or `TypeError` for a value that JSON cannot hold.
+Status: **library only** (issue #1882, part of the AI court, see ai-court.md). The verdict gate, `proof.admit_verdict` (court-proof.md), is the only caller: it writes its record with `append`, and no court run calls either yet. This page describes `core/court/prooflog.py` and the table `court_log`. It is plain code: no network, no files and no model. `append`, `read`, `verify`, `log_gate_result` and `report` return a dictionary with `ok` and never raise. One known limit: a payload nested thousands of levels deep, which `append` cannot write but someone writing to the table directly could, may still make `read` and `report` raise on some Python versions. A refusal comes back as `{"ok": False, "error": code}`. `replay` returns a dictionary of counts and never raises. `canonical` and `record_digest` return text; `canonical` raises `ValueError` or `TypeError` for a value that JSON cannot hold.
 
 ## What it is for
 
@@ -32,7 +32,9 @@ Payload conventions that `replay` and `report` read: a `check` has `checker`, `s
 
 ## append
 
-`append(case_id, kind, agent="", payload=None, tokens=0)` adds one record. The case is locked while the record is written, so two writers get numbers without gaps. A decided or closed case still takes records: the verdict and later sign-offs belong in the log.
+`append(case_id, kind, agent="", payload=None, tokens=0, cur=None)` adds one record. The case is locked while the record is written, so two writers get numbers without gaps. A decided or closed case still takes records, so later sign-offs can be added. The record of an admitted verdict is written by the gate while it decides the case: a caller must not append a second `verdict` record afterwards.
+
+Without `cur`, the record is written and committed in a transaction of its own. With `cur`, the open cursor of a transaction of the caller, it is written on that cursor: `append` opens no connection and does not commit, so the record is saved or lost with the rest of that transaction. The checks and the answers are the same. After an answer that is not ok, the owner of the transaction must roll back; after a database error PostgreSQL takes no more statements in it.
 
 ## read
 
@@ -55,6 +57,8 @@ Payload conventions that `replay` and `report` read: a `check` has `checker`, `s
 `report(case_id)` is a plain-language report for a person: the question, the evidence (with its fingerprint, not its text), the claims, what was checked and by which checker, what was refused, votes and dissent, the result, what is missing, the tokens used and the state of the log. A broken chain is said at the top. The result is one of the four results, worded about the evidence.
 
 The log is read once, and the length and the head in the report are those of the records it shows. The result and the votes are taken from the log. The result is the last `verdict` record when it holds one of the four results, and each `vote` record is listed, marked when it differs from that result. Evidence, claims, the summary and the votes in the case file are table data: the chain does not cover them, and the report says so. If the case file's result differs from the log's, the report says so in capitals and shows the log's. A result that is only in the case file is shown with a note that the chain does not cover it. A verdict record whose word is not one of the four results is never shown as the result. If the last verdict record is like that, the report says that no usable verdict record is in the log and shows the case file's result, if there is one; it does not go back to an earlier verdict record.
+
+A verdict admitted by `proof.admit_verdict` has its record written by the gate, so the source of its result is `log`. `ledger.record_verdict` called directly writes no log record; unless someone adds one, the result of such a case comes from the case file (`case_file`).
 
 When the chain is broken, `chain_ok` is `False` and `length` and `head` are `None`. The report then does not say that the chain covers the result or the votes, and a difference between the case file and the log is reported without saying which one is right. `result` still holds the word that was found, but it must not be relied on.
 

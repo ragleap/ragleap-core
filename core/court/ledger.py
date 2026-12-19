@@ -318,10 +318,12 @@ def list_claims(case_id):
 
 # ---------------------------------------------------------------- verdict
 
-def record_verdict(case_id, verdict, summary="", votes=(), dissent=(), evidence_refs=()):
+def record_verdict(case_id, verdict, summary="", votes=(), dissent=(), evidence_refs=(), *, after_write=None):
     """Record the verdict of an open case and mark it decided. "proven" and "likely" need at least one supported claim and at least one
     cited evidence id that exists in the case; otherwise the only honest verdicts are "not proven" and "cannot decide".
-    Court code must call proof.admit_verdict instead: calling this directly skips the proof rules (bench, basis, changed evidence)."""
+    Court code must call proof.admit_verdict instead: calling this directly skips the proof rules (bench, basis, changed evidence).
+    `after_write` is a step of the caller in the same transaction: it is called with the open cursor once the verdict is written and the
+    case is marked decided. If it raises, or returns a dict that is not ok (which is then the answer), nothing is saved."""
     cid = _uuid(case_id)
     if not cid:
         return _fail("bad_id")
@@ -359,6 +361,10 @@ def record_verdict(case_id, verdict, summary="", votes=(), dissent=(), evidence_
                     (cid, verdict, summary, json.dumps(list(votes)), json.dumps(list(dissent)), json.dumps(refs)))
         # The tenant filter here is a second guard: the case row was already found under it and is locked.
         cur.execute("UPDATE court_cases SET status = 'decided' WHERE id = %s AND tenant_id = ragleap_tenant()", (cid,))
+        if after_write is not None:
+            step = after_write(cur)
+            if isinstance(step, dict) and not step.get("ok"):
+                return step
         return {"ok": True, "verdict": verdict, "evidence": refs}
     return _run(work)
 

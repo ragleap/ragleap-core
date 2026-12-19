@@ -116,15 +116,24 @@ def _write(cur, cid, items):
     return {"ok": True, "records": written}
 
 
-def append(case_id, kind, agent="", payload=None, tokens=0) -> dict:
-    """Add one record to the case's log (any case, also a decided or closed one: the verdict and later sign-offs belong in the log)."""
+def append(case_id, kind, agent="", payload=None, tokens=0, cur=None) -> dict:
+    """Add one record to the case's log (any case, also a decided or closed one: later sign-offs belong in the log).
+    With `cur`, the open cursor of a transaction of the caller, the record is written on that cursor: append then opens no connection and
+    does not commit. After an answer that is not ok the owner of the transaction must roll back (after a database error PostgreSQL takes no
+    more statements in it)."""
     cid = ledger._uuid(case_id)
     if not cid:
         return _fail("bad_id")
     item, err = _prepare(kind, agent, payload, tokens)
     if err:
         return err
-    done = ledger._run(lambda cur: _write(cur, cid, [item]))
+    if cur is None:
+        done = ledger._run(lambda own: _write(own, cid, [item]))
+    else:
+        try:
+            done = _write(cur, cid, [item])
+        except Exception:
+            done = _fail("database")
     if not done["ok"]:
         return done
     return {"ok": True, "seq": done["records"][0]["seq"], "digest": done["records"][0]["digest"]}

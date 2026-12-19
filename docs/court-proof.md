@@ -27,7 +27,8 @@ These are the doors a claim or a verdict goes through before it reaches the ledg
 - `not proven` and `cannot decide` need no bench or basis; if votes are given they must agree with the verdict. A verdict is final: the case is then frozen.
 - **Only counted votes are stored.** Every entry in `votes` must be one the bench rule counts. An entry that is not a `{"judge", "verdict"}` object, has no judge name, repeats a judge, or comes after the bench is full blocks the verdict (`votes_not_counted`, with how many). An unknown verdict word is still counted as "cannot decide". Every stored vote is one the bench counted; each is stored as given, extra keys and the verdict word included.
 - **The bench is taken on trust.** The votes and the bench size come from the caller, and a judge is only a name. The gate checks that the votes add up; it cannot prove that the judges were independent. The court run (C4, #1836) must tie each vote to a separate agent run in the proof log (#1882).
-- On success the result carries `dissent` and `basis`.
+- **An admitted verdict is logged.** The gate writes one `verdict` record to the proof log (court-prooflog.md), in the same transaction as the verdict row: both are saved or neither. The record holds the verdict and its basis (an empty list for `not proven` and `cannot decide`). The votes and the summary are not in it; vote records belong to the court run (C4, #1836). A blocked or refused verdict writes no record. The caller must not append a second `verdict` record by hand.
+- On success the result carries `dissent`, `basis` and `log`, where `log` holds the `seq` and `digest` of that record. If the record cannot be written, the gate returns the error (for example `database`) and the case stays open without a verdict.
 
 ## audit_case
 

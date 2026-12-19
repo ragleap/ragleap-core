@@ -7,7 +7,7 @@ breaks a rule is not stored; it comes back as {"ok": False, "error": "blocked", 
 what was refused and why. Plain code: the checks are the forensic checkers (core/court/forensics.py) and the bench rule
 (core/court/tokens.py). Every function returns a dict and never raises.
 """
-from core.court import forensics, ledger, tokens
+from core.court import forensics, ledger, prooflog, tokens
 
 MAX_CHECKS = 20
 MIN_BENCH = 3
@@ -120,6 +120,8 @@ def admit_verdict(case_id, verdict, summary="", votes=None, bench_size=None, bas
     - Every vote must be one the bench rule counts: an entry that is not a dict, has no judge name, repeats a judge or comes after
       `bench_size` judges blocks the verdict ("votes_not_counted"). Every stored vote is one the bench counted; each is stored as given,
       extra keys and the verdict word included. An unknown word is counted as "cannot decide" but stored as written.
+    - An admitted verdict also writes one "verdict" record to the proof log, in the same transaction: both are saved or neither. The record
+      holds the verdict and its basis, not the votes or the summary. The answer names it as "log" (its seq and digest).
     The votes and the bench size come from the caller, and a judge is only a name: this checks that the votes add up, but it cannot
     prove that the judges were independent. The court run (C4, #1836) must tie each vote to a separate agent run in the proof log (#1882)."""
     case = ledger.get_case(case_id)
@@ -181,10 +183,18 @@ def admit_verdict(case_id, verdict, summary="", votes=None, bench_size=None, bas
             violations.append({"code": "evidence_changed", "changed": intact["changed"]})
     if violations:
         return _blocked(violations)
-    out = ledger.record_verdict(case_id, verdict, summary=summary, votes=votes or (), dissent=dissent, evidence_refs=evidence)          # the ledger removes repeats and puts the ids in order
+    rests_on = sorted(set(basis), key=lambda x: (len(x), x)) if strong else []
+    logged = {}
+
+    def log_verdict(cur):
+        logged.update(prooflog.append(case_id, "verdict", payload={"verdict": verdict, "basis": rests_on}, cur=cur))
+        return logged
+    out = ledger.record_verdict(case_id, verdict, summary=summary, votes=votes or (), dissent=dissent, evidence_refs=evidence,          # the ledger removes repeats and puts the ids in order
+                                after_write=log_verdict)
     if out["ok"]:
         out["dissent"] = dissent
-        out["basis"] = sorted(set(basis), key=lambda x: (len(x), x)) if strong else []
+        out["basis"] = rests_on
+        out["log"] = {"seq": logged["seq"], "digest": logged["digest"]}
     return out
 
 

@@ -1,5 +1,7 @@
 """AI court: the three proof rules are enforced in code. Real database; every test tries to get a bad claim or verdict through."""
 import inspect
+import os
+import threading
 import uuid
 
 import pytest
@@ -7,6 +9,7 @@ import pytest
 from core import document_store, tenant
 from core.court import ledger as L
 from core.court import proof as P
+from core.court import prooflog as G
 
 PFX = "pytest-courtproof-"
 
@@ -28,6 +31,12 @@ def clean():
     _sql("DELETE FROM court_cases WHERE title LIKE %s", (PFX + "%",))
     yield
     _sql("DELETE FROM court_cases WHERE title LIKE %s", (PFX + "%",))
+
+
+@pytest.fixture(autouse=True)
+def no_endless_lock_wait(monkeypatch):
+    """A second connection that waits for a row this process has locked gets a database error after 5 seconds instead of hanging the run."""
+    monkeypatch.setenv("PGOPTIONS", (os.environ.get("PGOPTIONS", "") + " -c lock_timeout=5000").strip())
 
 
 def new_case():
@@ -247,7 +256,7 @@ def test_a_strong_verdict_needs_a_basis_made_of_supported_claims_only():
 def test_a_verdict_that_passes_records_the_evidence_of_its_basis_and_the_dissent():
     cid = case_with_claims()
     r = P.admit_verdict(cid, "likely", summary="Most likely.", votes=[v("a", "likely"), v("b", "proven"), v("c", "likely")], bench_size=3, basis=["C2", "C1", "C1"])
-    assert r == {"ok": True, "verdict": "likely", "evidence": ["E1", "E2"], "dissent": ["b"], "basis": ["C1", "C2"]}
+    assert r == {"ok": True, "verdict": "likely", "evidence": ["E1", "E2"], "dissent": ["b"], "basis": ["C1", "C2"], "log": {"seq": 1, "digest": G.verify(cid)["head"]}}
     f = L.case_file(cid)
     assert f["verdict"]["verdict"] == "likely" and f["verdict"]["dissent"] == ["b"] and f["verdict"]["evidence"] == ["E1", "E2"] and f["case"]["status"] == "decided"
     assert f["verdict"]["votes"] == [v("a", "likely"), v("b", "proven"), v("c", "likely")]
@@ -282,7 +291,7 @@ def test_the_honest_verdicts_need_no_bench_or_basis_but_votes_if_given_must_agre
     for verdict in ("not proven", "cannot decide"):
         cid = case_with_claims()
         r = P.admit_verdict(cid, verdict, summary="Nothing to go on.")
-        assert r == {"ok": True, "verdict": verdict, "evidence": [], "dissent": [], "basis": []}
+        assert r == {"ok": True, "verdict": verdict, "evidence": [], "dissent": [], "basis": [], "log": {"seq": 1, "digest": G.verify(cid)["head"]}}
     cid = case_with_claims()
     assert codes(P.admit_verdict(cid, "not proven", votes=[v("a", "proven"), v("b", "proven"), v("c", "proven")], bench_size=3)) == ["verdict_contradicts_votes"]
     assert codes(P.admit_verdict(cid, "cannot decide", votes=[v("a", "proven")], bench_size=3)) == ["bench_not_decided"]
@@ -341,6 +350,173 @@ def test_bad_verdicts_and_ids():
     assert P.admit_verdict(cid, "guilty") == {"ok": False, "error": "bad_verdict"} and P.admit_verdict(cid, None)["error"] == "bad_verdict"
     assert P.admit_verdict("nope", "cannot decide") == {"ok": False, "error": "bad_id"}
     assert P.admit_verdict(str(uuid.uuid4()), "cannot decide") == {"ok": False, "error": "not_found"}
+
+
+# ---------------------------------------------------------------- #1882: the gate writes the verdict record, in the transaction of the verdict row
+
+BENCH = [v("a", "proven"), v("b", "proven"), v("c", "proven")]
+
+
+def verdict_records(cid):
+    return [r for r in G.read(cid, limit=1000)["records"] if r["kind"] == "verdict"]
+
+
+def assert_undecided(cid, log):
+    """The case is open, has no verdict row, and its log is what it was (`log` is an earlier answer of verify)."""
+    f = L.case_file(cid)
+    assert f["case"]["status"] == "open" and f["verdict"] is None
+    assert _sql("SELECT count(*) FROM court_verdicts WHERE case_id = %s", (cid,), fetch=True) == [(0,)]
+    assert G.verify(cid) == log
+
+
+def test_gate_log_ac1_an_admitted_verdict_writes_one_record_with_the_verdict_and_its_basis_only():
+    cid = case_with_claims()
+    votes = [v("a", "likely"), v("b", "proven"), v("c", "likely")]
+    assert P.admit_verdict(cid, "likely", summary="Most likely.", votes=votes, bench_size=3, basis=["C2", "C1", "C1"])["ok"]
+    recs = G.read(cid)["records"]
+    assert [(r["kind"], r["agent"], r["tokens"], r["payload"]) for r in recs] == [("verdict", "", 0, {"verdict": "likely", "basis": ["C1", "C2"]})]
+    check = G.verify(cid)
+    assert check["ok"] is True and check["length"] == 1
+
+
+def test_gate_log_ac2_ac4_the_answer_names_the_record_which_continues_the_chain():
+    cid = case_with_claims()
+    for _ in range(6):
+        assert L.add_claim(cid, "More of the same.", ["E1"])["ok"]                              # up to C10, which sorts after C2
+    assert G.append(cid, "note", "clerk", {"n": 1})["ok"]
+    assert G.log_gate_result(cid, "adv1", "C1", {"ok": True, "checks": [{"kind": "quote"}, {"kind": "numbers"}]})["seqs"] == [2, 3]
+    before = G.verify(cid)
+    r = P.admit_verdict(cid, "proven", votes=BENCH, bench_size=3, basis=["C10", "C2", "C1"])
+    assert set(r) == {"ok", "verdict", "evidence", "dissent", "basis", "log"}
+    rec = G.read(cid, after=3)["records"][0]
+    assert rec["kind"] == "verdict" and rec["seq"] == 4 and rec["prev"] == before["head"]
+    assert r["log"] == {"seq": 4, "digest": rec["digest"]} and G.verify(cid) == {"ok": True, "length": 4, "head": rec["digest"]}
+    assert r["basis"] == rec["payload"]["basis"] == ["C1", "C2", "C10"]
+
+
+@pytest.mark.parametrize("word", ["not proven", "cannot decide"])
+def test_gate_log_ac3_an_honest_verdict_is_logged_with_an_empty_basis(word):
+    cid = case_with_claims()
+    assert P.admit_verdict(cid, word, basis=["C1"])["ok"]
+    assert [r["payload"] for r in G.read(cid)["records"]] == [{"verdict": word, "basis": []}]
+
+
+def test_gate_log_ac5_a_blocked_verdict_writes_no_record():
+    cid = case_with_claims()
+    empty = G.verify(cid)
+    likely = [v("a", "likely"), v("b", "likely"), v("c", "likely")]
+    for kw, code in ((dict(basis=["C1"]), "votes_required"), (dict(votes=likely, bench_size=3, basis=["C1"]), "verdict_contradicts_votes"),
+                     (dict(votes=BENCH, bench_size=3), "basis_required"), (dict(votes=BENCH, bench_size=3, basis=["C1", "C4"]), "assumption_as_proof")):
+        assert codes(P.admit_verdict(cid, "proven", **kw)) == [code]
+        assert_undecided(cid, empty)
+    _sql("UPDATE court_evidence SET content = 'quietly rewritten' WHERE case_id = %s AND ref = 'E2'", (cid,))
+    assert codes(P.admit_verdict(cid, "proven", votes=BENCH, bench_size=3, basis=["C1"])) == ["evidence_changed"]
+    assert_undecided(cid, empty)
+    assert P.admit_verdict(cid, "cannot decide")["log"]["seq"] == 1                              # the first record is the admitted verdict
+
+
+def test_gate_log_ac6_a_refused_verdict_writes_no_record():
+    cid = case_with_claims()
+    empty = G.verify(cid)
+    for bad_id, error in (("nope", "bad_id"), (str(uuid.uuid4()), "not_found")):
+        assert P.admit_verdict(bad_id, "cannot decide") == {"ok": False, "error": error}
+    assert P.admit_verdict(cid, "guilty") == {"ok": False, "error": "bad_verdict"}
+    assert P.admit_verdict(cid, "cannot decide", summary="s" * 5001) == {"ok": False, "error": "bad_summary"}
+    assert_undecided(cid, empty)
+    assert P.admit_verdict(cid, "cannot decide")["ok"]
+    assert P.admit_verdict(cid, "not proven") == {"ok": False, "error": "case_not_open", "status": "decided"}
+    assert [r["payload"]["verdict"] for r in G.read(cid)["records"]] == ["cannot decide"]
+
+
+@pytest.mark.parametrize("failure,error", [("statement", "database"), ("refusal", "not_found")], ids=["ac7-postgresql-error", "ac8-refusal"])
+def test_gate_log_ac7_ac8_a_log_write_that_fails_takes_the_verdict_back(monkeypatch, failure, error):
+    cid = case_with_claims()
+    assert G.append(cid, "note", "clerk")["ok"]
+    before, real, seen = G.verify(cid), G._write, []
+
+    def failing(cur, *args):
+        assert real(cur, *args)["ok"]                                                            # the log row and the verdict row are both in by now
+        cur.execute("SELECT (SELECT count(*) FROM court_verdicts WHERE case_id = %s), (SELECT count(*) FROM court_log WHERE case_id = %s)", (cid, cid))
+        seen.append(cur.fetchone())
+        if failure == "statement":
+            cur.execute("SELECT 1/0")
+        return {"ok": False, "error": error}
+    monkeypatch.setattr(G, "_write", failing)
+    assert P.admit_verdict(cid, "proven", votes=BENCH, bench_size=3, basis=["C1"]) == {"ok": False, "error": error}
+    assert seen == [(1, 2)]
+    assert_undecided(cid, before)
+    monkeypatch.setattr(G, "_write", real)
+    r = P.admit_verdict(cid, "proven", votes=BENCH, bench_size=3, basis=["C1"])                  # nothing is left behind: the same call now succeeds
+    assert r["ok"] and r["log"]["seq"] == 2 and G.verify(cid) == {"ok": True, "length": 2, "head": r["log"]["digest"]}
+
+
+def test_gate_log_ac9_the_verdict_and_its_record_use_one_connection_and_one_transaction(monkeypatch):
+    cid = case_with_claims()
+    connect, record, opened, inside = L._connect, L.record_verdict, [], []
+
+    def counted():
+        if inside:
+            opened.append(1)
+            if len(opened) > 1:
+                raise RuntimeError("a second connection while the case is locked")               # it would wait for the first one
+        return connect()
+
+    def watched(*args, **kw):
+        inside.append(1)
+        try:
+            return record(*args, **kw)
+        finally:
+            inside.clear()
+    monkeypatch.setattr(L, "_connect", counted)
+    monkeypatch.setattr(L, "record_verdict", watched)
+    assert P.admit_verdict(cid, "cannot decide")["ok"] and len(opened) == 1
+    assert len(verdict_records(cid)) == 1
+    ids = _sql("SELECT v.xmin::text, l.xmin::text, c.xmin::text FROM court_cases c JOIN court_verdicts v ON v.case_id = c.id "
+               "JOIN court_log l ON l.case_id = c.id AND l.kind = 'verdict' WHERE c.id = %s", (cid,), fetch=True)
+    assert len(ids) == 1 and len(set(ids[0])) == 1
+
+
+def test_gate_log_ac10_of_two_gates_at_once_one_decides_and_the_numbers_have_no_gaps():
+    cid = case_with_claims()
+    start, answers, notes = threading.Barrier(5, timeout=30), [], []
+
+    def gate():
+        start.wait()
+        answers.append(P.admit_verdict(cid, "cannot decide"))
+
+    def writer():
+        start.wait()
+        notes.extend(G.append(cid, "note", "w", {"j": j})["ok"] for j in range(5))
+    threads = [threading.Thread(target=f, daemon=True) for f in (gate, gate, writer, writer, writer)]
+    [t.start() for t in threads]
+    [t.join(timeout=60) for t in threads]
+    assert not any(t.is_alive() for t in threads), "a writer hangs"
+    assert notes == [True] * 15 and len(answers) == 2
+    assert [a for a in answers if not a["ok"]] == [{"ok": False, "error": "case_not_open", "status": "decided"}]
+    assert len(verdict_records(cid)) == 1 and [r["seq"] for r in G.read(cid)["records"]] == list(range(1, 17))
+    assert G.verify(cid)["ok"] is True
+
+
+def test_gate_log_ac11_the_record_belongs_to_the_tenant_of_the_case(monkeypatch):
+    monkeypatch.setenv("MULTI_TENANT_ENABLED", "true")
+    with tenant.use_tenant("tcp-a"):
+        cid, still_open = new_case(), new_case()
+        assert P.admit_verdict(cid, "cannot decide")["ok"]
+    with tenant.use_tenant("tcp-b"):
+        for other in (cid, still_open):
+            assert P.admit_verdict(other, "cannot decide") == {"ok": False, "error": "not_found"}
+            assert G.read(other) == {"ok": True, "records": []}
+    monkeypatch.delenv("MULTI_TENANT_ENABLED")
+    assert _sql("SELECT case_id::text, kind, tenant_id FROM court_log WHERE case_id::text IN (%s, %s)", (cid, still_open), fetch=True) == [(cid, "verdict", "tcp-a")]
+
+
+def test_gate_log_ac12_the_report_takes_the_result_from_the_log():
+    cid = case_with_claims()
+    assert G.append(cid, "note", "clerk")["ok"]
+    assert P.admit_verdict(cid, "proven", votes=BENCH, bench_size=3, basis=["C1"])["ok"]
+    r = G.report(cid)
+    assert (r["result"], r["result_source"], r["mismatch"], r["chain_ok"]) == ("proven", "log", False, True)
+    assert "Source: log record 2, covered by the chain." in r["text"] and "The case file table says the same." in r["text"]
 
 
 # ---------------------------------------------------------------- audit
