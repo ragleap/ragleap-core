@@ -10,8 +10,8 @@ from ragleap_physical.observation import UNITS
 
 from helpers import Clock, cfg, propose
 
-N_DEFAULT_SENSORS = 3 + 2 * len(DEFAULT_METERS)
-# W and kWh are approved but only A can add them to observation.UNITS. Until then the core drops those sensors.
+N_DEFAULT_SENSORS = 6 + 2 * len(DEFAULT_METERS)
+# W and kWh are included in the core's observation.UNITS.
 CORE_HAS_ENERGY_UNITS = {"W", "kWh"} <= UNITS
 
 
@@ -37,6 +37,8 @@ def test_first_observation_has_the_expected_sensors_and_no_entities():
     assert raw["sim_time_s"] == 0.0 and raw["step"] == 0 and raw["seed"] == 4
     values = sensors(a)
     assert values["shift_active"] == 0.0 and values["site_energy"] == 0.0
+    assert values["tariff_peak_active"] == 0.0 and values["tariff_multiplier"] == 1.0
+    assert values["site_peak_demand_w"] == values["site_power"]
     assert all(values[f"energy_{m.id}"] == 0.0 and values[f"power_{m.id}"] == m.idle_w for m in DEFAULT_METERS)
     assert {s["unit"] for s in raw["sensors"]} == {"W", "kWh", "1"}
     assert a.simulated is True
@@ -66,7 +68,7 @@ def test_the_largest_allowed_site_fits_in_one_observation():
     meters = [MeterSpec("m" * 50 if i == 0 else f"meter_{i}", 100.0, 10.0) for i in range(MAX_METERS)]
     a = FakeEnergySiteAdapter(meters=meters)
     obs = Observation.from_raw(a.observe_raw(), org_id="org_demo", observation_id="obs_000001")
-    assert len(obs.sensors) + obs.dropped == 3 + 2 * MAX_METERS and not obs.truncated
+    assert len(obs.sensors) + obs.dropped == 6 + 2 * MAX_METERS and not obs.truncated
 
 
 # ---- the model
@@ -103,6 +105,36 @@ def test_power_follows_the_shift_and_the_day_repeats():
     assert sensors(a)["shift_active"] == 1.0
 
 
+def test_tariff_schedule_uses_half_open_daily_boundaries():
+    a = quiet(step_s=3600.0, shift_start_h=0.0, shift_end_h=24.0, tariff_peak_multiplier=2.5)
+    a.advance(15 * 3600.0, 100)
+    assert sensors(a)["tariff_peak_active"] == 0.0
+    assert sensors(a)["tariff_multiplier"] == 1.0
+
+    a.advance(16 * 3600.0, 100)  # peak period includes its start
+    assert sensors(a)["tariff_peak_active"] == 1.0
+    assert sensors(a)["tariff_multiplier"] == 2.5
+
+    a.advance(21 * 3600.0, 100)  # peak period excludes its end
+    assert sensors(a)["tariff_peak_active"] == 0.0
+    assert sensors(a)["tariff_multiplier"] == 1.0
+
+
+def test_sampled_peak_demand_retains_the_highest_site_power():
+    a = quiet(step_s=3600.0, shift_start_h=1.0, shift_end_h=2.0)
+    idle_peak = sensors(a)["site_power"]
+    assert sensors(a)["site_peak_demand_w"] == idle_peak
+
+    a.advance(3600.0, 1)
+    run_peak = sensors(a)["site_power"]
+    assert run_peak > idle_peak
+    assert sensors(a)["site_peak_demand_w"] == run_peak
+
+    a.advance(7200.0, 1)
+    assert sensors(a)["site_power"] == idle_peak
+    assert sensors(a)["site_peak_demand_w"] == run_peak
+
+
 def test_power_is_never_negative_and_energy_never_goes_down():
     a = FakeEnergySiteAdapter(seed=3, noise=0.49)  # large noise: a raw sample would often be below zero
     last = sensors(a)
@@ -119,6 +151,7 @@ def test_the_model_fingerprint_follows_the_model_not_the_seed():
     assert len(sha()) == 64 and sha(seed=1) == sha(seed=2)
     assert sha() != sha(step_s=30.0) and sha() != sha(noise=0.05) and sha() != sha(shift_start_h=7.0)
     assert sha() != sha(shift_end_h=21.0)
+    assert sha() != sha(tariff_peak_start_h=17.0) and sha() != sha(tariff_peak_multiplier=2.5)
     assert sha() != sha(meters=[MeterSpec("line_1", 18001.0, 400.0)] + list(DEFAULT_METERS[1:]))
 
 
@@ -173,6 +206,10 @@ def test_bad_configuration_is_refused():
         rejects(noise=bad)
     for start, end in ((6.0, 6.0), (22.0, 6.0), (-1.0, 5.0), (0.0, 25.0), (float("nan"), 5.0), (0.0, float("inf"))):
         rejects(shift_start_h=start, shift_end_h=end)
+    for start, end in ((16.0, 16.0), (20.0, 16.0), (-1.0, 18.0), (16.0, 25.0), (float("nan"), 21.0)):
+        rejects(tariff_peak_start_h=start, tariff_peak_end_h=end)
+    for multiplier in (0.5, 101.0, float("nan"), True):
+        rejects(tariff_peak_multiplier=multiplier)
 
 
 def test_bad_meters_are_refused():
