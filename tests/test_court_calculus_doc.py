@@ -38,7 +38,7 @@ def test_methods_units_and_reasons_are_the_ones_in_the_code():
     for unit, (kind, _) in dimensions._SIMPLE_UNITS.items():
         if kind in ("length", "time"):
             assert f"`{unit}`" in DOC, unit
-    for reason in ("raised", "not_an_exact_number", "too_large", "too_small", "wrong_shape"):
+    for reason in ("raised", "not_an_exact_number", "too_large", "too_small", "too_precise", "wrong_shape"):
         assert f"`{reason}`" in DOC and f'"{reason}"' in SRC, reason
 
 
@@ -50,7 +50,7 @@ def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
             "systems of at most 10 equations and at most 20 inputs to `sensitivity`.") in DOC
     assert (C.DEFAULT_TOLERANCE, C.DEFAULT_INTERVALS, C.DEFAULT_STEPS, C.DEFAULT_PERCENT) == ("1/1000000000", 64, 100, "5")
     for text in ("`tolerance` (1/1000000000 unless given)", "`intervals` equal pieces (64 unless given", "`steps` equal steps (100 unless given)",
-                 "`percent` (5 unless given, at most 100)", "rounded to 40 decimal places", "rounded outward to 6 decimal places",
+                 "`percent` (5 unless given, at most 100)", "are rounded to 40 decimal places", "rounded outward to 6 decimal places",
                  "computed with 60 digits", "exactly 9.80665 m/s^2", "split 40 times"):
         assert text in DOC, text
 

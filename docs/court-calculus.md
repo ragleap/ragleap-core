@@ -12,13 +12,13 @@ It does not name a cause, a person or a match; a qualified human expert signs an
 
 ## Exact and approximate results
 
-Numbers are given as whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Bisection brackets are exact fractions, and a function value of exactly 0 is reported as an exact root. Integrals and differential equations are approximations: function values and states are rounded to 40 decimal places, and each result carries an error estimate. The error estimate compares two approximations; it is an estimate, not a bound.
+Numbers are given as whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Bisection brackets are exact fractions, and a function value of exactly 0 is reported as an exact root. Integrals and differential equations are approximations: function values, states and the RK4 stage values are rounded to 40 decimal places, and each result carries an error estimate. The error estimate compares two approximations; it is an estimate, not a bound.
 
 The two models give ranges whose printed bounds contain the exact values. Square roots are bounded with exact integer square roots and rounded outward to 6 decimal places. Logarithms are computed with 60 digits, widened and rounded outward to 6 decimal places.
 
 ## Functions passed by the caller
 
-`integrate`, `find_root`, `solve_ode` and `sensitivity` take a Python callable. It receives exact fractions and must return a whole number, a `Fraction`, a finite `Decimal` or a number written as text. A callable that raises, or returns a float, a bool, None or anything else, gives `function_failed` with a `reason`: `raised`, `not_an_exact_number`, `too_large` (above 10^60), `too_small` (a nonzero `Decimal` below 10^-1000) or `wrong_shape` (a system that returns the wrong number of values). A value that is not callable gives `bad_function`.
+`integrate`, `find_root`, `solve_ode` and `sensitivity` take a Python callable. It receives exact fractions and must return a whole number, a `Fraction`, a finite `Decimal` or a number written as text. A callable that raises, or returns a float, a bool, None or anything else, gives `function_failed` with a `reason`: `raised`, `not_an_exact_number`, `too_large` (above 10^60), `too_small` (a nonzero `Decimal` below 10^-1000), `too_precise` (a fraction of more than 5000 bits) or `wrong_shape` (a system that returns the wrong number of values). A value that is not callable gives `bad_function`.
 
 ## Reference table
 
