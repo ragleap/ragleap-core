@@ -31,3 +31,10 @@ gravity `g_n`, exactly `9.80665` m/s^2, as listed by
 It is exact by definition (3rd CGPM, 1901). It is a conventional value: local
 gravity differs by up to about 0.3 percent with latitude and height.
 `core/court/calculus.py` uses it for the skid-mark speed range.
+
+Table `carbon-14-half-life`, version `1`, holds the half-life of carbon-14 as
+listed by [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/decaysearchdirect.jsp?nuc=14C&unc=NDS):
+`half_life` is `5700` y and `uncertainty` is `30` y, from the ENSDF evaluation
+by F. Ajzenberg-Selove, Nuclear Physics A523, 1 (1991). The page was read on
+2026-12-19. The uncertainty is a standard uncertainty, not a hard bound.
+`core/court/motion_models.py` can use it for a decay elapsed-time range.
