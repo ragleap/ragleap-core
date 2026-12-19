@@ -2,7 +2,7 @@
 
 Published examples: the Caesar, Vigenere and columnar transposition examples on the English Wikipedia pages for those ciphers, the classic
 ATTACKATDAWN / LEMON Vigenere textbook example, the RFC 4648 section 10 test vectors, the Luhn example 79927398713 and the ISBN examples
-0-306-40615-2 and 978-0-306-40615-7. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
+0-306-40615-2 and 978-0-306-40615-7, and the IBAN example GB82 WEST 1234 5698 7654 32 from the Wikipedia IBAN article. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
 text; the ciphertexts made from it in these tests are synthetic. Tests marked "synthetic" use hand-made inputs.
 """
 import base64
@@ -89,6 +89,38 @@ def test_isbn10_check_digit_x():
     assert C.check_digit("0-8044-2957-X", "isbn10")["valid"]
     assert C.check_digit("080442957x", "isbn10")["check_digit_given"] == "X"
     assert C.check_digit("0-8044-2957-1", "isbn10")["check_digit_expected"] == "X"
+
+
+LUHN_KEYS = set(C.check_digit("79927398713", "luhn"))
+
+
+def test_iban_published_example():
+    # published: GB82 WEST 1234 5698 7654 32 from the Wikipedia IBAN article (rearranged number 3214282912345698765432161182, mod 97 = 1)
+    out = C.check_digit("GB82 WEST 1234 5698 7654 32", "iban")
+    assert out["ok"] and out["valid"] and out["digits"] == "GB82WEST12345698765432"
+    assert out["check_digit_given"] == "82" and out["check_digit_expected"] == "82" and set(out) == LUHN_KEYS
+    assert int("3214282912345698765432161182") % 97 == 1
+    assert C.check_digit("gb82-west-1234-5698-7654-32", "iban")["valid"]
+    wrong = C.check_digit("GB82 WEST 1234 5698 7654 33", "iban")
+    assert wrong["ok"] and not wrong["valid"] and wrong["check_digit_given"] == "82"
+    assert any("not checked" in n for n in out["notes"])
+
+
+@pytest.mark.parametrize("bban,expected,other", [("WEST00000009", "98", "01"), ("WEST00000027", "97", "00"), ("WEST00000088", "02", "99")])
+def test_iban_check_digits_00_01_99_are_never_valid(bban, expected, other):
+    # synthetic: the other pair also leaves remainder 1 mod 97, but ISO 7064 never produces it
+    assert C.check_digit("GB" + expected + bban, "iban")["valid"]
+    out = C.check_digit("GB" + other + bban, "iban")
+    assert out["ok"] and not out["valid"] and out["check_digit_expected"] == expected
+
+
+@pytest.mark.parametrize("value", ["GB82", "12WEST1234", "GB8AWEST1", "G182WEST", "GB82WEST!", "GB82" + "1" * 31, "GB82WEST١٢٣", "GB82ſEST1", "ĞB82WEST1"])
+def test_iban_bad_shape(value):
+    assert C.check_digit(value, "iban") == {"ok": False, "error": "bad_value"}
+
+
+def test_longest_iban_is_accepted():
+    assert C.check_digit("GB00" + "1" * C.MAX_IBAN_BBAN, "iban")["ok"]
 
 
 # ---------------------------------------------------------------- the Gettysburg Address and synthetic ciphertexts made from it

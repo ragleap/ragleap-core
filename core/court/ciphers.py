@@ -26,12 +26,13 @@ MAX_REPEAT = 5
 MAX_REPEATS = 100
 MAX_POSITIONS = 50
 MAX_DIGITS = 64
+MAX_IBAN_BBAN = 30
 MIN_LETTERS = 300
 PRECISION = stats.PRECISION
 ENGLISH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 DIRECTIONS = ("encode", "decode")
 ENCODINGS = ("base64", "hex")
-SCHEMES = ("luhn", "isbn10", "isbn13")
+SCHEMES = ("luhn", "isbn10", "isbn13", "iban")
 DEFAULT_LANGUAGE_IC_FLOOR = "0.055"
 DEFAULT_RANDOM_IC_CEILING = "0.047"
 DEFAULT_MAX_DISTANCE = "0.5"
@@ -381,11 +382,29 @@ def _isbn13(digits):
     return digits, digits[-1], str((10 - total % 10) % 10), total
 
 
-_SCHEME_CHECKS = {"luhn": _luhn, "isbn10": _isbn10, "isbn13": _isbn13}
+def _iban(text):
+    """ISO 13616 IBAN, ISO 7064 MOD 97-10: the country code and 00 move behind the rest, letters become 10 to 35, and the check digits are 98 minus the remainder mod 97."""
+    if not all(c in _ASCII_LETTERS + _DIGITS for c in text):
+        return None
+    text = text.upper()
+    if not 5 <= len(text) <= 4 + MAX_IBAN_BBAN or not all(c in ENGLISH for c in text[:2]) or not _digits_ok(text[2:4], 2):
+        return None
+    moved = text[4:] + text[:2] + "00"
+    rest = int("".join(str(ENGLISH.index(c) + 10) if c in ENGLISH else c for c in moved)) % 97
+    return text, text[2:4], f"{98 - rest:02d}", rest
+
+
+_SCHEME_CHECKS = {"luhn": _luhn, "isbn10": _isbn10, "isbn13": _isbn13, "iban": _iban}
+NOTE_CHECK_DIGIT = "A check digit catches most single typing errors. Passing it does not show that the number was issued, is in use or belongs to anyone."
+_SCHEME_NOTES = {
+    "iban": ["Only the ISO 7064 MOD 97-10 rule and the general shape (2 letters, 2 digits, then 1 to 30 letters or digits) are checked. The length for each country and whether the country code is in use are not checked.",
+             "The check digits are valid when they equal 98 minus the remainder, which is the same as the whole number leaving remainder 1, except that 00, 01 and 99 are never valid.",
+             "For iban, weighted_sum_without_check_digit is the remainder mod 97 of the rearranged number with the check digits set to 00."],
+}
 
 
 def check_digit(value, scheme) -> dict:
-    """Checks the check digit of a number: `luhn` (payment cards and other identifiers), `isbn10` or `isbn13`. Spaces and hyphens are removed first."""
+    """Checks the check digit of a number: `luhn` (payment cards and other identifiers), `isbn10`, `isbn13` or `iban`. Spaces and hyphens are removed first."""
     if not isinstance(value, str) or len(value) > MAX_DIGITS * 2:
         return _fail("bad_value")
     if not isinstance(scheme, str) or scheme not in SCHEMES:
@@ -396,4 +415,4 @@ def check_digit(value, scheme) -> dict:
     digits, given, expected, total = parts
     return {"ok": True, "scheme": scheme, "digits": digits, "valid": given == expected, "check_digit_given": given, "check_digit_expected": expected,
             "weighted_sum_without_check_digit": total,
-            "notes": ["A check digit catches most single typing errors. Passing it does not show that the number was issued, is in use or belongs to anyone."]}
+            "notes": [NOTE_CHECK_DIGIT, *_SCHEME_NOTES.get(scheme, [])]}

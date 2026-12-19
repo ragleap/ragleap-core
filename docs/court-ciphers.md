@@ -4,7 +4,7 @@ Status: **library only, nothing calls it yet** (part of issue #1981, in the math
 
 ## What it is for
 
-Historical mysteries, anonymous messages and evidence that looks encrypted. The module measures a text (letter counts, index of coincidence, entropy, repeated runs of letters) and says which classical reading the counts are consistent with, with the evidence numbers and the thresholds. It runs the classical ciphers with a key the caller supplies, so a person can check a claimed decryption. It checks base64 and hex text and the check digits of Luhn numbers and ISBNs, and returns facts about them.
+Historical mysteries, anonymous messages and evidence that looks encrypted. The module measures a text (letter counts, index of coincidence, entropy, repeated runs of letters) and says which classical reading the counts are consistent with, with the evidence numbers and the thresholds. It runs the classical ciphers with a key the caller supplies, so a person can check a claimed decryption. It checks base64 and hex text and the check digits of Luhn numbers, ISBNs and IBANs, and returns facts about them.
 
 ## What it does not do
 
@@ -52,11 +52,20 @@ The default thresholds are this module's own choices, not values from a publishe
 
 ## check_digit
 
-`check_digit(value, scheme)` checks the check digit of a number written as text, with `luhn` (payment cards and other identifiers), `isbn10` (the last character may be `X`) or `isbn13`. Spaces and hyphens are removed first. It returns whether the check digit is valid, the digit given, the digit expected and the weighted sum of the other digits. Passing the check does not show that the number was issued, is in use or belongs to anyone.
+`check_digit(value, scheme)` checks the check digit of a number written as text. Spaces and hyphens are removed first. It returns whether the check digit is valid, the digit given, the digit expected and the weighted sum of the other digits. Every scheme returns the same keys. Passing the check does not show that the number was issued, is in use or belongs to anyone: a valid check digit says the number is well formed, nothing more. The schemes:
+
+- `luhn`: payment cards and other identifiers, 2 to 64 digits.
+- `isbn10`: the last character may be `X` (either case).
+- `isbn13`: 13 digits, weights 1 and 3.
+- `iban`: an International Bank Account Number (ISO 13616), either case. The shape checked is 2 letters, 2 digits, then 1 to 30 letters or digits. The country code and its 2 check digits move behind the rest with the check digits set to 00, each letter becomes a number (A = 10 to Z = 35), and the expected check digits are 98 minus the remainder of that number divided by 97 (ISO 7064 MOD 97-10). This matches the usual test that the whole IBAN leaves remainder 1, except that check digits 00, 01 and 99 are never valid. For `iban` the `weighted_sum_without_check_digit` field holds that remainder. The length for each country and whether the country code is in use are not checked.
+
+Sources for the rules and the published examples in the tests (each page fetched on 2026-12-19):
+
+- `iban`: the English Wikipedia article "International Bank Account Number" (https://en.wikipedia.org/wiki/International_Bank_Account_Number), which cites ISO 13616 and ISO/IEC 7064 MOD 97-10 and gives the example GB82 WEST 1234 5698 7654 32.
 
 ## Limits
 
-At most 100000 characters of text, keys of at most 100 letters, alphabets of 2 to 64 characters, repeated runs of 3 to 5 letters with at most 100 repeats and 50 positions each shown, and Luhn numbers of at most 64 digits. `classify` needs 300 letters unless told otherwise.
+At most 100000 characters of text, keys of at most 100 letters, alphabets of 2 to 64 characters, repeated runs of 3 to 5 letters with at most 100 repeats and 50 positions each shown, Luhn numbers of at most 64 digits and IBANs of at most 34 characters. `classify` needs 300 letters unless told otherwise.
 
 ## Error codes
 
