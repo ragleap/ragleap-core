@@ -1,7 +1,7 @@
 """Known-answer tests for core/court/signals.py.
 
 Published values: the exact frame rates of ITU-T H.262 Table 6-4 (30000/1001 for NTSC, through the video-frame-rates reference table), the
-CD audio sample rate of 44100 Hz (IEC 60908) with its Nyquist frequency of 22050 Hz, the G.711 telephone sample rate of 8000 Hz with the
+CD audio sample rate of 44100 Hz (IEC 60908) with its Nyquist frequency of 22050 Hz, the G.711 telephone sample rate of 8000 Hz with the ITU-T G.712
 300 to 3400 Hz speech band, and the Barker code of length 13, whose autocorrelation has a peak of 13 and side lobes of 0 or 1.
 The timestamp lists, sample sequences and recordings built in these tests are synthetic.
 """
@@ -76,3 +76,31 @@ def test_long_lists_are_capped_but_counts_are_full():
     assert r["ok"] and r["counts"]["gaps"] == 0
     r = S.frame_timing(["0"] * (S.MAX_ROWS + 10), "1")
     assert r["counts"]["repeated"] == S.MAX_ROWS + 9 and len(r["repeated"]) == S.MAX_ROWS and r["truncated"]["repeated"]
+
+
+# ---------------------------------------------------------------- sampling
+
+def test_cd_audio_nyquist_is_22050_hz():
+    r = S.sampling_check("44100", ["20000", "22050", "30000"])
+    assert r["ok"] and r["nyquist"]["exact"] == "22050" and not r["all_below_nyquist"]
+    assert [row["status"] for row in r["frequencies"]] == ["below_nyquist", "at_nyquist", "above_nyquist"]
+    assert r["frequencies"][2]["alias"]["exact"] == "14100"          # 44100 - 30000
+    assert r["reading"].startswith("Under these assumptions the calculation gives 1 of 3")
+
+
+def test_telephone_band_fits_8000_hz():
+    r = S.sampling_check(8000, ["300", "3400"])
+    assert r["all_below_nyquist"] and r["frequencies"][1]["margin_below_nyquist"]["exact"] == "600"
+
+
+def test_alias_folds_exactly_synthetic():
+    r = S.sampling_check("1000", ["0", "1000", "1250", "1900", "2600", "1/3"])
+    assert [row["alias"]["exact"] for row in r["frequencies"]] == ["0", "0", "250", "100", "400", "1/3"]
+
+
+def test_sampling_check_refusals():
+    assert S.sampling_check("0", ["1"])["error"] == "bad_sample_rate"
+    assert S.sampling_check(44100.0, ["1"])["error"] == "bad_sample_rate"
+    assert S.sampling_check("44100", [])["error"] == "bad_frequencies"
+    assert S.sampling_check("44100", ["-1"])["error"] == "bad_frequencies"
+    assert S.sampling_check("44100", ["1"] * (S.MAX_FREQUENCIES + 1))["error"] == "bad_frequencies"

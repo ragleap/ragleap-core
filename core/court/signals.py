@@ -19,6 +19,7 @@ MAX_VALUE_BITS = 256
 MAX_BITS = 4096
 MAX_RATE = 10 ** 9
 MAX_ROWS = 100
+MAX_FREQUENCIES = 100
 RATE_UNIT = "frames per second"
 NOTE_NORMAL = ("Variable frame rate recordings, streams listed in decode order and timestamps rounded by a tool (for example to milliseconds) "
                "give uneven or out-of-order intervals in normal use. Set the tolerance to the rounding of the tool that printed them.")
@@ -146,4 +147,40 @@ def frame_timing(timestamps, nominal_rate, tolerance="0") -> dict:
                             "an interval is on the grid when it is within the tolerance of a whole number of frame periods"],
             "notes": [NOTE_NORMAL,
                       "observed_rate is the number of intervals over the span from the first to the last timestamp; it is exact.",
+                      NOTE_WHY]}
+
+
+# ---------------------------------------------------------------- sampling
+
+def _alias(f, rate):
+    """Where a frequency lands after sampling at `rate`: folded into 0 to rate / 2."""
+    m = f - rate * (f // rate)
+    return min(m, rate - m)
+
+
+def sampling_check(sample_rate, frequencies) -> dict:
+    """For each stated frequency, whether a sample rate can hold it: below the Nyquist frequency (half the sample rate) it can; at exactly
+    the Nyquist frequency it is not reliable (a sine there can sample as all zeros); above it, it folds onto the alias frequency given."""
+    rate = _positive(sample_rate)
+    if rate is None:
+        return _fail("bad_sample_rate")
+    freqs = _series(frequencies, 1, MAX_FREQUENCIES)
+    if freqs is None or any(not 0 <= f <= MAX_RATE for f in freqs):
+        return _fail("bad_frequencies")
+    nyquist = rate / 2
+    rows = []
+    for f in freqs:
+        status = "below_nyquist" if f < nyquist else "at_nyquist" if f == nyquist else "above_nyquist"
+        rows.append({"frequency": stats._num(f), "status": status, "alias": stats._num(_alias(f, rate)),
+                     "margin_below_nyquist": stats._num(nyquist - f)})
+    held = sum(1 for r in rows if r["status"] == "below_nyquist")
+    return {"ok": True, "sample_rate": stats._num(rate), "nyquist": stats._num(nyquist), "frequencies": rows,
+            "all_below_nyquist": held == len(rows),
+            "reading": (f"Under these assumptions the calculation gives {held} of {len(rows)} frequencies below the Nyquist frequency of "
+                        f"{stats._num(nyquist)['decimal']} Hz."),
+            "assumptions": ["the sample rate is the stated one and stays constant",
+                            "the signal is sampled directly from 0 Hz up (band-pass sampling is not considered)",
+                            "the frequencies and the sample rate are in the same unit, written here as Hz"],
+            "notes": ["This says what a sample rate can hold, not what a recording holds. A filter before sampling usually removes content near and above the Nyquist frequency.",
+                      "Content above the Nyquist frequency that was not filtered out shows up at its alias frequency and cannot be told apart from real content there.",
                       NOTE_WHY]}
