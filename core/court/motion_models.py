@@ -13,6 +13,7 @@ it never names a cause or a person, and a decay result is a model elapsed time, 
 """
 from decimal import Decimal, localcontext
 from fractions import Fraction
+from itertools import product
 
 from core.court import calculus, forensics, reference_tables
 
@@ -169,3 +170,161 @@ def projectile(horizontal, vertical, height, table="standard-gravity", version="
             "notes": [f"Times, ranges and speeds are bounded with exact integer square roots and rounded outward to {BOUND_PLACES} decimal places.",
                       ("The time grows with vy and with h, so the end points give the bounds; the impact speed uses the smallest vy^2 in the "
                        "interval, which is 0 when the interval contains 0."), NOTE_WORDING]}
+
+
+# ---------------------------------------------------------------- stepping helpers
+
+def _hermite_root(t0, t1, y0, y1, d0, d1, target):
+    """An exact bracket for where the cubic Hermite interpolant of (y, y') on [t0, t1] meets `target`, found with calculus.find_root."""
+    span = t1 - t0
+
+    def cubic(t):
+        s = (t - t0) / span
+        return ((2 * s ** 3 - 3 * s ** 2 + 1) * y0 + (s ** 3 - 2 * s ** 2 + s) * span * d0
+                + (-2 * s ** 3 + 3 * s ** 2) * y1 + (s ** 3 - s ** 2) * span * d1 - target)
+    return calculus.find_root(cubic, t0, t1, tolerance=span / ROOT_SHARE)
+
+
+def _step(func, t0, state, t1, steps):
+    """One calculus.solve_ode chunk: (state, error estimate, None) or (None, None, refusal)."""
+    r = calculus.solve_ode(func, t0, state, t1, method="rk4", steps=steps)
+    if not r["ok"]:
+        return None, None, r
+    return [Fraction(v["exact"]) for v in r["value"]], Fraction(r["error_estimate"]["exact"]), None
+
+
+def _march(func, state, chunk, chunks_max, steps, crossed):
+    """Steps chunk by chunk until crossed(state) holds. Returns (t0, before, t1, after, error) or a refusal dict."""
+    t, error = Fraction(0), Fraction(0)
+    for _ in range(chunks_max):
+        after, local, bad = _step(func, t, state, t + chunk, steps)
+        if bad:
+            return bad
+        error += local
+        if crossed(after):
+            return t, state, t + chunk, after, error
+        t, state = t + chunk, after
+    return None
+
+
+# ---------------------------------------------------------------- drag
+
+def _speed(vx, vy):
+    """sqrt(vx^2 + vy^2) as an exact Fraction of a Decimal square root with PRECISION digits."""
+    square = vx * vx + vy * vy
+    with localcontext() as ctx:
+        ctx.prec = PRECISION
+        return Fraction((Decimal(square.numerator) / Decimal(square.denominator)).sqrt())
+
+
+def _drag_func(k, g, model):
+    def slope(t, s):
+        factor = k if model == "linear" else k * _speed(s[2], s[3])
+        return [s[2], s[3], -factor * s[2], -g - factor * s[3]]
+    return slope
+
+
+def _crossing(func, found, index, target, steps):
+    """Narrows a chunk [t0, t1] around where state[index] meets `target`: the root of a Hermite cubic, the state there from solve_ode, then the
+    half with the sign change, REFINE_PASSES times. Returns ((t, state, error, miss, time_error), None) or (None, refusal)."""
+    t0, before, t1, after, error = found
+    t, state = t0, before
+    for _ in range(REFINE_PASSES):
+        root = _hermite_root(t0, t1, before[index], after[index], func(t0, before)[index], func(t1, after)[index], target)
+        if not root["ok"]:
+            return None, root
+        t = Fraction(root["low"]["exact"])
+        if t == t0:
+            state = before
+            break
+        state, local, bad = _step(func, t0, before, t, steps)
+        if bad:
+            return None, bad
+        error += local
+        if state[index] == target:
+            break
+        if (state[index] > target) == (before[index] > target):
+            t0, before = t, state
+        else:
+            t1, after = t, state
+    slope, miss = func(t, state)[index], state[index] - target
+    if slope == 0:
+        return None, _fail("not_converged")
+    return (t, state, error, miss, abs(miss / slope)), None
+
+
+def _drag_corner(corner, g, model, chunks, steps):
+    vx, vy, h, k = corner
+    func = _drag_func(k, g, model)
+    chunk = (vy + Fraction(calculus._sqrt_bounds(vy * vy + 2 * g * h)[1])) / g / chunks
+    found = _march(func, [Fraction(0), Fraction(0), vx, vy], chunk, min(MAX_CHUNKS, 10 * chunks), steps, lambda s: s[1] + h <= 0)
+    if found is None:
+        return _fail("not_landed")
+    if isinstance(found, dict):
+        return found
+    if found[1][1] + h == 0:
+        return _fail("chunk_too_long")
+    landed, bad = _crossing(func, found, 1, -h, steps)
+    if bad:
+        return bad
+    t, land, error, miss, time_error = landed
+    return {"inputs": {"horizontal_m_s": _show(vx), "vertical_m_s": _show(vy), "height_m": _show(h), "drag": _show(k)},
+            "time_s": t, "time_error": time_error, "range_m": land[0], "impact_speed_m_s": _speed(land[2], land[3]),
+            "error_estimate": error, "residual_m": miss, "step_s": chunk / steps}
+
+
+def _span(rows, key):
+    values = [r[key] for r in rows]
+    return {"low": _show(min(values)), "high": _show(max(values))}
+
+
+def projectile_with_drag(horizontal, vertical, height, drag, model="quadratic", chunks=DEFAULT_CHUNKS, steps=DEFAULT_CHUNK_STEPS,
+                         table="standard-gravity", version="1") -> dict:
+    """Projectile with linear (a = -k v) or quadratic (a = -k |v| v) drag, stepped with calculus.solve_ode at each corner of the intervals."""
+    parsed, bad = _launch(horizontal, vertical, height)
+    if bad:
+        return bad
+    if type(model) is not str or model not in DRAG_MODELS:
+        return _fail("bad_method")
+    k, bad = _unit_interval(drag, {DRAG_UNITS[model]: 1})
+    if bad:
+        return bad
+    n, m = _whole(chunks, 4, MAX_CHUNKS), _whole(steps, 1, MAX_CHUNK_STEPS)
+    if n is None or m is None:
+        return _fail("bad_steps")
+    g, ref = _gravity(table, version)
+    if g is None:
+        return _fail("bad_reference_table")
+    vx, vy, h = parsed
+    if k[0] < 0:
+        return _fail("bad_drag")
+    if h[0] < 0:
+        return _fail("landing_above_launch")
+    if not _lands(vy[0], h[0], g):
+        return _fail("never_lands")
+    corners = list(dict.fromkeys(product(vx[:2], vy[:2], h[:2], k[:2])))
+    if len(corners) * min(MAX_CHUNKS, 10 * n) * (3 * m + 3) > MAX_WORK:
+        return _fail("too_big")
+    rows = []
+    for corner in corners:
+        row = _drag_corner(corner, g, model, n, m)
+        if row.get("ok") is False:
+            return row
+        rows.append(row)
+    t, x = _span(rows, "time_s"), _span(rows, "range_m")
+    return {"ok": True, "model": model, "time_s": t, "range_m": x, "impact_speed_m_s": _span(rows, "impact_speed_m_s"),
+            "step_s": _span(rows, "step_s"), "error_estimate": _show(max(r["error_estimate"] for r in rows)),
+            "landing_time_error_s": _show(max(r["time_error"] for r in rows)), "landing_residual_m": _show(max(abs(r["residual_m"]) for r in rows)),
+            "corners": [{**r["inputs"], **{key: _show(r[key]) for key in ("time_s", "range_m", "impact_speed_m_s", "error_estimate", "residual_m")}}
+                        for r in rows],
+            "reading": (f"Under these assumptions the calculation gives a time of flight between {t['low']['decimal']} and {t['high']['decimal']} s "
+                        f"and a horizontal range between {x['low']['decimal']} and {x['high']['decimal']} m at the corners of the inputs."),
+            "inputs": {**_echo("horizontal", vx), **_echo("vertical", vy), **_echo("height", h), **_echo("drag", k)}, "reference": ref,
+            "assumptions": ["drag per unit mass is k v (linear, k in 1/s) or k |v| v (quadratic, k in 1/m), with k in the caller's interval",
+                            "no wind and no spin; standard gravity; flat ground with the landing point `height` below the launch point",
+                            f"the speed |v| in quadratic drag is a square root computed with {PRECISION} digits"],
+            "notes": ["Each chunk is one calculus.solve_ode run with fixed-step rk4; the error estimate adds up the chunk estimates (Richardson).",
+                      ("The landing time is found on a cubic Hermite curve through the chunk ends with calculus.find_root, then narrowed "
+                       f"{REFINE_PASSES} times with solve_ode; the residual is the height above the ground the solver gives at that time, and "
+                       "landing_time_error_s is the residual divided by the vertical speed there."),
+                      NOTE_CORNERS, calculus.NOTE_ESTIMATE, NOTE_WORDING]}

@@ -18,7 +18,7 @@ Model identities (derived from the model equations, not quoted from a source): w
 linear drag has the closed form y(t) = (vy + g/k)(1 - e^(-kt))/k - g t/k; in SIR, I' = 0 where S = gamma / beta, and I + S - (gamma / beta) ln S
 is conserved, so the peak is 1 - (gamma / beta)(1 + ln(beta S0 / gamma)). Tests marked "synthetic" use hand-made inputs.
 """
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from fractions import Fraction
 from itertools import product
 
@@ -106,6 +106,78 @@ def test_projectile_refusals(args, code):
     assert M.projectile(*args)["error"] == code
 
 
+# ---------------------------------------------------------------- drag
+
+def _drag(k=("0.01", "0.01"), model="quadratic", vx=("21.2", "21.2"), vy=("21.2", "21.2"), h=(0, 0), **more):
+    return M.projectile_with_drag(_iv(*vx, "m/s"), _iv(*vy, "m/s"), _iv(*h, "m"), _iv(*k, M.DRAG_UNITS.get(model, "1/m")), model, **more)
+
+
+@pytest.mark.parametrize("model", M.DRAG_MODELS)
+def test_zero_drag_matches_the_closed_form(model):
+    r = _drag(k=(0, 0), model=model, h=(3, 3))
+    vacuum = M.projectile(_iv("21.2", "21.2", "m/s"), _iv("21.2", "21.2", "m/s"), _iv(3, 3, "m"))
+    t = _d(r["time_s"]["low"])
+    assert abs(t - _f(vacuum["time_s"]["low"])) < Fraction(1, 10 ** 5)
+    assert abs(_d(r["range_m"]["low"]) - _f(vacuum["range_m"]["low"])) < Fraction(1, 10 ** 5)
+
+
+def _linear_landing(vy, k):
+    with localcontext() as ctx:
+        ctx.prec = 50
+        g, vy, k = Decimal(980665) / 100000, Decimal(vy), Decimal(k)
+        lo, hi = Decimal(1), Decimal(10)
+        for _ in range(200):
+            mid = (lo + hi) / 2
+            y = (vy + g / k) * (1 - (-k * mid).exp()) / k - g * mid / k
+            lo, hi = (mid, hi) if y > 0 else (lo, mid)
+        return Fraction(lo)
+
+
+def test_linear_drag_matches_its_closed_form_within_the_estimate():
+    r = _drag(k=("0.1", "0.1"), model="linear")
+    exact = _linear_landing("21.2", "0.1")
+    t = _d(r["time_s"]["low"])
+    assert abs(t - exact) < Fraction(1, 10 ** 6) and _d(r["error_estimate"]) < Fraction(1, 10 ** 5)
+    assert _d(r["landing_time_error_s"]) < Fraction(1, 10 ** 6) and abs(_d(r["landing_residual_m"])) < Fraction(1, 10 ** 6)
+    assert t < 2 * _f("21.2") / G and _d(r["step_s"]["low"]) > 0
+
+
+def test_quadratic_drag_shortens_flight_and_reports_corners_synthetic():
+    r = _drag(k=("0.005", "0.01"), vx=("20", "22"), h=(0, 2), chunks=10)
+    assert len(r["corners"]) == 8 and _d(r["time_s"]["low"]) < _d(r["time_s"]["high"])
+    assert _d(r["range_m"]["high"]) < _f("22") * _f("21.2") * 2 / G + 3
+    assert any("need not bound" in n for n in r["notes"]) and r["reading"].startswith("Under these assumptions")
+
+
+def test_drag_from_a_height_can_take_longer_than_vacuum_synthetic():
+    r = M.projectile_with_drag(_iv(0, 0, "m/s"), _iv(0, 0, "m/s"), _iv(100, 100, "m"), _iv("0.05", "0.05", "1/m"))
+    assert r["ok"] and _d(r["time_s"]["low"]) ** 2 > 200 / G
+
+
+@pytest.mark.parametrize("kwargs,code", [
+    ({"k": ("-1", "1")}, "bad_drag"), ({"h": (-1, 0)}, "landing_above_launch"), ({"vy": ("-1", "1")}, "never_lands"),
+    ({"model": "cubic"}, "bad_method"), ({"chunks": 3}, "bad_steps"), ({"steps": 0}, "bad_steps"), ({"k": ("0.01", "0.02"), "vx": (1, 2), "vy": (1, 2), "h": (0, 1), "steps": M.MAX_CHUNK_STEPS}, "too_big"),
+    ({"k": ("1", "1"), "vx": (0, 0), "vy": (30, 30), "chunks": 4, "steps": 50}, "chunk_too_long"), ({"table": "nope"}, "bad_reference_table"),
+])
+def test_drag_refusals(kwargs, code):
+    assert _drag(**kwargs)["error"] == code
+
+
+def test_drag_unit_must_match_the_model():
+    r = M.projectile_with_drag(_iv(1, 1, "m/s"), _iv(1, 1, "m/s"), _iv(1, 1, "m"), _iv("0.1", "0.1", "1/m"), "linear")
+    assert r["error"] == "bad_unit"
+
+
+def test_never_landing_within_the_chunk_limit_is_refused_synthetic():
+    r = M.projectile_with_drag(_iv(0, 0, "m/s"), _iv(0, 0, "m/s"), _iv(1000, 1000, "m"), _iv(2, 2, "1/s"), "linear", chunks=4, steps=50)
+    assert r["error"] == "not_landed"
+
+
+def test_unstable_stepping_is_refused_not_raised_synthetic():
+    r = M.projectile_with_drag(_iv(0, 0, "m/s"), _iv(0, 0, "m/s"), _iv(10 ** 6, 10 ** 6, "m"), _iv(10 ** 9, 10 ** 9, "1/s"), "linear", chunks=4, steps=1)
+    assert r["ok"] is False and r["error"] in ("too_big", "function_failed")
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, [], {}, set(), 1.5, "x", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {"low": [], "high": {}, "source": None},
@@ -114,6 +186,7 @@ BAD = [None, True, [], {}, set(), 1.5, "x", b"x", object(), 10 ** 5000, -10 ** 5
 VALID = {
     "free_fall": (_iv(10, 10, "m"), _iv(0, 0, "m/s"), "standard-gravity", "1"),
     "projectile": (_iv(1, 1, "m/s"), _iv(1, 1, "m/s"), _iv(1, 1, "m"), "standard-gravity", "1"),
+    "projectile_with_drag": (_iv(1, 1, "m/s"), _iv(1, 1, "m/s"), _iv(1, 1, "m"), _iv("0.1", "0.1", "1/m"), "quadratic", 4, 2, "standard-gravity", "1"),
 }
 PUBLIC = sorted(VALID)
 
