@@ -15,7 +15,7 @@ Safety rules, each with a test:
     app and is not an ingest or file-access root;
   * disk: 16 MB per file, 100 MB for the folder, files older than 7 days are deleted.
 Files live in the app container, so a redeploy removes them. That is acceptable for a 7-day hand-over.
-Never raises.
+Never raises: each answer is an ActionResult, which says whether a file was made, was not made, or may have been made.
 """
 import concurrent.futures
 import contextvars
@@ -28,6 +28,8 @@ import re
 import tempfile
 import time
 import uuid
+
+from core.action_result import ActionResult, done, not_run, unknown
 
 logger = logging.getLogger(__name__)
 
@@ -357,39 +359,41 @@ def resolve(name: str):
 
 # ---------- the executor the gate calls ----------
 
-def create_office_file(content: str) -> str:
+def create_office_file(content: str) -> ActionResult:
     """Build one file from a JSON spec. Returns a short result text. Never raises."""
     try:
         if not enabled():
-            return "Office file: refused (not enabled)"
+            return not_run("Office file: refused (not enabled)", "not_enabled")
         spec = parse_spec(content)
         cleanup()
         if _folder_bytes() >= MAX_TOTAL_BYTES:
-            return "Office file: refused (the folder is full; files are deleted after 7 days)"
+            return not_run("Office file: refused (the folder is full; files are deleted after 7 days)", "folder_full")
         name = uuid.uuid4().hex + "." + _EXT[spec["kind"]]
         path = _safe_path(name)
         if path is None:
-            return "Office file: failed"
+            return not_run("Office file: failed", "unsafe_path")
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
             from core import tenant
             fut = pool.submit(tenant.bind(_BUILDERS[spec["kind"]]), spec, path)
             fut.result(timeout=TIME_CAP_SECONDS)
         except concurrent.futures.TimeoutError:
-            _remove(path)
-            return "Office file: refused (took too long)"
+            _remove(path)   # the worker thread keeps running and can still write the file
+            return unknown("Office file: refused (took too long)", "timed_out")
         finally:
             pool.shutdown(wait=False)
         size = os.path.getsize(path)
         if size > MAX_FILE_BYTES or _folder_bytes() > MAX_TOTAL_BYTES:
             _remove(path)
-            return "Office file: refused (too large)"
-        return f"Office file created: {name} ({size // 1024 + 1} KB). The owner can download it from /office-files/{name}"
+            if os.path.lexists(path):
+                return unknown("Office file: refused (too large)", "too_large")
+            return not_run("Office file: refused (too large)", "too_large")
+        return done(f"Office file created: {name} ({size // 1024 + 1} KB). The owner can download it from /office-files/{name}")
     except Refused:
-        return f"Office file: refused ({_REASON.get()})"
-    except Exception:  # never raises
+        return not_run(f"Office file: refused ({_REASON.get()})", "refused_input")
+    except Exception:  # never raises; a partly written file can remain
         logger.warning("office file failed")
-        return "Office file: failed"
+        return unknown("Office file: failed", "outcome_unknown")
 
 
 def _remove(path):

@@ -10,12 +10,16 @@ from typing import Optional
 EFFECTS = ("done", "not_run", "unknown")
 
 REASONS = frozenset({
-    "refused_input",         # empty, too long or invalid characters
+    "refused_input",         # empty, too long, invalid characters, or a spec that breaks a rule
     "not_enabled",           # switched off, or no token
     "sandbox_busy",
     "sandbox_rejected",      # the sandbox answered, and refused before it started anything
     "sandbox_unreachable",   # no connection was made
     "outcome_unknown",       # the request may have been received, and no usable answer came back
+    "folder_full",           # the output folder has no room left
+    "unsafe_path",           # the output path did not pass the folder check
+    "timed_out",             # the work ran past its time cap
+    "too_large",             # the output is over its size cap
 })
 
 
