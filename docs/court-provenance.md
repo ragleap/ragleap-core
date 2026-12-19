@@ -4,7 +4,7 @@ Status: **library only, nothing calls it yet** (part of issue #1988, humanities,
 
 ## What it is for
 
-Provenance research on an object: a painting, a manuscript, an archaeological find. The researcher lists what the records say about who held the object and when, each entry citing a piece of evidence in the ledger. The module finds the periods inside a chosen window that no record covers, the periods two holders both claim, and entries whose own dates do not fit together. Research on art that changed hands during the Nazi era often looks at the years 1933 to 1945; the window here is always a caller argument, never a fixed value.
+Provenance research on an object: a painting, a manuscript, an archaeological find. The researcher lists what the records say about who held the object and when, each entry citing a piece of evidence in the ledger. The module finds the periods inside a chosen window that no record covers, the periods two holders both claim, and entries whose own dates do not fit together. The window is always a caller argument, never a fixed value; the tests use the years 1933 to 1945 as an example.
 
 ## What it does not do
 
@@ -14,7 +14,7 @@ Not built in this slice of #1988: statute and precedent citation checks, deadlin
 
 ## Dates and readings
 
-A date is a whole day in the proleptic Gregorian calendar, years 1 to 9999. It is written as `"1938"` (any day of 1938), `"1938-05"` (any day of May 1938), `"1938-05-12"` (that day), or `{"earliest": "1938", "latest": "1939-06"}` (any day from 1 January 1938 to 30 June 1939). Digits are ASCII. A date from another calendar must be converted first. An entry covers every day from its `from` date to its `to` date, both included.
+A date is a whole day in the proleptic Gregorian calendar, years 1 to 9999. It is written as `"1938"` (any day of 1938), `"1938-05"` (any day of May 1938), `"1938-05-12"` (that day), or `{"earliest": "1938", "latest": "1939-06"}` (any day from 1 January 1938 to 30 June 1939). Digits are ASCII. A date from another calendar must be converted first. An entry covers every day from its `from` date to its `to` date, both included. Both dates are required. For a holder whose holding has no recorded end, the researcher chooses the `to` date (for example the date of the latest record) and should say so.
 
 A reading picks one day for each uncertain date. Each date of each entry is read on its own: a transfer date that two records share is not linked between them. Only readings where `from` is not after `to` are used.
 
@@ -24,7 +24,7 @@ A day of the window is in a certain gap when no entry covers it under any readin
 
 ## Overlaps and hand-overs
 
-One shared day between two holders is read as a hand-over (one holder ending and the next starting on the same day), not an overlap: an overlap needs at least two shared days. An overlap is certain when the two holders share at least two days under every reading, possible when they do under some. Two entries of the same holder are never an overlap.
+One shared day between two holders is read as a hand-over (one holder ending and the next starting on the same day), not an overlap: an overlap needs at least two shared days. An overlap is certain when the two holders share at least two days under every reading, possible when they do under some. Two entries of the same holder are never an overlap. An overlap is listed only when at least one shared day lies inside the window, and only the shared days inside the window are shown: two holders who share eight years before the window and its first day give an overlap of one day.
 
 ## Inconsistent entries
 
