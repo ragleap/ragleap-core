@@ -1,5 +1,4 @@
 import json
-import os
 import pathlib
 import shutil
 import sys
@@ -94,25 +93,34 @@ def test_verify_dir_detects_tampering(tmp_path):
     assert any("directory missing" in p for p in verify_dir(lock, tmp_path / "nope"))
 
 
-def test_verify_dir_rejects_extras_and_symlinks(tmp_path):
+def test_verify_dir_rejects_extras(tmp_path):
     d = tmp_path / "cache"
     d.mkdir()
-    lock = make_lock(d, {"a.bin": b"hello", "sub/b.bin": b"world!"})
+    lock = make_lock(d, {"a.bin": b"hello"})
     (d / "extra.txt").write_text("x", encoding="utf-8")
     assert any("unexpected file" in p for p in verify_dir(lock, d))
-    (d / "extra.txt").unlink()
-    if not hasattr(os, "symlink"):
-        pytest.skip("no symlink support")
+
+
+def test_verify_dir_rejects_file_symlink(tmp_path, make_symlink):
+    d = tmp_path / "cache"
+    d.mkdir()
+    lock = make_lock(d, {"a.bin": b"hello"})
     outside = tmp_path / "outside.bin"
     outside.write_bytes(b"hello")
     (d / "a.bin").unlink()
-    os.symlink(outside, d / "a.bin")
+    make_symlink(outside, d / "a.bin")
     assert any("a.bin: is a symlink" in p for p in verify_dir(lock, d))
+
+
+def test_verify_dir_rejects_parent_symlink(tmp_path, make_symlink):
+    d = tmp_path / "cache"
+    d.mkdir()
+    lock = make_lock(d, {"sub/b.bin": b"world!"})
     shutil.rmtree(d / "sub")
     real = tmp_path / "real"
     real.mkdir()
     (real / "b.bin").write_bytes(b"world!")
-    os.symlink(real, d / "sub")
+    make_symlink(real, d / "sub", target_is_directory=True)
     assert any("parent directory is a symlink" in p for p in verify_dir(lock, d))
 
 

@@ -88,11 +88,11 @@ def test_missing_folder_is_reported(tmp_path, counter):
     assert problems and not api._VERIFIED
 
 
-def test_symlink_swap_is_caught(tmp_path, counter):
+def test_symlink_swap_is_caught(tmp_path, counter, make_symlink):
     lock, d = make(tmp_path)
     api._verify_cached(lock, d)
     os.remove(d / "a.bin")
-    os.symlink(tmp_path / "elsewhere", d / "a.bin")
+    make_symlink(tmp_path / "elsewhere", d / "a.bin")
     assert api._verify_cached(lock, d) != []
 
 
