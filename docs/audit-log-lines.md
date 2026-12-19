@@ -14,7 +14,7 @@ INFO:ragleap.audit:AUDIT {"action_id": "3f9c1a2b", "action_type": "send_email", 
 |---|---|
 | `action_proposed` | an action is waiting for approval (`action_id` links it to its decision) |
 | `action_executed` | an action ran, after approval or on its own (`autonomous` says which) |
-| `action_error` | an action did not take effect, or its outcome is unknown (`reason` says why; for code and shell runs and office files `effect` says which of the two) |
+| `action_error` | an action did not take effect, or its outcome is unknown (`reason` says why; for code and shell runs, page fetches and office files `effect` says which of the two) |
 | `action_rejected` | an approval was refused |
 | `action_skipped` | an action was not allowed (`reason`: autonomy off, action not allowed, channel not allowed) |
 | `action_forced_approval` | an action that would have run on its own needs approval (untrusted input) |
@@ -33,7 +33,7 @@ INFO:ragleap.audit:AUDIT {"action_id": "3f9c1a2b", "action_type": "send_email", 
 | `target` | the recipient or address, cut to 200 characters, in clear |
 | `approver`, `approver_role`, `approver_kind` | who approved or rejected it |
 | `reason` | why an action was skipped, needs approval or ended in an error, as a short text or code |
-| `effect` | on `action_error` for code and shell runs and office files: `not_run` (it did not run) or `unknown` (it may have run) |
+| `effect` | on `action_error` for code and shell runs, page fetches and office files: `not_run` (it did not run) or `unknown` (it may have run) |
 | `autonomous` | true when no person approved it |
 | `content_sha256`, `result_sha256` | sha256 of the full content and of the result; the text itself is never written |
 
