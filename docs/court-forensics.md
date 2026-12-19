@@ -38,7 +38,7 @@ Rules for every function: it takes plain data and returns a plain dict with `ok`
 
 ## decimal_string and parse_number
 
-Helpers: `decimal_string(fraction, places)` writes an exact fraction as a decimal; `parse_number(text)` reads `12`, `-0.25`, `3/4` or `1e3` exactly (exponent up to 30) and returns nothing for anything else.
+Helpers: `decimal_string(fraction, places)` writes an exact fraction as a decimal; `parse_number(text)` reads `12`, `-0.25`, `3/4` or `1e3` exactly (exponent up to 30) and returns nothing for anything else. A whole number with more than 400 digits also returns nothing. A value too long to print in full (more than about 3900 digits) is written by `decimal_string` in scientific form, such as `3.333333333333E+4999`.
 
 ## What these do not do
 

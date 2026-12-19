@@ -133,3 +133,10 @@ def test_a_mean_too_long_to_print_is_shown_as_too_large_and_never_raises():
 def test_anomalies_does_not_ask_for_a_tests_tried_it_does_not_take():
     r = T.anomalies(["40"], ["9", "10", "11", "10"])
     assert T.NOTE_TRIED not in r["notes"]
+
+
+def test_huge_int_values_are_refused_not_raised():
+    huge = 10**5000
+    assert T.change_point([huge, 1, 2, 3])["error"] == "bad_values"
+    assert T.anomalies([huge], [1, 2, 3, 4])["error"] == "bad_values"
+    assert T.compare_periods([huge, 1], [1, 2])["ok"] is False
