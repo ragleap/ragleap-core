@@ -363,3 +363,47 @@ def test_huge_value_prints_in_scientific_form():
     assert f.decimal_string(Fraction(10**5000 + 7, 3)) == "3.333333333333E+4999"
     assert f.decimal_string(Fraction(-(2**20000)), 3) == "-3.980E+6020"
     assert f.decimal_string(Fraction(1, 3)) == "0.333333333333"
+
+
+def test_a_run_of_more_than_4300_digits_is_read_exactly_not_raised():
+    # int() and Fraction() refuse such a string: the figure is read in chunks
+    run = "7" * 5000
+    out = f.numbers_in("total " + run + " end")
+    assert out == [(Fraction(sum(7 * 10 ** k for k in range(5000))), 6, 5006)]
+    assert f.numbers_in("-" + run)[0][0] == -sum(7 * 10 ** k for k in range(5000))
+    mixed = "1" * 4500 + "." + "5" * 100
+    value = f.numbers_in(mixed)[0][0]
+    assert value == Fraction(sum(10 ** k for k in range(4500)) * 10 ** 100 + 5 * (10 ** 100 - 1) // 9, 10 ** 100)
+    assert f.numbers_in("1,234,567 and 12.5") == [(Fraction(1234567), 0, 9), (Fraction("12.5"), 14, 18)]
+
+
+def test_the_longest_readable_run_and_the_first_unreadable_one():
+    at_limit = "9" * f.MAX_RUN_DIGITS
+    assert f.numbers_in(at_limit)[0][0] == 10 ** f.MAX_RUN_DIGITS - 1
+    over = "9" * (f.MAX_RUN_DIGITS + 1)
+    assert f.numbers_in(over) == [(None, 0, len(over))]
+    assert f.numbers_in("1" * 19990 + "." + "2" * 10)[0][0] is not None                  # the point is not a digit
+    assert f.numbers_in("1" * 19990 + "." + "2" * 11) == [(None, 0, 20002)]
+    assert f.numbers_in("-" + over)[0][0] is None
+    assert f.numbers_in("\u00b2" * 4500)[0][0] == sum(2 * 10 ** k for k in range(4500))        # superscript digits are read the same way
+    assert f.numbers_in("\u00b2" * (f.MAX_RUN_DIGITS + 1))[0][0] is None
+    assert f.numbers_in("-" + "\u00b2" * (f.MAX_RUN_DIGITS + 1))[0][0] is None and f.numbers_in("-\u00b2")[0][0] == -2
+    assert f.numbers_in("x " + "\u0663" * 4400)[0][0] == sum(3 * 10 ** k for k in range(4400))    # Arabic-Indic digits too
+
+
+def test_check_numbers_never_raises_on_a_huge_run_and_reports_it():
+    run = "1" * 5000
+    assert f.check_numbers("it is " + run, ["the file says " + run])["ok"] is True          # the same long figure supports itself
+    assert f.check_numbers("it is " + run, ["nothing"])["findings"][0]["code"] == "unsupported_number"
+    over = "1" * (f.MAX_RUN_DIGITS + 1)
+    out = f.check_numbers("it is " + over, ["the file says " + over])
+    assert out["ok"] is False and out["checked"] == 1
+    assert out["findings"] == [{"code": "unreadable_number", "text": over[:40], "position": 6}]
+    assert f.check_numbers("it is 5", ["the file says " + over + " and 5"])["ok"] is True      # an unreadable figure in the evidence supports nothing and breaks nothing
+
+
+def test_convert_refuses_units_that_are_not_text():
+    for odd in ([], {}, None, 5, ["m"], ("m",), {"m": 1}, 2.5):
+        assert f.convert("1", odd, "m") == {"ok": False, "error": "unknown_unit"}
+        assert f.convert("1", "m", odd) == {"ok": False, "error": "unknown_unit"}
+    assert f.convert("1", "km", "m")["exact"] == "1000"

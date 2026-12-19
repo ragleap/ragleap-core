@@ -26,6 +26,7 @@ MIN_QUOTE = 8
 MAX_NUMBER_TEXT = 400
 # Python refuses to turn an int of more than 4300 digits into text; stay well below that bit length before calling str()
 MAX_TEXT_BITS = 13_000
+MAX_RUN_DIGITS = 20_000     # the longest run of digits numbers_in() reads as a number; a longer run is returned with the value None
 
 _PARSE_ERRORS = (SyntaxError, RecursionError, MemoryError, ValueError, OverflowError)
 
@@ -210,6 +211,8 @@ def convert(value, from_unit, to_unit, places: int = 12) -> dict:
     number = parse_number(value)
     if number is None:
         return _fail("not_a_number")
+    if not isinstance(from_unit, str) or not isinstance(to_unit, str):
+        return _fail("unknown_unit")
     kinds = [k for k, group in _UNITS.items() if from_unit in group and to_unit in group]
     if not kinds:
         known_from = any(from_unit in g for g in _UNITS.values())
@@ -376,6 +379,20 @@ def find_quote(quote, document, min_ratio: float = 0.9) -> dict:
 
 # ---------------------------------------------------------------- numbers in text
 
+def _read_decimal(chars):
+    """The exact value of a run of decimal digit characters with at most one point, or None if the run has more than MAX_RUN_DIGITS digits.
+    int() refuses a string of more than 4300 digits, so a long run is read in chunks of 1000."""
+    whole, _, frac = "".join(chars).partition(".")
+    digits = whole + frac
+    if len(digits) > MAX_RUN_DIGITS:
+        return None
+    number = 0
+    for k in range(0, len(digits), 1000):
+        chunk = digits[k:k + 1000]
+        number = number * 10 ** len(chunk) + int(chunk)
+    return Fraction(number, 10 ** len(frac))
+
+
 def numbers_in(text) -> list:
     """Every number written in the text as (value, start, end), read by hand (no regular expression).
     Handles 1,234,567 and 12.5 and a leading minus. The digits of a name such as S12 (an evidence id) are not figures; a number inside brackets is.
@@ -399,8 +416,8 @@ def numbers_in(text) -> list:
             while j < n and s[j].isdigit() and not s[j].isdecimal():
                 j += 1
             if not (i and s[i - 1].isdigit()):
-                value = Fraction(int("".join(str(unicodedata.digit(c)) for c in s[i:j])))
-                if i and s[i - 1] == "-" and (i < 2 or not s[i - 2].isalnum()):
+                value = _read_decimal([str(unicodedata.digit(c)) for c in s[i:j]])
+                if value is not None and i and s[i - 1] == "-" and (i < 2 or not s[i - 2].isalnum()):
                     value = -value
                 out.append((value, i, j))
             i = j
@@ -421,8 +438,8 @@ def numbers_in(text) -> list:
             while j < n and s[j].isdecimal():
                 digits.append(s[j])
                 j += 1
-        value = Fraction("".join(digits))
-        if i and s[i - 1] == "-" and (i < 2 or not s[i - 2].isalnum()):
+        value = _read_decimal(digits)
+        if value is not None and i and s[i - 1] == "-" and (i < 2 or not s[i - 2].isalnum()):
             value = -value
         out.append((value, i, j))
         i = j
@@ -438,7 +455,7 @@ def check_numbers(answer, evidence_texts, computed=()) -> dict:
         return _fail("too_big")
     known = set()
     for t in evidence_texts:
-        known.update(abs(v) for v, _s, _e in numbers_in(t))
+        known.update(abs(v) for v, _s, _e in numbers_in(t) if v is not None)
     for c in computed or ():
         v = parse_number(c)
         if v is not None:
@@ -446,6 +463,8 @@ def check_numbers(answer, evidence_texts, computed=()) -> dict:
     findings, checked = [], 0
     for value, s, e in numbers_in(a):
         checked += 1
-        if abs(value) not in known:
+        if value is None:
+            findings.append({"code": "unreadable_number", "text": a[s:s + 40], "position": s})      # never skipped: a figure that cannot be read cannot be supported
+        elif abs(value) not in known:
             findings.append({"code": "unsupported_number", "text": a[s:e], "position": s})
     return {"ok": not findings, "checked": checked, "findings": findings}

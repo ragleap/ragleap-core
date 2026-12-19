@@ -318,3 +318,13 @@ def test_the_digest_and_the_wire_text_of_an_older_message_have_not_moved():
     assert r["message"]["digest"] == digest
     assert M.to_wire(r["message"]) == {"ok": True, "wire": wire}
     assert M.from_wire(wire) == {"ok": True, "message": r["message"]}
+
+
+def test_make_refuses_values_that_cannot_be_written_as_text_instead_of_raising():
+    for odd in (lambda: 1, b"x", object(), {"a": 1}, [1], 2.5, ("E1",)):
+        for fields in ({"claim": odd}, {"text": odd}, {"evidence": [odd]}, {"evidence_hash_value": odd}, {"case": odd}, {"sender": odd}, {"to": odd}):
+            args = {"case": CASE, "seq": 1, "sender": "a", "to": "b", "kind": "claim", "claim": "C1"}
+            args.update(fields)
+            out = M.make(**args)
+            assert out["ok"] is False and isinstance(out["error"], str), (fields, out)
+    assert M.make(CASE, 1, "a", "b", "claim", claim="C1")["ok"] is True

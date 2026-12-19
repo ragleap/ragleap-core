@@ -135,10 +135,10 @@ def make(case, seq, sender, to, kind, claim=None, evidence=(), evidence_hash_val
         msg["text"] = text
     if ask is not None:
         msg["ask"] = ask
-    msg["tokens"] = _estimate(canonical(msg))
-    checked = validate(msg)
+    checked = validate(msg)         # first: a value that is not text or a number (a function, bytes) is refused here, before anything is written as JSON
     if not checked["ok"]:
         return checked
+    msg["tokens"] = _estimate(canonical(msg))
     msg["digest"] = digest(msg)
     return {"ok": True, "message": msg}
 
