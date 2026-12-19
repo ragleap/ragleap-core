@@ -538,12 +538,14 @@ def _fallback_summary(run: Dict, note: str) -> str:
     return " ".join(bits)
 
 
-def _taints(tool: str, status: str) -> bool:
-    """Whether a finished step taints the run. Decided from the tool and the gate's status ONLY, never from the text of the result: the first
-    line of a result can carry what the outside world chose (the final URL of a fetched page, the name of an MCP tool), and a text rule that looks
-    for "refused" or "failed" there lets a page or a tool name switch the taint off. Every executed call of a tainting tool taints the run, even one
-    whose result reads like a refusal: that can only add approvals. (A typed refusal from the tool module could narrow this later; none exists yet.)"""
-    return status == "executed" and tool in TAINTING_TOOLS
+def _taints(tool: str, status: str, effect: Optional[str] = None) -> bool:
+    """Whether a finished step taints the run. Decided from the tool, the gate's status and the typed effect of the result ONLY, never from the
+    text of the result: the first line of a result can carry what the outside world chose (the final URL of a fetched page, the content type a
+    server sent, the name of an MCP tool), and a text rule that looks for "refused" or "failed" there lets a page or a tool name switch the taint
+    off. A step of a tainting tool taints the run when it executed, even one whose result reads like a refusal, and when it ended in an error
+    unless its typed result says that it certainly did not run (effect "not_run"): an unknown outcome or a free-text error can still carry
+    outside content. That can only add approvals."""
+    return tool in TAINTING_TOOLS and (status == "executed" or (status == "error" and effect != "not_run"))
 
 
 # ---------------- the loop ----------------
@@ -668,7 +670,7 @@ def _drive(run: Dict, service, role: Optional[str]) -> Optional[Dict]:
             return _outcome(run)
         obs = str(res.get("result", "") or "")
         step["observation"] = obs[:OBS_CAP]
-        if _taints(valid["tool"], status):
+        if _taints(valid["tool"], status, res.get("effect")):
             run["tainted"] = True
         _save(run)
         if status != "executed":
@@ -723,21 +725,22 @@ def on_resolved(action_id: str, approved: bool, result: str, action_type: Option
         return
     from core import autonomy as _au
     why = _au.result_failed(result)      # before str(), which loses the type
+    effect = getattr(result, "effect", None)
     obs = str(result or "")
+    if _taints(step.get("tool"), "error" if why else "executed", effect):
+        run_["tainted"] = True
     if why:
         # Approved, but the effect did not happen or is not certain: do not record it as executed or plan on from it.
         stopped = {
             "not_run": f"Stopped: the approved step was not run ({why}).",
             "unknown": f"Stopped: the outcome of the approved step is unknown ({why}); it may have run.",
-        }.get(getattr(result, "effect", None), f"Stopped: the approved step did not go through ({why}).")
+        }.get(effect, f"Stopped: the approved step did not go through ({why}).")
         step["status"] = "failed"
         step["observation"] = obs[:OBS_CAP]
         _finish(run_, None, run_.get("role"), "failed", stopped)
         return
     step["status"] = "executed"
     step["observation"] = obs[:OBS_CAP]
-    if _taints(step.get("tool"), "executed"):
-        run_["tainted"] = True
     run_["status"] = "running"
     _save(run_)
     role = run_.get("role")
