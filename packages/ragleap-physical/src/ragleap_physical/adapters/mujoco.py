@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import threading
 from typing import Any, Mapping, Optional
 
 from .base import Adapter, DryRun
@@ -151,6 +152,7 @@ class MujocoServoAdapter(MujocoAdapter):
                     self._act[name] = (a, jid)
         if not self._act:
             raise ValueError("the model has no joint actuator")
+        self._command_lock, self._commands_refused = threading.RLock(), False
         self._hold()
 
     def _hold(self) -> None:
@@ -209,12 +211,22 @@ class MujocoServoAdapter(MujocoAdapter):
                       site_min=tuple(box["lo"]) if box["lo"] else None, site_max=tuple(box["hi"]) if box["hi"] else None)
 
     def apply(self, target: str, command: str, value: float) -> None:
-        if self._stopped:
-            raise ValueError("the adapter is stopped: clear the stop first")
-        a, _, value = self._need(target, command, value)
-        self._d.ctrl[a] = value
+        with self._command_lock:  # check and write under one lock, so a stop cannot land in between (#1339)
+            if self._stopped or self._commands_refused:
+                raise ValueError("the adapter is stopped: clear the stop first")
+            a, _, value = self._need(target, command, value)
+            self._d.ctrl[a] = value
 
     def stop(self) -> None:
         super().stop()
         self._hold()
+
+    def refuse_commands(self) -> None:
+        with self._command_lock:
+            self._commands_refused = True
+
+    def clear_stop(self) -> None:
+        with self._command_lock:
+            super().clear_stop()
+            self._commands_refused = False
 
