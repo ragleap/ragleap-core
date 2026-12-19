@@ -1,6 +1,7 @@
 """
-Typed results of the code and shell tools: what the sandbox client returns, and what the autonomy gate, the approval reply,
-the audit line, the agent loop and sub-agents make of it. Uses the test database and loopback sockets; no Docker, no LLM.
+Typed results of the code and shell tools and of the page fetch: what the sandbox client and the page fetch return, and what the
+autonomy gate, the approval reply, the audit line, the agent loop and sub-agents make of it. Uses the test database and loopback
+sockets; no Docker, no LLM, no network.
 """
 import importlib
 import json
@@ -8,11 +9,12 @@ import logging
 import pathlib
 import socket
 import threading
+from types import SimpleNamespace
 
 import pytest
 import requests as real_requests
 
-from core import agent_loop, autonomy, code_exec, subagents
+from core import agent_loop, autonomy, code_exec, http_client, page_fetch, subagents
 from core.employees import actions
 from core.employees._db import get_connection
 
@@ -513,6 +515,148 @@ def test_the_description_of_an_action_does_not_judge_program_output():
     assert describe("executed", "Slack 'ops': failed") == "Action attempted (run_code) but it could not be completed."
     assert describe("executed", "Slack 'ops': sent") == "Action done (run_code)."
     assert describe("error", "Slack 'ops': failed") == "Action (run_code) could not be completed."
+
+
+# ---------------- the page fetch ----------------
+
+PAGE = "https://docs.example.com/x"
+FETCH_FAILED = "Page fetch: failed; see server logs."
+
+
+def refused(wording):
+    return f"Page fetch: refused ({wording})"
+
+
+def page(status=200, ctype="text/html", body=b"", location=""):
+    """One answer of the shared client to page_fetch."""
+    headers = {"content-type": ctype} if ctype else {}
+    if location:
+        headers["location"] = location
+    return SimpleNamespace(status=status, headers=headers, body=body)
+
+
+def redirect(location="/y"):
+    return page(302, "", location=location)
+
+
+def off(monkeypatch):
+    monkeypatch.delenv("BROWSER_FETCH_ENABLED")
+    return []
+
+
+def other_tenant(monkeypatch):
+    monkeypatch.setattr(page_fetch.egress_scope, "not_default_tenant", lambda: True)
+    return []
+
+
+def budget_gone_after_a_redirect(monkeypatch):
+    """The redirect comes back when the whole time budget is used up (a fake clock; nothing waits), so the next hop never starts."""
+    clock = [0.0]
+    monkeypatch.setattr(page_fetch, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    return [lambda: (clock.__setitem__(0, 1000.0), redirect())[1]]
+
+
+# name, address asked for, setup (returns the answers of the shared client, in order), effect, reason, text
+PAGE_OUTCOMES = [
+    ("200, html", PAGE, lambda mp: [page(body=b"<p>Hi there</p>")], "done", None, "Page fetch: https://docs.example.com/x (HTTP 200)\nHi there"),
+    ("200, after a redirect", PAGE, lambda mp: [redirect(), page(ctype="text/plain", body=b"done")], "done", None,
+     "Page fetch: https://docs.example.com/y (HTTP 200)\ndone"),
+    ("200, a page that ends in failed", PAGE, lambda mp: [page(ctype="text/plain", body=b"build: failed")], "done", None,
+     "Page fetch: https://docs.example.com/x (HTTP 200)\nbuild: failed"),
+    # nothing was sent
+    ("not enabled", PAGE, off, "not_run", "not_enabled", refused("not enabled")),
+    ("not for this tenant", PAGE, other_tenant, "not_run", "not_for_tenant", refused("not available for this tenant yet")),
+    ("empty address", "", lambda mp: [], "not_run", "refused_input", refused("bad url length")),
+    ("address too long", PAGE + "a" * 300, lambda mp: [], "not_run", "refused_input", refused("bad url length")),
+    ("space in the address", "https://docs.example.com/a b", lambda mp: [], "not_run", "refused_input", refused("invalid characters in url")),
+    ("http", "http://docs.example.com/x", lambda mp: [], "not_run", "refused_target", refused("https only")),
+    ("credentials", "https://u:p@docs.example.com/x", lambda mp: [], "not_run", "refused_target", refused("credentials not allowed")),
+    ("port", "https://docs.example.com:8443/x", lambda mp: [], "not_run", "refused_target", refused("port not allowed")),
+    ("bad host", "https://d\u00f3cs.example.com/x", lambda mp: [], "not_run", "refused_target", refused("bad host")),
+    ("ip address", "https://127.0.0.1/x", lambda mp: [], "not_run", "refused_target", refused("ip addresses not allowed")),
+    ("off the allow list", "https://evil.example.net/x", lambda mp: [], "not_run", "refused_target", refused("host not on the allowlist")),
+    ("non-public address", PAGE, lambda mp: [http_client.Refused("private_refused")], "not_run", "refused_target",
+     refused("host resolves to a non-public address")),
+    ("the client refuses the request", PAGE, lambda mp: [http_client.Refused("header")], "not_run", "refused_target",
+     refused("request not allowed")),
+    ("no name lookup", PAGE, lambda mp: [http_client.Failed("no_resolve")], "not_run", "host_unreachable", refused("host did not resolve")),
+    ("no connection", PAGE, lambda mp: [http_client.Failed("connect")], "not_run", "host_unreachable", FETCH_FAILED),
+    ("TLS failed", PAGE, lambda mp: [http_client.Failed("tls")], "not_run", "host_unreachable", FETCH_FAILED),
+    # a request was sent, or may have been, and no page came back
+    ("404", PAGE, lambda mp: [page(404)], "unknown", "outcome_unknown", "Page fetch: HTTP 404 from docs.example.com"),
+    ("500", PAGE, lambda mp: [page(500)], "unknown", "outcome_unknown", "Page fetch: HTTP 500 from docs.example.com"),
+    ("content type not allowed", PAGE, lambda mp: [page(ctype="application/octet-stream", body=b"x")], "unknown", "outcome_unknown",
+     refused("content type application/octet-stream not allowed")),
+    ("too large", PAGE, lambda mp: [http_client.Failed("too_large")], "unknown", "outcome_unknown", refused("response too large")),
+    ("too slow", PAGE, lambda mp: [http_client.Failed("timeout")], "unknown", "outcome_unknown", refused("response too slow")),
+    ("budget used up during a request", PAGE, lambda mp: [http_client.Failed("budget")], "unknown", "outcome_unknown",
+     refused("time budget used up")),
+    ("budget used up before the next hop", PAGE, budget_gone_after_a_redirect, "unknown", "outcome_unknown", refused("time budget used up")),
+    ("protocol error", PAGE, lambda mp: [http_client.Failed("protocol")], "unknown", "outcome_unknown", FETCH_FAILED),
+    ("any other exception", PAGE, lambda mp: [RuntimeError("boom")], "unknown", "outcome_unknown", FETCH_FAILED),
+    ("redirect without a location", PAGE, lambda mp: [redirect("")], "unknown", "outcome_unknown", refused("redirect without a location")),
+    ("too many redirects", PAGE, lambda mp: [redirect("/a")] * 4, "unknown", "outcome_unknown", refused("too many redirects")),
+    ("redirect off the allow list", PAGE, lambda mp: [redirect("https://evil.example.net/")], "unknown", "outcome_unknown",
+     refused("host not on the allowlist")),
+    ("redirect to a non-public address", PAGE, lambda mp: [redirect(), http_client.Refused("private_refused")], "unknown",
+     "outcome_unknown", refused("host resolves to a non-public address")),
+    ("redirect to a name that does not resolve", PAGE, lambda mp: [redirect(), http_client.Failed("no_resolve")], "unknown",
+     "outcome_unknown", refused("host did not resolve")),
+    ("redirect, then no connection", PAGE, lambda mp: [redirect(), http_client.Failed("connect")], "unknown", "outcome_unknown",
+     FETCH_FAILED),
+]
+
+
+@pytest.fixture
+def web(monkeypatch):
+    """page_fetch is on for docs.example.com, and the shared client gives the answers in the list, one per request: a response, an
+    exception to raise, or a function that returns the response. Returns the list and the addresses requested."""
+    monkeypatch.setenv("BROWSER_FETCH_ENABLED", "true")
+    monkeypatch.setenv("BROWSER_ALLOWED_DOMAINS", "docs.example.com")
+    state = {"answers": [], "calls": []}
+
+    def fake(method, url, **kwargs):
+        state["calls"].append(url)
+        answer = state["answers"].pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer() if callable(answer) else answer
+    monkeypatch.setattr(page_fetch.http_client, "request", fake)
+    return state
+
+
+@pytest.mark.parametrize("name,url,setup,effect,reason,text", PAGE_OUTCOMES, ids=[o[0] for o in PAGE_OUTCOMES])
+def test_each_outcome_of_a_page_fetch_is_typed_and_read_by_the_gate(web, monkeypatch, name, url, setup, effect, reason, text):
+    web["answers"] = setup(monkeypatch)
+    r = page_fetch.fetch_page(url)
+    assert autonomy.result_failed(r) == reason
+    assert isinstance(r, typed().ActionResult)
+    assert (r.effect, r.failure) == (effect, reason)
+    assert r == text
+    assert web["answers"] == []                                        # every scripted answer was used
+
+
+def test_every_refusal_wording_of_the_page_fetch_comes_from_a_failed_outcome():
+    shown = {text for _name, _url, _setup, effect, _reason, text in PAGE_OUTCOMES if effect != "done"}
+    assert {refused(wording) for wording in page_fetch._REASONS.values()} <= shown
+
+
+def test_every_reason_the_page_fetch_reports_is_in_the_list():
+    assert {reason for *_rest, reason, _text in PAGE_OUTCOMES if reason} <= set(typed().REASONS)
+
+
+@pytest.mark.parametrize("case,status,effect,reason", [
+    ("off", "error", "not_run", "not_enabled"), ("404", "error", "unknown", "outcome_unknown"), ("200", "executed", None, None)])
+def test_a_page_fetch_that_brought_no_page_is_an_error_and_not_executed(gate, web, monkeypatch, case, status, effect, reason):
+    if case == "off":
+        monkeypatch.delenv("BROWSER_FETCH_ENABLED")
+    else:
+        web["answers"] = [page(int(case), ctype="text/plain", body=b"hello")]
+    r = autonomy.execute_or_request("fetch_page", "fetch", PAGE, f"{MARK} read the page")
+    assert (r["status"], r.get("effect"), r.get("reason")) == (status, effect, reason)
+    (line,) = gate["audit"]()
+    assert line["audit"] == ("action_error" if reason else "action_executed")
+    assert (line.get("reason"), line.get("effect")) == (reason, effect)
 
 
 # ---------------- what the docs say ----------------
