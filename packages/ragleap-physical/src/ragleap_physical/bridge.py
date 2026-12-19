@@ -11,13 +11,16 @@ Memory: pending proposals, kept records and the in-memory audit list are all cap
 from __future__ import annotations
 
 import functools
+import hashlib
+import hmac
+import json
 import math
 import threading
 import time
 import unicodedata
 from collections import deque
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 from .adapters.base import Adapter
 from .capability import Capability
@@ -28,6 +31,108 @@ from .observation import Observation, actor, ident
 from .proposal import ExpectedOutcome, Proposal
 
 _LIVE = ("validated", "approved", "applying", "dry_run_ok", "applied")  # records that must not be evicted
+AUDIT_GENESIS = "0" * 64
+_REQUIRED_AUDIT_FIELDS = ("seq", "t", "event", "envelope", "prev", "hash")
+
+
+@dataclass(frozen=True)
+class AuditVerifyResult:
+    """Outcome of verifying a sequence of Bridge audit records."""
+
+    ok: bool
+    records: int
+    first_seq: Optional[int]
+    last_seq: Optional[int]
+    last_hash: str
+    error: Optional[str] = None
+    index: Optional[int] = None
+
+
+def _is_hex64(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+
+def _same_hash(a: Any, b: str) -> bool:
+    return isinstance(a, str) and a.isascii() and hmac.compare_digest(a.encode("ascii"), b.encode("ascii"))
+
+
+def _audit_digest(body: Mapping[str, Any]) -> str:
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def verify_audit(records: Sequence[Mapping[str, Any]], *, expected_count: Optional[int] = None,
+                 expected_last_hash: Optional[str] = None, allow_head_truncation: bool = False) -> AuditVerifyResult:
+    """Verify the sequence numbers, SHA-256 hash chain, and optional completeness anchors of audit records.
+
+    Tamper-EVIDENT, not tamper-proof. Without ``expected_count`` and ``expected_last_hash`` (kept outside
+    the log via ``bridge.audit_anchor()``), tail truncation or a full-log rewrite cannot be detected.
+    Pass ``allow_head_truncation=True`` when verifying a capped ``bridge.audit`` tail. Because ``audit_sink``
+    is invoked outside the log lock to avoid deadlock, concurrent callers may deliver records to a sink
+    out of ``seq`` order while ``bridge.audit`` remains ordered; sort sink records by ``seq`` before verifying.
+    """
+    if not records:
+        if expected_count is not None and (isinstance(expected_count, bool) or expected_count != 0):
+            return AuditVerifyResult(False, 0, None, None, AUDIT_GENESIS,
+                                     "record count does not match the anchor", None)
+        if expected_last_hash is not None and not _same_hash(expected_last_hash, AUDIT_GENESIS):
+            return AuditVerifyResult(False, 0, None, None, AUDIT_GENESIS,
+                                     "last hash does not match the anchor", None)
+        return AuditVerifyResult(True, 0, None, None, AUDIT_GENESIS)
+
+    first_seq: Optional[int] = None
+    prev_seq = 0
+    prev_hash = AUDIT_GENESIS
+
+    def bad(msg: str, idx: Optional[int], count_so_far: int) -> AuditVerifyResult:
+        last_seq = None if idx == 0 or count_so_far == 0 else prev_seq
+        return AuditVerifyResult(False, count_so_far, first_seq, last_seq, prev_hash, msg, idx)
+
+    for idx, rec in enumerate(records):
+        if not isinstance(rec, Mapping):
+            return bad("record must be a mapping", idx, idx)
+        if any(k not in rec for k in _REQUIRED_AUDIT_FIELDS):
+            return bad("record is missing required audit fields", idx, idx)
+        seq = rec["seq"]
+        if isinstance(seq, bool) or not isinstance(seq, int) or seq < 1:
+            return bad("invalid sequence number", idx, idx)
+        prev = rec["prev"]
+        if not _is_hex64(prev):
+            return bad("invalid previous hash", idx, idx)
+        if idx == 0:
+            first_seq = seq
+            if not allow_head_truncation:
+                if seq != 1:
+                    return bad("first record must have sequence number 1", idx, idx)
+                if not _same_hash(prev, AUDIT_GENESIS):
+                    return bad("first record prev must match genesis", idx, idx)
+        else:
+            if seq != prev_seq + 1:
+                return bad("sequence number is out of order", idx, idx)
+            if not _same_hash(prev, prev_hash):
+                return bad("chain link does not match the previous record", idx, idx)
+        rec_hash = rec["hash"]
+        if not _is_hex64(rec_hash):
+            return bad("invalid record hash", idx, idx)
+        body = {k: v for k, v in rec.items() if k != "hash"}
+        try:
+            expected = _audit_digest(body)
+        except (TypeError, ValueError):
+            return bad("record content is not canonical JSON", idx, idx)
+        if not _same_hash(rec_hash, expected):
+            return bad("record hash does not match its content", idx, idx)
+        prev_seq, prev_hash = seq, rec_hash
+
+    count = len(records)
+    if expected_count is not None:
+        if (isinstance(expected_count, bool) or not isinstance(expected_count, int)
+                or prev_seq != expected_count or (not allow_head_truncation and count != expected_count)):
+            return AuditVerifyResult(False, count, first_seq, prev_seq, prev_hash,
+                                     "record count does not match the anchor", None)
+    if expected_last_hash is not None and not _same_hash(expected_last_hash, prev_hash):
+        return AuditVerifyResult(False, count, first_seq, prev_seq, prev_hash,
+                                 "last hash does not match the anchor", None)
+    return AuditVerifyResult(True, count, first_seq, prev_seq, prev_hash)
 
 
 @dataclass(frozen=True)
@@ -109,6 +214,8 @@ class Bridge:
         self._stop_flag = threading.Event()
         self._adapter_held = False
         self._n_obs = self._n_prop = 0
+        self._audit_seq: int = 0
+        self._audit_head: str = AUDIT_GENESIS
         self.audit: list = []
 
     @property
@@ -122,14 +229,26 @@ class Bridge:
             raise CapabilityError(f"this bridge offers at most {self._max.name.lower()}")
 
     def _log(self, event: str, **fields: Any) -> None:
-        rec = {"t": self._clock(), "event": event, "envelope": self._env.digest, **fields}
+        t = self._clock()
         with self._log_lock:
+            next_seq = self._audit_seq + 1
+            rec = {"seq": next_seq, "t": t, "event": event, "envelope": self._env.digest,
+                   "prev": self._audit_head, **fields}
+            rec["hash"] = _audit_digest(rec)
+            self._audit_seq = next_seq
+            self._audit_head = rec["hash"]
             self.audit.append(rec)
             extra = len(self.audit) - self._max_audit
             if extra > 0:
                 del self.audit[:extra]  # memory cap; the sink (if any) has every entry
-        if self._sink:
-            self._sink(rec)
+            sink_rec = dict(rec) if self._sink else None
+        if self._sink and sink_rec is not None:
+            self._sink(sink_rec)
+
+    def audit_anchor(self) -> tuple[int, str]:
+        """Return ``(seq, last_hash)`` for the latest audit record logged by this bridge."""
+        with self._log_lock:
+            return self._audit_seq, self._audit_head
 
     def _safe_stop(self, why: str) -> None:
         self._stop_flag.set()
