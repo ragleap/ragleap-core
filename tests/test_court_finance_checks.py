@@ -77,7 +77,18 @@ def test_reconcile_amount_only_and_ambiguous_leftovers():
     assert r["differs"] == [] and len(r["ambiguous"]) == 1
     assert r["ambiguous"][0]["total_a"]["exact"] == "12" and r["ambiguous"][0]["total_b"]["exact"] == "14"
     r = F.reconcile(a, b, [])
-    assert len(r["ambiguous"]) == 1 and r["matched"] == []
+    assert r["ambiguous"] == [] and r["differs"] == [] and len(r["only_a"]) == 2 and len(r["only_b"]) == 2
+    r = F.reconcile(a, b, ["payee"])
+    assert int(r["total_a"]["exact"]) - int(r["total_b"]["exact"]) == int(r["ambiguous"][0]["total_a"]["exact"]) - int(r["ambiguous"][0]["total_b"]["exact"])
+
+
+def test_reconcile_never_pairs_leftovers_that_share_no_key():
+    a, b = [{"ref": "E1", "amount": "-500"}], [{"ref": "E2", "amount": "-80"}]
+    for keys in ([], ["doc"]):
+        r = F.reconcile(a, b, keys)
+        assert r["differs"] == [] and len(r["only_a"]) == 1 and len(r["only_b"]) == 1, keys
+    r = F.reconcile([{"ref": "E1", "amount": "-500", "doc": "1"}], [{"ref": "E2", "amount": "-80", "doc": "1"}], ["doc", "date"])
+    assert r["differs"] == [] and len(r["only_a"]) == 1
 
 
 def test_reconcile_identical_entries_pair_in_order_of_position():

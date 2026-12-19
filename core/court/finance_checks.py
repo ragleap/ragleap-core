@@ -173,8 +173,9 @@ def _key_sort(key):
 
 def reconcile(ledger_a, ledger_b, keys) -> dict:
     """Match the entries of two records of the same money (a bank statement and the books) on the given key fields and the exact amount.
-    Entries with equal keys and equal amounts are paired in order of position. When one entry on each side is left with the same keys, the
-    pair is listed with its amount difference. When more are left, they are listed as ambiguous and not paired. Amounts may be negative."""
+    Entries with equal keys and equal amounts are paired in order of position. When one entry on each side is left with the same keys, and
+    the keys are not empty and all given, the pair is listed with its amount difference. When more are left, they are listed as ambiguous
+    and not paired. Other leftovers are on one side only. Amounts may be negative."""
     a, err = _entries(ledger_a, _RECORD_FIELDS, ("ref", "amount"))
     if err:
         return {**err, "ledger": "a"}
@@ -206,12 +207,13 @@ def reconcile(ledger_a, ledger_b, keys) -> dict:
             else:
                 matched.append({"amount": stats._num(e["amount"]), "entries": [_cite(e, "a"), _cite(twins.pop(0), "b")]})
         right = sorted((f for fs in waiting.values() for f in fs), key=lambda f: f["index"])
-        if len(rest_a) == 1 and len(right) == 1:
+        keyed = bool(keys) and None not in key            # leftovers that share no key value are never paired
+        if keyed and len(rest_a) == 1 and len(right) == 1:
             x, y = rest_a[0], right[0]
             diffs.append(y["amount"] - x["amount"])
             differs.append({"amount_a": stats._num(x["amount"]), "amount_b": stats._num(y["amount"]), "difference": stats._num(y["amount"] - x["amount"]),
                             "entries": [_cite(x, "a"), _cite(y, "b")]})
-        elif rest_a and right:
+        elif keyed and rest_a and right:
             ambiguous.append({"entries": [_cite(e, "a") for e in rest_a] + [_cite(e, "b") for e in right],
                               "total_a": stats._num(sum(e["amount"] for e in rest_a)), "total_b": stats._num(sum(e["amount"] for e in right))})
         else:
@@ -228,7 +230,8 @@ def reconcile(ledger_a, ledger_b, keys) -> dict:
             "differences_total": stats._num(sum(diffs, Fraction(0))), "reconciled": not (differs or ambiguous or only_a or only_b),
             "assumptions": ["both records cover the same account, period and unit",
                             "entries with equal keys and equal amounts are the same transaction; which of two identical entries pairs with which does not change any total",
-                            "a key field missing from an entry matches only entries where it is also missing"],
+                            "a key field missing from an entry matches only entries where it is also missing",
+                            "a pair in differs is one transaction recorded with two amounts; leftovers are paired only when every key is given"],
             "notes": [NOTE_FACT, NOTE_REFS,
                       "A timing difference (a deposit in transit, a cheque not yet cleared) shows as an entry on one side only; that is normal at a period end."]}
 
