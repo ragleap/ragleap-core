@@ -1,0 +1,78 @@
+"""Known-answer tests for core/court/signals.py.
+
+Published values: the exact frame rates of ITU-T H.262 Table 6-4 (30000/1001 for NTSC, through the video-frame-rates reference table), the
+CD audio sample rate of 44100 Hz (IEC 60908) with its Nyquist frequency of 22050 Hz, the G.711 telephone sample rate of 8000 Hz with the
+300 to 3400 Hz speech band, and the Barker code of length 13, whose autocorrelation has a peak of 13 and side lobes of 0 or 1.
+The timestamp lists, sample sequences and recordings built in these tests are synthetic.
+"""
+from fractions import Fraction
+
+from core.court import reference_tables
+from core.court import signals as S
+
+NTSC = reference_tables.lookup("video-frame-rates", "1", "29.97")
+
+
+def _ntsc(frames):
+    return [f"{1001 * i}/30000" for i in range(frames)]
+
+
+# ---------------------------------------------------------------- frame timing
+
+def test_ntsc_timestamps_are_on_the_grid_and_frame_30_lands_at_1001_over_1000():
+    ts = _ntsc(301)
+    assert Fraction(ts[30]) == Fraction(1001, 1000)
+    r = S.frame_timing(ts, NTSC)
+    assert r["ok"] and r["frames"] == 301 and r["missing_frame_periods"] == 0
+    assert r["counts"] == {"out_of_order": 0, "repeated": 0, "off_grid": 0, "gaps": 0}
+    assert r["observed_rate"]["exact"] == "30000/1001" and r["frame_period"]["exact"] == "1001/30000"
+    assert r["reference"]["name"] == "video-frame-rates" and r["reference"]["key"] == "29.97"
+    assert r["largest_on_grid_error"]["exact"] == "0" and r["reading"].startswith("Under these assumptions")
+
+
+def test_ntsc_timestamps_checked_against_30_fps_drift_off_the_grid():
+    r = S.frame_timing(_ntsc(301), "30", tolerance="1/1000")
+    assert r["ok"] and r["observed_rate"]["exact"] == "30000/1001"
+    assert r["counts"]["off_grid"] == 0                          # each interval is only 1/30000 s long
+    assert r["largest_offset_from_first_frame_grid"]["exact"] == "1/100"  # 300 frames later the drift is 300/30000 s
+
+
+def test_dropped_repeated_and_out_of_order_frames_synthetic():
+    ts = _ntsc(10)
+    ts = ts[:3] + ts[5:]                                         # frames 3 and 4 dropped
+    ts = ts[:6] + [ts[5]] + ts[6:]                               # one timestamp repeated
+    ts.append("0")                                               # one timestamp out of order
+    r = S.frame_timing(ts, "30000/1001")
+    assert r["ok"] and r["missing_frame_periods"] == 2
+    assert r["gaps"] == [{"frame": 3, "interval": {"exact": "1001/10000", "decimal": "0.1001"}, "missing_frame_periods": 2}]
+    assert [row["frame"] for row in r["repeated"]] == [6]
+    assert [row["frame"] for row in r["out_of_order"]] == [len(ts) - 1]
+
+
+def test_millisecond_timestamps_need_a_tolerance():
+    ts = ["0", "0.033", "0.067", "0.1", "0.133", "0.167", "0.2"]     # 30 fps rounded to milliseconds (synthetic)
+    strict = S.frame_timing(ts, "30")
+    assert strict["counts"]["off_grid"] == 6
+    assert strict["off_grid"][0]["left_over"]["exact"] == "-1/3000"
+    loose = S.frame_timing(ts, "30", tolerance="0.001")
+    assert loose["counts"]["off_grid"] == 0 and loose["largest_on_grid_error"]["exact"] == "1/1500"
+
+
+def test_frame_timing_refusals():
+    assert S.frame_timing(["0"], "30")["error"] == "bad_timestamps"
+    assert S.frame_timing([0.0, 1], "30")["error"] == "bad_timestamps"
+    assert S.frame_timing(["0", "1"], "0")["error"] == "bad_rate"
+    assert S.frame_timing(["0", "1"], 30.0)["error"] == "bad_rate"
+    assert S.frame_timing(["0", "1"], dict(NTSC, exact="30"))["error"] == "bad_rate"     # an edited reference record
+    assert S.frame_timing(["0", "1"], "30", "1/60")["error"] == "bad_tolerance"          # half a period is ambiguous
+    assert S.frame_timing(["0", "1"], "30", "-1")["error"] == "bad_tolerance"
+    many_denominators = [f"1/{2 ** 250 + k}" for k in range(30)]        # each is allowed, their common denominator is not
+    assert S.frame_timing(many_denominators, "30")["error"] == "too_big"
+
+
+def test_long_lists_are_capped_but_counts_are_full():
+    ts = [str(i) for i in range(S.MAX_ROWS + 10)]
+    r = S.frame_timing(ts, "1", "0")
+    assert r["ok"] and r["counts"]["gaps"] == 0
+    r = S.frame_timing(["0"] * (S.MAX_ROWS + 10), "1")
+    assert r["counts"]["repeated"] == S.MAX_ROWS + 9 and len(r["repeated"]) == S.MAX_ROWS and r["truncated"]["repeated"]
