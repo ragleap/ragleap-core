@@ -13,10 +13,11 @@ models give ranges: square roots are bounded with exact integer square roots, lo
 both are rounded outward so the printed bounds contain the exact values. A result is worded "under these assumptions the calculation gives";
 it never names a cause, a person or a match, and it is not a time of death.
 """
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from fractions import Fraction
+from math import isqrt
 
-from core.court import forensics, stats
+from core.court import dimensions, forensics, intervals, reference_tables, stats
 
 MAX_BITS = stats.MAX_BITS // 4
 MAX_MAGNITUDE = 10 ** 60
@@ -28,6 +29,7 @@ MAX_DIMENSION = 10
 MAX_INPUTS = 20
 MAX_PERCENT = 100
 PLACES = 40
+BOUND_PLACES = 6
 PRECISION = stats.PRECISION
 DEFAULT_TOLERANCE = "1/1000000000"
 DEFAULT_INTERVALS = 64
@@ -35,9 +37,13 @@ DEFAULT_STEPS = 100
 DEFAULT_PERCENT = "5"
 INTEGRATION_METHODS = ("adaptive_simpson", "simpson")
 ODE_METHODS = ("rk4", "rk4_doubling")
+TEMPERATURE_UNITS = ("C", "F", "K")
 _GRID = 10 ** PLACES
+_ZERO = {"low": "0", "high": "0", "source": "zero, added only to check one interval"}
 NOTE_ESTIMATE = "The error estimate compares two approximations. It is an estimate, not a bound: a function with sharp features between the sample points can fool it."
 NOTE_WORDING = "Under these assumptions only. This does not name a cause, a person or a match; a qualified human expert signs anything that does (#1996)."
+NOTE_COOLING = ("Newton cooling is a rough model with large uncertainty. A body does not cool as one exponential (there is an early plateau), and k depends on "
+                "size, clothing, air movement, humidity and what the object lies on. The range is only as good as the k interval. It is not a time of death.")
 
 
 def _fail(code, **more):
@@ -381,3 +387,144 @@ def sensitivity(func, inputs, percent=DEFAULT_PERCENT) -> dict:
             "assumptions": ["each input moves alone; the others stay at their given values"],
             "notes": ["Only the two end points of each input are tried. If func is not monotonic, or inputs move together, the output can leave this range.",
                       NOTE_WORDING]}
+
+
+# ---------------------------------------------------------------- worked models
+
+def _interval_refusal(code):
+    if code == "bad_source":
+        return _fail("bad_source")
+    if code == "bounds_too_large":
+        return _fail("bounds_too_large")
+    if code == "bad_interval":
+        return _fail("bad_interval")
+    return _fail("bad_bounds")
+
+
+def _checked(item):
+    """(low, high, source, None) for a valid {low, high, source} interval, read through intervals.combine_intervals; else a refusal last."""
+    if not isinstance(item, dict):
+        return None, None, None, _fail("bad_interval")
+    r = intervals.combine_intervals(item, _ZERO, "+")
+    if not r["ok"]:
+        return None, None, None, _interval_refusal(r["error"])
+    first = r["inputs"][0]
+    return Fraction(first["low"]), Fraction(first["high"]), first["source"], None
+
+
+def _unit_scale(item, kind):
+    unit = item.get("unit") if isinstance(item, dict) else None
+    if type(unit) is not str or unit not in dimensions._SIMPLE_UNITS or dimensions._SIMPLE_UNITS[unit][0] != kind:
+        return None, None
+    return unit, dimensions._SIMPLE_UNITS[unit][1]
+
+
+def _sqrt_bounds(value):
+    """Exact decimal bounds on sqrt(value) at BOUND_PLACES places, from integer square roots."""
+    scale = 10 ** BOUND_PLACES
+    scaled = value * scale * scale
+    low = isqrt(scaled.numerator // scaled.denominator)
+    high = low if low * low == scaled else low + 1
+    return forensics.decimal_string(Fraction(low, scale), BOUND_PLACES), forensics.decimal_string(Fraction(high, scale), BOUND_PLACES)
+
+
+def skid_speed(friction, distance, table="standard-gravity", version="1") -> dict:
+    """Speed range at the start of skid marks, v = sqrt(2 * mu * g * d), over an interval of mu and an interval of d, g from a pinned table."""
+    mu_lo, mu_hi, mu_source, bad = _checked(friction)
+    if bad:
+        return bad
+    d_lo, d_hi, d_source, bad = _checked(distance)
+    if bad:
+        return bad
+    unit, scale = _unit_scale(distance, "length")
+    if unit is None:
+        return _fail("bad_unit")
+    if mu_lo <= 0 or d_lo <= 0:
+        return _fail("not_positive")
+    ref = reference_tables.lookup(table, version, "g_n")
+    g = _exact(ref.get("exact")) if ref["ok"] and ref["unit"] == "m/s^2" else None
+    if g is None:
+        return _fail("bad_reference_table")
+    metres = {"low": str(d_lo * scale), "high": str(d_hi * scale), "source": d_source}
+    product = intervals.combine_intervals({"low": str(mu_lo), "high": str(mu_hi), "source": mu_source}, metres, "*")
+    if not product["ok"]:
+        return _interval_refusal(product["error"])
+    v2_lo, v2_hi = 2 * g * Fraction(product["low"]), 2 * g * Fraction(product["high"])
+    ms_lo, ms_hi = _sqrt_bounds(v2_lo)[0], _sqrt_bounds(v2_hi)[1]
+    kmh = Fraction(18, 5) ** 2
+    kmh_lo, kmh_hi = _sqrt_bounds(v2_lo * kmh)[0], _sqrt_bounds(v2_hi * kmh)[1]
+    return {"ok": True, "speed_m_s": {"low": ms_lo, "high": ms_hi}, "speed_km_h": {"low": kmh_lo, "high": kmh_hi},
+            "speed_squared_m2_s2": {"low": _show(v2_lo), "high": _show(v2_hi)}, "formula": "v = sqrt(2 * mu * g * d)",
+            "reading": f"Under these assumptions the calculation gives a speed between {ms_lo} and {ms_hi} m/s ({kmh_lo} to {kmh_hi} km/h) at the start of the skid marks.",
+            "inputs": {"friction": {"low": str(mu_lo), "high": str(mu_hi), "source": mu_source},
+                       "distance": {"low": str(d_lo), "high": str(d_hi), "unit": unit, "source": d_source}},
+            "reference": ref["table"],
+            "assumptions": ["the road is level and the vehicle slid the whole length of the marks with constant deceleration mu * g",
+                            "the vehicle stopped at the end of the marks",
+                            "the friction interval is supplied by the caller and covers this road, tyre and surface",
+                            "g is standard gravity; local gravity differs by up to about 0.3 percent"],
+            "notes": [f"The square roots are bounded with exact integer square roots and rounded outward to {BOUND_PLACES} decimal places.",
+                      "No friction table is pinned: the caller supplies mu with its source.",
+                      "If the vehicle hit something at the end of the marks it was still moving there, and the speed at the start was higher than this range.",
+                      NOTE_WORDING]}
+
+
+def _ln_bounds(ratio, rate_lo_or_hi, side):
+    """An outward-rounded bound on ln(ratio) / rate at BOUND_PLACES places: computed with PRECISION digits, then widened."""
+    with localcontext() as ctx:
+        ctx.prec = PRECISION
+        value = (Decimal(ratio.numerator) / Decimal(ratio.denominator)).ln()
+    exact = Fraction(value) / rate_lo_or_hi
+    slack = (abs(exact) + 1) / 10 ** (PRECISION - 10)
+    scale = 10 ** BOUND_PLACES
+    scaled = (exact - slack if side == "low" else exact + slack) * scale
+    whole = scaled.numerator // scaled.denominator if side == "low" else -((-scaled.numerator) // scaled.denominator)
+    return forensics.decimal_string(Fraction(whole, scale), BOUND_PLACES)
+
+
+def _temperatures(items):
+    parsed = []
+    for item in items:
+        low, high, source, bad = _checked(item)
+        if bad:
+            return None, bad
+        unit = item.get("unit")
+        if type(unit) is not str or unit not in TEMPERATURE_UNITS:
+            return None, _fail("bad_unit")
+        parsed.append((low, high, unit, source))
+    if len({p[2] for p in parsed}) != 1:
+        return None, _fail("unit_mismatch")
+    return parsed, None
+
+
+def cooling_time(rate, start, measured, ambient) -> dict:
+    """Elapsed time range for Newton cooling T(t) = Ta + (T0 - Ta) * exp(-k t), solved as t = ln((T0 - Ta) / (T - Ta)) / k over intervals."""
+    k_lo, k_hi, k_source, bad = _checked(rate)
+    if bad:
+        return bad
+    per, _ = _unit_scale({"unit": rate.get("per")}, "time")
+    if per is None:
+        return _fail("bad_unit")
+    if k_lo <= 0:
+        return _fail("not_positive")
+    temps, bad = _temperatures((start, measured, ambient))
+    if bad:
+        return bad
+    (s_lo, s_hi, unit, _), (m_lo, m_hi, _, _), (a_lo, a_hi, _, _) = temps
+    if not (s_lo > m_hi and m_lo > a_hi):
+        return _fail("not_cooling")
+    ratio_lo = (s_lo - a_lo) / (m_hi - a_lo)
+    ratio_hi = (s_hi - a_hi) / (m_lo - a_hi)
+    t_lo, t_hi = _ln_bounds(ratio_lo, k_hi, "low"), _ln_bounds(ratio_hi, k_lo, "high")
+    return {"ok": True, "elapsed": {"low": t_lo, "high": t_hi, "unit": per},
+            "ratio": {"low": _show(ratio_lo), "high": _show(ratio_hi)}, "formula": "t = ln((T0 - Ta) / (T - Ta)) / k",
+            "reading": f"Under these assumptions the calculation gives an elapsed time between {t_lo} and {t_hi} {per} for the object to cool from the start temperature to the measured temperature.",
+            "inputs": {"rate": {"low": str(k_lo), "high": str(k_hi), "per": per, "source": k_source},
+                       **{name: {"low": str(lo), "high": str(hi), "unit": unit, "source": src}
+                          for name, (lo, hi, _, src) in zip(("start", "measured", "ambient"), temps)}},
+            "assumptions": ["the object cools as one exponential toward a constant ambient temperature",
+                            "the cooling constant k lies in the caller's interval for the whole time",
+                            "the start, measured and ambient temperatures lie in their intervals"],
+            "notes": [f"The logarithms are computed with {PRECISION} digits, widened and rounded outward to {BOUND_PLACES} decimal places.",
+                      "The bounds use the end points that make the ratio smallest and largest, so the shared ambient temperature is not counted twice.",
+                      NOTE_COOLING, NOTE_WORDING]}
