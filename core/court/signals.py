@@ -9,6 +9,7 @@ digits and every magnitude comes with a stated error bound. A result says what t
 says why a recording looks the way it does, never says two recordings or two voices match, and never names a person.
 This module does not identify speakers, match voices or match mains frequency (ENF) traces against a grid database.
 """
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from fractions import Fraction
 from math import gcd
 
@@ -24,7 +25,16 @@ MAX_ALIGN = 20_000
 MAX_WORK = 2_000_000
 MAX_RANKED = 5
 DEFAULT_MIN_OVERLAP = 8
+MIN_SAMPLES = 4
+MAX_SAMPLES = 1024
+PRECISION = stats.PRECISION
+GUARD_DIGITS = 20
+PLACES = 12
 RATE_UNIT = "frames per second"
+NOTE_BOUND = (f"Each magnitude is within error_bound of the exact value (2 times the sum of the absolute sample values times 10^-{PRECISION}), "
+              f"then rounded to {PLACES} decimal places. Bins whose magnitudes differ by less than twice the bound are reported as tied.")
+NOTE_LEAKAGE = ("The bin centre is not the frequency of a tone: a tone between two bin centres spreads into its neighbours (leakage). "
+                "Its frequency is only known to within the bin width, and only if it lies below the Nyquist frequency.")
 NOTE_NORMAL = ("Variable frame rate recordings, streams listed in decode order and timestamps rounded by a tool (for example to milliseconds) "
                "give uneven or out-of-order intervals in normal use. Set the tolerance to the rounding of the tool that printed them.")
 NOTE_WHY = "This says what the calculation gives under these assumptions. It does not say why, and it does not name a cause, a match or a person."
@@ -253,4 +263,105 @@ def align(a, b, max_lag, min_overlap=DEFAULT_MIN_OVERLAP) -> dict:
             "notes": ["A positive lag means the content comes later in b. Divide the lag by the sample rate for seconds.",
                       "Because the score is not normalised, loud passages and a constant offset favour lags with a long overlap. Subtract the mean first if that matters.",
                       "Repeating content (a steady tone, mains hum, music with a beat) gives several lags with similar scores: compare best_score with runner_up_score.",
+                      NOTE_WHY]}
+
+
+# ---------------------------------------------------------------- spectrum
+
+def _pi():
+    """Pi to the current precision (the recipe in the Python decimal documentation)."""
+    with localcontext() as ctx:
+        ctx.prec += 2
+        lasts, t, s, n, na, d, da = 0, Decimal(3), 3, 1, 0, 0, 24
+        while s != lasts:
+            lasts = s
+            n, na = n + na, na + 8
+            d, da = d + da, da + 32
+            t = (t * n) / d
+            s += t
+    return +s
+
+
+def _cos_sin(x):
+    """Cosine and sine of x by their Taylor series, to the current precision (the recipes in the Python decimal documentation)."""
+    with localcontext() as ctx:
+        ctx.prec += 2
+        c, s, term, i = Decimal(1), x, x, 1
+        last_c = last_s = None
+        cterm = Decimal(1)
+        while c != last_c or s != last_s:
+            last_c, last_s = c, s
+            cterm = -cterm * x * x / ((i + 1) * i)
+            term = -term * x * x / ((i + 2) * (i + 1))
+            c, s, i = c + cterm, s + term, i + 2
+    return +c, +s
+
+
+def _roots(n):
+    """cos and sin of 2 pi m / n for m = 0 .. n - 1 as whole numbers scaled by 10 ** PRECISION. Each angle is folded into the first quarter
+    turn, so quarter turns are exactly 0 and 1. Each value is within 10 ** -PRECISION of the true one (rounding to a whole number adds at most
+    half of that; the series run with GUARD_DIGITS more digits)."""
+    scale = 10 ** PRECISION
+    with localcontext() as ctx:
+        ctx.prec = PRECISION + GUARD_DIGITS
+        quarter = _pi() / 2
+        first = {}
+        for r in range(n):
+            if r:
+                c, s = _cos_sin(quarter * r / n)
+                first[r] = (int((c * scale).to_integral_value(ROUND_HALF_EVEN)), int((s * scale).to_integral_value(ROUND_HALF_EVEN)))
+            else:
+                first[r] = (scale, 0)
+    cos, sin = [], []
+    for m in range(n):
+        q, r = divmod(4 * m, n)
+        c, s = first[r]
+        c, s = ((c, s), (-s, c), (-c, -s), (s, -c))[q]
+        cos.append(c)
+        sin.append(s)
+    return cos, sin
+
+
+def spectrum(samples, sample_rate) -> dict:
+    """Discrete Fourier transform X_k = sum of x_n * exp(-2 pi i k n / N), computed directly for bins k = 0 .. N / 2, with no window (a
+    rectangular one) and no scaling. Bin k is centred at k * sample_rate / N. The magnitudes are approximate, each within error_bound."""
+    xs = _series(samples, MIN_SAMPLES, MAX_SAMPLES)
+    if xs is None:
+        return _fail("bad_samples")
+    rate = _positive(sample_rate)
+    if rate is None:
+        return _fail("bad_sample_rate")
+    ints, denominator = _scaled(xs)
+    if ints is None:
+        return _fail("too_big")
+    n = len(ints)
+    cos, sin = _roots(n)
+    total_size = sum(abs(x) for x in xs)
+    bound = 2 * total_size / 10 ** PRECISION
+    scale = denominator * 10 ** PRECISION
+    magnitudes = []
+    with localcontext() as ctx:
+        ctx.prec = PRECISION + GUARD_DIGITS
+        for k in range(n // 2 + 1):
+            re = sum(x * cos[k * i % n] for i, x in enumerate(ints))
+            im = -sum(x * sin[k * i % n] for i, x in enumerate(ints))
+            magnitudes.append(Fraction(Decimal(re * re + im * im).sqrt()) / scale)
+    width = rate / n
+    rows = [{"bin": k, "frequency": stats._num(k * width), "magnitude": forensics.decimal_string(m, PLACES)} for k, m in enumerate(magnitudes)]
+    top = max(magnitudes[1:])
+    peaks = [k for k in range(1, len(magnitudes)) if top > bound and magnitudes[k] >= top - 2 * bound]
+    if peaks:
+        centres = ", ".join(stats._num(k * width)["decimal"] for k in peaks)
+        reading = (f"Under these assumptions the calculation gives the largest magnitude above 0 Hz in bin {', '.join(map(str, peaks))}, "
+                   f"centred at {centres} Hz, with bins {stats._num(width)['decimal']} Hz wide.")
+    else:
+        reading = "Under these assumptions the calculation gives no magnitude above 0 Hz larger than the error bound."
+    return {"ok": True, "samples": n, "sample_rate": stats._num(rate), "bin_width": stats._num(width), "nyquist": stats._num(rate / 2),
+            "bin_0_sum": stats._num(sum(xs)), "bins": rows, "peak_bins": peaks, "peak_frequencies": [stats._num(k * width) for k in peaks],
+            "error_bound": stats._num(bound), "approximate": True, "reading": reading,
+            "assumptions": ["the samples are equally spaced at the stated sample rate",
+                            "the N samples are one stretch of the signal; the transform treats them as if they repeated (rectangular window)",
+                            "the signal holds nothing above the Nyquist frequency, or it was filtered out before sampling (see sampling_check)"],
+            "notes": [NOTE_BOUND, NOTE_LEAKAGE,
+                      "For a cosine of amplitude A that fits a whole number m of cycles into the N samples (0 < m < N / 2), |X_m| = A * N / 2.",
                       NOTE_WHY]}

@@ -148,3 +148,45 @@ def test_align_refusals():
     assert S.align([1], [1], 0, min_overlap=0)["error"] == "bad_min_overlap"
     assert S.align([1, 2], [1, 2], 1)["error"] == "no_overlap"              # the default needs 8 overlapping samples
     assert S.align([1] * 20_000, [1] * 20_000, 100)["error"] == "too_big"
+
+
+# ---------------------------------------------------------------- spectrum
+
+def test_dft_of_an_exactly_sampled_quarter_rate_sine_synthetic():
+    r = S.spectrum(["0", "1", "0", "-1"] * 4, "16")              # sin(2 pi 4 n / 16): 4 cycles in 16 samples
+    assert r["ok"] and r["peak_bins"] == [4] and r["peak_frequencies"][0]["exact"] == "4"
+    assert [b["magnitude"] for b in r["bins"]] == ["0", "0", "0", "0", "8", "0", "0", "0", "0"]   # A * N / 2 = 8
+    assert r["bin_width"]["exact"] == "1" and r["nyquist"]["exact"] == "8" and r["approximate"] is True
+    assert r["reading"] == ("Under these assumptions the calculation gives the largest magnitude above 0 Hz in bin 4, centred at 4 Hz, "
+                            "with bins 1 Hz wide.")
+
+
+def test_dft_of_an_exactly_sampled_period_6_cosine_synthetic():
+    r = S.spectrum(["1", "1/2", "-1/2", "-1", "-1/2", "1/2"] * 5, "30")    # cos(2 pi n / 6): 5 cycles in 30 samples
+    mags = [b["magnitude"] for b in r["bins"]]
+    assert r["peak_bins"] == [5] and mags[5] == "15" and all(m == "0" for k, m in enumerate(mags) if k != 5)
+
+
+def test_irrational_magnitudes_match_the_closed_form_to_12_places():
+    r = S.spectrum([1, 1, 0, 0, 0, 0, 0, 0], 8)                  # |X_k| = 2 |cos(pi k / 8)|
+    assert [b["magnitude"] for b in r["bins"]] == ["2", "1.847759065023", "1.414213562373", "0.76536686473", "0"]   # trailing zeros dropped
+    assert r["error_bound"]["exact"] == "1/" + "25" + "0" * 58     # 2 * 2 / 10^60
+
+
+def test_an_impulse_has_a_flat_spectrum_so_every_bin_ties():
+    r = S.spectrum([1, 0, 0, 0], 4)
+    assert r["peak_bins"] == [1, 2] and r["bin_0_sum"]["exact"] == "1"
+
+
+def test_a_constant_has_no_peak_above_0_hz():
+    r = S.spectrum(["3"] * 8, "8")
+    assert r["peak_bins"] == [] and r["bin_0_sum"]["exact"] == "24" and "no magnitude above 0 Hz" in r["reading"]
+
+
+def test_spectrum_refusals_and_limits():
+    assert S.spectrum([1, 2, 3], 8)["error"] == "bad_samples"
+    assert S.spectrum([1] * (S.MAX_SAMPLES + 1), 8)["error"] == "bad_samples"
+    assert S.spectrum([1, 2, 3, 0.5], 8)["error"] == "bad_samples"
+    assert S.spectrum([1, 2, 3, 4], "0")["error"] == "bad_sample_rate"
+    assert S.spectrum([f"1/{2 ** 250 + k}" for k in range(30)], 8)["error"] == "too_big"
+    assert S.spectrum([str(k % 7) for k in range(S.MAX_SAMPLES)], 48000)["ok"]
