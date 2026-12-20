@@ -155,16 +155,13 @@ class MachineToolEnv:
         if isinstance(action, bool) or not isinstance(action, (int, float)) or not math.isfinite(action):
             raise ValueError("action must be a finite number of micrometres")
         before = self._last
-        first_seq = self.bridge.audit_anchor()[0]
         info: dict = {"refused": False, "refusal_code": None, "applied": False, "outcome_ok": None,
                       "stopped": False}
         if action != 0.0:
             self._command(before, action, info)
-        if not info["stopped"]:
-            target_t = before["sim_time_s"] + PERIOD_PARTS
-            info["stopped"] = not self.adapter.advance(target_t, PERIOD_PARTS + 1)
-        if any(r["event"] == "safe_stop" for r in self.bridge.audit if r["seq"] > first_seq):
-            info["stopped"] = True
+        # The machine's own clock makes the parts. A held machine makes none, so a stop shows as time that did not pass.
+        reached = self.adapter.advance(before["sim_time_s"] + PERIOD_PARTS, PERIOD_PARTS + 1)
+        info["stopped"] = info["stopped"] or not reached
         after = to_dict(self.bridge.observe())
         self._last = after
         self._steps += 1
