@@ -41,6 +41,12 @@ Closest first is not a maximum matching. In a crowded region a different pairing
 
 `intensity_check` is `None` unless given as `{"max_ratio", "source"}` with a ratio bound of at least 1. Each list is scaled to its own largest intensity. For each pair where both peaks carry an intensity, the ratio of the scaled reported intensity to the scaled reference intensity is given exactly, with `within` true when it lies between 1 / max_ratio and max_ratio (both ends count). A pair without an intensity on one side is marked `no_intensity` and not compared. This is a ratio check for each pair, not a score: relative intensities depend on the instrument and its settings.
 
+## rank_references
+
+`rank_references(reported, references, tolerance)` compares one reported list with each of 1 to 20 reference lists by the same matching rule and orders them. The order rule: higher share of reference peaks matched first; then lower total absolute difference over the pairs; then the earlier reference in the list given. Reference ids are never sorted. No two references may share both id and version. Each row of `ranking` gives the `rank`, the `reference_index` in the list given, the reference with its source, the counts, both shares, the total absolute difference, `tied_with_previous` (true when share and total equal those of the row above) and its own statement. Intensities are not used for the order; for one reference, `compare_peaks` gives the ratio check and the details of each pair.
+
+A high share is not an identification. The first reference is the one whose listed peaks were found most often under the tolerance. It is not shown to be the substance in the sample, and the right substance may not be among the references at all. A short reference list reaches a high share easily: one peak found out of one listed is a share of 1.
+
 ## Assumptions
 
 Every result lists them: both lists use the same unit and scale; the reported positions were calibrated as their source says; the tolerance and its source suit the instrument and the method; the reference entry was measured under comparable conditions (for example ionisation energy, solvent, phase and resolution). A reference peak missing from the reported list may be below the detection limit or cut by a reporting threshold, and a reported peak with no partner may come from another substance, the background or noise.
@@ -51,8 +57,8 @@ Every result lists them: both lists use the same unit and scale; the reported po
 
 ## Limits
 
-Lists of 1 to 200 peaks, position, intensity and tolerance numbers of at most 256 bits in numerator and denominator, labels of at most 240 characters and sources of at most 500 characters. A list over its limit gives `too_big`.
+Lists of 1 to 200 peaks, 1 to 20 reference lists in a ranking, at most 100000 candidate pairs within tolerance in one call (added up over all references in a ranking), position, intensity and tolerance numbers of at most 256 bits in numerator and denominator, labels of at most 240 characters and sources of at most 500 characters. A list of peaks or of references over its limit gives `too_big`, and so do too many candidate pairs, with `argument` set to `pairs`. A reference id, version or date goes into the statement, so it must be printable text without line breaks or control characters.
 
 ## Error codes
 
-`bad_peak_list`, `unknown_unit`, `missing_source`, `bad_reference_label`, `bad_peaks`, `empty_peaks`, `bad_peak`, `bad_position`, `bad_intensity`, `unit_mismatch`, `bad_tolerance`, `relative_tolerance_on_ppm`, `bad_intensity_check` and `too_big`. A refusal about a list names it in `argument`; a refusal about a peak also gives its `index`.
+`bad_peak_list`, `unknown_unit`, `missing_source`, `bad_reference_label`, `bad_peaks`, `empty_peaks`, `bad_peak`, `bad_position`, `bad_intensity`, `unit_mismatch`, `bad_tolerance`, `relative_tolerance_on_ppm`, `bad_intensity_check`, `bad_references`, `empty_references`, `duplicate_reference` and `too_big`. A refusal about a list names it in `argument`; a refusal about a peak also gives its `index`; a refusal about one of the references in a ranking also gives its `reference_index`.

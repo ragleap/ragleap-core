@@ -19,6 +19,7 @@ from core.court import forensics, stats
 
 MAX_PEAKS = 200
 MAX_REFERENCES = 20
+MAX_PAIRS = 100_000
 MAX_BITS = 256
 MAX_LABEL = 240
 MAX_SOURCE = 500
@@ -47,6 +48,12 @@ NOTE_MISSING = ("A reference peak missing from the reported list may be below th
 NOTE_GREEDY = ("Pairs are taken closest first. That is not a maximum matching: in a crowded region a different pairing could pair more "
                "peaks. Duplicate positions are kept as separate peaks.")
 NOTE_INPUTS = "The peak lists are taken as given. Peak picking, calibration and the accuracy of the reference entry are not checked here."
+ORDER_RULE = ("Higher share of reference peaks matched first; then lower total absolute difference over the pairs; then the earlier "
+              "reference in the list given. Reference ids are never sorted.")
+NOTE_RANK = ("A high share is not an identification. The first reference is the one whose listed peaks were found most often under this "
+             "tolerance; it is not shown to be the substance in the sample, and the right substance may not be among the references at all.")
+NOTE_SHORT = "A short reference list reaches a high share easily: one peak found out of one listed is a share of 1."
+NOTE_NO_INTENSITY = "Intensities are not used for the order. For one reference, compare_peaks gives a ratio check for each pair."
 
 
 def _fail(code, **more):
@@ -69,9 +76,10 @@ def _exact(raw):
     return value
 
 
-def _text(raw, limit):
-    """Stripped text, or None when `raw` is not a plain str, is blank or is longer than `limit`."""
-    if type(raw) is not str or len(raw) > limit or not raw.strip():
+def _text(raw, limit, printable=False):
+    """Stripped text, or None when `raw` is not a plain str, is blank or is longer than `limit`. A label that goes into a statement must
+    also be printable: no line breaks or control characters."""
+    if type(raw) is not str or len(raw) > limit or not raw.strip() or (printable and not raw.isprintable()):
         return None
     return raw.strip()
 
@@ -114,7 +122,7 @@ def _peak_list(raw, argument, keys):
     fields["source"] = source
     for key in ("id", "version", "source_date"):
         if key in keys:
-            label = _text(raw[key], MAX_LABEL)
+            label = _text(raw[key], MAX_LABEL, printable=True)
             if label is None:
                 return None, _fail("bad_reference_label", argument=argument, field=key)
             fields[key] = label
@@ -163,14 +171,21 @@ def _allowed(tolerance, reference_position):
     return value if kind == "absolute" else value * abs(reference_position)
 
 
-def _match(reference, reported, tolerance):
-    """The kept pairs as (reference index, reported index), in reference order, under MATCHING_RULE."""
+def _match(reference, reported, tolerance, budget):
+    """(kept pairs as (reference index, reported index) in reference order under MATCHING_RULE, number of candidate pairs), or None when
+    the candidate pairs within tolerance would be more than `budget`."""
     order = sorted(range(len(reported)), key=lambda j: (reported[j][0], j))
     positions = [reported[j][0] for j in order]
+    windows = []
+    for f, _ in reference:
+        limit = _allowed(tolerance, f)
+        windows.append((bisect_left(positions, f - limit), bisect_right(positions, f + limit)))
+    count = sum(high - low for low, high in windows)
+    if count > budget:
+        return None
     candidates = []
     for i, (f, _) in enumerate(reference):
-        limit = _allowed(tolerance, f)
-        for k in range(bisect_left(positions, f - limit), bisect_right(positions, f + limit)):
+        for k in range(*windows[i]):
             j = order[k]
             r = reported[j][0]
             candidates.append((abs(r - f), f, r, i, j))
@@ -181,7 +196,7 @@ def _match(reference, reported, tolerance):
             used_reference.add(i)
             used_reported.add(j)
             pairs.append((i, j))
-    return sorted(pairs)
+    return sorted(pairs), count
 
 
 def _tolerance_text(tolerance, unit):
@@ -219,9 +234,12 @@ def _intensities(check, pairs, reference, reported):
             "note": "A ratio check for each pair, not a score. Relative intensities depend on the instrument and its settings."}
 
 
-def _compare(reported, reference, tolerance):
-    """The shared core of compare_peaks and rank_references: pairs, lists and exact totals."""
-    pairs = _match(reference["peaks"], reported["peaks"], tolerance)
+def _compare(reported, reference, tolerance, budget):
+    """The shared core of compare_peaks and rank_references: pairs, lists and exact totals, or None when over the pair budget."""
+    found = _match(reference["peaks"], reported["peaks"], tolerance, budget)
+    if found is None:
+        return None
+    pairs, count = found
     paired_reference = {i for i, _ in pairs}
     paired_reported = {j for _, j in pairs}
     rows, total, largest = [], Fraction(0), None
@@ -233,7 +251,7 @@ def _compare(reported, reference, tolerance):
         rows.append({"reference_index": i, "reported_index": j, "reference_position": _num(f), "reported_position": _num(r),
                      "difference": _num(r - f), "abs_difference": _num(gap), "allowed": _num(_allowed(tolerance, f))})
     n, m, k = len(reference["peaks"]), len(reported["peaks"]), len(pairs)
-    return {"pairs": pairs, "rows": rows, "n": n, "m": m, "k": k, "total": total, "largest": largest,
+    return {"pairs": pairs, "candidates": count, "rows": rows, "n": n, "m": m, "k": k, "total": total, "largest": largest,
             "share": Fraction(k, n), "share_reported": Fraction(k, m),
             "unmatched": [{"index": j, "position": _num(p)} for j, (p, _) in enumerate(reported["peaks"]) if j not in paired_reported],
             "missing": [{"index": i, "position": _num(p)} for i, (p, _) in enumerate(reference["peaks"]) if i not in paired_reference]}
@@ -275,7 +293,9 @@ def compare_peaks(reported, reference, tolerance, intensity_check=None) -> dict:
     check, refusal = _intensity_check(intensity_check)
     if refusal:
         return refusal
-    result = _compare(rep, ref, tol)
+    result = _compare(rep, ref, tol, MAX_PAIRS)
+    if result is None:
+        return _fail("too_big", argument="pairs")
     n, m, k = result["n"], result["m"], result["k"]
     return {"ok": True, "unit": rep["unit"], "reported": {"source": rep["source"], "n_peaks": m}, "reference": _reference_echo(ref),
             "tolerance": _tolerance_echo(tol, rep["unit"]), "matching_rule": MATCHING_RULE,
@@ -288,3 +308,59 @@ def compare_peaks(reported, reference, tolerance, intensity_check=None) -> dict:
             "statement": _agreement(ref, k, n, tol, rep["unit"]),
             "assumptions": list(ASSUMPTIONS),
             "notes": [NOTE_NOT_ID, NOTE_MISSING, NOTE_GREEDY, NOTE_INPUTS]}
+
+
+# ---------------------------------------------------------------- several references
+
+def rank_references(reported, references, tolerance) -> dict:
+    """Compare a reported list with each of 1 to MAX_REFERENCES reference lists by MATCHING_RULE and order them by ORDER_RULE. Each reference
+    is {"id", "version", "source", "source_date", "unit", "peaks"}; no two may share both id and version. Details of the pairs for one
+    reference come from compare_peaks."""
+    rep, refusal = _peak_list(reported, "reported", REPORTED_KEYS)
+    if refusal:
+        return refusal
+    if type(references) not in (list, tuple):
+        return _fail("bad_references")
+    if not references:
+        return _fail("empty_references")
+    if len(references) > MAX_REFERENCES:
+        return _fail("too_big", argument="references")
+    parsed, seen = [], set()
+    for index, raw in enumerate(references):
+        ref, refusal = _peak_list(raw, "references", REFERENCE_KEYS)
+        if refusal:
+            return {**refusal, "reference_index": index}
+        if ref["unit"] != rep["unit"]:
+            return _fail("unit_mismatch", reference_index=index)
+        if (ref["id"], ref["version"]) in seen:
+            return _fail("duplicate_reference", reference_index=index)
+        seen.add((ref["id"], ref["version"]))
+        parsed.append(ref)
+    tol, refusal = _tolerance(tolerance, rep["unit"])
+    if refusal:
+        return refusal
+    results, budget = [], MAX_PAIRS
+    for ref in parsed:
+        result = _compare(rep, ref, tol, budget)
+        if result is None:
+            return _fail("too_big", argument="pairs")
+        budget -= result["candidates"]
+        results.append(result)
+    order = sorted(range(len(parsed)), key=lambda i: (-results[i]["share"], results[i]["total"], i))
+    ranking, previous = [], None
+    for place, i in enumerate(order, start=1):
+        result, ref = results[i], parsed[i]
+        key = (result["share"], result["total"])
+        n, m, k = result["n"], result["m"], result["k"]
+        ranking.append({"rank": place, "reference_index": i, "reference": _reference_echo(ref),
+                        "counts": {"reference": n, "reported": m, "matched": k, "reported_unmatched": m - k, "reference_missing": n - k},
+                        "share_of_reference_matched": _num(result["share"]), "share_of_reported_matched": _num(result["share_reported"]),
+                        "total_abs_difference": _num(result["total"]), "tied_with_previous": key == previous,
+                        "statement": _agreement(ref, k, n, tol, rep["unit"])})
+        previous = key
+    return {"ok": True, "unit": rep["unit"], "reported": {"source": rep["source"], "n_peaks": len(rep["peaks"])},
+            "tolerance": _tolerance_echo(tol, rep["unit"]), "matching_rule": MATCHING_RULE, "order_rule": ORDER_RULE, "ranking": ranking,
+            "statement": (f"Under these assumptions the calculation gives the order of {len(parsed)} reference lists by the share of their "
+                          "peaks found in the reported list."),
+            "assumptions": list(ASSUMPTIONS),
+            "notes": [NOTE_RANK, NOTE_SHORT, NOTE_NO_INTENSITY, NOTE_NOT_ID, NOTE_MISSING, NOTE_GREEDY, NOTE_INPUTS]}

@@ -9,7 +9,8 @@ DOC = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "court-peak-lis
 SRC = inspect.getsource(P)
 PUBLIC = sorted(n for n, f in inspect.getmembers(P, inspect.isfunction) if not n.startswith("_") and f.__module__ == P.__name__)
 CODES = ["bad_peak_list", "unknown_unit", "missing_source", "bad_reference_label", "bad_peaks", "empty_peaks", "bad_peak", "bad_position",
-         "bad_intensity", "unit_mismatch", "bad_tolerance", "relative_tolerance_on_ppm", "bad_intensity_check", "too_big"]
+         "bad_intensity", "unit_mismatch", "bad_tolerance", "relative_tolerance_on_ppm", "bad_intensity_check", "bad_references",
+         "empty_references", "duplicate_reference", "too_big"]
 
 
 def test_no_jekyll_tags():
@@ -22,7 +23,7 @@ def test_no_dashes_in_the_page_or_the_module():
 
 
 def test_every_function_has_its_own_heading():
-    assert PUBLIC == ["compare_peaks"]
+    assert PUBLIC == ["compare_peaks", "rank_references"]
     headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     for name in PUBLIC:
         assert name in headings, name
@@ -32,7 +33,7 @@ def test_error_codes_match_in_both_directions():
     in_source = set(re.findall(r'_fail\("([a-z0-9_]+)"', SRC))
     assert in_source == set(CODES)
     section = DOC.split("## Error codes", 1)[1]
-    assert set(re.findall(r"`([a-z0-9_]+)`", section)) - {"argument", "index"} == in_source
+    assert set(re.findall(r"`([a-z0-9_]+)`", section)) - {"argument", "index", "reference_index"} == in_source
 
 
 def test_units_and_kinds_are_the_ones_in_the_code():
@@ -45,13 +46,16 @@ def test_the_matching_rule_in_the_page_is_the_one_in_the_code():
     section = " ".join(DOC.split("## Matching rule", 1)[1].split("## Functions", 1)[0].split())
     for sentence in P.MATCHING_RULE.split(". "):
         assert sentence.rstrip(".") in section, sentence
+    assert P.ORDER_RULE.replace("Higher", "higher") in DOC and "A high share is not an identification." in DOC
     assert "Closest first is not a maximum matching." in DOC and "not a maximum matching" in P.NOTE_GREEDY
 
 
 def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
-    assert (P.MAX_PEAKS, P.MAX_BITS, P.MAX_LABEL, P.MAX_SOURCE) == (200, 256, 240, 500)
-    assert ("Lists of 1 to 200 peaks, position, intensity and tolerance numbers of at most 256 bits in numerator and denominator, labels of "
-            "at most 240 characters and sources of at most 500 characters.") in DOC
+    assert (P.MAX_PEAKS, P.MAX_REFERENCES, P.MAX_PAIRS, P.MAX_BITS, P.MAX_LABEL, P.MAX_SOURCE) == (200, 20, 100_000, 256, 240, 500)
+    assert ("Lists of 1 to 200 peaks, 1 to 20 reference lists in a ranking, at most 100000 candidate pairs within tolerance in one call "
+            "(added up over all references in a ranking), position, intensity and tolerance numbers of at most 256 bits in numerator and "
+            "denominator, labels of at most 240 characters and sources of at most 500 characters.") in DOC
+    assert "must be printable text without line breaks or control characters" in DOC
 
 
 def test_the_published_tables_are_named_with_source_and_date():

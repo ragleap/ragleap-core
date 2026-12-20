@@ -251,6 +251,82 @@ def test_refusals_synthetic():
     assert P.compare_peaks({**ok_rep, "peaks": "10"}, ok_ref, tol("1"))["error"] == "bad_peaks"
 
 
+# ---------------------------------------------------------------- ranking
+
+def test_rank_water_against_the_nist_water_and_ethanol_tables():
+    rep = {"unit": "m/z", "source": "NIST water, used as a reported list", "peaks": peaks(WATER)}
+    r = P.rank_references(rep, [nist("ethanol", 118507, ETHANOL), nist("water", 7, WATER)], HALF)
+    assert r["ok"] is True
+    first, second = r["ranking"]
+    assert (first["rank"], first["reference_index"], second["rank"], second["reference_index"]) == (1, 1, 2, 0)
+    assert frac(first["share_of_reference_matched"]) == 1 and first["counts"]["matched"] == 5
+    assert frac(second["share_of_reference_matched"]) == Fraction(3, 23) and second["counts"]["matched"] == 3
+    assert first["statement"].endswith("on 5 of 5 reference peaks under an absolute tolerance of 0.5 m/z.")
+    assert r["statement"] == ("Under these assumptions the calculation gives the order of 2 reference lists by the share of their peaks found "
+                              "in the reported list.")
+    assert r["notes"][0].startswith("A high share is not an identification.")
+    assert r["order_rule"] == P.ORDER_RULE
+
+
+def test_rank_by_share_then_total_difference_then_input_order_synthetic():
+    rep = reported(["10", "20", "30"])
+    refs = [reference(["10.4", "20.4"], ref_id="far"),         # 2 of 2, total 0.8
+            reference(["10", "20", "99"], ref_id="partial"),   # 2 of 3
+            reference(["10.1", "20.1"], ref_id="near"),        # 2 of 2, total 0.2
+            reference(["10.1", "19.9"], ref_id="near-copy")]   # 2 of 2, total 0.2, tied with "near"
+    r = P.rank_references(rep, refs, tol("1/2"))
+    assert [row["reference"]["id"] for row in r["ranking"]] == ["near", "near-copy", "far", "partial"]
+    assert [row["tied_with_previous"] for row in r["ranking"]] == [False, True, False, False]
+    assert [frac(row["total_abs_difference"]) for row in r["ranking"]][:3] == [Fraction("0.2"), Fraction("0.2"), Fraction("0.8")]
+    assert frac(r["ranking"][3]["share_of_reference_matched"]) == Fraction(2, 3)
+
+
+def test_a_short_reference_can_rank_first_synthetic():
+    rep = reported(["10", "20", "30", "40"])
+    r = P.rank_references(rep, [reference(["10", "20", "30", "41"], ref_id="long"), reference(["40"], ref_id="one-peak")], tol("1/2"))
+    assert [row["reference"]["id"] for row in r["ranking"]] == ["one-peak", "long"]
+    assert any("one peak found out of one listed is a share of 1" in note for note in r["notes"])
+
+
+def test_rank_does_not_sort_ids_of_mixed_kinds_synthetic():
+    refs = [reference(["10"], ref_id="b"), reference(["10"], ref_id="a"), reference(["10"], ref_id="10")]
+    r = P.rank_references(reported(["10"]), refs, tol("1"))
+    assert [row["reference_index"] for row in r["ranking"]] == [0, 1, 2]
+
+
+def test_rank_refusals_synthetic():
+    rep, ref = reported(["10"]), reference(["10"])
+    assert P.rank_references(rep, ref, tol("1")) == {"ok": False, "error": "bad_references"}
+    assert P.rank_references(rep, [], tol("1")) == {"ok": False, "error": "empty_references"}
+    many = [reference(["10"], ref_id=str(i)) for i in range(P.MAX_REFERENCES + 1)]
+    assert P.rank_references(rep, many, tol("1")) == {"ok": False, "error": "too_big", "argument": "references"}
+    assert P.rank_references(rep, many[:-1], tol("1"))["ok"] is True
+    assert P.rank_references(rep, [ref, reference(["10"])], tol("1")) == {"ok": False, "error": "duplicate_reference", "reference_index": 1}
+    assert P.rank_references(rep, [ref, reference(["10"], "nm", "B")], tol("1")) == {
+        "ok": False, "error": "unit_mismatch", "reference_index": 1}
+    assert P.rank_references(rep, [ref, {**reference(["-1"], ref_id="B")}], tol("1")) == {
+        "ok": False, "error": "bad_position", "argument": "references", "index": 0, "reference_index": 1}
+
+
+def test_rank_refuses_more_candidate_pairs_than_the_limit_synthetic():
+    # 200 reported peaks at 10 against references of 200 peaks at 10: each reference gives 40000 candidate pairs within tolerance
+    rep = reported(["10"] * 200)
+    dense = [reference(["10"] * 200, ref_id=str(i)) for i in range(3)]
+    assert P.MAX_PAIRS == 100_000
+    assert P.rank_references(rep, dense, tol("1")) == {"ok": False, "error": "too_big", "argument": "pairs"}
+    assert P.rank_references(rep, dense[:2], tol("1"))["ok"] is True                                  # 80000 pairs
+    exact = [*dense[:2], reference(["10"] * 100, ref_id="half")]                                        # 80000 + 20000 = 100000
+    assert P.rank_references(rep, exact, tol("1"))["ok"] is True
+    assert P.compare_peaks(rep, dense[0], tol("1"))["counts"]["matched"] == 200                         # 40000, under the limit
+
+
+def test_labels_in_the_statement_must_be_printable_synthetic():
+    for label in ("ref\nthe substance is X", "ref\tA", "ref\x00"):
+        out = P.compare_peaks(reported(["10"]), reference(["10"], ref_id=label), tol("1"))
+        assert out == {"ok": False, "error": "bad_reference_label", "argument": "reference", "field": "id"}
+    assert P.compare_peaks(reported(["10"]), reference(["10"], ref_id="Ethanol, NIST MS 118507 (\u00e9dition 1)"), tol("1"))["ok"] is True
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, False, [], {}, set(), (), {1: 2, "a": 3}, {(1, 2): [], frozenset(): {}}, 1.5, float("nan"), float("inf"),
@@ -279,11 +355,17 @@ def _refused(name, args, label):
 def test_public_functions_are_the_ones_fuzzed():
     import inspect
     public = sorted(n for n, f in inspect.getmembers(P, inspect.isfunction) if not n.startswith("_") and f.__module__ == P.__name__)
-    assert public == ["compare_peaks"]
+    assert public == ["compare_peaks", "rank_references"]
+
+
+def valid_rank():
+    rep, ref, tolerance, _ = valid_compare()
+    return [rep, [ref, {**ref, "id": "ref-B"}], tolerance]
 
 
 def test_valid_arguments_work():
     assert P.compare_peaks(*valid_compare())["ok"] is True
+    assert P.rank_references(*valid_rank())["ok"] is True
 
 
 def test_every_bad_value_in_every_argument_position_is_a_refusal():
@@ -320,3 +402,58 @@ def test_every_bad_value_in_every_peak_field_and_peak_is_a_refusal():
                         peak_list["peaks"][index][field] = bad
                     args[position] = peak_list
                     _refused("compare_peaks", args, (position, index, field, k))
+
+
+def test_every_bad_value_in_every_rank_position_and_reference_is_a_refusal():
+    for position in range(3):
+        for k, bad in enumerate(BAD):
+            args = valid_rank()
+            args[position] = bad
+            _refused("rank_references", args, (position, k))
+    for index in (0, 1):
+        for k, bad in enumerate(BAD):
+            args = valid_rank()
+            args[1] = [*args[1]]
+            args[1][index] = bad
+            _refused("rank_references", args, ("reference", index, k))
+
+
+def test_every_bad_value_in_every_rank_field_is_a_refusal():
+    for position in (0, 2):
+        for field in valid_rank()[position]:
+            for k, bad in enumerate(BAD):
+                if _valid_text(field, bad):
+                    continue
+                args = valid_rank()
+                args[position] = {**args[position], field: bad}
+                _refused("rank_references", args, (position, field, k))
+    for field in valid_rank()[1][1]:
+        for k, bad in enumerate(BAD):
+            if _valid_text(field, bad):
+                continue
+            args = valid_rank()
+            args[1] = [args[1][0], {**args[1][1], field: bad}]
+            _refused("rank_references", args, ("reference field", field, k))
+
+
+def test_every_bad_value_in_every_rank_peak_field_is_a_refusal():
+    for index in (0, 1):
+        for field in ("position", "intensity", None):
+            for k, bad in enumerate(BAD):
+                args = valid_rank()
+                refs = copy.deepcopy(args[1])
+                if field is None:
+                    refs[1]["peaks"][index] = bad
+                else:
+                    refs[1]["peaks"][index][field] = bad
+                args[1] = refs
+                _refused("rank_references", args, ("peak", index, field, k))
+            args = valid_rank()
+            rep = copy.deepcopy(args[0])
+            for k, bad in enumerate(BAD):
+                trial = copy.deepcopy(rep)
+                if field is None:
+                    trial["peaks"][index] = bad
+                else:
+                    trial["peaks"][index][field] = bad
+                _refused("rank_references", [trial, args[1], args[2]], ("reported peak", index, field, k))
