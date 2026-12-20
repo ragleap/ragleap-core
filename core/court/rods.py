@@ -363,7 +363,7 @@ def check_progress(records, agent_id, limits):
         return _fail("unknown_agent")
     if agent["status"] != "live":
         return {"ok": True, "action": "stop", "reason": "ended"}
-    own = [(r, _payload(r)) for r in recs if r.get("agent") == agent_id and r.get("kind") != "spawn"]
+    own = [(r, _payload(r)) for r in recs if isinstance(r.get("agent"), str) and r["agent"] == agent_id and r.get("kind") != "spawn"]
     fails = 0
     for r, pay in reversed(own):
         if r.get("kind") != "check":
