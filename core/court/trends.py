@@ -124,3 +124,77 @@ def mann_kendall(values, alternative="two-sided", tests_tried=1) -> dict:
                             "the points are in time order; the gaps between the times are not used",
                             "a trend here means the values tend to go one way; it need not be a straight line"],
             "notes": [NOTE_WHY, NOTE_TRIED, NOTE_LINKED, stats.NOTE_P]}
+
+
+# ---------------------------------------------------------------- slope
+
+def _times(times, n):
+    if times is None:
+        return [Fraction(i) for i in range(n)]
+    ts = _series(times)
+    return ts if ts is not None and len(ts) == n else None
+
+
+def _slope_interval(slopes, n, level):
+    """The exact interval from inverting Kendall's test (Helsel and Hirsch 2002, section 10.1.4): the smallest x with P(S >= x) <= alpha/2,
+    then the slopes ranked (N - x)/2 + 1 and (N + x)/2. None when even the widest interval does not reach the level."""
+    counts = _inversion_counts((1,) * n)
+    pairs, total, half = len(counts) - 1, sum(counts), (1 - level) / 2
+    tail, x = 0, None
+    for i, c in enumerate(counts):                       # S = pairs - 2i, so the tail P(S >= pairs - 2i) grows with i
+        if Fraction(tail + c, total) > half:
+            break
+        tail, x = tail + c, pairs - 2 * i
+    if x is None:
+        return None
+    low, high = (pairs - x) // 2 + 1, (pairs + x) // 2
+    return slopes[low - 1], slopes[high - 1], low, high, 1 - 2 * Fraction(tail, total), x
+
+
+def theil_sen(values, times=None, confidence=DEFAULT_CONFIDENCE) -> dict:
+    """The Theil-Sen slope: the median of the slopes between every pair of points with different times. The intercept is the median of the
+    values minus the slope times the median of the times, so the line passes through the two medians. With distinct times and few enough
+    points, an exact interval for the slope comes from the exact distribution of Kendall's S."""
+    ys = _series(values)
+    if ys is None:
+        return _fail("bad_values")
+    n = len(ys)
+    ts = _times(times, n)
+    if ts is None:
+        return _fail("bad_times")
+    level = forensics.parse_number(confidence)
+    if level is None or not 0 < level < 1:
+        return _fail("bad_confidence")
+    if n * (n - 1) // 2 > MAX_PAIRS:
+        return _fail("too_big", pairs=n * (n - 1) // 2)
+    scaled_y, scaled_t = _scaled(ys), _scaled(ts)
+    if scaled_y is None or scaled_t is None:
+        return _fail("too_big")
+    (yi, dy), (ti, dt) = scaled_y, scaled_t
+    slopes = sorted(Fraction(yi[j] - yi[i], ti[j] - ti[i]) for i in range(n) for j in range(i + 1, n) if ti[j] != ti[i])
+    if not slopes:
+        return _fail("no_spread")
+    factor = Fraction(dt, dy)
+    slope = T._median(slopes) * factor
+    intercept = T._median(sorted(ys)) - slope * T._median(sorted(ts))
+    out = {"ok": True, "slope": stats._num(slope), "intercept": stats._num(intercept), "points": n, "pairs_used": len(slopes),
+           "pairs_skipped": n * (n - 1) // 2 - len(slopes), "times": "given" if times is not None else "0, 1, 2, ... (the position in the list)",
+           "interval": None, "statement": f"Under these assumptions the calculation gives a slope of {forensics.decimal_string(slope, 12)}.",
+           "assumptions": ["the points scatter around one straight line, with independent errors from one continuous distribution",
+                           "pairs with the same time give no slope and are left out"],
+           "notes": [NOTE_WHY, NOTE_LINKED, "The intercept is the median of the values minus the slope times the median of the times."]}
+    if len(slopes) < n * (n - 1) // 2:
+        out["interval_reason"] = "some times are equal, so the exact distribution of Kendall's S does not apply"
+    elif _kendall_work(n, len(slopes)) > MAX_WORK:
+        out["interval_reason"] = "too many points for the exact distribution of Kendall's S"
+    else:
+        found = _slope_interval(slopes, n, level)
+        if found is None:
+            out["interval_reason"] = "too few points to reach this confidence"
+        else:
+            low, high, rank_low, rank_high, achieved, x = found
+            out["interval"] = {"low": stats._num(low * factor), "high": stats._num(high * factor), "rank_low": rank_low, "rank_high": rank_high,
+                               "critical_s": x, "confidence_asked": stats._num(level), "confidence": stats._num(achieved)}
+            if len(set(ys)) < n:
+                out["notes"].append("Some values are tied, so the interval's stated confidence is only close: it assumes no ties.")
+    return out
