@@ -23,7 +23,7 @@ def test_no_jekyll_tags():
 
 
 def test_every_function_has_its_own_heading():
-    assert PUBLIC == ["amount_patterns", "claim_timing", "repeated_claimants"]
+    assert PUBLIC == ["amount_patterns", "claim_timing", "repeated_claimants", "typology_signals"]
     headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     for name in PUBLIC:
         assert name in headings, name
@@ -62,8 +62,28 @@ def test_the_page_says_what_it_does_not_do():
     assert "not measured" in C.NOT_MEASURED and C.NOTE_SIGNAL.startswith("A signal to review, not proof.")
 
 
+def test_every_typology_and_source_is_on_the_page():
+    signals = C.typology_signals()["signals"]
+    rows = [line for line in DOC.split("## typology_signals", 1)[1].split("## Sources", 1)[0].splitlines() if line.startswith("| `")]
+    assert [re.match(r"\| `([a-z_]+)`", line)[1] for line in rows] == [t["id"] for t in signals]
+    for t in signals:
+        row = next(line for line in rows if line.startswith(f"| `{t['id']}`"))
+        for check in t["checks"]:
+            assert f"`{check}`" in row, (t["id"], check)
+        if not t["checks"]:
+            assert row.endswith("| not built |"), t["id"]
+    sources = DOC.split("## Sources", 1)[1].split("## Limits", 1)[0]
+    for source in C.SOURCES.values():
+        assert source["title"] in sources and source["url"] in sources, source["title"]
+    assert "fetched and read on 2026-12-20" in sources and "sha256 `670b80270b33354b17263d44393cd65386a96bdb1a171365f217048e7cca6afb`" in sources
+    assert "Neither gives a false-positive rate." in sources
+
+
 def test_the_page_has_no_dashes_or_accusing_words():
     assert "\u2014" not in DOC and "\u2013" not in DOC and " -- " not in DOC
-    low = DOC.lower()
+    text = DOC
+    for source in C.SOURCES.values():          # titles and urls are cited as published
+        text = text.replace(source["title"], "").replace(source["url"], "")
+    low = text.lower()
     for word in ("fraud", "launder", "suspicious", "guilty", "criminal"):
         assert word not in low, word

@@ -1,10 +1,12 @@
-# AI court checks: insurance claim signals
+# AI court checks: insurance claim signals and typologies as review signals
 
 Status: **library only, nothing calls it yet** (part of issue #1993, in the mathematics and science toolkit, issue #1973, see ai-court.md). This page describes `core/court/claim_signals.py`. It is plain code: standard library only, no network, no database, no files and no model. It is off by default because no checker, route or pack calls it. Every function returns a dictionary with `ok` and never raises. A refusal comes back as `{"ok": False, "error": code}`.
 
 ## What it is for
 
 Insurance cases often turn on dates and repeats. A claim made a week after the policy started. The same bank account on many claims. Amounts that sit just under a limit. This module lines up the claim and policy records, does the date and amount arithmetic exactly, and points at patterns a person should look at. It is the plain-code checker that comes first; a model, if one is ever used, comes second. It reuses the parsing helpers of `core/court/finance_checks.py` (see court-finance-checks.md).
+
+It also holds the written list of typologies the issue asks for: commonly cited patterns of moving money, each written down as a signal to review, with its published source, its innocent explanations and no false-positive rate.
 
 ## Records and evidence
 
@@ -30,6 +32,8 @@ The issue asks for a stated false-positive rate for each signal. A rate needs a 
 ## What it does not do
 
 It does not decide that any claim was wrong, and it never names a person. It does not score claims or rank people. It does not look up policies, people or prices anywhere; it only reads the records it is given.
+
+The typology list is text, not a detector. Two of its patterns have no check in the toolkit yet: large round amounts (there is no round-number test) and activity that rises sharply and then stops. Money that passes through an account quickly is only partly covered: `flow_balance` in `core/court/graph.py` gives inflow, outflow and net, but nothing measures how long money stays.
 
 ## Functions
 
@@ -57,6 +61,28 @@ A window starts at a claim and holds every claim with the same id filed at most 
 - `repeated_amounts`: groups of two or more claims with the same exact amount. `9999.99` and `9999.990` are the same amount.
 
 Claims without an amount are left out; `with_amount` counts the rest. All amounts must be in one unit. An amount inside the band is arithmetic; whether anyone aimed below the limit is for a person to judge. A fixed price list or a standard repair cost gives the same pattern.
+
+## typology_signals
+
+`typology_signals()` returns the written list of typologies as review signals, version `1`. Each signal has an `id`, a `pattern` in plain words (a paraphrase of its source, not a quotation), `cited` (the source and the page or paragraph), `checks` (the toolkit functions that look at the same pattern), `not_built` (what no check covers yet), `innocent_explanations`, `false_positive_rate` set to `None` and a `false_positive_note` that says "not measured". The result also carries the `sources` with their dates. Every call returns a fresh copy.
+
+| id | pattern | checks |
+| --- | --- | --- |
+| `below_reporting_threshold` | Transactions that keep landing just below a reporting threshold that applies to them. | `finance_checks.split_payments`, `claim_signals.amount_patterns` |
+| `pay_through_account` | High volumes move in and out of an account quickly, little is left at the end of the day, no clear business reason. | `graph.flow_balance` (partly) |
+| `circular_routing` | Payments leave one country and come back to it through one or more other countries. | `graph.cycles` |
+| `large_round_amounts` | Large round amounts in a trade where round amounts are unusual. | not built |
+| `third_party_payment` | Goods paid for by a party other than the one receiving them, with no clear economic reason. | `graph.paths` |
+| `burst_then_dormant` | Activity grows quickly and sharply, then stops after a short time. | not built |
+
+The regulation behind the first signal defines structuring by its purpose, evading a reporting requirement. A pattern of amounts cannot show a purpose, so the signal says so in its `caveat`. The indicators page itself says one indicator on its own may not justify concern; it can prompt further checks.
+
+## Sources
+
+Both were fetched and read on 2026-12-20. Neither gives a false-positive rate.
+
+- FATF and Egmont Group, "Trade-Based Money Laundering: Risk Indicators", March 2021, https://www.fatf-gafi.org/content/dam/fatf-gafi/reports/Trade-Based-Money-Laundering-Risk-Indicators.pdf, page 6 (account and transaction activity risk indicators) and page 2 (how the indicators can be used). The publisher's site refused automated requests, so the copy read was the Internet Archive snapshot 20241202161511 of that url, sha256 `670b80270b33354b17263d44393cd65386a96bdb1a171365f217048e7cca6afb`.
+- FinCEN, US Department of the Treasury, 31 CFR 1010.100(xx), definition of structure (structuring), https://www.ecfr.gov/on/2026-12-17/title-31/section-1010.100, read through the eCFR as of 2026-12-17; the section version in force is dated 2026-01-02.
 
 ## Limits
 

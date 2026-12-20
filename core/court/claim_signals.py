@@ -1,4 +1,4 @@
-"""AI court checks: insurance claim signals (part of #1993, in the toolkit #1973).
+"""AI court checks: insurance claim signals and a written list of typologies as review signals (part of #1993, in the toolkit #1973).
 
 Plain code, standard library only: no network, no database, no files and no model. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Off by default: nothing calls this module yet.
@@ -11,7 +11,12 @@ with their source: this module knows no threshold.
 A claim dated before its cover started is a fact of the records. Everything else here is a signal to review, not proof. False-positive
 rates are not measured, because that needs labelled cases, and each result lists innocent reasons for the same pattern. Results never name
 a cause or a person; a qualified human expert signs anything that does (#1996).
+
+TYPOLOGIES is the written list of commonly cited typologies, each paraphrased from a fetched, dated public source, with its innocent
+explanations, the toolkit checks that look at the same pattern, and no false-positive rate.
 """
+import copy
+
 from core.court import finance_checks as F
 from core.court import stats
 
@@ -320,3 +325,71 @@ def amount_patterns(claims, limit, band, source) -> dict:
                             "the amounts are the amounts claimed, all in one unit", "every claim in the period is in the list"],
             "notes": [NOTE_SIGNAL, NOTE_REFS,
                       "An amount inside the band is arithmetic. Whether anyone aimed below the limit is for a person to judge."]}
+
+
+# ---------------------------------------------------------------- typologies as review signals
+
+TYPOLOGY_VERSION = "1"
+RETRIEVED = "2026-12-20"
+_FATF = "fatf-egmont-tbml-risk-indicators-2021"
+_ECFR = "ecfr-31-cfr-1010-100-xx"
+SOURCES = {
+    _FATF: {"title": "Trade-Based Money Laundering: Risk Indicators", "publisher": "FATF and Egmont Group", "published": "2021-03",
+            "url": "https://www.fatf-gafi.org/content/dam/fatf-gafi/reports/Trade-Based-Money-Laundering-Risk-Indicators.pdf",
+            "retrieved": RETRIEVED,
+            "copy": "Internet Archive snapshot 20241202161511 of the url, because the publisher's site refused automated requests; sha256 "
+                    "670b80270b33354b17263d44393cd65386a96bdb1a171365f217048e7cca6afb"},
+    _ECFR: {"title": "31 CFR 1010.100(xx), definition of structure (structuring)",
+            "publisher": "FinCEN, US Department of the Treasury, in the Electronic Code of Federal Regulations",
+            "published": "2026-01-02", "url": "https://www.ecfr.gov/on/2026-12-17/title-31/section-1010.100", "retrieved": RETRIEVED,
+            "copy": "the eCFR renderer as of 2026-12-17; the section version in force is dated 2026-01-02"},
+}
+_IND = "page 6, Account and transaction activity risk indicators"
+TYPOLOGIES = (
+    {"id": "below_reporting_threshold",
+     "pattern": "Deposits or other transactions that keep landing just below a reporting threshold that applies to them.",
+     "cited": [{"source": _FATF, "where": _IND}, {"source": _ECFR, "where": "paragraph (xx)"}],
+     "caveat": "The regulation defines structuring by its purpose: evading a reporting requirement. A pattern of amounts cannot show a "
+               "purpose, so this stays a signal.",
+     "checks": ["finance_checks.split_payments", "claim_signals.amount_patterns"], "not_built": None,
+     "innocent_explanations": ["prices, wages or fees that happen to sit just under the threshold", "a regular income paid in fixed small amounts",
+                               "cash takings banked each day in the ordinary course of business", "a threshold the person did not know about"]},
+    {"id": "pay_through_account",
+     "pattern": "An account where high volumes move in and out quickly and little is left at the end of the day, with no clear business reason.",
+     "cited": [{"source": _FATF, "where": _IND}], "caveat": None,
+     "checks": ["graph.flow_balance"], "not_built": "no check here measures how long money stays in an account; flow_balance gives inflow, outflow and net only",
+     "innocent_explanations": ["a payroll, payment-processing or collection account that passes money on by design", "a client, escrow or trust account",
+                               "a business that sweeps its takings to a main account each day", "a holding account used while a sale or a move completes"]},
+    {"id": "circular_routing",
+     "pattern": "Payments that leave one country and come back to it after passing through one or more other countries.",
+     "cited": [{"source": _FATF, "where": _IND}], "caveat": None, "checks": ["graph.cycles"], "not_built": None,
+     "innocent_explanations": ["cash pooling or treasury transfers inside one group of companies", "a refund, a return of goods or a cancelled order",
+                               "a loan paid out and repaid", "a trade route that really does pass through other countries"]},
+    {"id": "large_round_amounts",
+     "pattern": "Payments in large round amounts in a trade where round amounts are unusual.",
+     "cited": [{"source": _FATF, "where": _IND}], "caveat": None, "checks": [], "not_built": "a round-number test (the toolkit has none yet)",
+     "innocent_explanations": ["deposits, advances, retainers and loans, which are often round", "a lump sum agreed in a contract",
+                               "prices set in round figures by custom in that trade"]},
+    {"id": "third_party_payment",
+     "pattern": "Goods paid for by a party other than the one receiving them, with no clear economic reason, such as a company not part of the trade.",
+     "cited": [{"source": _FATF, "where": _IND}], "caveat": None, "checks": ["graph.paths"], "not_built": None,
+     "innocent_explanations": ["a parent company paying for a subsidiary", "trade finance through a bank, factor or payment agent",
+                               "a buying agent or distributor paying for a customer"]},
+    {"id": "burst_then_dormant",
+     "pattern": "Activity that grows quickly and sharply, then stops after a short time.",
+     "cited": [{"source": _FATF, "where": _IND}], "caveat": None, "checks": [],
+     "not_built": "no check here measures a rise in volume followed by silence",
+     "innocent_explanations": ["seasonal trade", "a one-off project or contract", "a new business that closed or was sold",
+                               "an account replaced by a new one"]},
+)
+NOTE_TYPOLOGY = ("The FATF and Egmont Group page (printed page 2) says one indicator on its own may not justify concern and need not point "
+                 "clearly to the activity; it can prompt further checks.")
+
+
+def typology_signals() -> dict:
+    """The written list of typologies as review signals, each with its cited source, innocent explanations, the toolkit checks that look at
+    the same pattern, and `false_positive_rate` None because no rate has been measured. A fresh copy on every call."""
+    signals = [{**copy.deepcopy(t), "false_positive_rate": None, "false_positive_note": NOT_MEASURED} for t in TYPOLOGIES]
+    return {"ok": True, "version": TYPOLOGY_VERSION, "retrieved": RETRIEVED, "signals": signals, "sources": copy.deepcopy(SOURCES),
+            "notes": [NOTE_SIGNAL.replace("why a claim was made", "why money moved"), NOTE_TYPOLOGY,
+                      "Each pattern is a paraphrase of its source, not a quotation. The sources describe patterns; they give no false-positive rate."]}

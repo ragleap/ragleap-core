@@ -1,8 +1,9 @@
-"""core/court/claim_signals.py: known answers on synthetic, labelled records, and refusals that never raise.
+"""core/court/claim_signals.py: known answers on synthetic, labelled records, the typology list, and refusals that never raise.
 
 Every claim, policy and amount here is synthetic: no published insurance case with record-level dates and amounts was found and checked,
-so none is used. The ids are opaque and name no one.
+so none is used. The ids are opaque and name no one. The typology tests check the list's shape and sources, not any case.
 """
+import importlib
 import inspect
 import json
 from decimal import Decimal
@@ -203,6 +204,46 @@ def _primes(n):
     return out
 
 
+# ---------------------------------------------------------------- typologies as review signals
+
+def test_typologies_are_the_written_list():
+    r = C.typology_signals()
+    assert r["ok"] is True and r["version"] == "1" and r["retrieved"] == "2026-12-20"
+    assert [t["id"] for t in r["signals"]] == ["below_reporting_threshold", "pay_through_account", "circular_routing", "large_round_amounts",
+                                              "third_party_payment", "burst_then_dormant"]
+
+
+def test_every_typology_has_a_dated_source_no_rate_and_innocent_reasons():
+    r = C.typology_signals()
+    for t in r["signals"]:
+        assert t["false_positive_rate"] is None and t["false_positive_note"].startswith("not measured"), t["id"]
+        assert len(t["innocent_explanations"]) >= 3 and t["pattern"].endswith("."), t["id"]
+        assert t["cited"] and all(c["source"] in r["sources"] and c["where"] for c in t["cited"]), t["id"]
+        assert t["checks"] or t["not_built"], t["id"]
+    for source in r["sources"].values():
+        assert source["url"].startswith("https://") and source["retrieved"] == "2026-12-20" and source["published"] and source["copy"]
+    below = r["signals"][0]
+    assert [c["source"] for c in below["cited"]] == [C._FATF, C._ECFR] and "purpose" in below["caveat"]
+    assert "sha256 670b80270b33354b17263d44393cd65386a96bdb1a171365f217048e7cca6afb" in r["sources"][C._FATF]["copy"]
+
+
+def test_typology_checks_name_real_toolkit_functions():
+    names = [name for t in C.typology_signals()["signals"] for name in t["checks"]]
+    assert names == ["finance_checks.split_payments", "claim_signals.amount_patterns", "graph.flow_balance", "graph.cycles", "graph.paths"]
+    for name in names:
+        module, function = name.split(".")
+        assert callable(getattr(importlib.import_module("core.court." + module), function)), name
+
+
+def test_typology_signals_return_a_fresh_copy():
+    r = C.typology_signals()
+    r["signals"][0]["innocent_explanations"].append("changed")
+    r["sources"][C._FATF]["url"] = "changed"
+    again = C.typology_signals()
+    assert "changed" not in again["signals"][0]["innocent_explanations"] and again["sources"][C._FATF]["url"] != "changed"
+    assert "false_positive_rate" not in C.TYPOLOGIES[0]
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, 0, [], {}, set(), 1.5, "", "x", "not an id!", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {"a": []},
@@ -215,6 +256,7 @@ VALID = {
     "claim_timing": ([FULL_CLAIM], [START], 30, SOURCE),
     "repeated_claimants": ([FULL_CLAIM, {**FULL_CLAIM, "claim": "C2"}], ["bank_account"], 2, 30, SOURCE),
     "amount_patterns": ([FULL_CLAIM, {**FULL_CLAIM, "claim": "C2"}], "1000", "200", SOURCE),
+    "typology_signals": (),
 }
 TEXT_OK = ("x", "not an id!", "E0", "2024-02-30", "1e999", "-5", "1/0")
 ID_OK = ("x", "E0", "2024-02-30", "1e999", "-5")              # opaque ids: letters, digits and _ . : -
@@ -304,12 +346,19 @@ def test_results_are_deterministic_and_json():
 ACCUSING = ("fraud", "launder", "suspicious", "guilty", "criminal", "this is a match", "the cause was")
 
 
+def _without_source_titles(text):
+    """Source titles and urls are cited as published and may hold words the rest of the module never uses."""
+    for source in C.SOURCES.values():
+        text = text.replace(source["title"], "").replace(source["url"], "")
+    return text
+
+
 def test_wording_never_accuses():
     outputs = [json.dumps(getattr(C, name)(*args)) for name, args in VALID.items()]
     outputs.append(json.dumps(C.claim_timing(CLAIMS, POLICIES, 14, SOURCE)))
     outputs.append(json.dumps(C.repeated_claimants(REPEATS, ["phone", "bank_account"], 2, 9, SOURCE)))
     outputs.append(json.dumps(C.amount_patterns(AMOUNTS, "10000", "500", LIMIT_SOURCE)))
     for text in [*outputs, inspect.getsource(C)]:
-        low = text.lower()
+        low = _without_source_titles(text).lower()
         for word in ACCUSING:
             assert word not in low, word
