@@ -29,7 +29,7 @@ A date is a whole day in the proleptic Gregorian calendar, years 1 to 9999, writ
 - `result`: `end_of_period` returns the last day of the period; `day_beyond_period` returns the next day in the counting direction. Use `day_beyond_period` for a rule in clear days where the day of the closing event is not counted either, such as "at least 28 days after notice" in UK CPR rule 2.8: the hearing may be on the day after the 28 days.
 - `month_end`: for months and years, what happens when the same day number does not exist in the target month (31 January plus 1 month). `last_day_of_month` gives the last day of that month (28 or 29 February); `first_day_of_next_month` gives the day after it (1 March). It is echoed for every unit but used only for months and years.
 - `roll`: `none` keeps the day; `next_working_day` moves a day that is not a working day forward to the next working day; `previous_working_day` moves it back.
-- `weekend`: a list of weekday names (`monday` to `sunday`, lower case, no repeats), for example `["saturday", "sunday"]` or `["friday", "saturday"]`. All seven is refused, because no day would be a working day. An empty list means no weekend.
+- `weekend`: a list of weekday names (`monday`, `tuesday`, `wednesday`, `thursday`, `friday`, `saturday` or `sunday`, no repeats), for example `["saturday", "sunday"]` or `["friday", "saturday"]`. All seven is refused, because no day would be a working day. An empty list means no weekend.
 - `holidays`: a list of `{"date": ..., "source": ..., "name": ...}`, where `name` is optional. Only listed days are holidays. The same date may be listed twice (two sources); it counts once.
 
 A working day is a day that is not a weekend day and not a listed holiday.
