@@ -1,4 +1,5 @@
-"""AI court checks for human factors: alarm response, reaction-time bounds and checklist order (part of #1989, toolkit #1973).
+"""AI court checks for human factors and documents: alarm response, reaction-time bounds, checklist order and form arithmetic (part of
+#1989, toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Every record carries the evidence item that records it (`ref`, a ledger id such as E3)
@@ -10,7 +11,11 @@ What this does and does not do: it puts alarms and operator actions on one clock
 the alarm, which alarms have no matching action inside the window and how many alarms were active at once. Which action answers which alarm
 is the caller's input, with the alarm record. It compares a response time with a perception-reaction range that the caller supplies with
 its source and date; inside or outside that range is a signal, never a conclusion about a person. It aligns recorded checklist steps with
-an expected checklist (with its source) and lists steps missing, extra, out of order or duplicated, with positions and refs. It never judges a person's competence, never assigns blame and never names a cause. A gap in
+an expected checklist (with its source) and lists steps missing, extra, out of order or duplicated, with positions and refs. For document
+checks it redoes the arithmetic on a form (quantity times unit price, and the sum of the lines against the stated total), exact.
+
+Not built here: matching a bullet or a cartridge case to a weapon and handwriting or signature opinion stay with an examiner, and nothing
+here is about making or using weapons. It never judges a person's competence, never assigns blame and never names a cause. A gap in
 the record is not proof that nothing was done. Results say "under these assumptions the calculation gives X".
 """
 from fractions import Fraction
@@ -24,6 +29,9 @@ MAX_SECONDS = 10 ** 6
 MAX_STEPS = 500
 MAX_STEP_TEXT = 200
 MAX_SOURCE = 500
+MAX_LINES = 2000
+MAX_AMOUNT = 10 ** 15
+MAX_BITS = finance_checks.MAX_BITS
 US = timelines.US
 ALARM_KEYS = {"id", "type", "at", "ref", "answered_by"}
 ACTION_KEYS = {"id", "type", "at", "ref"}
@@ -31,6 +39,9 @@ INTERVAL_KEYS = tracks.INTERVAL_KEYS
 REFERENCE_KEYS = INTERVAL_KEYS | {"source_date"}
 CHECKLIST_KEYS = {"source", "source_date", "steps"}
 STEP_KEYS = {"step", "ref"}
+LINE_KEYS = {"line", "ref", "amount"}
+PRICE_KEYS = {"quantity", "unit_price"}
+TOTAL_KEYS = {"amount", "ref"}
 STATUSES = {
     "response_within_window": "Under these assumptions the first matching action in the record came at or before the end of the window.",
     "first_response_after_window": "Under these assumptions the first matching action in the record came after the end of the window.",
@@ -64,6 +75,13 @@ CHECKLIST_ASSUMPTIONS = [
     "the recorded order is the order of the list",
     "steps are compared as exact texts: the same step written two ways counts as two different steps",
     "on a tie between alignments of the same length, the expected step is set aside first, which keeps the earlier recorded step",
+]
+NOTE_FORM = ("A mismatch is a fact of the form, not proof that it was altered: rounding to cents, a discount, a tax or a line left off "
+             "the copy can each explain one. It names no person and no cause.")
+FORM_ASSUMPTIONS = [
+    "all amounts are in one currency and unit",
+    "quantity times unit price is the line amount, exact, with no rounding rule",
+    "the stated total is the plain sum of the line amounts; a tax, discount or rounding line must be given as a line to count",
 ]
 ALARM_ASSUMPTIONS = [
     "all times are on one clock; a clock offset between the alarm log and the action log would shift every response time",
@@ -340,3 +358,76 @@ def checklist_compare(expected_steps, recorded_steps) -> dict:
             "matched": [{"expected_position": i + 1, "recorded_position": j + 1, "step": expected[i], "ref": refs[j]} for i, j in pairs],
             "missing": missing, "out_of_order": out_of_order, "duplicated": duplicated, "extra": extra, "counts": counts,
             "assumptions": list(CHECKLIST_ASSUMPTIONS), "notes": [NOTE_ALIGNMENT, NOTE_CHECKLIST, NOTE_FACTS]}
+
+
+# ---------------------------------------------------------------- form arithmetic
+
+def _amount(raw):
+    """An exact number of magnitude and denominator at most MAX_AMOUNT, or None."""
+    v = timelines._number(raw)
+    if v is None or abs(v) > MAX_AMOUNT or v.denominator > MAX_AMOUNT:
+        return None
+    return v
+
+
+def _line(raw, index):
+    """(line, None) for a form line {line, ref, amount} with an optional pair quantity and unit_price, else (None, refusal)."""
+    if type(raw) is not dict or not all(type(k) is str for k in raw) or set(raw) not in (LINE_KEYS, LINE_KEYS | PRICE_KEYS):
+        return None, _fail("bad_line", where="lines", index=index)
+    if not finance_checks._id(raw["line"]):
+        return None, _fail("bad_id", where="lines", index=index)
+    if not ledger._ref_ok(raw["ref"], "E"):
+        return None, _fail("bad_ref", where="lines", index=index)
+    out = {"index": index, "line": raw["line"], "ref": raw["ref"], "amount": _amount(raw["amount"])}
+    if out["amount"] is None:
+        return None, _fail("bad_amount", where="lines", index=index)
+    if "quantity" in raw:
+        out["quantity"], out["unit_price"] = _amount(raw["quantity"]), _amount(raw["unit_price"])
+        if out["quantity"] is None:
+            return None, _fail("bad_quantity", where="lines", index=index)
+        if out["unit_price"] is None:
+            return None, _fail("bad_unit_price", where="lines", index=index)
+    return out, None
+
+
+def form_arithmetic(lines, total) -> dict:
+    """Redo the arithmetic of a form: each line's quantity times unit price against its amount, and the sum of the amounts against the
+    stated total {amount, ref}. Lines: [{line, ref, amount, optional quantity and unit_price}]. Exact; every mismatch is listed."""
+    if type(lines) not in (list, tuple) or not lines:
+        return _fail("bad_lines")
+    if len(lines) > MAX_LINES:
+        return _fail("too_big", where="lines")
+    rows, seen = [], set()
+    for i, raw in enumerate(lines):
+        row, bad = _line(raw, i)
+        if bad:
+            return bad
+        if row["line"] in seen:
+            return _fail("duplicate_id", where="lines", index=i)
+        seen.add(row["line"])
+        rows.append(row)
+    if type(total) is not dict or not all(type(k) is str for k in total) or set(total) != TOTAL_KEYS or not ledger._ref_ok(total["ref"], "E"):
+        return _fail("bad_total")
+    stated = _amount(total["amount"])
+    if stated is None:
+        return _fail("bad_total")
+    products = [r["quantity"] * r["unit_price"] for r in rows if "quantity" in r]
+    if not finance_checks._bounded([r["amount"] for r in rows] + products + [stated]):
+        return _fail("too_big", where="denominators")
+    out_lines, mismatches = [], []
+    for r in rows:
+        item = {"index": r["index"], "line": r["line"], "ref": r["ref"], "amount": stats._num(r["amount"])}
+        if "quantity" in r:
+            computed = r["quantity"] * r["unit_price"]
+            item.update(quantity=stats._num(r["quantity"]), unit_price=stats._num(r["unit_price"]), computed_amount=stats._num(computed),
+                        difference=stats._num(r["amount"] - computed), line_matches=r["amount"] == computed)
+            if r["amount"] != computed:
+                mismatches.append({"kind": "line_amount", "index": r["index"], "line": r["line"], "ref": r["ref"]})
+        out_lines.append(item)
+    added = sum((r["amount"] for r in rows), Fraction(0))
+    if added != stated:
+        mismatches.append({"kind": "form_total", "ref": total["ref"]})
+    return {"ok": True, "lines": out_lines, "sum_of_amounts": stats._num(added), "stated_total": {"amount": stats._num(stated), "ref": total["ref"]},
+            "total_difference": stats._num(stated - added), "total_matches": added == stated, "mismatches": mismatches,
+            "counts": {"lines": len(rows), "lines_with_price": len(products), "mismatches": len(mismatches)},
+            "assumptions": list(FORM_ASSUMPTIONS), "notes": [NOTE_FORM, NOTE_FACTS]}

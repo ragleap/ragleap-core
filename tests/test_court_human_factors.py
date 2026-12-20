@@ -241,18 +241,68 @@ def test_checklist_limits_and_refusals():
     assert H.checklist_compare({**CHECKLIST, "steps": []}, [])["error"] == "bad_checklist"
 
 
+# ---------------------------------------------------------------- form_arithmetic
+
+LINES = [{"line": "L1", "ref": "E1", "amount": "59.97", "quantity": 3, "unit_price": "19.99"},
+         {"line": "L2", "ref": "E2", "amount": "10.00", "quantity": "2.5", "unit_price": "4"},
+         {"line": "L3", "ref": "E3", "amount": "-5"},
+         {"line": "L4", "ref": "E4", "amount": "0.67", "quantity": 2, "unit_price": "1/3"}]
+TOTAL = {"amount": "65.64", "ref": "E5"}
+
+
+def test_form_arithmetic_known_answer():
+    r = H.form_arithmetic(LINES, TOTAL)
+    assert r["ok"]
+    rows = {row["line"]: row for row in r["lines"]}
+    assert rows["L1"]["computed_amount"]["exact"] == "5997/100" and rows["L1"]["line_matches"] is True
+    assert rows["L2"]["line_matches"] is True and "computed_amount" not in rows["L3"]
+    # 2 * 1/3 = 2/3, stated 0.67: off by 67/100 - 2/3 = 1/300
+    assert rows["L4"]["line_matches"] is False and rows["L4"]["difference"]["exact"] == "1/300"
+    # 59.97 + 10 - 5 + 0.67 = 65.64
+    assert r["sum_of_amounts"]["exact"] == "1641/25" and r["total_matches"] is True and r["total_difference"]["exact"] == "0"
+    assert r["mismatches"] == [{"kind": "line_amount", "index": 3, "line": "L4", "ref": "E4"}]
+    assert r["counts"] == {"lines": 4, "lines_with_price": 3, "mismatches": 1}
+
+
+def test_form_total_mismatch_is_listed_with_its_ref():
+    r = H.form_arithmetic(LINES, {"amount": "65.65", "ref": "E9"})
+    assert r["total_matches"] is False and r["total_difference"] == {"exact": "1/100", "decimal": "0.01"}
+    assert r["mismatches"][-1] == {"kind": "form_total", "ref": "E9"}
+
+
+@pytest.mark.parametrize("change, code", [
+    ({"quantity": None}, "bad_quantity"), ({"unit_price": "x"}, "bad_unit_price"), ({"amount": H.MAX_AMOUNT + 1}, "bad_amount"),
+    ({"amount": "1/1000000000000000000"}, "bad_amount"), ({"line": "L1"}, "duplicate_id"), ({"ref": "E01"}, "bad_ref"),
+])
+def test_form_line_refusals(change, code):
+    assert H.form_arithmetic([LINES[0], {**LINES[1], **change}], TOTAL) == {"ok": False, "error": code, "where": "lines", "index": 1}
+
+
+def test_form_refusals_and_limits():
+    only_quantity = {"line": "L9", "ref": "E1", "amount": "1", "quantity": "1"}
+    assert H.form_arithmetic([only_quantity], TOTAL)["error"] == "bad_line"
+    assert H.form_arithmetic(LINES, {"amount": "1"}) == {"ok": False, "error": "bad_total"}
+    assert H.form_arithmetic(LINES, {"amount": 1.5, "ref": "E1"}) == {"ok": False, "error": "bad_total"}
+    many = [{"line": f"L{i}", "ref": "E1", "amount": "1"} for i in range(H.MAX_LINES + 1)]
+    assert H.form_arithmetic(many, TOTAL) == {"ok": False, "error": "too_big", "where": "lines"}
+    primes = [p for p in range(2, 20000) if all(p % q for q in range(2, int(p ** 0.5) + 1))][:H.MAX_LINES]
+    spread = [{"line": f"L{i}", "ref": "E1", "amount": f"1/{p}"} for i, p in enumerate(primes)]
+    assert H.form_arithmetic(spread, TOTAL) == {"ok": False, "error": "too_big", "where": "denominators"}
+
+
 # ---------------------------------------------------------------- never raises
 
-BAD = [None, True, False, [], {}, set(), (), -1, 1.5, float("nan"), float("inf"), Decimal("NaN"), Decimal(1), "x y", "", " ", b"x",
+BAD = [None, True, False, [], {}, set(), (), 1.5, float("nan"), float("inf"), Decimal("NaN"), Decimal(1), "x y", "", " ", b"x",
        bytearray(b"x"), object(), 10 ** 5000, -10 ** 5000, "1e999", "1/0", "²", "\ud800", "9" * 401, [[1, [2]]], {1: 0, "zz": 0},
        {"low": [], "high": {}, "source": None}, Fraction(1, 3 ** 4000), [{"ref": "E1"}], H.alarm_response]
 VALID = {
     "alarm_response": (ALARMS, ACTIONS, "30"),
     "reaction_bounds": ({"low": "1.2", "high": "1.8", "source": "E7"}, PRT),
     "checklist_compare": (CHECKLIST, recorded("Flaps 15", "Parking brake SET", "Trim SET", "Trim SET", "Lights ON")),
+    "form_arithmetic": (LINES, TOTAL),
 }
 BAD_ID = [b for b in BAD if type(b) is not str] + ["", " ", "x y", "\ud800", "x" * 61, "\u00e9", "1/0", "a\nb"]
-ID_FIELDS = {"id", "type", "answered_by"}
+ID_FIELDS = {"id", "type", "answered_by", "line"}
 BAD_TEXT = [b for b in BAD if type(b) is not str] + ["", " ", "x" * 501, "a\nb", "\ud800"]
 TEXT_FIELDS = {"source", "steps", "step"}
 EMPTY_OK = {("alarm_response", 1), ("checklist_compare", 1)}      # empty actions or recorded steps are a valid record

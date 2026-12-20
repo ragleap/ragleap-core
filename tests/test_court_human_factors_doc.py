@@ -10,7 +10,7 @@ SRC = inspect.getsource(H)
 PUBLIC = sorted(n for n, f in inspect.getmembers(H, inspect.isfunction) if not n.startswith("_") and f.__module__ == H.__name__)
 CODES = ["bad_alarms", "bad_alarm", "bad_actions", "bad_action", "bad_id", "bad_type", "bad_answered_by", "bad_ref", "bad_time",
          "duplicate_id", "too_big", "bad_window", "bad_response", "bad_reference", "bad_source", "bad_bounds", "bad_source_date",
-         "bad_checklist", "bad_steps", "bad_step"]
+         "bad_checklist", "bad_steps", "bad_step", "bad_lines", "bad_line", "bad_amount", "bad_quantity", "bad_unit_price", "bad_total"]
 
 
 def test_no_jekyll_tags():
@@ -23,7 +23,7 @@ def test_no_dashes_that_read_as_generated():
 
 
 def test_every_function_has_its_own_heading():
-    assert PUBLIC == sorted(["alarm_response", "checklist_compare", "reaction_bounds"])
+    assert PUBLIC == sorted(["alarm_response", "checklist_compare", "form_arithmetic", "reaction_bounds"])
     headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     for name in PUBLIC:
         assert name in headings, name
@@ -43,14 +43,17 @@ def test_statuses_and_relations_are_the_ones_in_the_code():
 
 def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
     assert (H.MAX_ALARMS, H.MAX_ACTIONS, H.MAX_ANSWERS, H.MAX_SECONDS) == (500, 2000, 50, 1000000)
-    assert (H.MAX_STEPS, H.MAX_STEP_TEXT, H.MAX_SOURCE) == (500, 200, 500)
+    assert (H.MAX_STEPS, H.MAX_STEP_TEXT, H.MAX_SOURCE, H.MAX_LINES, H.MAX_AMOUNT, H.MAX_BITS) == (500, 200, 500, 2000, 10 ** 15, 20000)
+    assert ("At most 2000 form lines; each amount, quantity and unit price at most 1000000000000000 in size, with a denominator of at most "
+            "1000000000000000; a form whose common denominator passes 20000 bits is refused as `too_big`.") in DOC
     assert "At most 500 expected steps and 500 recorded steps, step texts of at most 200 printable characters and sources of at most 500." in DOC
     assert "At most 500 alarms, 2000 actions and 50 action types in one `answered_by` list. Windows of at most 1000000 seconds" in DOC
     assert "Response times and perception-reaction bounds from 0 to 1000000 seconds." in DOC
 
 
-def test_checklist_result_keys_are_described():
-    for key in ("matched", "out_of_order", "missing", "duplicated", "extra", "same_as_expected"):
+def test_result_keys_are_described():
+    for key in ("matched", "out_of_order", "missing", "duplicated", "extra", "same_as_expected", "line_matches", "total_matches",
+                "line_amount", "form_total"):
         assert f"`{key}`" in DOC, key
 
 
@@ -59,5 +62,6 @@ def test_the_page_says_what_it_does_not_do():
     for text in ("never judges a person's competence, never assigns blame and never names a cause", "A gap in the record is not proof",
                  "matching a bullet or a cartridge case to a weapon", "handwriting and signature opinion", "anything about making or using weapons",
                  "a float is refused because it is not exact", "none is taken from a published accident report",
-                 "The module holds no range of its own.", "not a conclusion about this person", "it is not a published value"):
+                 "The module holds no range of its own.", "not a conclusion about this person", "it is not a published value",
+                 "not proof that it was altered", "belong to #1977 and are not built here", "are not built yet"):
         assert text in DOC, text
