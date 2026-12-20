@@ -43,6 +43,12 @@ It does not decide that any claim was wrong, and it never names a person. It doe
 
 These three are signals. The windows use `filed`. The result also lists facts under `facts`: `filed_before_start` (claims filed before cover started), `loss_before_start` (claims whose `loss` date is before cover started) and `no_policy` (claims whose policy is not in the list). The facts carry no false-positive rate; they are facts of the records, and a date typed wrongly is one innocent reason for them.
 
+## repeated_claimants
+
+`repeated_claimants(claims, keys, min_claims, window_days, source)` looks for one opaque id that appears on many claims. `keys` lists the fields to look at, from `claimant`, `address`, `bank_account`, `phone`, `repairer` and `provider`; they are checked in that order whatever order they are given in. The caller supplies the least number of claims (`min_claims`, 2 or more), the window and their `source`.
+
+A window starts at a claim and holds every claim with the same id filed at most `window_days` days after it. A window with at least `min_claims` claims is listed with its key, the id, the count, the first and last filing date, `span_days`, the claim ids and the entries. Only windows that are not inside a window already listed are shown. `with_key` counts the claims that carry each key. A count that reaches the threshold is arithmetic; what links the claims is for a person to find out. A family sharing one address, or a busy repairer, gives the same pattern.
+
 ## Limits
 
 At most 2000 records per list, at most 500 items in each result list (then `truncated` is true), and windows of 0 to 3660 days. A source is printable text of 1 to 500 characters.
@@ -63,5 +69,7 @@ At most 2000 records per list, at most 500 items in each result list (then `trun
 - `duplicate_start`, `duplicate_cancel`: a policy has two starts or two cancels.
 - `missing_start`: a policy has events but no start.
 - `bad_policy_dates`: an increase or cancel is dated before the policy started.
+- `bad_keys`: not a list of 1 to 6 distinct fields from `claimant`, `address`, `bank_account`, `phone`, `repairer` and `provider`.
+- `bad_min_claims`: `min_claims` is not a whole number from 2 to 2000.
 - `bad_window`: `window_days` is not a whole number from 0 to 3660.
 - `bad_source`: the source is not printable text of 1 to 500 characters.

@@ -32,6 +32,11 @@ TIMING_INNOCENT = ["cover bought or raised because a new risk began, such as a n
                    "a cancellation that followed the loss, or one the policyholder did not plan",
                    "a date typed wrongly in the claim or the policy record",
                    "cover agreed or backdated to a date earlier than the start date recorded"]
+REPEAT_INNOCENT = ["a large household or family that shares one address, phone or bank account",
+                   "a busy repairer, garage, clinic or provider, including one the insurer itself recommends",
+                   "a landlord, fleet or business that insures many items under one contact",
+                   "a broker or claims handler whose details were entered in place of the claimant's",
+                   "several genuine losses from one event, such as a storm or a flood"]
 
 
 def _id_or_none(value):
@@ -202,3 +207,62 @@ def claim_timing(claims, policies, window_days, source) -> dict:
                             "every start, increase and cancel event of each policy is in the list"],
             "notes": [NOTE_SIGNAL, NOTE_FACT, NOTE_REFS,
                       "The false-positive rate and innocent explanations belong to the three signal lists; the facts are facts of the records."]}
+
+
+# ---------------------------------------------------------------- repeats
+
+def _min_claims(raw):
+    return raw if type(raw) is int and 2 <= raw <= MAX_ENTRIES else None
+
+
+def _keys(raw):
+    if (not isinstance(raw, (list, tuple)) or not raw or len(raw) > len(CLAIM_KEYS)
+            or any(type(k) is not str or k not in CLAIM_KEYS for k in raw) or len(set(raw)) != len(raw)):
+        return None
+    return [k for k in CLAIM_KEYS if k in raw]
+
+
+def repeated_claimants(claims, keys, min_claims, window_days, source) -> dict:
+    """For each key in `keys` (claimant, address, bank_account, phone, repairer, provider), windows where one opaque id appears on at least
+    `min_claims` claims filed within `window_days` days of the first claim in the window. Only windows not inside a window already listed
+    are shown. The count and the window come from the caller with their `source`."""
+    rows, err = _claims(claims)
+    if err:
+        return err
+    fields = _keys(keys)
+    if fields is None:
+        return F._fail("bad_keys")
+    least = _min_claims(min_claims)
+    if least is None:
+        return F._fail("bad_min_claims")
+    days = F._window(window_days)
+    if days is None:
+        return F._fail("bad_window")
+    if _source(source) is None:
+        return F._fail("bad_source")
+    cap = _Capped()
+    groups, with_key = [], {}
+    for key in fields:
+        by = {}
+        for r in rows:
+            if key in r:
+                by.setdefault(r[key], []).append(r)
+        with_key[key] = sum(len(v) for v in by.values())
+        for value in sorted(by):
+            run = sorted(by[value], key=lambda r: (r["filed"], r["index"]))
+            end, last_end = 0, -1
+            for start, first in enumerate(run):
+                end = max(end, start)
+                while end < len(run) and (run[end]["filed"] - first["filed"]).days <= days:
+                    end += 1
+                if end - start >= least and end - 1 != last_end:
+                    part = run[start:end]
+                    cap.add(groups, {"key": key, "value": value, "count": len(part), "first_filed": first["filed"].isoformat(),
+                                     "last_filed": part[-1]["filed"].isoformat(), "span_days": (part[-1]["filed"] - first["filed"]).days,
+                                     "claims": [r["claim"] for r in part], "entries": [_cite(r, "claims") for r in part]})
+                    last_end = end - 1
+    return {"ok": True, "keys": fields, "min_claims": least, "window_days": days, "source": source, "claims": len(rows), "with_key": with_key,
+            "groups": groups, "truncated": cap.truncated, **F._signal(REPEAT_INNOCENT),
+            "assumptions": ["the count and window applied to these claims, as the source says", "an id means the same thing on every claim",
+                            "every claim in the period is in the list", "the window uses `filed`"],
+            "notes": [NOTE_SIGNAL, NOTE_REFS, "A count that reaches the threshold is arithmetic. What links the claims is for a person to find out."]}
