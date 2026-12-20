@@ -220,3 +220,94 @@ def genotype_frequency(locus, allele_a, allele_b, frequencies, theta, theta_sour
             "statement": f"Under these assumptions the calculation gives a genotype frequency of {_num(g)['decimal']} at locus {locus}.",
             "assumptions": _assumptions(value),
             "notes": [NOTE_GIVEN, NOTE_TABLE] + ([NOTE_CONDITIONAL] if value else []) + [NOTE_EXPERT]}
+
+
+# ---------------------------------------------------------------- a whole profile
+
+MAX_ONE_IN_BITS = 3000
+SHORT_DIGITS = 3
+PROFILE_FIELDS = ("profile_id", "loci")
+ASSUMPTION_LOCI = "the loci are independent of each other (linkage equilibrium), so the genotype frequencies multiply"
+ROUNDING_RULE = (f"N is 1 divided by the random match probability, rounded down to a whole number; the short form keeps {SHORT_DIGITS} significant "
+                 "digits, cut down, not rounded. Rounding down makes N smaller, so the profile is never shown as rarer than the arithmetic gives.")
+NOTE_FALLACY = ("The random match probability is the chance that an unrelated person chosen at random from this population has this profile. It is "
+                "not the chance that someone other than the person tested is the source, and 1 minus it is not the chance that the person tested is "
+                "the source: reading it either way is the prosecutor's fallacy.")
+NOTE_POPULATION = ("A rare profile is not a unique one. For how many other people in a population of a given size are expected to share it, pass the "
+                   "random match probability to probability.match_probability. A profile found by searching a database needs the number of "
+                   "profiles searched as well.")
+NOTE_PARTIAL = "Partial profile: some loci of the table were not typed. Fewer loci give a larger random match probability; the result covers the typed loci only."
+NOTE_MIXTURE = "single-source profiles only; mixtures need an expert and other methods"
+NOTE_SINGLE = "A homozygote is written as the same allele twice. A single allele can mean an allele dropped out; that needs an expert."
+
+
+def _profile(raw, table):
+    """(profile id, list of (locus, a, b)) and None, or (None, None) and a refusal. Loci stay in the caller's order."""
+    if not _plain_dict(raw) or set(raw) != set(PROFILE_FIELDS):
+        return None, None, _fail("bad_profile", fields=list(PROFILE_FIELDS))
+    profile_id = _label(raw["profile_id"], MAX_LABEL)
+    if profile_id is None:
+        return None, None, _fail("bad_profile_id")
+    loci = raw["loci"]
+    if not _plain_dict(loci) or not loci or any(not key.strip() for key in loci):
+        return None, None, _fail("bad_profile_loci")
+    if len(loci) > MAX_LOCI:
+        return None, None, _fail("too_big")
+    typed = []
+    for locus, alleles in loci.items():
+        if locus not in table["loci"]:
+            return None, None, _fail("locus_not_in_table", locus=locus[:MAX_LABEL])
+        if type(alleles) not in (list, tuple) or not alleles:
+            return None, None, _fail("bad_alleles", locus=locus)
+        if len(alleles) > 2:
+            return None, None, _fail("mixture_refused", locus=locus, reason=NOTE_MIXTURE)
+        if len(alleles) == 1:
+            return None, None, _fail("single_allele_at_locus", locus=locus, reason=NOTE_SINGLE)
+        typed.append((locus, alleles[0], alleles[1]))
+    return profile_id, typed, None
+
+
+def _one_in(rmp):
+    """(N, short text) or None when N is too long to show: N = floor(1 / rmp), the short form cut to SHORT_DIGITS significant digits."""
+    n = rmp.denominator // rmp.numerator
+    if n.bit_length() > MAX_ONE_IN_BITS:
+        return None
+    digits = str(n)
+    if len(digits) <= SHORT_DIGITS:
+        return n, f"1 in {digits}"
+    return n, f"1 in {digits[0]}.{digits[1:SHORT_DIGITS]} x 10^{len(digits) - 1}"
+
+
+def profile_rmp(profile, frequencies, theta, theta_source=None) -> dict:
+    """The random match probability of a single-source profile: the product of the genotype frequencies over its loci (see
+    genotype_frequency), with "1 in N" rounded down. `profile` is {"profile_id": opaque text, "loci": {locus: [allele, allele]}}."""
+    table, refusal = _table(frequencies)
+    if refusal:
+        return refusal
+    profile_id, typed, refusal = _profile(profile, table)
+    if refusal:
+        return refusal
+    value, source, refusal = _theta(theta, theta_source)
+    if refusal:
+        return refusal
+    rows, rmp = [], Fraction(1)
+    for locus, a, b in typed:
+        row, refusal = _genotype(table, locus, a, b, value)
+        if refusal:
+            return refusal
+        rmp *= row["genotype_frequency"]
+        rows.append({**row, "genotype_frequency": _num(row["genotype_frequency"])})
+    shown = _one_in(rmp)
+    if shown is None:
+        return _fail("too_big")
+    n, short = shown
+    typed_loci = {locus for locus, _, _ in typed}
+    missing = [locus for locus in table["loci"] if locus not in typed_loci]
+    return {"ok": True, "profile_id": profile_id, "loci": rows, "loci_used": len(rows), "partial": bool(missing), "loci_not_typed": missing,
+            "random_match_probability": _num(rmp), "one_in": n, "one_in_short": short, "rounding_rule": ROUNDING_RULE,
+            "theta": _num(value), "theta_source": source, "table": _table_info(table),
+            "statement": (f"Under these assumptions the calculation gives a random match probability of {_num(rmp)['decimal']} ({short}) for "
+                          f"profile {profile_id} at {len(rows)} {'locus' if len(rows) == 1 else 'loci'}."),
+            "assumptions": _assumptions(value) + [ASSUMPTION_LOCI],
+            "notes": [NOTE_GIVEN, NOTE_TABLE, NOTE_FALLACY, NOTE_POPULATION] + ([NOTE_PARTIAL] if missing else [])
+            + ([NOTE_CONDITIONAL] if value else []) + [NOTE_EXPERT]}
