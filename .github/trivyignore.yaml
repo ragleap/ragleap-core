@@ -51,3 +51,8 @@ vulnerabilities:
       - "pkg:deb/debian/linux-libc-dev@6.12.121-1"
     statement: "linux-libc-dev holds the Linux kernel's userspace header files. A container runs the host's kernel, so the Xen PCI backend code this CVE describes is not executed from this package. Found in neo4j:5-community on 2026-12-17, fixed in Debian 6.12.122-1; needs an upstream image rebuild. Exposure through the host kernel was not assessed. Re-check before the expiry, then remove this entry."
     expired_at: 2026-12-31
+  - id: CVE-2026-146213
+    purls:
+      - "pkg:deb/debian/linux-libc-dev@6.12.999-1"
+    statement: "linux-libc-dev holds the Linux kernel's userspace header files. A container runs the host's kernel, so the NVMe over TCP code this CVE describes is not executed from this package. Found in neo4j:5-community on 2026-12-18, fixed in Debian 6.12.122-1, the same fix as CVE-2026-145924; needs an upstream image rebuild. Exposure through the host kernel was not assessed. Re-check before the expiry, then remove this entry."
+    expired_at: 2026-12-31
