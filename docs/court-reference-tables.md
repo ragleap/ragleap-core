@@ -42,3 +42,18 @@ whole numbers. The unit is `frames per second`. The values were checked
 against the Draft International Standard (ISO/IEC JTC1/SC29/WG11 N0702,
 25 March 1994). `core/court/signals.py` accepts a lookup result from this
 table as the stated frame rate.
+
+Table `standard-atomic-weights`, version `1`, holds the abridged standard
+atomic weight and its plus-or-minus for each of the 84 elements that have
+one in the
+[CIAAW Abridged Standard Atomic Weights 2024](https://www.ciaaw.org/abridged-atomic-weights.htm)
+table (Atomic Weights 2021 with the 2024 revisions for gadolinium, lutetium
+and zirconium). The page was last modified on 2024-10-23 (its HTTP header)
+and was read on 2026-12-20. Values are copied as printed, trailing zeros
+kept: key `H` is `1.0080` and key `H:uncertainty` is `0.0002`. Key
+`H:footnotes` holds the CIAAW footnote letters as printed (`g`, `m`, `r`),
+and is absent for elements without footnotes. These are the abridged values,
+not the interval standard atomic weights and not conventional values. CIAAW
+reads value plus or minus U as the range in which the atomic weights of
+normal materials are expected to lie. The unit is `1`: atomic weights are
+dimensionless. `core/court/chemistry.py` uses it for molar masses.
