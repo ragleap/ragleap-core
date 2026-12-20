@@ -12,7 +12,9 @@ and check the printed lives fall in the computed range; one test shows the 0.02 
 curve and no scatter band, so those tests use a life factor of 1. The Goodman step that gives the equivalent stresses is not built here;
 the tests start from the handout's equivalent stresses. The evidence refs are synthetic. Every other test here is synthetic.
 """
+import inspect
 import json
+from decimal import Decimal
 from fractions import Fraction
 
 import pytest
@@ -259,3 +261,162 @@ def test_miner_refusals():
     assert C.miner_damage([{1: "x", **_block("100", 1, "MPa")}], sn)["error"] == "unknown_field"
     assert C.miner_damage([_block("100", 1, "MPa")], {**sn, "form": None})["error"] == "bad_form"
     assert C.miner_damage([_block("1/1000", 1, "MPa")], _power("1", "100"))["error"] == "life_out_of_range"
+
+
+# ---------------------------------------------------------------- never raises
+
+BAD = [None, True, 0, [], {}, set(), (), 1.5, "", "x", " ", "a\nb", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {"a": []},
+       {1: "x", "zz": 2}, Decimal("NaN"), float("nan"), float("inf"), Fraction(10 ** 5000), Fraction(1, 3 ** 20000), Fraction(1, 2),
+       "E0", "1e999", "-5", "1/0", "nan", "inf", str(10 ** 399)]
+F_SI = {"value": "10", "unit": "kN", "ref": "E1"}
+A_SI = {"value": "100", "unit": "mm^2", "ref": "E2"}
+M_SI = {"value": "2", "unit": "kN*m", "ref": "E3"}
+Z_SI = {"value": "40", "unit": "cm^3", "ref": "E4"}
+S_SI = {"value": "100", "unit": "MPa", "source": "synthetic"}
+R_SI = {"value": "300", "unit": "MPa", "source": "synthetic"}
+SN_CURVES = {"form": "power", "unit": "MPa", "source": "synthetic", "curve": {"coefficient": "1000000000000", "exponent": "3"},
+             "band": {"lower": {"coefficient": "500000000000", "exponent": "3"}, "upper": {"coefficient": "2000000000000", "exponent": "3"}},
+             "valid_cycles": ["1000", "10000000"]}
+SN_FACTOR = {"form": "basquin", "unit": "MPa", "source": "synthetic", "curve": {"coefficient": "900", "exponent": "-0.09"},
+             "band": {"life_factor": "3"}}
+BLOCK = {"name": "b1", "stress": "100", "unit": "MPa", "cycles": "1000", "ref": "E5"}
+VALID = {
+    "axial_stress": (F_SI, A_SI),
+    "bending_stress": (M_SI, Z_SI),
+    "safety_factor": (S_SI, R_SI),
+    "basquin_life": (S_SI, SN_FACTOR),
+    "miner_damage": ([BLOCK, {**BLOCK, "name": "b2", "stress": "200"}], SN_CURVES),
+}
+PUBLIC = sorted(n for n, f in inspect.getmembers(C, inspect.isfunction) if not n.startswith("_") and f.__module__ == C.__name__)
+
+
+def _run(name, args):
+    out = getattr(C, name)(*args)
+    assert type(out) is dict and out["ok"] in (True, False)
+    assert out["ok"] is True or out["error"] in C.ERRORS, out
+    json.dumps(out)
+    return out
+
+
+def _refused(name, args):
+    out = _run(name, args)
+    return out["ok"] is False and isinstance(out["error"], str)
+
+
+def _ok_here(field, bad):
+    """True when `bad` is a valid value for `field`, so the call may succeed."""
+    if field == "source":
+        return type(bad) is str and bad in {"x", "E0", "1e999", "-5", "1/0", "nan", "inf", str(10 ** 399)}
+    if field == "name":
+        return type(bad) is str and bad in {"x", "E0", "1e999", "-5", "nan", "inf"}
+    if field == "value":                  # a force or moment may be zero or negative
+        return (type(bad) is int and bad == 0) or bad == "-5"
+    if field == "exponent":               # b = -5 is a valid Basquin exponent
+        return bad == "-5"
+    if field == "cycles":
+        return type(bad) is int and bad == 0
+    return False
+
+
+def test_public_functions_are_the_ones_fuzzed():
+    assert PUBLIC == sorted(VALID)
+
+
+def test_valid_arguments_work():
+    for name, args in VALID.items():
+        assert _run(name, args)["ok"] is True, name
+
+
+@pytest.mark.parametrize("name", sorted(VALID))
+def test_every_bad_value_in_every_position_is_a_refusal(name):
+    args = VALID[name]
+    for position in range(len(args)):
+        for bad in BAD:
+            trial = list(args)
+            trial[position] = bad
+            assert _refused(name, trial), (name, position, bad)
+
+
+def _flat_dicts(value, path=()):
+    """Every dict inside `value` (the value itself included), with the path of keys and list indexes that reaches it."""
+    if isinstance(value, dict):
+        yield path, value
+        for k, v in value.items():
+            yield from _flat_dicts(v, (*path, k))
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            yield from _flat_dicts(v, (*path, i))
+
+
+def _replace(value, path, new):
+    """A copy of `value` with the item at `path` replaced by `new` (a missing marker deletes a dict key)."""
+    if not path:
+        return new
+    head, rest = path[0], path[1:]
+    if isinstance(value, dict):
+        out = {k: v for k, v in value.items() if not (k == head and not rest and new is _MISSING)}
+        if head in out:
+            out[head] = _replace(value[head], rest, new)
+        return out
+    copy = list(value)
+    copy[head] = _replace(value[head], rest, new)
+    return copy
+
+
+_MISSING = object()
+OPTIONAL = {"valid_cycles"}
+FREE_VALUE_FIELDS = {"axial_stress": {"value"}, "bending_stress": {"value"}, "safety_factor": {"value"}}
+
+
+@pytest.mark.parametrize("name", sorted(VALID))
+def test_every_bad_value_in_every_nested_field_is_a_refusal(name):
+    """Every key of every dict at any depth (the sn curve, band and both band curves, every block, every quantity) and every list item
+    (valid_cycles ends, each block) gets every bad value and is also removed."""
+    for position, arg in enumerate(VALID[name]):
+        for path, record in _flat_dicts(arg):
+            for key in record:
+                for bad in BAD:
+                    trial = list(VALID[name])
+                    trial[position] = _replace(arg, (*path, key), bad)
+                    out = _run(name, trial)
+                    free = key in FREE_VALUE_FIELDS.get(name, set()) and position == 0
+                    if not (_ok_here(key, bad) and (key != "value" or free)):
+                        assert out["ok"] is False and isinstance(out["error"], str), (name, position, path, key, bad)
+                trial = list(VALID[name])
+                trial[position] = _replace(arg, (*path, key), _MISSING)
+                assert _run(name, trial)["ok"] is (key in OPTIONAL), (name, position, path, key, "missing")
+            for odd in ({1: "x"}, {"zz": 1}, {(1, 2): 1, "a": 1}):
+                trial = list(VALID[name])
+                trial[position] = _replace(arg, path, {**record, **odd})
+                assert _refused(name, trial), (name, position, path, odd)
+
+
+@pytest.mark.parametrize("name", ["basquin_life", "miner_damage"])
+def test_every_bad_value_in_every_list_item_is_a_refusal(name):
+    for position, arg in enumerate(VALID[name]):
+        lists = [(p, v) for p, v in _list_paths(arg)]
+        for path, items in lists:
+            for i in range(len(items)):
+                for bad in BAD:
+                    trial = list(VALID[name])
+                    trial[position] = _replace(arg, (*path, i), bad)
+                    assert _refused(name, trial), (name, position, path, i, bad)
+
+
+def _list_paths(value, path=()):
+    if isinstance(value, list):
+        yield path, value
+        for i, v in enumerate(value):
+            yield from _list_paths(v, (*path, i))
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from _list_paths(v, (*path, k))
+
+
+def test_wording_never_names_a_cause():
+    outputs = [json.dumps(_run(name, args)) for name, args in VALID.items()]
+    outputs.append(json.dumps(C.miner_damage([_block("100", 2_000_000, "MPa")], _power())))
+    for text in [*outputs, inspect.getsource(C)]:
+        low = text.lower()
+        for word in ("the cause was", "caused the", "failed because", "guilty", "negligent", "to blame", "unsafe"):
+            assert word not in low, word
