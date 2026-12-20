@@ -64,6 +64,52 @@ def in_thread(fn):
     return t, box
 
 
+class WatchedLock:
+    """Wraps the bridge lock. A watched thread sets its event just before it blocks on the lock."""
+
+    def __init__(self, lock):
+        self._lock, self.watch = lock, {}
+
+    def acquire(self, blocking=True, timeout=-1):
+        event = self.watch.get(threading.get_ident())
+        if blocking and event is not None:
+            event.set()
+        return self._lock.acquire(blocking, timeout)
+
+    def release(self):
+        self._lock.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+
+
+def watch_lock(bridge):
+    bridge._lock = WatchedLock(bridge._lock)
+    return bridge
+
+
+def parked_thread(bridge, fn):
+    """Like ``in_thread``, plus an event set once the thread is about to wait for the bridge lock, or has finished.
+
+    The test waits for it before it lets the lock holder go, so the order is proven, not hoped for.
+    """
+    parked = threading.Event()
+
+    def watched():
+        bridge._lock.watch[threading.get_ident()] = parked
+        try:
+            return fn()
+        finally:
+            parked.set()
+
+    t, box = in_thread(watched)
+    return t, box, parked
+
+
 def joined(t):
     t.join(HANG_S)
     return not t.is_alive()
@@ -218,12 +264,17 @@ class PausingClock(Clock):
 def test_apply_racing_approve_from_another_thread_never_runs_on_a_half_made_approval():
     clock = PausingClock()
     bridge, _adapter, _ = make(clock=clock)
+    watch_lock(bridge)
     p = propose(bridge)
     clock.pause_on = clock.reads + 1  # approve's expiry check: the approval is not yet recorded
     approver, a_box = in_thread(lambda: bridge.approve(p, PERSON))
-    assert clock.inside.wait(HANG_S)
-    applier, p_box = in_thread(lambda: bridge.apply(p))
-    clock.go.set()
+    try:
+        assert clock.inside.wait(HANG_S)
+        applier, p_box, parked = parked_thread(bridge, lambda: bridge.apply(p))
+        assert parked.wait(HANG_S)
+        assert applier.is_alive(), "apply finished while approve was still running"
+    finally:
+        clock.go.set()
     assert joined(approver) and joined(applier)
     assert a_box[0][0] == "ok"
     assert p_box[0][0] == "ok" and p_box[0][1].state == "verified", p_box
@@ -348,7 +399,8 @@ def test_mcp_duplicate_keys_and_lookalike_names_cannot_reach_approve_or_apply():
         assert post(s.url, rpc("tools/call", {"name": "physical_propose_action", "arguments": args()}), headers=auth)[0] == 200
         for raw in raw_dupes:
             status, body = post(s.url, None, headers=auth, raw=raw)
-            assert status in (200, 404) and b'"ok": true' not in body
+            reply = json.loads(body)
+            assert status in (200, 404) and ("error" in reply or reply["result"]["isError"] is True), reply
         for i, name in enumerate(names, start=10):
             status, body = post(s.url, rpc("tools/call", {"name": name, "arguments": {"proposal_id": "prop_000001",
                                                                                       "approver": PERSON}}, id=i), headers=auth)
@@ -408,11 +460,13 @@ def test_a_stop_storm_while_apply_runs_returns_at_once_and_ends_in_one_recorded_
 def test_two_concurrent_applies_of_one_approval_move_once_and_both_are_recorded():
     adapter = Gate("advance")
     bridge, _, _ = make(adapter=adapter)
+    watch_lock(bridge)
     p = approved(bridge)
     first, box1 = in_thread(lambda: bridge.apply(p))
     try:
         assert adapter.inside.wait(HANG_S)
-        second, box2 = in_thread(lambda: bridge.apply(p))
+        second, box2, parked = parked_thread(bridge, lambda: bridge.apply(p))
+        assert parked.wait(HANG_S) and second.is_alive(), "the second apply did not wait for the first"
     finally:
         adapter.go.set()
     assert joined(first) and joined(second)
@@ -425,12 +479,14 @@ def test_two_concurrent_applies_of_one_approval_move_once_and_both_are_recorded(
 def test_clear_stop_racing_a_running_apply_cannot_cancel_the_stop_it_overlaps():
     adapter = Gate("advance")
     bridge, _, _ = make(adapter=adapter)
+    watch_lock(bridge)
     p = approved(bridge)
     worker, box = in_thread(lambda: bridge.apply(p))
     try:
         assert adapter.inside.wait(HANG_S)
         bridge.stop()
-        clearer, _ = in_thread(bridge.clear_stop)
+        clearer, _, parked = parked_thread(bridge, bridge.clear_stop)
+        assert parked.wait(HANG_S)
     finally:
         adapter.go.set()
     assert joined(worker) and joined(clearer)
@@ -636,4 +692,25 @@ def test_an_apply_ended_by_an_adapter_error_during_stop_is_named_in_the_audit():
     assert len(adapter.applied) == 1, "the command reached the adapter"
     after = bridge.audit[[e["event"] for e in bridge.audit].index("approved") + 1:]
     named = [(e["event"], e.get("code")) for e in after if e.get("proposal_id") == p.proposal_id]
+    assert named, f"no audit record names {p.proposal_id} after its approval: {codes(bridge)!r}"
+
+
+
+class AdvanceRaises(FakeJointAdapter):
+    def advance(self, *a, **kw):
+        raise RuntimeError("adapter fault during a slice")
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "finding: when advance() raises after the command was sent, apply ends in the generic error branch, which "
+    "logs only safe_stop with why=RuntimeError; no audit record names the proposal"))
+def test_an_apply_ended_by_an_adapter_error_in_a_slice_is_named_in_the_audit():
+    adapter = AdvanceRaises()
+    bridge, _, _ = make(adapter=adapter)
+    p = approved(bridge)
+    with pytest.raises(RuntimeError):
+        bridge.apply(p)
+    assert len(adapter.applied) == 1, "the command reached the adapter"
+    after = bridge.audit[[e["event"] for e in bridge.audit].index("approved") + 1:]
+    named = [e["event"] for e in after if e.get("proposal_id") == p.proposal_id]
     assert named, f"no audit record names {p.proposal_id} after its approval: {codes(bridge)!r}"
