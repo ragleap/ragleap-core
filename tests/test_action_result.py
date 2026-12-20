@@ -645,6 +645,16 @@ def test_each_outcome_of_a_page_fetch_is_typed_and_read_by_the_gate(web, monkeyp
     assert web["answers"] == []                                        # every scripted answer was used
 
 
+@pytest.mark.parametrize("code", ["timeout", "budget", "too_large", "protocol"])
+def test_a_first_hop_failure_that_can_follow_a_written_request_is_unknown_and_taints(web, code):
+    web["answers"] = [http_client.Failed(code)]
+    r = page_fetch.fetch_page(PAGE)
+    assert r.effect == "unknown"
+    assert agent_loop._taints("fetch_page", "error", r.effect)
+    # _hop maps most of these codes first, so the result alone does not show a wrong entry in this list
+    assert code not in page_fetch._NEVER_WRITTEN
+
+
 def test_every_refusal_wording_of_the_page_fetch_comes_from_a_failed_outcome():
     shown = {text for _name, _url, _setup, effect, _reason, text in PAGE_OUTCOMES if effect != "done"}
     assert {refused(wording) for wording in page_fetch._REASONS.values()} <= shown
