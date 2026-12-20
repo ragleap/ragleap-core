@@ -1108,39 +1108,6 @@
    "status": "limitation",
    "evidence": [],
    "note": "REAL, 2026-12-14, Linux, server Python 3.10.12, Node v24.22.1, observe level (the propose tool is not listed), loopback, a fresh server for each scenario, 60 s limit per scenario, no timeout and no server traceback in either run. Before the change (release package tree 13d25fe184d2): stable 7 of 32, alpha 17 of 65 scenarios with exit code 0, 103 failing alpha and stable checks in all. After the change: stable 7 of 32, alpha 18 of 65, 96 failing checks in all. The alpha is an informative run: it was published after the specification date and may differ from the final suite."
-  },
-  {
-   "id": "C68",
-   "claim": "A busy `stop()` now calls the new `Adapter.refuse_commands()` at once, without the Bridge lock, and the Bridge reports the adapter's refusal as `SafetyStop`",
-   "where": "CHANGELOG.md",
-   "status": "verified",
-   "evidence": [
-    {
-     "type": "test",
-     "ref": "tests/test_stop_at_adapter_call.py::test_no_command_reaches_the_adapter_when_a_stop_from_another_thread_lands_at_the_call"
-    },
-    {
-     "type": "test",
-     "ref": "tests/test_stop_at_adapter_call.py::test_every_one_joint_control_adapter_refuses_a_command_a_stop_overtook"
-    },
-    {
-     "type": "test",
-     "ref": "tests/test_stop_at_adapter_call.py::test_refuse_commands_from_another_thread_blocks_apply_until_clear_stop"
-    },
-    {
-     "type": "test",
-     "ref": "tests/test_stop_at_adapter_call.py::test_apply_checks_the_stop_under_the_lock_that_refuse_commands_takes"
-    }
-   ],
-   "note": "PR for issue 1339. REAL, 2026-12-19, macOS arm64, Python 3.10 and 3.12 with MuJoCo installed. The first test fails on main (the adapter accepts the command, then SafetyStop is raised) and passes with the change. Three deliberate breaks are each caught: Bridge.stop() without the refuse_commands() call, FakeJointAdapter.apply() without the check, and FakeGripperAdapter.apply() checking before it takes the lock. Says nothing about real devices."
-  },
-  {
-   "id": "C69",
-   "claim": "an adapter outside this package that keeps it is not covered",
-   "where": "CHANGELOG.md",
-   "status": "limitation",
-   "evidence": [],
-   "note": "The Bridge cannot make a third-party adapter refuse. tests/test_stop_at_adapter_call.py::test_without_adapter_refusal_the_command_still_goes_through shows the command still goes through for such an adapter."
   }
  ]
 }
