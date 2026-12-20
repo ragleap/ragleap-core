@@ -169,7 +169,7 @@ def test_butler_thirteen_locus_profile_is_one_in_837_trillion():
     assert [row["locus"] for row in out["loci"]] == [row[0] for row in BUTLER_PROFILE]
     assert round(1 / Fraction(out["loci"][0]["genotype_frequency"]["exact"]), 2) == Fraction("9.17")
     assert F.ASSUMPTION_LOCI in out["assumptions"] and F.NOTE_FALLACY in out["notes"] and F.NOTE_POPULATION in out["notes"]
-    assert out["statement"] == ("Under these assumptions the calculation gives a random match probability of about 1.195 x 10^-15 (1 in 8.36 x 10^14) "
+    assert out["statement"] == ("Under these assumptions the calculation gives a random match probability of about 1.196 x 10^-15 (1 in 8.36 x 10^14) "
                                 "for profile P-0001 at 13 loci.")
 
 
@@ -226,6 +226,11 @@ def test_a_one_in_too_long_to_show_is_too_big():
     assert F.profile_rmp(profile, table, 0)["error"] == "too_big"
     profile["loci"] = {f"L{i}": ["a", "a"] for i in range(5)}
     assert F.profile_rmp(profile, table, 0)["ok"] is True
+
+
+def test_the_scientific_form_rounds_up():
+    assert F._scientific(Fraction(1, 3)) == "3.334 x 10^-1" and F._scientific(Fraction(1, 100)) == "1 x 10^-2"
+    assert F._scientific(Fraction(2, 3 * 10 ** 20)) == "6.667 x 10^-21"
 
 
 def test_results_are_deterministic():

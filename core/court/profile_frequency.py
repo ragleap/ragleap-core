@@ -10,7 +10,7 @@ calls genotypes from raw data (no peaks, no electropherograms), it does not hand
 names a person. A random match probability is not the chance that someone else is the source, and it does not show a match or a source; a
 qualified expert signs anything that names a person or a match (#1996).
 """
-from decimal import Decimal, localcontext
+from decimal import ROUND_CEILING, Decimal, localcontext
 from fractions import Fraction
 
 from core.court import stats, study_checks
@@ -283,9 +283,10 @@ def _one_in(rmp):
 
 
 def _scientific(value):
-    """The value to SCIENTIFIC_DIGITS significant digits (rounded half to even), written as "d.ddd x 10^e". Display only; the exact form is kept."""
+    """The value to SCIENTIFIC_DIGITS significant digits, rounded up, written as "d.ddd x 10^e". Rounding up never shows the probability as
+    smaller (the profile as rarer) than the exact value. Display only; the exact form is kept."""
     with localcontext() as ctx:
-        ctx.prec = SCIENTIFIC_DIGITS
+        ctx.prec, ctx.rounding = SCIENTIFIC_DIGITS, ROUND_CEILING
         mantissa, exponent = format(Decimal(value.numerator) / Decimal(value.denominator), "e").split("e")
     return f"{mantissa} x 10^{int(exponent)}"
 

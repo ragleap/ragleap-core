@@ -47,7 +47,7 @@ NRC II also gives equations 4.4a and 4.4b (`p^2 + p(1 - p)*theta` and `2pq(1 - t
 
 `profile_rmp(profile, frequencies, theta, theta_source)` multiplies the genotype frequencies over the loci of a single-source profile. The profile is `{"profile_id": text, "loci": {locus: [allele, allele]}}`; the loci are worked in the caller's order. `profile_id` is an opaque label (a case or exhibit number, never a name) and is only echoed back. The result gives each locus, the random match probability as an exact fraction, a decimal and a 4-digit scientific form, and "1 in N".
 
-N is 1 divided by the random match probability, rounded down to a whole number, and the short form keeps 3 significant digits, cut down, not rounded. Rounding down makes N smaller, so the profile is never shown as rarer than the arithmetic gives.
+N is 1 divided by the random match probability, rounded down to a whole number, and the short form keeps 3 significant digits, cut down, not rounded. Rounding down makes N smaller, so the profile is never shown as rarer than the arithmetic gives. For the same reason the 4-digit scientific form of the probability is rounded up.
 
 The product assumes the loci are independent of each other (linkage equilibrium); the result lists that assumption. A locus missing from the table is refused. A locus with more than two alleles is refused as a mixture (`mixture_refused`, "single-source profiles only; mixtures need an expert and other methods"). A locus with one allele is refused: a single allele can mean an allele dropped out, which needs an expert. A profile that types only some of the table's loci is a partial profile: `partial` is true, `loci_not_typed` lists the missing loci in table order, and a note says the result covers the typed loci only.
 

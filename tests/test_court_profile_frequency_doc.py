@@ -48,7 +48,7 @@ def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
     assert ("At most 100 loci in a table or a profile, at most 200 alleles at a locus, labels of at most 100 characters and sources of at most 500. "
             "Numbers are limited to 256 bits in their numerator and denominator. Theta is from 0 to 1/4. A \"1 in N\" with more than 3000 bits is "
             "refused as `too_big`.") in DOC
-    assert "1 plus 1/100" in DOC and "keeps 3 significant digits" in DOC and "4-digit scientific form" in DOC
+    assert "1 plus 1/100" in DOC and "keeps 3 significant digits" in DOC and "4-digit scientific form" in DOC and "scientific form of the probability is rounded up" in DOC
 
 
 def test_the_page_says_what_it_does_not_do():
