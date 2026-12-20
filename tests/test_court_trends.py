@@ -196,3 +196,79 @@ def test_theil_sen_refusals():
     assert R.theil_sen(["1", "2", "3"], confidence="0")["error"] == "bad_confidence"
     assert R.theil_sen([str(i) for i in range(1000)])["error"] == "too_big"
     assert R.theil_sen([1.0, 2, 3])["error"] == "bad_values"
+
+
+# ---------------------------------------------------------------- synthetic: lagged correlation
+
+LEADER = [str((i * 37 + 11) % 23) for i in range(60)]
+FOLLOWER = ["0", "0", "0"] + LEADER[:-3]                     # b[t + 3] = a[t]: b follows a by 3 steps
+
+
+def test_synthetic_a_known_lag_is_found_with_r_squared_exactly_one():
+    r = R.lagged_correlation(LEADER, FOLLOWER, 5)
+    assert r["ok"] is True and r["best_lags"] == [3] and frac(r["best_r_squared"]) == 1
+    row = next(x for x in r["rows"] if x["lag"] == 3)
+    assert row["pairs"] == 57 and row["sign"] == 1 and row["r"] == "1.000000000000"
+    assert r["lags_tried"] == 11 and frac(r["p_value"]) == Fraction(1, 1000)
+
+
+def test_synthetic_the_lag_sign_follows_the_stated_convention():
+    r = R.lagged_correlation(FOLLOWER, LEADER, 5)              # swapped: a now follows b, so the best lag is -3
+    assert r["best_lags"] == [-3]
+
+
+def test_synthetic_pearson_r_squared_is_exact_and_r_is_cut_to_12_places():
+    r = R.lagged_correlation(["1", "2", "3", "4", "5"], ["2", "4", "5", "4", "5"], 0, shuffles=99)
+    row = r["rows"][0]
+    assert frac(row["r_squared"]) == Fraction(3, 5) and row["sign"] == 1     # 30 / sqrt(50 * 30)
+    assert row["r"] == "0.774596669241"                                       # sqrt(0.6) = 0.77459666924148...
+    neg = R.lagged_correlation(["1", "2", "3", "4", "5"], ["5", "4", "3", "2", "1"], 0, shuffles=9)["rows"][0]
+    assert neg["sign"] == -1 and neg["r"] == "-1.000000000000"
+
+
+def test_synthetic_tied_best_lags_are_all_listed():
+    a = ["0", "1"] * 4
+    b = ["1", "0"] * 4
+    r = R.lagged_correlation(a, b, 1, shuffles=99)
+    assert r["best_lags"] == [-1, 0, 1]
+
+
+def test_synthetic_a_lag_with_a_constant_part_has_no_r():
+    r = R.lagged_correlation(["5", "5", "5", "5", "1", "2", "3"], ["1", "3", "2", "5", "4", "6", "7"], 3, shuffles=99)
+    row = next(x for x in r["rows"] if x["lag"] == 3)
+    assert row["r"] is None and row["r_squared"] is None and row["sign"] is None
+
+
+def test_synthetic_unrelated_series_are_not_significant_and_the_answer_is_repeatable():
+    a = [str((i * 7) % 11) for i in range(40)]
+    b = [str((i * i * 5 + 3) % 13) for i in range(40)]
+    r = R.lagged_correlation(a, b, 4)
+    assert frac(r["p_value"]) > Fraction(1, 20)
+    assert r == R.lagged_correlation(a, b, 4)
+    assert r["approximate"] is True and r["seed"] == R.DEFAULT_SEED and r["shuffles"] == R.DEFAULT_SHUFFLES
+
+
+def test_synthetic_tests_tried_and_the_warnings_are_in_the_result():
+    r = R.lagged_correlation(LEADER, FOLLOWER, 5, tests_tried=4)
+    assert frac(r["adjusted_p_value"]) == min(1, 4 * frac(r["p_value"]))
+    for note in (R.NOTE_WHY, R.NOTE_TRIED, R.NOTE_SPURIOUS, R.NOTE_SHUFFLE):
+        assert note in r["notes"]
+
+
+def test_lagged_correlation_refusals():
+    assert R.lagged_correlation(["1", "2", "3"], ["1", "2", "3", "4"], 0)["error"] == "bad_lengths"
+    assert R.lagged_correlation(["1", "2", "3", "4"], ["1", "2", "3", "4"], 2)["error"] == "bad_max_lag"
+    assert R.lagged_correlation(["1", "2", "3", "4"], ["1", "2", "3", "4"], -1)["error"] == "bad_max_lag"
+    assert R.lagged_correlation(["1", "1", "1"], ["1", "2", "3"], 0)["error"] == "no_spread"
+    assert R.lagged_correlation(LEADER, FOLLOWER, 5, shuffles=0)["error"] == "bad_shuffles"
+    assert R.lagged_correlation(LEADER, FOLLOWER, 5, seed=-1)["error"] == "bad_seed"
+    assert R.lagged_correlation(LEADER, FOLLOWER, 5, tests_tried=True)["error"] == "bad_tests_tried"
+    assert R.lagged_correlation(["1"] * 2000, ["2"] * 2000, 0, shuffles=R.MAX_SHUFFLES)["error"] == "too_big"
+
+
+def test_inputs_are_not_changed():
+    a, b = list(LEADER), list(FOLLOWER)
+    R.lagged_correlation(a, b, 2, shuffles=9)
+    R.mann_kendall(a)
+    R.theil_sen(a)
+    assert a == LEADER and b == FOLLOWER
