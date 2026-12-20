@@ -156,10 +156,16 @@ def test_rss_of_3_and_4_is_exactly_5():
     assert rss["low_at_least"]["exact"] == "145" and rss["high_at_most"]["exact"] == "155"
 
 
-def test_rss_is_never_wider_than_worst_case():
-    out = C.tolerance_stack(GAP)
+@pytest.mark.parametrize("dims", [GAP, [_dim("1", "1/3", "1/3")], [_dim("0", "1/7", "0"), _dim("2", "0", "1/3", -1)]])
+def test_rss_is_never_wider_than_worst_case(dims):
+    out = C.tolerance_stack(dims)
     assert Fraction(out["worst_case"]["low"]["exact"]) <= Fraction(out["rss"]["low_at_least"]["exact"])
     assert Fraction(out["rss"]["high_at_most"]["exact"]) <= Fraction(out["worst_case"]["high"]["exact"])
+
+
+def test_one_dimension_rss_range_is_clamped_to_the_worst_case():
+    out = C.tolerance_stack([_dim("1", "1/3", "1/3")])          # the bracket's top, 0.333333333334, is above the exact 1/3
+    assert out["rss"]["low_at_least"]["exact"] == "2/3" and out["rss"]["high_at_most"]["exact"] == "4/3"
 
 
 def test_tolerance_refusals():

@@ -284,7 +284,8 @@ def tolerance_stack(dimensions) -> dict:
             "nominal": stats._num(nominal),
             "worst_case": {"low": stats._num(worst_low), "high": stats._num(worst_high), "width": stats._num(worst_high - worst_low)},
             "rss": {"centre": stats._num(centre), "sum_of_squares": stats._num(squares), "half_width_bracket": [root_low, root_high],
-                    "half_width_exact": root_low == root_high, "low_at_least": stats._num(centre - widest), "high_at_most": stats._num(centre + widest),
+                    "half_width_exact": root_low == root_high, "low_at_least": stats._num(max(centre - widest, worst_low)),
+                    "high_at_most": stats._num(min(centre + widest, worst_high)),
                     "assumptions": ["the dimensions vary independently of each other",
                                     "each dimension is centred on the middle of its tolerance band (an uneven band is shifted to its middle)",
                                     "each dimension is spread roughly like a normal distribution, with its tolerance the same number of standard deviations for every dimension (for example 3)"],
@@ -295,7 +296,8 @@ def tolerance_stack(dimensions) -> dict:
                             "every size and tolerance is in the one stated unit",
                             "the list holds every dimension in the chain"],
             "notes": [NOTE_INPUTS, NOTE_CAUSE,
-                      f"The RSS half width lies within the bracket of two {BOUND_PLACES}-place decimals; low_at_least and high_at_most use its upper end, so they are rounded outward."]}
+                      f"The RSS half width lies within the bracket of two {BOUND_PLACES}-place decimals; low_at_least and high_at_most use its upper end, so they are rounded outward, "
+                      "but never past the worst case: the exact RSS range always lies inside it."]}
 
 
 # ---------------------------------------------------------------- electrical load
