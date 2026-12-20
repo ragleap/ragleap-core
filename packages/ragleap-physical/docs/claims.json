@@ -1145,6 +1145,55 @@
     }
    ],
    "note": "Found by an outside reviewer's probe on Python 3.10.12. Fail-closed before the change too (the bridge stops on any exception), but with the wrong error class. Nothing an agent can send through the four tools reaches these places."
+  },
+  {
+   "id": "C69",
+   "claim": "The simulator recording replay refuses a recording whose header names a channel that was not declared, leaves out a declared channel or gives a unit that differs from the declaration, and refuses NaN, Infinity, booleans, numbers longer than 32 characters, values outside the declared range and a time that does not strictly increase",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_sim_recording_adapter.py::test_an_unknown_channel_is_refused_in_the_header_and_in_a_row"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_sim_recording_adapter.py::test_a_missing_channel_is_refused_in_the_header_and_in_a_row"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_sim_recording_adapter.py::test_a_unit_that_differs_from_the_declaration_is_refused"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_sim_recording_adapter.py::test_nan_and_infinity_are_refused_in_a_value_and_in_t"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_sim_recording_adapter.py::test_a_value_that_is_not_a_plain_json_number_is_refused"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_sim_recording_adapter.py::test_a_huge_integer_is_refused_by_its_length"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_sim_recording_adapter.py::test_every_value_must_lie_in_its_declared_range_after_scaling"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_sim_recording_adapter.py::test_time_must_strictly_increase"
+    }
+   ],
+   "note": "Invented recordings written by the tests; no ROS 2 or Gazebo data. Run on macOS (arm64) with Python 3.12.13 and 3.10.20."
+  },
+  {
+   "id": "C70",
+   "claim": "it does not read ROS 2 bags (MCAP or sqlite3) or Gazebo logs, TF frames or any message type other than scalar numbers, it does not pace the replay in real time, and the route from a ROS 2 bag to its format is described but untested",
+   "where": "CHANGELOG.md",
+   "status": "limitation",
+   "evidence": [],
+   "note": "The export route in docs/industry/sim-recording-replay.md is marked [unverified]."
   }
  ]
 }
