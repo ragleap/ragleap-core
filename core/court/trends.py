@@ -273,6 +273,9 @@ def lagged_correlation(a, b, max_lag, tests_tried=1, shuffles=DEFAULT_SHUFFLES, 
     if scaled_x is None or scaled_y is None:
         return _fail("too_big")
     xi, yi = scaled_x[0], scaled_y[0]
+    words = 1 + max(v.bit_length() for v in xi + yi) // 64     # long numbers make every product slower, so they count as more work
+    if work * words > MAX_WORK:
+        return _fail("too_big", work=work * words)
     xw, yw = _window_sums(xi), _window_sums(yi)
     rows = []
     for k in lags:
