@@ -86,7 +86,7 @@ A stop that lands from another thread after the check at line 398 does not preve
 
 ## 4. Deliberate breaks
 
-For each guard, the checker runs with that one guard removed from the model and must find a trace that breaks the named invariant. `tests/test_approval_lifecycle_model.py` checks each one at the test bounds (one proposal), and the benchmark script checks each one at the benchmark bounds. Every break is found at both. The longest trace at the test bounds has five steps. With the mutations switched off in a copy of the model, all nine break tests and all nine replays of their traces fail, so each one depends on its break.
+For each guard, the checker runs with that one guard removed from the model and must find a trace that breaks the named invariant. `tests/test_approval_lifecycle_model.py` checks each one at the test bounds (one proposal), and the benchmark script checks each one at the benchmark bounds. Every break is found at both. The longest trace at the test bounds has five steps. In one run with the mutations switched off in the model (the file was restored afterwards), all nine break tests and all nine replays of their traces failed, so each one depends on its break.
 
 | Guard removed | Broken invariant |
 |---|---|
@@ -116,7 +116,7 @@ In the tests:
 - Every sequence of one to four actions with one proposal: 4,550 sequences, 16,301 compared steps, no disagreement.
 - 300 seeded sequences of 12 actions with two proposals (seed 1206): 3,363 compared steps, no disagreement.
 
-A longer run, with `SHORT_MAX_ACTIONS = 5` and `SEEDED_RUNS = 3000` set in the test file (Python 3.10.20, 5.7 s for the two tests):
+A longer run, with `SHORT_MAX_ACTIONS = 5` and `SEEDED_RUNS = 3000` set in the test file (the counts for depth 5 are pinned there too; Python 3.10.20, 5.7 s for the two tests):
 
 - Every sequence of one to five actions with one proposal: 53,696 sequences, 237,462 compared steps, no disagreement.
 - 3,000 seeded sequences: 33,496 compared steps, no disagreement.
@@ -149,7 +149,7 @@ macOS (arm64), Apple silicon, one run each. Times are wall clock on that machine
 | Pending-limit check | 2 proposals, `max_pending` 1, time to live 0, clock 0 to 1: 7,696 states | 2 proposals, `max_pending` 1, time to live 1, clock 0 to 2: 62,362 states |
 | Deliberate breaks | 9 of 9 found | 9 of 9 found |
 | Replay against the Bridge | up to 4 actions (4,550 sequences), 300 seeded | not run (section 5 has a longer run) |
-| Time, Python 3.12.13 | 0.04 s main check; whole test file 0.5 to 0.6 s (was 10.1 s at the benchmark bounds) | 3.9 s main check; 5.8 s whole script |
+| Time, Python 3.12.13 | 0.02 s main check; whole test file 0.5 to 0.6 s (was 10.1 s at the benchmark bounds) | 3.9 s main check; 5.8 s whole script |
 | Time, Python 3.10.20 | 0.04 s main check; whole test file 0.7 s (was 13.6 s at the benchmark bounds) | 5.0 s main check; 7.7 s whole script |
 
 The tests pin the 1,410 states and the replay counts, so a change to the model that changes them has to update this page. The 183,054 states are not pinned by a test; they come from the benchmark run below.
