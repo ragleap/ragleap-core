@@ -235,6 +235,8 @@ def speech_timing(segments, units=NO_UNITS) -> dict:
     rates = _rates(units_in, speaking, span)
     reading = (f"Under these assumptions the calculation gives {stats._num(speaking)['decimal']} s of speech in {len(speech)} segments and "
                f"{stats._num(pausing)['decimal']} s of pause in {len(pauses)} pauses, over a span of {stats._num(span)['decimal']} s.")
+    if unlabelled:
+        reading += f" {stats._num(unlabelled)['decimal']} s between segments is unlabelled, neither speech nor pause."
     if rates and rates["per_minute_of_speech"] is not None:
         reading += f" That is {rates['per_minute_of_speech']['decimal']} {rates['unit']} per minute of speech."
     return {"ok": True, "segments": len(segs), "speech_segments": len(speech), "pause_count": len(pauses),

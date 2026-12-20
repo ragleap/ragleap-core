@@ -138,12 +138,17 @@ def test_speech_timing_on_a_hand_built_segment_list_synthetic():
     assert r["rates"]["per_minute_of_speech"]["exact"] == "240" and r["rates"]["per_minute_overall"]["exact"] == "180"   # 30 * 60 / 7.5, / 10
     assert r["rates"]["source"] == COUNT["source"] and r["rates"]["unit"] == "syllables"
     assert r["reading"] == ("Under these assumptions the calculation gives 7.5 s of speech in 3 segments and 1.5 s of pause in 2 pauses, over a "
-                            "span of 10 s. That is 240 syllables per minute of speech.")
+                            "span of 10 s. 1 s between segments is unlabelled, neither speech nor pause. That is 240 syllables per minute of "
+                            "speech.")
 
 
 def test_speech_timing_without_a_count_and_with_pauses_only_synthetic():
     r = F.speech_timing(HAND_BUILT)
-    assert r["ok"] and r["rates"] is None and r["reading"].endswith("over a span of 10 s.")
+    assert r["ok"] and r["rates"] is None and r["reading"].endswith("neither speech nor pause.")
+    gaps = F.speech_timing([_seg("speech", "0", "1"), _seg("speech", "2", "3")])        # gaps are not reported as pauses
+    assert gaps["pause_count"] == 0 and gaps["unlabelled_time"]["exact"] == "1"
+    assert gaps["reading"].endswith("over a span of 3 s. 1 s between segments is unlabelled, neither speech nor pause.")
+    assert "unlabelled" not in F.speech_timing([_seg("speech", "0", "1"), _seg("pause", "1", "2")])["reading"]
     r = F.speech_timing([_seg("pause", "1/3", "1")], {"count": 0, "unit": "words", "source": "none spoken"})
     assert r["speech_lengths"] is None and r["rates"]["per_minute_of_speech"] is None and r["rates"]["per_minute_overall"]["exact"] == "0"
     assert r["speaking_fraction"]["exact"] == "0" and r["span"]["exact"] == "2/3"
