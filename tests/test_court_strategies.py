@@ -297,3 +297,29 @@ def test_many_live_agents_are_checked_up_to_a_ceiling_and_the_rest_counted():
                                           "inputs": []}} for i in range(S.MAX_CHECKED + 5)]
     out = S.stuck_signals(recs)
     assert out["ok"] is True and out["unchecked"] == 10
+
+
+def test_a_record_field_the_log_cannot_hold_is_dropped_before_it_is_read():
+    class Odd:
+        def __eq__(self, other):
+            raise RuntimeError("eq")
+
+        __hash__ = None
+
+    log = Log()
+    log.spawn("a")
+    log.empty("a", 3)
+    assert signals(log.records) == ["no_gain", "stop_splitting"]
+    odd = [dict(r, agent=Odd()) if r["kind"] == "message" else r for r in log.records]
+    assert S.stuck_signals(odd)["signals"] == []                        # the empty messages no longer belong to the agent
+    deep = {"x": 1}
+    for _ in range(S.MAX_DEPTH - 2):
+        deep = {"x": deep}
+    payload = {"verdict": "cannot decide", "x": deep}
+    assert "repeated_cannot_decide" in S.stuck_signals([{"kind": "verdict", "payload": payload}] * 2)["signals"]
+    assert S.stuck_signals([{"kind": "verdict", "payload": {"verdict": "cannot decide", "x": {"x": deep}}}] * 2)["signals"] == []
+    wide = {"verdict": "cannot decide", "pad": list(range(S.MAX_NODES))}
+    assert S.stuck_signals([{"kind": "verdict", "payload": wide}] * 2)["signals"] == []
+    fine = {"verdict": "cannot decide", "pad": list(range(S.MAX_NODES - 3))}
+    assert S.stuck_signals([{"kind": "verdict", "payload": fine}] * 2)["signals"] == ["repeated_cannot_decide"]
+    assert S.stuck_signals([{1: "x", "kind": "verdict", "payload": {"verdict": "cannot decide"}}] * 2)["signals"] == ["repeated_cannot_decide"]

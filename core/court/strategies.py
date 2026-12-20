@@ -26,6 +26,8 @@ MAX_TEXT = 400
 MAX_SHOWN = 20                  # items of one list in an answer or a note
 MAX_TRIED = 50
 MAX_CHECKED = 200               # live agents and packages whose progress is checked through the rods
+MAX_DEPTH = 8                   # nesting of one record field, as in the proof log
+MAX_NODES = 10_000              # values inside one record field
 MAX_CUT = 300                   # characters of one recorded text that an answer repeats
 REPEATED = 2                    # "cannot decide" verdicts that make the signal repeated_cannot_decide
 COSTS = ("cheap", "medium", "expensive")
@@ -85,6 +87,26 @@ def _registered(value):
     return out
 
 
+def _plain(value):
+    """True for a value the proof log can hold (JSON types by exact type, text keys, at most MAX_DEPTH deep and MAX_NODES items), checked
+    without recursion. A record field that is not plain is dropped before any other module reads it: the log never holds one."""
+    stack, seen = [(value, 1)], 0
+    while stack:
+        item, depth = stack.pop()
+        seen += 1
+        if seen > MAX_NODES or (type(item) in (dict, list) and depth > MAX_DEPTH):
+            return False
+        if type(item) is dict:
+            if not all(type(k) is str for k in item):
+                return False
+            stack.extend((v, depth + 1) for v in item.values())
+        elif type(item) is list:
+            stack.extend((v, depth + 1) for v in item)
+        elif type(item) not in (str, int, float, bool) and item is not None:
+            return False
+    return True
+
+
 def _records(records):
     if type(records) not in (list, tuple):
         return None, _fail("bad_records")
@@ -92,7 +114,7 @@ def _records(records):
         return None, _fail("too_big", what="records", limit=MAX_RECORDS)
     if not all(type(r) is dict for r in records):
         return None, _fail("bad_records")
-    return list(records), None
+    return [{k: v for k, v in r.items() if type(k) is str and _plain(v)} for r in records], None
 
 
 def _limits(value):
@@ -198,8 +220,9 @@ def validate_strategy(record, registered=None):
     uses = record.get("max_uses", 1)
     if not _whole(uses, 1, MAX_USES):
         return _fail("bad_max_uses", strategy=sid)
-    out = {"id": sid, "name": record["name"], "text": record.get("text", ""), "changes": changes, "cost": record["cost"], "needs": needs,
-           "fits": fits, "max_uses": uses}
+    out = {"id": sid, "name": record["name"], "changes": changes, "cost": record["cost"], "needs": needs, "fits": fits, "max_uses": uses}
+    if "text" in record:
+        out["text"] = record["text"]
     if registered is not None:
         have = _registered(registered)
         if have is None:
@@ -231,3 +254,4 @@ def validate_registry(registry):
             return _fail("duplicate_strategy", strategy=made["strategy"]["id"])
         found[made["strategy"]["id"]] = made["strategy"]
     return {"ok": True, "registry": {"version": VERSION, "strategies": [found[k] for k in sorted(found)]}}
+
