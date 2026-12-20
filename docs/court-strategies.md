@@ -46,7 +46,7 @@ The signals come from the proof log records, never from an opinion:
 | `unanswered_at_limit` | the cross-examination (`core/court/crossexam.py`) closed at its round limit with a question still unanswered |
 | `repeated_cannot_decide` | at least 2 `verdict` records say "cannot decide" |
 
-Signals are read from the whole log of the case, so once a signal shows it stays. A stop note keeps its signal after the rods answer `ended` for that agent. A cross-examination closing note counts only when the cross-examination itself would have written it.
+Signals are read from the whole log of the case. Some stay once they show: a stop note keeps `no_gain` or `failed_checks` after the rods answer `ended` for that agent, the count of "cannot decide" verdicts only grows, and a closed cross-examination stays closed. The others are the rods' rules applied to live agents and packages now, so they can clear: a package that gains again no longer shows `stop_splitting`. A cross-examination closing note counts only when the cross-examination itself would have written it. A payload written as JSON text is read once, as the rods read it.
 
 ## The order of the ladder
 
@@ -69,11 +69,11 @@ Nothing here writes. An answer carries `entries`: one record `{"kind": "note", "
 When no strategy is left, the outcome is `exhausted` and the court says "cannot decide". The report holds:
 
 - `tried`: what was tried, in log order, with the use number and the signals of each try (at most 50);
-- `possibilities`: the results the `vote` records name, most votes first, then in the order of the four results; the first vote of each voter counts;
+- `possibilities`: the results the `vote` records name, most votes first, then in the order of the four results; the voter is the record's `agent`, the first vote of each voter counts, and each vote with an empty `agent` counts on its own;
 - `settle`: the data that would settle it, as the log says: `missing` (texts recorded under `missing`, at most 20, each cut to 300 characters), `unanswered` (the questions of the cross-examination left unanswered) and `blocked` (strategies that wait for something to be registered, with what they need);
 - `says`: a plain sentence when the log holds no vote, or nothing missing or unanswered, so the report never looks surer than the log.
 
-The exhausted note puts the missing items under `missing`, so the proof log report lists them too. Every note fits the proof log: JSON, at most 8 levels deep and at most 20000 characters.
+The exhausted note keeps the missing items under `settle`, not `missing`: they are already in the log, and the proof log report would list them twice. Every note fits the proof log: JSON, at most 8 levels deep and at most 20000 characters.
 
 ## validate_strategy
 
