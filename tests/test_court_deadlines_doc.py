@@ -18,7 +18,7 @@ def test_no_jekyll_tags():
 
 def test_no_dashes_or_curly_quotes():
     for text in (DOC, SRC):
-        for mark in ("–", "—", "‘", "’", "“", "”"):
+        for mark in ("\u2013", "\u2014", "\u2018", "\u2019", "\u201c", "\u201d"):
             assert mark not in text, mark
 
 
