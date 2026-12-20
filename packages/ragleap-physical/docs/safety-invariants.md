@@ -68,6 +68,7 @@ If something needed for a check is missing or unexpected, the answer is no, and 
 - `tests/test_stop_at_adapter_call.py::test_no_command_reaches_the_adapter_when_a_stop_from_another_thread_lands_at_the_call`
 - `tests/test_stop_at_adapter_call.py::test_every_one_joint_control_adapter_refuses_a_command_a_stop_overtook`
 - `tests/test_stop_at_adapter_call.py::test_apply_checks_the_stop_under_the_lock_that_refuse_commands_takes`
+- `tests/test_stop_at_adapter_call.py::test_every_control_adapter_class_overrides_refuse_commands`
 - `tests/test_console_threaded.py::test_a_stop_is_answered_while_an_apply_is_running`
 - `tests/test_lingering_close_review.py::test_f2_the_console_stop_is_not_held_up_by_a_client_that_never_sends_its_body`
 

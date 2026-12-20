@@ -8,9 +8,13 @@ returns as soon as ``stop()`` returns, and ``stop()`` never waits for a running 
 from __future__ import annotations
 
 import copy
+import importlib
+import inspect
+import pkgutil
 import threading
 
 import pytest
+import ragleap_physical.adapters as adapters_package
 from helpers import cfg, make, outcome, propose
 from ragleap_physical.adapters import FakeJointAdapter
 from ragleap_physical.adapters.base import Adapter
@@ -210,3 +214,46 @@ def test_apply_checks_the_stop_under_the_lock_that_refuse_commands_takes(case):
 
     assert gate.entered == 2, "apply() and refuse_commands() must both take the command lock"
     assert adapter.observe_raw() == before
+
+
+# ---- every control adapter class in the package overrides refuse_commands()
+
+# Observe-only adapters have no command to refuse. Each one is checked below to refuse apply() before it reads any
+# state, so a control adapter cannot hide in this set. Every other adapter class found in the package is a control
+# adapter and must override refuse_commands().
+OBSERVE_ONLY = {"AI4IReplayAdapter", "FakeCsvReplayAdapter", "FakeEnergySiteAdapter", "FakeMTConnectAdapter",
+                "FakeMessageFeedAdapter", "MockOPCUAObserveAdapter", "MockROS2ObserveAdapter", "MujocoAdapter"}
+NAMED_IN_REVIEW = {"FakeHydraulicRotaryActuatorAdapter", "FakeGearedJointAdapter", "FakeBacklashComplianceAxisAdapter",
+                   "FakeGripperAdapter", "FakeMachineToolAdapter", "FakeJointAdapter", "FakeArmAdapter",
+                   "FakeArm3Adapter", "MujocoServoAdapter"}
+
+
+def _package_adapter_classes():
+    found = {}
+    for info in pkgutil.iter_modules(adapters_package.__path__):
+        module = importlib.import_module(f"{adapters_package.__name__}.{info.name}")
+        for _name, cls in inspect.getmembers(module, inspect.isclass):
+            if (issubclass(cls, Adapter) and cls is not Adapter and not inspect.isabstract(cls)
+                    and cls.__module__.startswith(adapters_package.__name__ + ".")):
+                found[cls.__name__] = cls
+    return found
+
+
+ADAPTER_CLASSES = _package_adapter_classes()
+CONTROL_CLASSES = sorted(name for name in ADAPTER_CLASSES if name not in OBSERVE_ONLY)
+
+
+def test_the_package_scan_finds_every_adapter_class():
+    assert OBSERVE_ONLY <= set(ADAPTER_CLASSES), "an observe-only name is no longer an adapter class in the package"
+    assert NAMED_IN_REVIEW <= set(CONTROL_CLASSES)
+
+
+@pytest.mark.parametrize("name", sorted(OBSERVE_ONLY))
+def test_an_observe_only_adapter_refuses_apply_before_it_reads_any_state(name):
+    with pytest.raises((ValueError, PermissionError, NotImplementedError)):
+        ADAPTER_CLASSES[name].apply(object(), "joint_1", "set_position_target", 0.1)
+
+
+@pytest.mark.parametrize("name", CONTROL_CLASSES)
+def test_every_control_adapter_class_overrides_refuse_commands(name):
+    assert ADAPTER_CLASSES[name].refuse_commands is not Adapter.refuse_commands
