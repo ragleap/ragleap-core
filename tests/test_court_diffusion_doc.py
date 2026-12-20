@@ -19,7 +19,7 @@ def test_no_jekyll_tags():
 
 
 def test_every_function_has_its_own_heading():
-    assert PUBLIC == sorted(["diffusion_length", "point_source_concentration"])
+    assert PUBLIC == sorted(["diffusion_length", "point_source_concentration", "spill_radius"])
     headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     for name in PUBLIC:
         assert name in headings, name
@@ -33,7 +33,7 @@ def test_error_codes_match_in_both_directions():
 
 
 def test_units_and_conventions_are_the_ones_in_the_code():
-    for word in (*D.CONVENTIONS, *D.DIFFUSIVITY_UNITS, *D.TIME_UNITS, *D.LENGTH_UNITS, *D.RELEASE_UNITS[3]):
+    for word in (*D.CONVENTIONS, *D.DIFFUSIVITY_UNITS, *D.TIME_UNITS, *D.LENGTH_UNITS, *D.RELEASE_UNITS[3], *D.VOLUME_UNITS):
         assert f"`{word}`" in DOC, word
     for convention, factor in D.CONVENTIONS.items():
         assert f"`{convention}`" in DOC and f"| {factor} |" in DOC, convention
@@ -50,8 +50,9 @@ def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
 def test_the_page_says_what_it_does_not_do():
     assert "library only, nothing calls it yet" in DOC and "It is off by default" in DOC
     for text in ("It does not name a cause, a person or a match", "makes no claim about harm to people or the environment",
-                 "is a scale, not an edge", "is an idealisation", "No diffusivity table is pinned", "a float is not exact",
+                 "is a scale, not an edge", "is an idealisation", "is a bounding sketch, not a spill model", "No film thickness table is pinned", "No diffusivity table is pinned", "a float is not exact",
                  "It does not cover fire"):
         assert text in DOC, text
     assert "does not name a cause, a person or a match" in D.NOTE_WORDING and "idealisation" in D.NOTE_GAUSSIAN
+    assert "A bounding sketch, not a spill model" in D.NOTE_SPILL and "harm to people or the environment" in D.NOTE_SPILL
     assert "Under these assumptions the calculation gives" in SRC

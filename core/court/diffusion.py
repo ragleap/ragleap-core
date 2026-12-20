@@ -103,6 +103,12 @@ RELEASE_UNITS = {
 }
 RELEASE_TEXT = {3: "the mass or amount released at a point", 2: "the mass or amount per unit length of a line source",
                 1: "the mass or amount per unit area of a plane source"}
+# Litre = 1 dm^3 exactly (12th CGPM, 1964); US gallon = 231 cubic inches exactly, with the inch exactly 0.0254 m (NIST Handbook 44, appendix C).
+VOLUME_UNITS = {"m^3": Fraction(1), "L": Fraction(1, 1000), "mL": Fraction(1, 10 ** 6), "cm^3": Fraction(1, 10 ** 6),
+                "gal": 231 * Fraction(254, 10000) ** 3}
+NOTE_SPILL = ("A bounding sketch, not a spill model. Slopes, gutters, cracks and drains shape the spill and can carry liquid far beyond this "
+              "radius; absorption into the surface, evaporation and clean-up remove liquid, and a spill still spreading covers less. It makes no "
+              "claim about harm to people or the environment.")
 NOTE_GAUSSIAN = ("The point-source solution is an idealisation. Real releases take time, have a size, meet walls, floors and currents, and many "
                  "substances react, settle, evaporate or are absorbed. Air and water movement usually spreads material much faster than "
                  "molecular diffusion; a diffusivity for that is an effective value, and its interval must say so.")
@@ -215,3 +221,30 @@ def point_source_concentration(mass, diffusivity, distance, time, dims=3) -> dic
                       (f"The exponential is computed with {PRECISION} digits and widened. An exponent above {MAX_EXPONENT} is capped: the low "
                       f"bound is then 0 and the high bound uses exp(-{MAX_EXPONENT})."),
                       NOTE_GAUSSIAN, NOTE_OUTWARD, NOTE_WORDING]}
+
+
+# ---------------------------------------------------------------- spill
+
+def spill_radius(volume, thickness) -> dict:
+    """Largest area A = V / h and radius r = sqrt(A / pi) for a volume V of liquid spread on a flat surface to a film no thinner than h."""
+    v, bad = _quantity(volume, VOLUME_UNITS)
+    if bad:
+        return bad
+    h, bad = _quantity(thickness, LENGTH_UNITS)
+    if bad:
+        return bad
+    a_lo, a_hi = v["low"] / h["high"], v["high"] / h["low"]
+    area = _range(a_lo, a_hi, "m^2")
+    radius = _range(_sqrt_interval(a_lo / PI_HIGH)[0], _sqrt_interval(a_hi / PI_LOW)[1], "m")
+    return {"ok": True, "max_area": area, "max_area_exact_m2": {"low": _show(a_lo), "high": _show(a_hi)}, "max_radius": radius,
+            "formula": "A = V / h, r = sqrt(A / pi)",
+            "reading": (f"Under these assumptions the calculation gives a wetted area of at most {area['low']} to {area['high']} m^2, a circle of "
+                        f"radius {radius['low']} to {radius['high']} m, if the whole volume stays on the surface as a film at least the given thickness."),
+            "inputs": {"volume": v["echo"], "thickness": h["echo"]},
+            "assumptions": ["the whole volume stays on the surface: none soaks in, evaporates, drains away or is cleaned up",
+                            "the film is nowhere thinner than the thickness interval, which the caller supplies with its source for this liquid and surface",
+                            "for the radius only: the surface is flat and level and the spill is one circle"],
+            "notes": [("The area bound holds for any shape while its assumptions hold; the radius is the radius of a circle with that area, not how "
+                       "far the liquid can run."),
+                      "No film thickness table is pinned: the caller supplies the minimum thickness with its source.",
+                      NOTE_SPILL, NOTE_OUTWARD, NOTE_WORDING]}

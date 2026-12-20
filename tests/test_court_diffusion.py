@@ -5,7 +5,8 @@ https://ocw.mit.edu/courses/1-061-transport-processes-in-the-environment-fall-20
 Answer 3.2 gives a cloud length 4 sigma = 4 sqrt(2 D t) = 266 m for D = 0.05 m^2/s and t = 44,232 s, and a hallway release (10 g over a
 2 m by 3 m cross-section) smelled at x = 20 m about 1100 s later at 10 ug/l (read from a graph). Answer 3.1 gives D = 0.1 m^2/s from
 M = 10 kg, C_max = 3e-5 kg/m^3 and t = 3600 s; D is rounded to one significant figure there, so the forward check is loose.
-pi is checked against Machin's formula. Tests marked "synthetic" use hand-made inputs with closed-form answers.
+The Royal Society of Chemistry page on Franklin's teaspoon of oil (fetched 2026-12-20) gives 2 cm^3 over half an acre as a film
+9.9e-10 m thick. pi is checked against Machin's formula. Tests marked "synthetic" use hand-made inputs with closed-form answers.
 """
 from decimal import Decimal, localcontext
 from fractions import Fraction
@@ -197,6 +198,56 @@ def test_point_source_refusals(args, code):
     assert _point(*args)["error"] == code
 
 
+# ---------------------------------------------------------------- spill_radius
+
+HALF_ACRE = 2420 * Fraction(9144, 10000) ** 2
+
+
+def test_rsc_franklin_teaspoon_covers_half_an_acre():
+    """Royal Society of Chemistry, "Franklin's teaspoon of oil" (https://edu.rsc.org/resources/franklins-teaspoon-of-oil/574.article, fetched
+    2026-12-20, undated): a teaspoon, "say 2 cm3", spread over half an acre (2420 square yards) gives a film 9.9 x 10^-10 m thick. Run
+    backwards, the printed thickness to its two figures gives back half an acre. This checks the volume arithmetic only; it is oil on water."""
+    r = D.spill_radius(_iv(2, 2, "cm^3", "RSC Franklin's teaspoon of oil"), _iv("9.85e-10", "9.95e-10", "m", "RSC, printed to two figures"))
+    assert r["ok"] and _f(r["max_area"]["low"]) <= HALF_ACRE <= _f(r["max_area"]["high"])
+    assert r["max_area_exact_m2"]["low"]["exact"] == str(Fraction(2, 10 ** 6) / Fraction("9.95e-10"))
+
+
+def test_one_litre_at_one_millimetre_is_one_square_metre_synthetic():
+    r = D.spill_radius(_iv(1, 1, "L"), _iv(1, 1, "mm"))
+    assert r["max_area"] == {"low": "1", "high": "1", "unit": "m^2"}
+    assert r["max_radius"] == {"low": "0.564189583547", "high": "0.564189583548", "unit": "m"}
+
+
+def test_spill_bounds_contain_every_corner_synthetic():
+    r = D.spill_radius(_iv(1, 2, "gal"), _iv("0.5", "3", "mm"))
+    gallon = Fraction(3785411784, 10 ** 12)
+    assert D.VOLUME_UNITS["gal"] == gallon
+    for v in (gallon, 2 * gallon):
+        for h in (Fraction(5, 10000), Fraction(3, 1000)):
+            area = v / h
+            assert _f(r["max_area"]["low"]) <= area <= _f(r["max_area"]["high"])
+            assert _f(r["max_radius"]["low"]) ** 2 * D.PI_LOW <= area <= _f(r["max_radius"]["high"]) ** 2 * D.PI_HIGH
+
+
+def test_volume_units_agree_synthetic():
+    a = D.spill_radius(_iv(1, 1, "m^3"), _iv(1, 1, "cm"))
+    b = D.spill_radius(_iv(1000, 1000, "L"), _iv(10, 10, "mm"))
+    c = D.spill_radius(_iv(10 ** 6, 10 ** 6, "mL"), _iv("0.01", "0.01", "m"))
+    assert a["max_area"] == b["max_area"] == c["max_area"] == {"low": "100", "high": "100", "unit": "m^2"}
+
+
+@pytest.mark.parametrize("args,code", [
+    ((_iv(1, 1, "l"), _iv(1, 1, "mm")), "bad_unit"),
+    ((_iv(1, 1, "L"), _iv(1, 1, "s")), "bad_unit"),
+    ((_iv(0, 1, "L"), _iv(1, 1, "mm")), "not_positive"),
+    ((_iv(1, 1, "L"), _iv(0, 1, "mm")), "not_positive"),
+    ((_iv(1, 1, "L"), _iv(2, 1, "mm")), "bad_bounds"),
+    ((_iv(1, 1, "L"), None), "bad_interval"),
+])
+def test_spill_refusals(args, code):
+    assert D.spill_radius(*args)["error"] == code
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, False, 0, -1, [], {}, set(), 1.5, "x", "", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {1: "a", "b": 2},
@@ -205,6 +256,7 @@ BAD = [None, True, False, 0, -1, [], {}, set(), 1.5, "x", "", b"x", object(), 10
 VALID = {
     "diffusion_length": (_iv("0.05", "0.05", "m^2/s"), _iv(100, 100, "s"), "rms_1d"),
     "point_source_concentration": (_iv(1, 1, "kg"), _iv(1, 1, "m^2/s"), _iv(1, 1, "m"), _iv(1, 1, "s"), 3),
+    "spill_radius": (_iv(1, 1, "L"), _iv(1, 1, "mm")),
 }
 PUBLIC = sorted(VALID)
 
