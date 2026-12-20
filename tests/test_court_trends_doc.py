@@ -37,8 +37,11 @@ def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
             "denominator. The exact distribution of S is used only while 2 times the points times the untied pairs is at most 2000000, which "
             "is 126 points without ties;") in DOC
     assert ("`theil_sen` takes at most 200000 pairs, which is 632 points. At most 5000 shuffles, at most 1000 tests tried and a seed from 0 "
-            "to 4294967296. In `lagged_correlation` every lag keeps at least 3 pairs, and the shuffles times the pairs over all lags may not "
-            "exceed 2000000. Numbers whose common denominator has more than 20000 bits are refused.") in DOC
+            "to 4294967296. In `lagged_correlation` every lag keeps at least 3 pairs, and the shuffles times the pairs over all lags times the "
+            "size of the numbers may not exceed 2000000. The size is 1 plus the bits of the longest number, written as a whole number over the "
+            "common denominator, divided by 64 and rounded down, so long numbers allow fewer shuffles. Numbers whose common denominator has "
+            "more than 20000 bits are refused.") in DOC
+    assert "1 + max(v.bit_length() for v in xi + yi) // 64" in SRC
     for text in ("(999 unless given)", "(1982 unless given)", "(0.95 unless given)", "cut, not rounded, to 12 decimal places"):
         assert text in DOC, text
 

@@ -50,12 +50,12 @@ The result lists every lag with its `pairs`, `r_squared`, `sign` and `r`, then `
 
 ## Limits
 
-At least 3 points in every series and at most 2000. A single number may not have more than 2000 bits in its numerator or denominator. The exact distribution of S is used only while 2 times the points times the untied pairs is at most 2000000, which is 126 points without ties; above that `mann_kendall` refuses and `theil_sen` gives the slope without an interval. `theil_sen` takes at most 200000 pairs, which is 632 points. At most 5000 shuffles, at most 1000 tests tried and a seed from 0 to 4294967296. In `lagged_correlation` every lag keeps at least 3 pairs, and the shuffles times the pairs over all lags may not exceed 2000000. Numbers whose common denominator has more than 20000 bits are refused.
+At least 3 points in every series and at most 2000. A single number may not have more than 2000 bits in its numerator or denominator. The exact distribution of S is used only while 2 times the points times the untied pairs is at most 2000000, which is 126 points without ties; above that `mann_kendall` refuses and `theil_sen` gives the slope without an interval. `theil_sen` takes at most 200000 pairs, which is 632 points. At most 5000 shuffles, at most 1000 tests tried and a seed from 0 to 4294967296. In `lagged_correlation` every lag keeps at least 3 pairs, and the shuffles times the pairs over all lags times the size of the numbers may not exceed 2000000. The size is 1 plus the bits of the longest number, written as a whole number over the common denominator, divided by 64 and rounded down, so long numbers allow fewer shuffles. Numbers whose common denominator has more than 20000 bits are refused.
 
 ## Error codes
 
-- `bad_values`: not a list of exact numbers, or too few or too many points.
-- `bad_times`: `times` is not None and not a list of exact numbers as long as the values.
+- `bad_values`: not a list of exact numbers, too few or too many points, or a number with more than 2000 bits in its numerator or denominator.
+- `bad_times`: `times` is not None and not a list of exact numbers as long as the values, or a time has more than 2000 bits.
 - `bad_lengths`: the two series in `lagged_correlation` are not the same length.
 - `bad_max_lag`: `max_lag` is not a whole number from 0 to the points minus 3.
 - `bad_confidence`: not a number strictly between 0 and 1.
