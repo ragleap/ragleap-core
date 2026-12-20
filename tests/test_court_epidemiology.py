@@ -8,6 +8,8 @@ Published (each number below was recomputed here from the printed inputs):
   exact value is 38.668..., so the page truncates rather than rounds), 511/36,653 = 13.9 per 1,000 person-years.
 - CDC, same lesson, section 3 (mortality frequency measures), https://archive.cdc.gov/www_cdc_gov/csels/dsepd/ss1978/lesson3/section3.html,
   read 2026-12-20: case fatality 3/555 = 0.5% (hepatitis A).
+- Pennsylvania Department of Health, Standardized Mortality Ratio (page undated, read 2026-12-20): male lung cancer, Scranton city, 1975 to
+  1985, 18 age bands, expected 430.98, observed 481, SMR 1.12, excess 50.02. Every band's expected count matches the page to 2 places.
 Tests marked "synthetic" use hand-made inputs with closed-form answers.
 """
 from fractions import Fraction
@@ -91,3 +93,54 @@ def test_incidence_rate_synthetic():
     assert E.incidence_rate(1, 10, 10 ** 13)["error"] == "too_big"
     assert E.incidence_rate(1, 10, 1, " ")["error"] == "bad_unit"
     assert E.incidence_rate(1, 10, 1, "x" * 101)["error"] == "bad_unit"
+
+
+# ---------------------------------------------------------------- SMR (published)
+
+PA_SOURCE = ("Pennsylvania Department of Health, Understanding Health Statistics, Tools of the Trade, Standardized Mortality Ratio, "
+             "https://pa.gov/agencies/health/health-statistics/statistical-resources/understanding-health-statistics/tools-of-the-trade/standardized-mortality-ratio")
+PA_DATE = "page undated; read 2026-12-20"
+# Male lung cancer, Scranton city, 1975 to 1985: 11-year state rates per 100,000, local population, published expected and observed deaths.
+# The page labels the fourth band "15 to 9"; it is 15 to 19.
+PA_ROWS = [("0-4", "0.26", 2531, "0.01", 0), ("5-9", "0.00", 2491, "0.00", 0), ("10-14", "0.00", 3067, "0.00", 0), ("15-19", "0.73", 3877, "0.03", 0),
+           ("20-24", "0.96", 3918, "0.04", 0), ("25-29", "3.63", 3221, "0.12", 0), ("30-34", "16.82", 2518, "0.42", 1), ("35-39", "61.06", 1920, "1.17", 1),
+           ("40-44", "217.01", 1718, "3.73", 4), ("45-49", "541.73", 1736, "9.40", 14), ("50-54", "1019.55", 2353, "23.99", 31),
+           ("55-59", "1764.28", 2511, "44.30", 53), ("60-64", "2847.98", 2583, "73.56", 76), ("65-69", "3860.44", 2277, "87.90", 93),
+           ("70-74", "4960.76", 1739, "86.27", 95), ("75-79", "5547.40", 1026, "56.92", 64), ("80-84", "5231.93", 552, "28.88", 32),
+           ("85+", "4139.12", 344, "14.24", 17)]
+
+
+def pa_bands():
+    return [{"band": b, "rate": r, "per": 100000, "population": n, "source": PA_SOURCE, "source_date": PA_DATE} for b, r, n, _, _ in PA_ROWS]
+
+
+def test_pennsylvania_smr():
+    observed = sum(row[4] for row in PA_ROWS)
+    assert observed == 481
+    r = E.standardized_mortality_ratio(observed, pa_bands())
+    assert r["ok"]
+    for row, published in zip(r["bands"], PA_ROWS):
+        assert round(frac(row["expected"]), 2) == Fraction(published[3]), row["band"]
+    assert round(frac(r["expected"]), 2) == Fraction("430.98") and round(frac(r["smr"]), 2) == Fraction("1.12")
+    assert round(frac(r["excess"]), 2) == Fraction("50.02")
+    assert r["sources"] == [[PA_SOURCE, PA_DATE]]
+    assert frac(r["smr"]) == 481 / sum(Fraction(rate) * n / 100000 for _, rate, n, _, _ in PA_ROWS)
+
+
+def test_smr_refusals_synthetic():
+    good = {"band": "all", "rate": "1/100", "per": 1, "population": 100, "source": "synthetic", "source_date": "2026"}
+    assert frac(E.standardized_mortality_ratio(2, [good])["smr"]) == 2
+    assert E.standardized_mortality_ratio(2, [])["error"] == "bad_bands"
+    assert E.standardized_mortality_ratio(2, {"a": good})["error"] == "bad_bands"
+    assert E.standardized_mortality_ratio(2, [good] * 201)["error"] == "too_big"
+    assert E.standardized_mortality_ratio(2, [good, good])["error"] == "duplicate_band"
+    assert E.standardized_mortality_ratio(2, [dict(good, rate="0")])["error"] == "zero_expected"
+    assert E.standardized_mortality_ratio(-1, [good])["error"] == "bad_observed"
+    missing = {k: v for k, v in good.items() if k != "source"}
+    r = E.standardized_mortality_ratio(2, [good, missing])
+    assert r["error"] == "bad_band_entry" and r["index"] == 1
+    assert E.standardized_mortality_ratio(2, [dict(good, extra=1)])["error"] == "bad_band_entry"
+    for field, value, code in (("band", "", "bad_band"), ("rate", "-1", "bad_rate"), ("per", 0, "bad_per"), ("population", -1, "bad_population"),
+                               ("source", "  ", "missing_source"), ("source_date", None, "missing_source_date"), ("per", 10 ** 13, "too_big")):
+        r = E.standardized_mortality_ratio(2, [dict(good, **{field: value})])
+        assert r["error"] == code and r["index"] == 0, field

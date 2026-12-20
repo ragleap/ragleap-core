@@ -19,6 +19,9 @@ MAX_POPULATION = 10 ** 12
 MAX_PERSON_TIME = 10 ** 15
 MAX_PER = 10 ** 12
 MAX_LABEL = 100
+MAX_SOURCE = 500
+MAX_BANDS = 200
+BAND_FIELDS = ("band", "rate", "per", "population", "source", "source_date")
 NOTE_SIGNAL = "Under these assumptions only. This is a signal for an epidemiologist: it names no one, makes no diagnosis and does not show a cause."
 NOTE_PROPORTION = "This is a proportion of people, not a rate over time. For an interval use stats.wilson_interval."
 CLOSED = "the population is closed: nobody joined or left during the period"
@@ -154,3 +157,71 @@ def incidence_rate(cases, person_time, per=1, unit="person-years") -> dict:
             "assumptions": [COMPLETE, "person-time counts only time at risk: it stops at a person's first case, death or end of follow-up",
                             "the rate is the same over the period (one rate summarises the whole period)"],
             "notes": ["The rate depends on how the person-time was counted; check it against the evidence ledger.", NOTE_SIGNAL]}
+
+
+# ---------------------------------------------------------------- standardized mortality ratio (indirect standardization)
+
+def _band(entry, index):
+    """(band dict, None) or (None, refusal) for one entry of the reference rates."""
+    if type(entry) is not dict or len(entry) != len(BAND_FIELDS) or any(type(key) is not str for key in entry) or set(entry) != set(BAND_FIELDS):
+        return None, _fail("bad_band_entry", index=index, fields=list(BAND_FIELDS))
+    label = _label(entry["band"], MAX_LABEL)
+    if label is None:
+        return None, _fail("bad_band", index=index)
+    rate = study_checks._exact(entry["rate"])
+    if rate is None or rate < 0:
+        return None, _fail("bad_rate", index=index)
+    per, refusal = _count(entry["per"], 1, MAX_PER, "bad_per")
+    if refusal:
+        return None, dict(refusal, index=index)
+    people, refusal = _count(entry["population"], 0, MAX_POPULATION, "bad_population")
+    if refusal:
+        return None, dict(refusal, index=index)
+    source = _label(entry["source"], MAX_SOURCE)
+    if source is None:
+        return None, _fail("missing_source", index=index)
+    source_date = _label(entry["source_date"], MAX_LABEL)
+    if source_date is None:
+        return None, _fail("missing_source_date", index=index)
+    return {"band": label, "rate": rate, "per": per, "population": people, "source": source, "source_date": source_date}, None
+
+
+def standardized_mortality_ratio(observed, bands) -> dict:
+    """SMR by indirect standardization: observed deaths / expected deaths, where expected = the sum over bands of reference rate / per x the
+    study population in that band. Exact. Each band is a dict with the fields in BAND_FIELDS: the band label (an age band, say "45-49"), the
+    reference rate, the `per` it is quoted for (100000 for a rate per 100,000), the study population in that band, and the source and date of the
+    rate. The rate must cover the same length of time as the observed deaths."""
+    o, refusal = _count(observed, 0, MAX_POPULATION, "bad_observed")
+    if refusal:
+        return refusal
+    if not isinstance(bands, (list, tuple)) or not bands:
+        return _fail("bad_bands")
+    if len(bands) > MAX_BANDS:
+        return _fail("too_big")
+    parsed, seen = [], set()
+    for index, entry in enumerate(bands):
+        band, refusal = _band(entry, index)
+        if refusal:
+            return refusal
+        if band["band"] in seen:
+            return _fail("duplicate_band", index=index)
+        seen.add(band["band"])
+        parsed.append(band)
+    rows = [{"band": b["band"], "rate": _num(b["rate"]), "per": b["per"], "population": b["population"],
+             "expected": _num(b["rate"] * b["population"] / b["per"]), "source": b["source"], "source_date": b["source_date"]} for b in parsed]
+    expected = sum((b["rate"] * b["population"] / b["per"] for b in parsed), Fraction(0))
+    if expected == 0:
+        return _fail("zero_expected")
+    smr = Fraction(o) / expected
+    sources = []
+    for b in parsed:
+        if [b["source"], b["source_date"]] not in sources:
+            sources.append([b["source"], b["source_date"]])
+    return {"ok": True, "observed": o, "expected": _num(expected), "smr": _num(smr), "smr_times_100": _num(smr * 100), "excess": _num(o - expected),
+            "bands": rows, "sources": sources, "formula": "SMR = observed / expected; expected = sum of rate / per x population over the bands",
+            "statement": f"Under these assumptions the calculation gives an SMR of {_dec(smr)} ({o} observed, {_dec(expected)} expected).",
+            "assumptions": ["the reference rates apply to the study population band by band",
+                            "the rates cover the same length of time as the observed deaths", "the bands cover the whole study population and do not overlap",
+                            "the observed deaths are complete and come from the same population and period"],
+            "notes": [("An SMR compares one population with the reference rates only. Two SMRs with different age structures are not comparable with "
+                       "each other."), "An SMR above 1 is more deaths than the reference rates give; it does not show why.", NOTE_SIGNAL]}
