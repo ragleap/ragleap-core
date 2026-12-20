@@ -195,3 +195,47 @@ def test_the_released_mass_is_conserved(dims, weight):
 ])
 def test_point_source_refusals(args, code):
     assert _point(*args)["error"] == code
+
+
+# ---------------------------------------------------------------- never raises
+
+BAD = [None, True, False, 0, -1, [], {}, set(), 1.5, "x", "", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {1: "a", "b": 2},
+       {"low": [], "high": {}, "source": None}, {"low": 2, "high": 1, "source": "s", "unit": []}, {(1,): 1, None: 2}, Decimal("NaN"),
+       float("nan"), float("inf"), Fraction(1, 3 ** 4000)]
+VALID = {
+    "diffusion_length": (_iv("0.05", "0.05", "m^2/s"), _iv(100, 100, "s"), "rms_1d"),
+    "point_source_concentration": (_iv(1, 1, "kg"), _iv(1, 1, "m^2/s"), _iv(1, 1, "m"), _iv(1, 1, "s"), 3),
+}
+PUBLIC = sorted(VALID)
+
+
+def test_valid_arguments_work():
+    for name, args in VALID.items():
+        assert getattr(D, name)(*args)["ok"] is True, name
+
+
+@pytest.mark.parametrize("name", PUBLIC)
+def test_every_bad_value_in_every_position_is_a_refusal(name):
+    args = VALID[name]
+    for position in range(len(args)):
+        for bad in BAD:
+            trial = list(args)
+            trial[position] = bad
+            out = getattr(D, name)(*trial)
+            assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (name, position, bad)
+
+
+@pytest.mark.parametrize("name", PUBLIC)
+def test_every_bad_value_in_every_interval_field_never_raises(name):
+    args = VALID[name]
+    for position, item in enumerate(args):
+        if type(item) is not dict:
+            continue
+        for key in ("low", "high", "source", "unit"):
+            for bad in BAD:
+                trial = list(args)
+                trial[position] = {**item, key: bad}
+                out = getattr(D, name)(*trial)
+                assert type(out) is dict and out["ok"] in (True, False), (name, position, key, bad)
+                if key in ("low", "high", "unit") and bad not in (0, False):
+                    assert out["ok"] is False, (name, position, key, bad)
