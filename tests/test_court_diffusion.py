@@ -7,11 +7,12 @@ Answer 3.2 gives a cloud length 4 sigma = 4 sqrt(2 D t) = 266 m for D = 0.05 m^2
 M = 10 kg, C_max = 3e-5 kg/m^3 and t = 3600 s; D is rounded to one significant figure there, so the forward check is loose.
 pi is checked against Machin's formula. Tests marked "synthetic" use hand-made inputs with closed-form answers.
 """
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from fractions import Fraction
 
 import pytest
 
+from core.court import calculus as C
 from core.court import diffusion as D
 
 
@@ -94,3 +95,103 @@ def test_a_perfect_square_prints_exactly_synthetic():
 def test_diffusion_length_refusals(args, code):
     assert D.diffusion_length(*args)["error"] == code
 
+
+
+# ---------------------------------------------------------------- point_source_concentration
+
+def _point(mass, d, r, t, dims, **kw):
+    return D.point_source_concentration(_iv(*mass), _iv(*d), _iv(*r), _iv(*t), dims, **kw)
+
+
+def _closed_form(m, d, r, t, dims):
+    with localcontext() as ctx:
+        ctx.prec = 50
+        s = Decimal(d.numerator) / d.denominator * (Decimal(t.numerator) / t.denominator)
+        pi = Decimal(D.PI_DIGITS)
+        rr = Decimal(r.numerator) / r.denominator
+        return Decimal(m.numerator) / m.denominator / (4 * pi * s) ** (Decimal(dims) / 2) * (-(rr * rr) / (4 * s)).exp()
+
+
+def test_mit_atmosphere_peak_is_about_3e_5_kg_per_m3():
+    r = _point((10, 10, "kg"), ("0.1", "0.1", "m^2/s"), (0, 0, "m"), (1, 1, "h"), 3)
+    assert r["ok"] and r["concentration"]["unit"] == "kg/m^3"
+    low, high = _f(r["concentration"]["low"]), _f(r["concentration"]["high"])
+    assert Fraction(25, 10 ** 6) < low <= high < Fraction(35, 10 ** 6)
+    assert round(high * 10 ** 5) == 3
+
+
+def test_mit_hallway_is_smelled_at_about_1100_s():
+    hall = ("10/6", "10/6", "g/m^2")
+    before = _point(hall, ("0.05", "0.05", "m^2/s"), (20, 20, "m"), (1000, 1000, "s"), 1)
+    after = _point(hall, ("0.05", "0.05", "m^2/s"), (20, 20, "m"), (1200, 1200, "s"), 1)
+    threshold = Fraction(10, 10 ** 6)
+    assert _f(before["concentration"]["high"]) < threshold < _f(after["concentration"]["low"])
+    at = _point(hall, ("0.05", "0.05", "m^2/s"), (20, 20, "m"), (1100, 1100, "s"), 1)
+    assert abs(_f(at["concentration"]["low"]) - threshold) < threshold / 20
+
+
+@pytest.mark.parametrize("dims", D.DIMENSIONS)
+def test_point_values_match_the_closed_form(dims):
+    unit = {3: "g", 2: "g/m", 1: "g/m^2"}[dims]
+    r = _point((5, 5, unit), ("2", "2", "cm^2/s"), (3, 3, "cm"), (10, 10, "s"), dims)
+    exact = _closed_form(Fraction(5, 1000), Fraction(2, 10 ** 4), Fraction(3, 100), Fraction(10), dims)
+    assert _f(r["concentration"]["low"]) <= Fraction(exact) <= _f(r["concentration"]["high"])
+
+
+def test_bounds_contain_every_corner_and_the_peak_synthetic():
+    r = _point((1, 2, "mol"), ("1", "3", "m^2/s"), (1, 2, "m"), ("1/10", "2", "s"), 3)
+    assert r["concentration"]["unit"] == "mol/m^3"
+    low, high = _f(r["concentration"]["low"]), _f(r["concentration"]["high"])
+    grid = [Fraction(1), Fraction(3, 2), Fraction(2)]
+    for m in grid:
+        for d in (Fraction(1), Fraction(2), Fraction(3)):
+            for dist in grid:
+                for t in (Fraction(1, 10), Fraction(1, 6), Fraction(1), Fraction(2)):
+                    value = Fraction(_closed_form(m, d, dist, t, 3))
+                    assert low <= value <= high, (m, d, dist, t)
+    peak = Fraction(_closed_form(Fraction(2), Fraction(1), Fraction(1), Fraction(1, 6), 3))
+    assert high - peak < peak / 10 ** 10
+
+
+def test_an_interval_straddling_the_peak_uses_the_peak_synthetic():
+    # r = 1 m, dims 3: the peak is at D t = 1/6; the end points 1/10 and 1 both give less.
+    r = _point((1, 1, "kg"), (1, 1, "m^2/s"), (1, 1, "m"), ("1/10", "1", "s"), 3)
+    peak = Fraction(_closed_form(Fraction(1), Fraction(1), Fraction(1), Fraction(1, 6), 3))
+    ends = [Fraction(_closed_form(Fraction(1), Fraction(1), Fraction(1), t, 3)) for t in (Fraction(1, 10), Fraction(1))]
+    assert max(ends) < peak <= _f(r["concentration"]["high"]) and _f(r["concentration"]["low"]) <= min(ends)
+    assert r["peak_time_at_distance"] == {"low": "0.166666666666", "high": "0.166666666667", "unit": "s"}
+
+
+def test_far_away_the_exponent_is_capped_not_zero_synthetic():
+    r = _point((1, 1, "kg"), (1, 1, "m^2/s"), (1, 1, "km"), (1, 1, "s"), 3)
+    assert r["exponent_capped"] is True and r["concentration"]["low"] == "0"
+    assert Fraction(0) < _f(r["concentration"]["high"]) < Fraction(1, 10 ** 4000)
+
+
+@pytest.mark.parametrize("dims,weight", [(1, lambda x: 2), (2, lambda x: 2 * D.PI_LOW * x), (3, lambda x: 4 * D.PI_LOW * x * x)])
+def test_the_released_mass_is_conserved(dims, weight):
+    """Integrating the concentration over all space gives back the mass, numerically with calculus.integrate (sigma = 1 m, out to 10 sigma;
+    the tail beyond it is below 1e-20 of the mass in each case)."""
+    unit = {3: "kg", 2: "kg/m", 1: "kg/m^2"}[dims]
+    for side in ("low", "high"):
+        def density(x, side=side):
+            c = _point((1, 1, unit), (1, 1, "m^2/s"), (x, x, "m"), ("1/2", "1/2", "s"), dims)["concentration"][side]
+            return weight(x) * _f(c)
+
+        r = C.integrate(density, 0, 10, method="simpson", intervals=400)
+        assert r["ok"] and abs(_f(r["value"]["decimal"]) - 1) < Fraction(1, 10 ** 8), (dims, side, r["value"])
+        assert _f(r["error_estimate"]["decimal"]) < Fraction(1, 10 ** 6)
+
+
+@pytest.mark.parametrize("args,code", [
+    (((1, 1, "kg"), (1, 1, "m^2/s"), (1, 1, "m"), (1, 1, "s"), 4), "bad_dims"),
+    (((1, 1, "kg"), (1, 1, "m^2/s"), (1, 1, "m"), (1, 1, "s"), True), "bad_dims"),
+    (((1, 1, "kg"), (1, 1, "m^2/s"), (1, 1, "m"), (1, 1, "s"), 2), "bad_unit"),
+    (((1, 1, "kg/m"), (1, 1, "m^2/s"), (1, 1, "m"), (1, 1, "s"), 3), "bad_unit"),
+    (((1, 1, "kg"), (1, 1, "m^2/s"), (1, 1, "s"), (1, 1, "s"), 3), "bad_unit"),
+    (((1, 1, "kg"), (1, 1, "m^2/s"), (-1, 1, "m"), (1, 1, "s"), 3), "negative_distance"),
+    (((0, 1, "kg"), (1, 1, "m^2/s"), (1, 1, "m"), (1, 1, "s"), 3), "not_positive"),
+    (((1, 1, "kg"), (1, 1, "m^2/s"), (1, 1, "m"), (0, 0, "s"), 3), "not_positive"),
+])
+def test_point_source_refusals(args, code):
+    assert _point(*args)["error"] == code

@@ -19,6 +19,8 @@ PRECISION = calculus.PRECISION
 SIGNIFICANT = 12
 SQRT_BITS = 80
 PI_PLACES = 60
+MAX_EXPONENT = 10_000
+DIMENSIONS = (1, 2, 3)
 # pi to 60 decimal places, truncated. Checked against Machin's formula, pi = 16 arctan(1/5) - 4 arctan(1/239), in the tests.
 PI_DIGITS = "3.141592653589793238462643383279502884197169399375105820974944"
 PI_LOW = Fraction(PI_DIGITS)
@@ -90,6 +92,20 @@ def _units(kind):
 
 LENGTH_UNITS = _units("length")
 TIME_UNITS = _units("time")
+MASS_UNITS = _units("mass")
+AMOUNT_UNITS = {"mol": Fraction(1), "mmol": Fraction(1, 1000)}
+# dims 3: a mass or amount; dims 2: per unit length of a line source; dims 1: per unit area of a plane source (MIT 1.061 chapter 3 divides by
+# L_z and by A_yz the same way). Every result is a concentration per cubic metre.
+RELEASE_UNITS = {
+    3: {**MASS_UNITS, **AMOUNT_UNITS},
+    2: {f"{m}/{x}": ms / xs for m, ms in {**MASS_UNITS, **AMOUNT_UNITS}.items() for x, xs in LENGTH_UNITS.items()},
+    1: {f"{m}/{x}^2": ms / xs ** 2 for m, ms in {**MASS_UNITS, **AMOUNT_UNITS}.items() for x, xs in LENGTH_UNITS.items()},
+}
+RELEASE_TEXT = {3: "the mass or amount released at a point", 2: "the mass or amount per unit length of a line source",
+                1: "the mass or amount per unit area of a plane source"}
+NOTE_GAUSSIAN = ("The point-source solution is an idealisation. Real releases take time, have a size, meet walls, floors and currents, and many "
+                 "substances react, settle, evaporate or are absorbed. Air and water movement usually spreads material much faster than "
+                 "molecular diffusion; a diffusivity for that is an effective value, and its interval must say so.")
 
 
 # ---------------------------------------------------------------- diffusion length
@@ -119,3 +135,83 @@ def diffusion_length(diffusivity, time, convention="rms_1d") -> dict:
             "notes": [NOTE_SCALE,
                       "No diffusivity table is pinned: the caller supplies D with its source.",
                       NOTE_OUTWARD, NOTE_WORDING]}
+
+
+# ---------------------------------------------------------------- point source
+
+def _exp_interval(q):
+    """Exact fractions (low, high) around exp(-q) for q >= 0, and whether q was above MAX_EXPONENT (then low is 0)."""
+    capped = q > MAX_EXPONENT
+    use = Fraction(MAX_EXPONENT) if capped else q
+    with localcontext() as ctx:
+        ctx.prec, ctx.Emax, ctx.Emin = PRECISION, 10 ** 9, -10 ** 9
+        value = Fraction((-(Decimal(use.numerator) / Decimal(use.denominator))).exp())
+    slack = value / 10 ** (PRECISION - 10)
+    return (Fraction(0) if capped else value - slack), value + slack, capped
+
+
+def _spread_interval(s, dims, side):
+    """A bound on (4 pi s)^(dims / 2): the low bound for side "low", the high bound for "high"."""
+    base = 4 * (PI_LOW if side == "low" else PI_HIGH) * s
+    root = _sqrt_interval(base)[0 if side == "low" else 1]
+    return root if dims == 1 else base if dims == 2 else base * root
+
+
+def _density(s, r, dims, side):
+    """A bound on (4 pi s)^(-dims / 2) * exp(-r^2 / (4 s)), with whether the exponent was capped."""
+    low, high, capped = _exp_interval(r * r / (4 * s))
+    if side == "low":
+        return low / _spread_interval(s, dims, "high"), capped
+    return high / _spread_interval(s, dims, "low"), capped
+
+
+def point_source_concentration(mass, diffusivity, distance, time, dims=3) -> dict:
+    """Concentration range C = M / (4 pi D t)^(dims / 2) * exp(-r^2 / (4 D t)) at distance r and time t after an instantaneous release."""
+    if type(dims) is not int or dims not in DIMENSIONS:
+        return _fail("bad_dims")
+    m, bad = _quantity(mass, RELEASE_UNITS[dims])
+    if bad:
+        return bad
+    d, bad = _quantity(diffusivity, DIFFUSIVITY_UNITS)
+    if bad:
+        return bad
+    r_lo, r_hi, r_source, bad = calculus._checked(distance)
+    if bad:
+        return bad
+    r_unit, r_scale = calculus._unit_scale(distance, "length")
+    if r_unit is None:
+        return _fail("bad_unit")
+    if r_lo < 0:
+        return _fail("negative_distance")
+    t, bad = _quantity(time, TIME_UNITS)
+    if bad:
+        return bad
+    r_lo, r_hi = r_lo * r_scale, r_hi * r_scale
+    s_lo, s_hi = d["low"] * t["low"], d["high"] * t["high"]
+    peak = r_lo * r_lo / (2 * dims)
+    s_best = min(max(peak, s_lo), s_hi)
+    top, capped_top = _density(s_best, r_lo, dims, "high")
+    bottoms = [_density(s, r_hi, dims, "low") for s in (s_lo, s_hi)]
+    bottom = min(b for b, _ in bottoms)
+    base = "mol" if mass["unit"].split("/")[0] in AMOUNT_UNITS else "kg"
+    conc = _range(m["low"] * bottom, m["high"] * top, f"{base}/m^3")
+    peak_lo, peak_hi = r_lo * r_lo / (2 * dims * d["high"]), r_hi * r_hi / (2 * dims * d["low"])
+    return {"ok": True, "concentration": conc, "dims": dims,
+            "peak_time_at_distance": _range(peak_lo, peak_hi, "s"),
+            "formula": f"C = M / (4 pi D t)^({dims}/2) * exp(-r^2 / (4 D t))",
+            "reading": (f"Under these assumptions the calculation gives a concentration between {conc['low']} and {conc['high']} {conc['unit']} "
+                        "at that distance and time."),
+            "exponent_capped": capped_top or any(c for _, c in bottoms),
+            "inputs": {"mass": {**m["echo"], "meaning": RELEASE_TEXT[dims]}, "diffusivity": d["echo"],
+                       "distance": {"low": str(r_lo / r_scale), "high": str(r_hi / r_scale), "unit": r_unit, "source": r_source},
+                       "time": t["echo"]},
+            "assumptions": ["all the material was released at one instant at one point (dims 3), along one line (dims 2) or across one plane (dims 1)",
+                            "the medium is infinite, uniform and still, with one constant diffusivity D in the caller's interval",
+                            "nothing is lost or made: no reaction, decay, settling, evaporation or absorption",
+                            "the mass, distance and time lie in their intervals"],
+            "notes": [(f"In D * t the concentration at a fixed distance rises and then falls; it peaks when D * t = r^2 / {2 * dims}. The high bound "
+                      "uses the smallest distance and the D * t in range closest to that peak; the low bound uses the largest distance and the "
+                      "smaller of the two end values of D * t."),
+                      (f"The exponential is computed with {PRECISION} digits and widened. An exponent above {MAX_EXPONENT} is capped: the low "
+                      f"bound is then 0 and the high bound uses exp(-{MAX_EXPONENT})."),
+                      NOTE_GAUSSIAN, NOTE_OUTWARD, NOTE_WORDING]}
