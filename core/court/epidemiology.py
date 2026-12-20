@@ -1,4 +1,5 @@
-"""AI court checks for outbreaks and public health: attack rates, incidence, case fatality, the SMR and the epidemic curve (part of #1994, toolkit #1973).
+"""AI court checks for outbreaks and public health: attack rates, incidence, case fatality, the SMR, direct standardization and the epidemic
+curve (part of #1994, toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Inputs are exact: whole numbers, fractions or decimals written as text. A float is refused
@@ -44,6 +45,26 @@ NOTE_SIGNAL = "Under these assumptions only. This is a signal for an epidemiolog
 NOTE_PROPORTION = "This is a proportion of people, not a rate over time. For an interval use stats.wilson_interval."
 CLOSED = "the population is closed: nobody joined or left during the period"
 COMPLETE = "case finding is complete: every case in the population was found and counted once"
+STUDY_FIELDS = ("band", "cases", "population")
+STANDARD_FIELDS = ("name", "source", "source_date", "bands")
+STANDARD_BAND_FIELDS = ("band", "weight")
+# A versioned reference table in the shape direct_standardized_rate takes. The source prints the age bands with en dashes; they are hyphens here.
+STANDARD_MILLION_1940 = {
+    "name": "US 1940 standard million (NCHS)",
+    "source": ("Curtin LR, Klein RJ. Direct standardization (age-adjusted death rates). Healthy People 2000 Statistical Notes No. 6 Revised, "
+               "National Center for Health Statistics, appendix table II, https://www.cdc.gov/nchs/data/statnt/statnt06rv.pdf"),
+    "source_date": "March 1995; read 2026-12-20",
+    "bands": [{"band": b, "weight": w} for b, w in (
+        ("Under 1 year", 15343), ("1-4 years", 64718), ("5-14 years", 170355), ("15-24 years", 181677), ("25-34 years", 162066),
+        ("35-44 years", 139237), ("45-54 years", 117811), ("55-64 years", 80294), ("65-74 years", 48426), ("75-84 years", 17303),
+        ("85 years and over", 2770))],
+}
+NOTE_INDEX = ("A directly standardized rate is an index for comparison only: its size depends on the standard chosen. Compare two such rates "
+              "only when both use the same standard.")
+NOTE_SMALL = ("Rates from few cases vary a lot from chance alone; Curtin and Klein (NCHS, 1995) give at least 25 deaths in total as a very rough "
+              "guide.")
+NOTE_ROUNDING = ("This uses the exact band rates. NCHS rounds band rates to one decimal before weighting, so a published rate can differ in the "
+                 "last place.")
 
 
 def _fail(code, **more):
@@ -370,6 +391,131 @@ def standardized_mortality_ratio(observed, bands, confidence=None) -> dict:
             + ([POISSON, "the expected count is treated as known without error"] if interval else []),
             "notes": [("An SMR compares one population with the reference rates only. Two SMRs with different age structures are not comparable with "
                        "each other."), "An SMR above 1 is more deaths than the reference rates give; it does not show why.", NOTE_SIGNAL]}
+
+
+# ---------------------------------------------------------------- directly standardized rate
+
+def _bad_entry(entry, fields, index, part):
+    """A refusal if `entry` is not a dict with exactly these text keys, else None."""
+    if type(entry) is not dict or len(entry) != len(fields) or any(type(key) is not str for key in entry) or set(entry) != set(fields):
+        return _fail("bad_band_entry", index=index, part=part, fields=list(fields))
+    return None
+
+
+def _study_bands(bands):
+    """([band dicts], None) or (None, refusal) for the study group: a label, a case count and a population per band."""
+    if not isinstance(bands, (list, tuple)) or not bands:
+        return None, _fail("bad_bands", part="bands")
+    if len(bands) > MAX_BANDS:
+        return None, _fail("too_big")
+    parsed, seen = [], set()
+    for index, entry in enumerate(bands):
+        refusal = _bad_entry(entry, STUDY_FIELDS, index, "bands")
+        if refusal:
+            return None, refusal
+        label = _label(entry["band"], MAX_LABEL)
+        if label is None:
+            return None, _fail("bad_band", index=index, part="bands")
+        if label in seen:
+            return None, _fail("duplicate_band", index=index, part="bands")
+        seen.add(label)
+        people, refusal = _count(entry["population"], 0, MAX_POPULATION, "bad_population")
+        if refusal:
+            return None, dict(refusal, index=index, part="bands")
+        cases, refusal = _count(entry["cases"], 0, MAX_POPULATION, "bad_cases")
+        if refusal:
+            return None, dict(refusal, index=index, part="bands")
+        if people == 0:
+            return None, _fail("zero_population", index=index, part="bands")
+        if cases > people:
+            return None, _fail("cases_above_population", index=index, part="bands")
+        parsed.append({"band": label, "cases": cases, "population": people})
+    return parsed, None
+
+
+def _standard(standard):
+    """(standard dict, None) or (None, refusal): a name, a source, its date and a weight per band (any nonnegative exact number)."""
+    if type(standard) is not dict or any(type(key) is not str for key in standard) or set(standard) != set(STANDARD_FIELDS):
+        return None, _fail("bad_standard", fields=list(STANDARD_FIELDS))
+    name = _label(standard["name"], MAX_LABEL)
+    if name is None:
+        return None, _fail("bad_standard_name")
+    source = _label(standard["source"], MAX_SOURCE)
+    if source is None:
+        return None, _fail("missing_source", part="standard")
+    source_date = _label(standard["source_date"], MAX_LABEL)
+    if source_date is None:
+        return None, _fail("missing_source_date", part="standard")
+    bands = standard["bands"]
+    if not isinstance(bands, (list, tuple)) or not bands:
+        return None, _fail("bad_bands", part="standard")
+    if len(bands) > MAX_BANDS:
+        return None, _fail("too_big")
+    weights = {}
+    for index, entry in enumerate(bands):
+        refusal = _bad_entry(entry, STANDARD_BAND_FIELDS, index, "standard")
+        if refusal:
+            return None, refusal
+        label = _label(entry["band"], MAX_LABEL)
+        if label is None:
+            return None, _fail("bad_band", index=index, part="standard")
+        if label in weights:
+            return None, _fail("duplicate_band", index=index, part="standard")
+        weight = study_checks._exact(entry["weight"])
+        if weight is None or weight < 0:
+            return None, _fail("bad_weight", index=index, part="standard")
+        weights[label] = weight
+    total = sum(weights.values(), Fraction(0))
+    if total == 0:
+        return None, _fail("zero_standard")
+    return {"name": name, "source": source, "source_date": source_date, "weights": weights, "total": total}, None
+
+
+def _direct(bands, standard):
+    """(parsed study bands, parsed standard, None) or (None, None, refusal). The band labels must match exactly."""
+    std, refusal = _standard(standard)
+    if refusal:
+        return None, None, refusal
+    study, refusal = _study_bands(bands)
+    if refusal:
+        return None, None, refusal
+    labels = [b["band"] for b in study]
+    if set(labels) != set(std["weights"]):
+        return None, None, _fail("bands_do_not_match", missing=[x for x in std["weights"] if x not in labels],
+                                 extra=[x for x in labels if x not in std["weights"]])
+    return study, std, None
+
+
+def direct_standardized_rate(bands, standard, per=100000) -> dict:
+    """A directly standardized (age-adjusted) rate: sum of w_i x rate_i / sum of w_i, times `per`. Exact. `bands` lists the study group, each
+    band a dict with the fields in STUDY_FIELDS: a label (an age band, say "45-54 years"), the cases and the population. `standard` is a dict
+    with the fields in STANDARD_FIELDS: a name, a source and its date, and the bands, each a dict with the fields in STANDARD_BAND_FIELDS: the
+    same label and its weight (a standard population count or a share; only the shares matter). STANDARD_MILLION_1940 is one. Every label must
+    appear in both, exactly once."""
+    scale, refusal = _count(per, 1, MAX_PER, "bad_per")
+    if refusal:
+        return refusal
+    study, std, refusal = _direct(bands, standard)
+    if refusal:
+        return refusal
+    rows, rate = [], Fraction(0)
+    for b in study:
+        share = std["weights"][b["band"]] / std["total"]
+        band_rate = Fraction(b["cases"], b["population"])
+        rate += share * band_rate
+        rows.append({"band": b["band"], "cases": b["cases"], "population": b["population"], "rate": _num(band_rate * scale),
+                     "weight": _num(share), "weighted_rate": _num(share * band_rate * scale)})
+    cases, people = sum(b["cases"] for b in study), sum(b["population"] for b in study)
+    crude = Fraction(cases, people)
+    echo = {"name": std["name"], "source": std["source"], "source_date": std["source_date"],
+            "bands": [{"band": label, "weight": str(weight)} for label, weight in std["weights"].items()]}
+    return {"ok": True, "rate": _num(rate * scale), "per": scale, "rate_per_person": _num(rate), "crude_rate": _num(crude * scale), "cases": cases,
+            "population": people, "bands": rows, "standard": echo, "standard_total": _num(std["total"]),
+            "formula": "directly standardized rate = sum of w_i x (cases_i / population_i) / sum of w_i, times per",
+            "statement": f"Under these assumptions the calculation gives a directly standardized rate of {_dec(rate * scale)} per {scale} on the standard {std['name']}.",
+            "assumptions": [COMPLETE, "the cases and the population of each band come from the same population and period",
+                            "the bands cover the whole study group and do not overlap", "a band label means the same age range in the study group and the standard"],
+            "notes": [NOTE_INDEX, NOTE_SMALL, NOTE_ROUNDING, NOTE_SIGNAL]}
 
 
 # ---------------------------------------------------------------- epidemic curve

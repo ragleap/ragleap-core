@@ -274,6 +274,9 @@ def test_results_carry_assumptions_and_never_say_proves():
 BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), float("inf"), Decimal("NaN"), "x", "nan", "inf", "", b"x",
        object(), 10 ** 5000, -10 ** 5000, -1, [[1, [2]]], {"low": [], "high": {}}, Fraction(1, 3 ** 4000), "1e999", "²", [{}], [None]]
 GOOD_BAND = {"band": "all", "rate": "1/100", "per": 1000, "population": 100, "source": "synthetic", "source_date": "2026"}
+GOOD_STUDY = {"band": "all", "cases": 3, "population": 100}
+GOOD_STANDARD = {"name": "synthetic", "source": "synthetic", "source_date": "2026",
+                 "bands": [{"band": "all", "weight": 3}, {"band": "other", "weight": "1/2"}]}
 VALID = {
     "attack_rate": (18, 1000),
     "secondary_attack_rate": (17, 86, 18),
@@ -281,6 +284,7 @@ VALID = {
     "incidence_rate": (16, 6400, 1000, "person-years", "95"),
     "standardized_mortality_ratio": (1, [GOOD_BAND, dict(GOOD_BAND, band="other")], "95"),
     "epidemic_curve": (["2024-01-03", "2024-01-01"], 2, "2024-01-01"),
+    "direct_standardized_rate": ([GOOD_STUDY, dict(GOOD_STUDY, band="other")], GOOD_STANDARD, 1000),
 }
 # None is the valid way to leave `start` or `confidence` out; a label (unit) may be any non-blank text.
 ALLOWED = {("epidemic_curve", 2): (None,), ("incidence_rate", 4): (None,), ("standardized_mortality_ratio", 2): (None,)}
@@ -334,3 +338,45 @@ def test_every_bad_band_entry_and_bad_onset_is_a_refusal():
     for bad in BAD + [GOOD_BAND.copy() | {1: 2}, list(GOOD_BAND.items())]:
         _refused(E.standardized_mortality_ratio(1, [GOOD_BAND, bad]), ("entry", bad))
         _refused(E.epidemic_curve(["2024-01-01", bad]), ("onset", bad))
+
+
+@pytest.mark.parametrize("field", E.STUDY_FIELDS)
+def test_every_bad_value_in_every_field_of_a_study_band_is_a_refusal(field):
+    for bad in BAD:
+        if field == "band" and isinstance(bad, str) and bad.strip():
+            continue
+        for index in (0, 1):
+            bands = [dict(GOOD_STUDY), dict(GOOD_STUDY, band="other")]
+            bands[index][field] = bad
+            _refused(E.direct_standardized_rate(bands, GOOD_STANDARD), (field, index, bad))
+    without = {k: v for k, v in GOOD_STUDY.items() if k != field}
+    _refused(E.direct_standardized_rate([without, dict(GOOD_STUDY, band="other")], GOOD_STANDARD), (field, "missing"))
+
+
+@pytest.mark.parametrize("field", E.STANDARD_FIELDS)
+def test_every_bad_value_in_every_field_of_a_standard_is_a_refusal(field):
+    study = [GOOD_STUDY, dict(GOOD_STUDY, band="other")]
+    for bad in BAD:
+        if field != "bands" and isinstance(bad, str) and bad.strip():
+            continue
+        _refused(E.direct_standardized_rate(study, dict(GOOD_STANDARD, **{field: bad})), (field, bad))
+    _refused(E.direct_standardized_rate(study, {k: v for k, v in GOOD_STANDARD.items() if k != field}), (field, "missing"))
+
+
+@pytest.mark.parametrize("field", E.STANDARD_BAND_FIELDS)
+def test_every_bad_value_in_every_field_of_a_standard_band_is_a_refusal(field):
+    study = [GOOD_STUDY, dict(GOOD_STUDY, band="other")]
+    for bad in BAD:
+        if field == "band" and isinstance(bad, str) and bad.strip():
+            continue
+        for index in (0, 1):
+            bands = [dict(b) for b in GOOD_STANDARD["bands"]]
+            bands[index][field] = bad
+            _refused(E.direct_standardized_rate(study, dict(GOOD_STANDARD, bands=bands)), (field, index, bad))
+
+
+def test_every_bad_study_band_and_standard_band_entry_is_a_refusal():
+    study = [GOOD_STUDY, dict(GOOD_STUDY, band="other")]
+    for bad in BAD + [GOOD_STUDY.copy() | {1: 2}, list(GOOD_STUDY.items())]:
+        _refused(E.direct_standardized_rate([GOOD_STUDY, bad], GOOD_STANDARD), ("study entry", bad))
+        _refused(E.direct_standardized_rate(study, dict(GOOD_STANDARD, bands=[GOOD_STANDARD["bands"][0], bad])), ("standard entry", bad))

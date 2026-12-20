@@ -4,7 +4,7 @@ Status: **library only, nothing calls it yet** (part of issue #1994, in the math
 
 ## What it is for
 
-Outbreak reports and public health studies rest on a few numbers: how many people fell ill out of how many at risk, how fast new cases came per unit of person-time, how many cases died, how many deaths a population had compared with what reference rates give, and when the cases began. This module recomputes those numbers from aggregate counts so a claim in a report can be checked against the evidence ledger.
+Outbreak reports and public health studies rest on a few numbers: how many people fell ill out of how many at risk, how fast new cases came per unit of person-time, how many cases died, how many deaths a population had compared with what reference rates give, what its rate would be on a standard age structure, and when the cases began. This module recomputes those numbers from aggregate counts so a claim in a report can be checked against the evidence ledger.
 
 ## What it does not do
 
@@ -12,7 +12,7 @@ It never diagnoses and it never names a person. It does not name the cause of a 
 
 Already elsewhere and not repeated here: the Wilson interval for a proportion such as an attack rate (`stats.wilson_interval`), the risk ratio and odds ratio of a 2 by 2 table (`study_checks.two_by_two`, and `stats.risk_comparison` for intervals), Fisher's exact test (`stats.fisher_exact`) and changes in a series over time (`timeseries`).
 
-Not built yet: direct standardization, transmission models (an SIR sketch, #1977), cluster tests and checks on how cases were found.
+Not built yet: transmission models (an SIR sketch, #1977), cluster tests and checks on how cases were found.
 
 ## Exact and approximate results
 
@@ -53,6 +53,27 @@ Every result lists its assumptions. The usual ones are a closed population (nobo
 
 A band without a source or a date is refused. The result lists each band's expected count, the total expected, the SMR, the SMR times 100, the excess (observed - expected) and the sources used. The rates must cover the same length of time as the observed deaths: an 11-year rate goes with 11 years of deaths. An SMR compares one population with the reference rates only, so two SMRs with different age structures are not comparable with each other. With `confidence` the result also gives limits for the SMR: the Poisson limits for the observed count divided by the expected count, which is treated as known without error.
 
+## direct_standardized_rate
+
+`direct_standardized_rate(bands, standard, per)` gives the directly standardized (age-adjusted) rate: the sum over the bands of w_i x rate_i, divided by the sum of the w_i, times `per`. `per` is 100000 unless given. The band rate is cases / population. The result is exact. Each study band is a dictionary with exactly these fields:
+
+- `band`: a label such as `45-54 years`, or any other stratum.
+- `cases`: the cases or deaths in that band.
+- `population`: the study population in that band.
+
+`standard` is a dictionary with exactly these fields:
+
+- `name`: the name of the standard, such as `US 1940 standard million (NCHS)`.
+- `source`: where the standard comes from.
+- `source_date`: the date of that source, or when it was read.
+- `bands`: a list of dictionaries, each with a `band` label and a `weight`.
+
+A weight is a standard population count or a share; only the shares matter, so a standard million and the same standard as proportions give the same rate. A weight can be 0, but not all of them. Every label must appear in the study bands and in the standard exactly once, written the same way. Otherwise the result is `bands_do_not_match`, with the labels `missing` from the study bands and the `extra` ones. A standard without a source or a date is refused, and so is a band with a population of 0 (`zero_population`) or with more cases than people (`cases_above_population`).
+
+The result gives the rate, the rate per person, the crude rate, the total cases and population, each band's rate, its share of the standard and its weighted rate, and the standard as it was used, so a reader can see which one it was. `STANDARD_MILLION_1940` holds the US 1940 standard million in 11 age bands, from Curtin and Klein (NCHS, March 1995, appendix table II), as one ready standard. It can be passed as `standard` as it is.
+
+A directly standardized rate is an index for comparison only. Its size depends on the standard chosen, so compare two such rates only when both use the same standard. Rates from few cases vary a lot from chance alone; Curtin and Klein give at least 25 deaths in total as a very rough guide. The function uses the exact band rates. NCHS rounds band rates to one decimal before weighting, so a published rate can differ in the last place.
+
 ## The interval for a count
 
 `incidence_rate` and `standardized_mortality_ratio` take an optional `confidence`, one of `80`, `90`, `95`, `98`, `99` and `99.8` (the levels of the published table the tests use). The limits are the exact Poisson limits of Garwood. The lower limit is the mean that makes a count this large or larger have probability alpha/2; the upper limit is the mean that makes a count this small or smaller have probability alpha/2; for a count of 0 the lower limit is 0. That definition is exact. The limits are found by bisection on the Poisson tail sums computed with 60 significant digits, to within 1e-25, then rounded outward to 10 decimal places (`count_low`, `count_high`). The rate or SMR limits are those numbers times the scale, given exactly (`low_exact`, `high_exact`) and as 12-place decimals rounded outward (`low`, `high`). The interval assumes the count follows a Poisson distribution: cases occur independently at a constant rate. It covers counts of at most 1000; a larger count gives `too_big`. The person-time or the expected count is treated as known without error. For larger counts and for proportions, `stats.wilson_interval` and `stats.risk_comparison` hold the approximate intervals.
@@ -63,12 +84,12 @@ A band without a source or a date is refused. The result lists each band's expec
 
 ## Published cases in the tests
 
-The tests recompute numbers printed in CDC, Principles of Epidemiology in Public Health Practice, Lesson 3 (attack rates, the secondary attack rate, person-time rates and a case fatality ratio), and the Pennsylvania Department of Health worked SMR example (male lung cancer, Scranton, 1975 to 1985: 481 observed, 430.98 expected, SMR 1.12). The interval is checked against the table of exact Poisson limits in James Hanley's McGill course notes (counts 0 to 30, six confidence levels, 2 places) and, to 10 places, against two closed forms. The epidemic curve tests are synthetic.
+The tests recompute numbers printed in CDC, Principles of Epidemiology in Public Health Practice, Lesson 3 (attack rates, the secondary attack rate, person-time rates and a case fatality ratio), and the Pennsylvania Department of Health worked SMR example (male lung cancer, Scranton, 1975 to 1985: 481 observed, 430.98 expected, SMR 1.12). Direct standardization is checked against Curtin and Klein, Healthy People 2000 Statistical Notes No. 6 Revised (NCHS, March 1995): tables A and B (communities A and B, 42 and 52 per 1,000 on a three-band standard) and appendix table III (stroke in a hypothetical state on the 1940 standard million, 33.0 and 27.8 per 100,000). The text of that report gives the female rate as 27.9 once; its table and the exact computation give 27.8. The interval is checked against the table of exact Poisson limits in James Hanley's McGill course notes (counts 0 to 30, six confidence levels, 2 places) and, to 10 places, against two closed forms. The epidemic curve tests are synthetic.
 
 ## Limits
 
-Counts and populations of at most 1000000000000, person-time of at most 1000000000000000, `per` of at most 1000000000000, labels of at most 100 characters, sources of at most 500 characters, at most 200 bands, at most 100000 onsets, bins of 1 to 366 days, at most 5000 bins and counts of at most 1000 for an interval. Input numbers have at most 256 bits in numerator and denominator. A count or a list over its limit gives `too_big`.
+Counts and populations of at most 1000000000000, person-time of at most 1000000000000000, `per` of at most 1000000000000, labels of at most 100 characters, sources of at most 500 characters, at most 200 bands (in a study group, a standard or a reference table), at most 100000 onsets, bins of 1 to 366 days, at most 5000 bins and counts of at most 1000 for an interval. Input numbers have at most 256 bits in numerator and denominator. A count or a list over its limit gives `too_big`.
 
 ## Error codes
 
-`bad_cases`, `bad_population`, `cases_above_population`, `bad_contacts`, `bad_primary_cases`, `bad_secondary_cases`, `no_one_at_risk`, `bad_deaths`, `bad_still_ill`, `deaths_above_cases`, `still_ill_above_survivors`, `bad_person_time`, `bad_per`, `bad_unit`, `bad_observed`, `bad_bands`, `bad_band_entry`, `bad_band`, `bad_rate`, `missing_source`, `missing_source_date`, `duplicate_band`, `zero_expected`, `bad_confidence`, `bad_onsets`, `no_onsets`, `bad_onset`, `bad_bin_days`, `bad_start`, `start_after_first_onset` and `too_big`.
+`bad_cases`, `bad_population`, `cases_above_population`, `bad_contacts`, `bad_primary_cases`, `bad_secondary_cases`, `no_one_at_risk`, `bad_deaths`, `bad_still_ill`, `deaths_above_cases`, `still_ill_above_survivors`, `bad_person_time`, `bad_per`, `bad_unit`, `bad_observed`, `bad_bands`, `bad_band_entry`, `bad_band`, `bad_rate`, `missing_source`, `missing_source_date`, `duplicate_band`, `zero_expected`, `bad_confidence`, `bad_onsets`, `no_onsets`, `bad_onset`, `bad_bin_days`, `bad_start`, `start_after_first_onset`, `zero_population`, `bad_standard`, `bad_standard_name`, `bad_weight`, `zero_standard`, `bands_do_not_match` and `too_big`.
