@@ -1,0 +1,68 @@
+# AI court checks: epidemiology and public health
+
+Status: **library only, nothing calls it yet** (part of issue #1994, in the mathematics and science toolkit, issue #1973, see ai-court.md). This page describes `core/court/epidemiology.py`. It is plain code: standard library only, no network, no database, no files and no model. It is off by default because no checker, route or pack calls it. Every function returns a dictionary with `ok` and never raises. A refusal comes back as `{"ok": False, "error": code}`, sometimes with an `index` naming the list entry at fault.
+
+## What it is for
+
+Outbreak reports and public health studies rest on a few numbers: how many people fell ill out of how many at risk, how fast new cases came per unit of person-time, how many cases died, how many deaths a population had compared with what reference rates give, and when the cases began. This module recomputes those numbers from aggregate counts so a claim in a report can be checked against the evidence ledger.
+
+## What it does not do
+
+It never diagnoses and it never names a person. It does not name the cause of a death or the source of an outbreak, and it does not say a rate proves anything. A result is worded "under these assumptions the calculation gives X" and is a signal for an epidemiologist; a qualified human expert signs anything that names a cause, a person or a match (#1996). Health data is sensitive (#1849): the module takes aggregate counts and bare onset dates only. An onset given as a record (a dictionary with a name or a number) is refused.
+
+Already elsewhere and not repeated here: the Wilson interval for a proportion such as an attack rate (`stats.wilson_interval`), the risk ratio and odds ratio of a 2 by 2 table (`study_checks.two_by_two`, and `stats.risk_comparison` for intervals), Fisher's exact test (`stats.fisher_exact`) and changes in a series over time (`timeseries`).
+
+Not built yet: direct standardization, transmission models (an SIR sketch, #1977), cluster tests and checks on how cases were found.
+
+## Exact and approximate results
+
+Numbers are given as whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Every rate, ratio, expected count and bin count is an exact fraction or a whole number, shown with an exact form and a decimal with 12 places.
+
+Every result lists its assumptions. The usual ones are a closed population (nobody joined or left during the period) and complete case finding (every case was found and counted once). Real outbreaks rarely meet both.
+
+## Functions
+
+## attack_rate
+
+`attack_rate(cases, population)` gives cases / population at risk over one outbreak period, and the same as a percent. It is a proportion (an incidence proportion), not a rate over time. The cases cannot be more than the population (`cases_above_population`).
+
+## secondary_attack_rate
+
+`secondary_attack_rate(secondary_cases, contacts, primary_cases)` gives secondary cases / (contacts - primary cases). `contacts` counts everyone in the group, a household or a ward, primary cases included. The primary cases come out of the denominator because they cannot become secondary cases. The caller sorts primary from secondary cases, for example by onset within one incubation period. A secondary case shows when it began, not who passed the infection to whom.
+
+## case_fatality_ratio
+
+`case_fatality_ratio(deaths, cases, still_ill)` gives deaths among cases / cases. `still_ill` counts cases whose outcome is not known yet and is 0 unless given. With any, the result also gives `bounds_if_still_ill_resolve`: the ratio if none of them die and if all of them die. Cases still ill can still die, so a ratio counted during an outbreak can be too low (right censoring); mild cases that were never found make it too high. The ratio is a proportion of cases, not the death rate of the population.
+
+## incidence_rate
+
+`incidence_rate(cases, person_time, per, unit)` gives new cases / person-time at risk, times `per`. `per` is 1 unless given; 1000 gives cases per 1000 person-years. `unit` is `person-years` unless given and is only a label: the caller makes sure the person-time is counted in it. Person-time counts only time at risk, so it stops at a person's first case, death or end of follow-up.
+
+## standardized_mortality_ratio
+
+`standardized_mortality_ratio(observed, bands)` gives the SMR by indirect standardization: observed deaths / expected deaths. The expected count is the sum over the bands of rate / per x population. Each band is a dictionary with exactly these fields:
+
+- `band`: a label such as `45-49`.
+- `rate`: the reference rate for that band.
+- `per`: the number the rate is quoted for, such as 100000.
+- `population`: the study population in that band.
+- `source`: where the reference rate comes from.
+- `source_date`: the date of that source, or when it was read.
+
+A band without a source or a date is refused. The result lists each band's expected count, the total expected, the SMR, the SMR times 100, the excess (observed - expected) and the sources used. The rates must cover the same length of time as the observed deaths: an 11-year rate goes with 11 years of deaths. An SMR compares one population with the reference rates only, so two SMRs with different age structures are not comparable with each other.
+
+## epidemic_curve
+
+`epidemic_curve(onsets, bin_days, start)` counts onset dates per bin of `bin_days` days (1 unless given). `onsets` is a list of dates written `YYYY-MM-DD`, one per case and nothing else. The first bin starts at `start` if given and at the first onset otherwise; `start` cannot be after the first onset. Give a Monday as `start` for weeks that begin on Monday. Every bin up to the one holding the last onset is listed, empty bins too, each with its first and last day. The result gives the first and last onset, the span in days and the `gaps`: runs of empty bins between the first and the last onset. The shape of a curve does not identify a source or a way of spreading. Recent bins are often incomplete because cases are reported late, and a gap can be a gap in reporting.
+
+## Published cases in the tests
+
+The tests recompute numbers printed in CDC, Principles of Epidemiology in Public Health Practice, Lesson 3 (attack rates, the secondary attack rate, person-time rates and a case fatality ratio), and the Pennsylvania Department of Health worked SMR example (male lung cancer, Scranton, 1975 to 1985: 481 observed, 430.98 expected, SMR 1.12). The epidemic curve tests are synthetic.
+
+## Limits
+
+Counts and populations of at most 1000000000000, person-time of at most 1000000000000000, `per` of at most 1000000000000, labels of at most 100 characters, sources of at most 500 characters, at most 200 bands, at most 100000 onsets, bins of 1 to 366 days and at most 5000 bins. Input numbers have at most 256 bits in numerator and denominator. A count or a list over its limit gives `too_big`.
+
+## Error codes
+
+`bad_cases`, `bad_population`, `cases_above_population`, `bad_contacts`, `bad_primary_cases`, `bad_secondary_cases`, `no_one_at_risk`, `bad_deaths`, `bad_still_ill`, `deaths_above_cases`, `still_ill_above_survivors`, `bad_person_time`, `bad_per`, `bad_unit`, `bad_observed`, `bad_bands`, `bad_band_entry`, `bad_band`, `bad_rate`, `missing_source`, `missing_source_date`, `duplicate_band`, `zero_expected`, `bad_onsets`, `no_onsets`, `bad_onset`, `bad_bin_days`, `bad_start`, `start_after_first_onset` and `too_big`.
