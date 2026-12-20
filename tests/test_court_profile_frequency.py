@@ -11,7 +11,10 @@ Published sources (each read on 2026-12-20):
   https://nij.ojp.gov/nij-hosted-online-training-courses/population-genetics-and-statistics-forensic-analysts/statistics/frequentist-approach/coincidence-approach
 Every published figure was printed from rounded steps, so each test rounds the exact result to the printed places before comparing.
 """
+from decimal import Decimal
 from fractions import Fraction
+
+import pytest
 
 from core.court import profile_frequency as F
 
@@ -135,3 +138,192 @@ def test_genotype_refusals():
     assert F.genotype_frequency("1", "a", "a", loci, 0)["error"] == "too_big"
     with_zero_and_rule = _table({"L": {"a": "1/10", "z": "0"}}, minimum_frequency={"value": "1/100", "rule": "synthetic", "source": "synthetic"})
     assert F.genotype_frequency("L", "z", "a", with_zero_and_rule, 0)["frequencies_used"][0]["raised_to_minimum"] is True
+
+
+# ---------------------------------------------------------------- whole profiles
+
+BUTLER_PROFILE = [("D3S1358", "16", "0.2533", "17", "0.2152"), ("VWA", "17", "0.2815", "18", "0.2003"), ("FGA", "21", "0.1854", "22", "0.2185"),
+                  ("D8S1179", "12", "0.1854", "14", "0.1656"), ("D21S11", "28", "0.1589", "30", "0.2782"), ("D18S51", "14", "0.1374", "16", "0.1391"),
+                  ("D5S818", "12", "0.3841", "13", "0.1407"), ("D13S317", "11", "0.3394", "14", "0.0480"), ("D7S820", "9", "0.1772", "9", "0.1772"),
+                  ("D16S539", "9", "0.1126", "11", "0.3212"), ("TH01", "6", "0.2318", "6", "0.2318"), ("TPOX", "8", "0.5348", "8", "0.5348"),
+                  ("CSF1PO", "10", "0.2169", "10", "0.2169")]
+
+
+def _butler():
+    loci = {locus: {a: pa, b: pb} for locus, a, pa, b, pb in BUTLER_PROFILE}
+    table = _table(loci, name="butler-2006-slide-10", population="U.S. Caucasian (N = 302), as printed on the slide",
+                   source="Butler, NJSP 2006 Training Workshop statistics slides, slide 10", source_date="2006-12-05")
+    profile = {"profile_id": "P-0001", "loci": {locus: [a, b] for locus, a, _, b, _ in BUTLER_PROFILE}}
+    return profile, table
+
+
+def test_butler_thirteen_locus_profile_is_one_in_837_trillion():
+    profile, table = _butler()
+    out = F.profile_rmp(profile, table, 0)
+    assert out["ok"] is True and out["loci_used"] == 13 and out["partial"] is False and out["loci_not_typed"] == []
+    assert out["one_in"] == 836576205995208 and out["one_in_short"] == "1 in 8.36 x 10^14"
+    assert round(Fraction(out["one_in"], 10 ** 12)) == 837                      # the slide: "1 in 837 trillion"
+    assert [row["locus"] for row in out["loci"]] == [row[0] for row in BUTLER_PROFILE]
+    assert round(1 / Fraction(out["loci"][0]["genotype_frequency"]["exact"]), 2) == Fraction("9.17")
+    assert F.ASSUMPTION_LOCI in out["assumptions"] and F.NOTE_FALLACY in out["notes"] and F.NOTE_POPULATION in out["notes"]
+    assert out["statement"] == ("Under these assumptions the calculation gives a random match probability of about 1.195 x 10^-15 (1 in 8.36 x 10^14) "
+                                "for profile P-0001 at 13 loci.")
+
+
+def test_nij_three_locus_product_and_the_rounding_down():
+    # The NIJ page gives three genotype frequencies, not alleles. Each is written here as a heterozygote 2pq with p = 1/2 and q = the printed
+    # value, which reproduces the printed frequency exactly. NIJ prints 1 in 10,941 from its rounded product 0.0000914; the exact product
+    # gives 10938.43..., rounded down to 10938.
+    table = _table({"D3S1358": {"h": "1/2", "q": "0.07534"}, "vWA": {"h": "1/2", "q": "0.02725"}, "FGA": {"h": "1/2", "q": "0.04453"}})
+    profile = {"profile_id": "nij-example", "loci": {"D3S1358": ["h", "q"], "vWA": ["h", "q"], "FGA": ["h", "q"]}}
+    out = F.profile_rmp(profile, table, 0)
+    rmp = Fraction(out["random_match_probability"]["exact"])
+    assert rmp == Fraction("0.07534") * Fraction("0.02725") * Fraction("0.04453")
+    assert round(rmp, 7) == Fraction("0.0000914")
+    assert out["one_in"] == 10938 and out["one_in_short"] == "1 in 1.09 x 10^4"
+    assert round(1 / Fraction("0.0000914")) == 10941
+
+
+def test_partial_profiles_are_flagged_in_table_order():
+    profile, table = _butler()
+    profile["loci"] = {"TPOX": ["8", "8"], "D3S1358": ["16", "17"]}
+    out = F.profile_rmp(profile, table, 0)
+    assert out["partial"] is True and out["loci_used"] == 2 and F.NOTE_PARTIAL in out["notes"]
+    assert out["loci_not_typed"] == [row[0] for row in BUTLER_PROFILE if row[0] not in ("TPOX", "D3S1358")]
+    assert [row["locus"] for row in out["loci"]] == ["TPOX", "D3S1358"]
+
+
+def test_mixtures_single_alleles_and_unknown_loci_are_refused():
+    _, table = _butler()
+    mixture = {"profile_id": "x", "loci": {"D3S1358": ["15", "16", "17"]}}
+    out = F.profile_rmp(mixture, table, 0)
+    assert out["error"] == "mixture_refused" and out["reason"] == "single-source profiles only; mixtures need an expert and other methods"
+    assert F.profile_rmp({"profile_id": "x", "loci": {"D3S1358": ["16"]}}, table, 0)["error"] == "single_allele_at_locus"
+    assert F.profile_rmp({"profile_id": "x", "loci": {"PENTA E": ["5", "7"]}}, table, 0)["error"] == "locus_not_in_table"
+    assert F.profile_rmp({"profile_id": "x", "loci": {"D3S1358": ["16", "20"]}}, table, 0)["error"] == "allele_not_in_table"
+    assert F.profile_rmp({"profile_id": "x", "loci": {}}, table, 0)["error"] == "bad_profile_loci"
+    assert F.profile_rmp({"profile_id": "x", "loci": {"D3S1358": []}}, table, 0)["error"] == "bad_alleles"
+    assert F.profile_rmp({"profile_id": " ", "loci": {"D3S1358": ["16", "17"]}}, table, 0)["error"] == "bad_profile_id"
+    assert F.profile_rmp({"loci": {"D3S1358": ["16", "17"]}}, table, 0)["error"] == "bad_profile"
+
+
+def test_theta_raises_the_rmp_of_the_butler_profile_and_needs_a_source():
+    profile, table = _butler()
+    plain = F.profile_rmp(profile, table, 0)
+    with_theta = F.profile_rmp(profile, table, "0.01", "NRC II theta for U.S. populations, as cited by the NIJ course (synthetic choice here)")
+    assert Fraction(with_theta["random_match_probability"]["exact"]) > Fraction(plain["random_match_probability"]["exact"])
+    assert with_theta["one_in"] < plain["one_in"] and F.NOTE_CONDITIONAL in with_theta["notes"]
+    assert F.profile_rmp(profile, table, "0.01")["error"] == "missing_theta_source"
+
+
+def test_a_one_in_too_long_to_show_is_too_big():
+    tiny = "1/" + str(2 ** 250)
+    table = _table({f"L{i}": {"a": tiny} for i in range(7)})
+    profile = {"profile_id": "x", "loci": {f"L{i}": ["a", "a"] for i in range(7)}}
+    assert F.profile_rmp(profile, table, 0)["error"] == "too_big"
+    profile["loci"] = {f"L{i}": ["a", "a"] for i in range(5)}
+    assert F.profile_rmp(profile, table, 0)["ok"] is True
+
+
+def test_results_are_deterministic():
+    profile, table = _butler()
+    assert F.profile_rmp(profile, table, "1/100", "synthetic") == F.profile_rmp(profile, table, "1/100", "synthetic")
+
+
+# ---------------------------------------------------------------- never raises
+
+BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), float("inf"), Decimal("NaN"), "x", "nan", "inf", "", b"x",
+       object(), 10 ** 5000, -10 ** 5000, -1, [[1, [2]]], {"low": [], "high": {}}, Fraction(1, 3 ** 4000), "1e999", "\u00b2", [{}], [None]]
+MINIMUM = {"value": "1/100", "rule": "synthetic rule", "source": "synthetic"}
+GOOD_TABLE = _table({"L": {"a": "1/10", "b": "1/20"}, "M": {"x": "1/3", "y": "1/4"}}, minimum_frequency=MINIMUM)
+GOOD_PROFILE = {"profile_id": "P-1", "loci": {"L": ["a", "b"], "M": ["x", "x"]}}
+VALID = {
+    "genotype_frequency": ("L", "a", "b", GOOD_TABLE, "1/100", "synthetic"),
+    "profile_rmp": (GOOD_PROFILE, GOOD_TABLE, "1/100", "synthetic"),
+}
+TEXT_OK = {("genotype_frequency", 5), ("profile_rmp", 3)}       # any non-blank text is a valid theta source
+
+
+def _refused(out, where):
+    assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), where
+
+
+def test_public_functions_are_the_ones_fuzzed():
+    import inspect
+    public = sorted(n for n, f in inspect.getmembers(F, inspect.isfunction) if not n.startswith("_") and f.__module__ == F.__name__)
+    assert public == sorted(VALID)
+
+
+def test_valid_arguments_work():
+    for name, args in VALID.items():
+        assert getattr(F, name)(*args)["ok"] is True, name
+
+
+@pytest.mark.parametrize("name", sorted(VALID))
+def test_every_bad_value_in_every_position_is_a_refusal(name):
+    args = VALID[name]
+    for position in range(len(args)):
+        for bad in BAD:
+            if (name, position) in TEXT_OK and isinstance(bad, str) and bad.strip():
+                continue
+            trial = list(args)
+            trial[position] = bad
+            _refused(getattr(F, name)(*trial), (name, position, bad))
+
+
+def _both(table=GOOD_TABLE, profile=GOOD_PROFILE):
+    return [F.genotype_frequency("L", "a", "b", table, "1/100", "synthetic"), F.profile_rmp(profile, table, "1/100", "synthetic")]
+
+
+@pytest.mark.parametrize("field", F.TABLE_FIELDS + F.OPTIONAL_TABLE_FIELDS)
+def test_every_bad_value_in_every_table_field_is_a_refusal(field):
+    for bad in BAD:
+        if bad is None and field in F.OPTIONAL_TABLE_FIELDS:
+            continue                                                     # None means "no minimum rule"
+        if field in F.LABEL_FIELDS + ("source", "source_date") and isinstance(bad, str) and bad.strip():
+            continue
+        for out in _both({**GOOD_TABLE, field: bad}):
+            _refused(out, (field, bad))
+    if field in F.TABLE_FIELDS:
+        for out in _both({k: v for k, v in GOOD_TABLE.items() if k != field}):
+            _refused(out, ("missing", field))
+
+
+@pytest.mark.parametrize("field", F.MINIMUM_FIELDS)
+def test_every_bad_value_in_the_minimum_rule_is_a_refusal(field):
+    for bad in BAD:
+        if field != "value" and isinstance(bad, str) and bad.strip():
+            continue
+        for out in _both({**GOOD_TABLE, "minimum_frequency": {**MINIMUM, field: bad}}):
+            _refused(out, (field, bad))
+    for out in _both({**GOOD_TABLE, "minimum_frequency": {k: v for k, v in MINIMUM.items() if k != field}}):
+        _refused(out, ("missing", field))
+
+
+def test_every_bad_allele_table_and_frequency_is_a_refusal():
+    for bad in BAD:
+        for out in _both({**GOOD_TABLE, "loci": {**GOOD_TABLE["loci"], "L": bad}}):
+            _refused(out, ("allele table", bad))
+        for out in _both({**GOOD_TABLE, "loci": {**GOOD_TABLE["loci"], "L": {"a": bad, "b": "1/20"}}}):
+            _refused(out, ("frequency", bad))
+    for out in _both({**GOOD_TABLE, "loci": {**GOOD_TABLE["loci"], 1: {"a": "1/2"}}}):
+        _refused(out, "mixed locus keys")
+    for out in _both({**GOOD_TABLE, "loci": {**GOOD_TABLE["loci"], "L": {"a": "1/10", 2: "1/10"}}}):
+        _refused(out, "mixed allele keys")
+
+
+@pytest.mark.parametrize("field", F.PROFILE_FIELDS)
+def test_every_bad_value_in_every_profile_field_is_a_refusal(field):
+    for bad in BAD:
+        if field == "profile_id" and isinstance(bad, str) and bad.strip():
+            continue
+        _refused(F.profile_rmp({**GOOD_PROFILE, field: bad}, GOOD_TABLE, "1/100", "synthetic"), (field, bad))
+    _refused(F.profile_rmp({k: v for k, v in GOOD_PROFILE.items() if k != field}, GOOD_TABLE, "1/100", "synthetic"), ("missing", field))
+
+
+def test_every_bad_allele_and_locus_entry_in_a_profile_is_a_refusal():
+    for bad in BAD:
+        for alleles in ([bad, "b"], ["a", bad], bad):
+            _refused(F.profile_rmp({**GOOD_PROFILE, "loci": {"L": alleles}}, GOOD_TABLE, "1/100", "synthetic"), (alleles,))
+    _refused(F.profile_rmp({**GOOD_PROFILE, "loci": {"L": ["a", "b"], 3: ["x", "x"]}}, GOOD_TABLE, "1/100", "synthetic"), "mixed keys")
+    _refused(F.profile_rmp({**GOOD_PROFILE, 7: 8}, GOOD_TABLE, "1/100", "synthetic"), "extra mixed key")
