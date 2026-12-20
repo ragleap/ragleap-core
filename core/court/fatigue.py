@@ -203,3 +203,25 @@ def bending_stress(moment, section_modulus) -> dict:
                           "no stress concentration factor is applied, and axial and shear stresses are not added"]
     out["notes"] = [NOTE_INPUTS, NOTE_CAUSE, NOTE_UNITS, "The sign follows the sign of the moment as the caller gives it; which face is in tension depends on that convention."]
     return out
+
+
+def safety_factor(stress, strength) -> dict:
+    """Safety factor n = strength / |stress|, exact. Both are {"value", "unit", "source"} in one unit system; the stress is not zero and the
+    strength is above zero."""
+    s, r, err = _pair(stress, strength, ("stress", "strength"), ("source", "source"))
+    if err:
+        return err
+    if s[0] == 0:
+        return _fail("bad_stress")
+    s_base, r_base = abs(s[0]) * s[3], r[0] * r[3]
+    factor = r_base / s_base
+    unit = SYSTEMS[s[2]]
+    return {"ok": True, "formula": "n = strength / |stress|", "factor": stats._num(factor), "stress_above_strength": s_base > r_base,
+            "stress": {**_shown(s, "source"), "in_base_unit": stats._num(s_base)}, "strength": {**_shown(r, "source"), "in_base_unit": stats._num(r_base)},
+            "base_unit": unit,
+            "reading": f"Under these assumptions the calculation gives a safety factor of {stats._num(factor)['decimal']} (strength over stress).",
+            "assumptions": ["the strength is the one that matches this stress: yield or ultimate, tension or shear, static or fatigue, as the source says",
+                            "the strength holds for this material, temperature and size, as the source says",
+                            "the stress is the largest at the point that matters, with any stress concentration already in it"],
+            "notes": [NOTE_INPUTS, NOTE_CAUSE, NOTE_UNITS,
+                      "A factor above 1 does not show that a part is safe or fit for use: a required factor comes from a code or standard with its own source."]}

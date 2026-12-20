@@ -65,6 +65,7 @@ def test_axial_stress_in_us_units_gives_psi():
 def test_mixed_systems_are_refused_not_converted():
     out = C.axial_stress({"value": "1", "unit": "lbf", "ref": "E1"}, {"value": "1", "unit": "mm^2", "ref": "E2"})
     assert out == {"ok": False, "error": "mixed_unit_systems"}
+    assert C.safety_factor(_amp("1", "MPa"), _amp("1", "ksi"))["error"] == "mixed_unit_systems"
 
 
 def test_bending_stress_is_moment_over_section_modulus():
@@ -84,3 +85,17 @@ def test_stress_refusals():
     assert C.axial_stress({**force, "value": 1.0}, area)["error"] == "bad_force"
     assert C.axial_stress({**force, "source": "x"}, area)["error"] == "bad_force"
     assert C.bending_stress(force, area)["error"] == "bad_unit"
+
+
+def test_safety_factor_is_exact_and_uses_the_size_of_the_stress():
+    out = C.safety_factor(_amp("-120", "MPa"), {"value": "0.36", "unit": "GPa", "source": "synthetic yield strength"})
+    assert out["ok"] and out["factor"]["exact"] == "3" and out["stress_above_strength"] is False
+    over = C.safety_factor(_amp("50", "ksi"), _amp("40000", "psi"))
+    assert over["factor"]["exact"] == "4/5" and over["stress_above_strength"] is True and over["base_unit"] == "psi"
+
+
+def test_safety_factor_refusals():
+    assert C.safety_factor(_amp("0", "MPa"), _amp("1", "MPa"))["error"] == "bad_stress"
+    assert C.safety_factor(_amp("1", "MPa"), _amp("0", "MPa"))["error"] == "bad_strength"
+    assert C.safety_factor(_amp("1", "MPa"), {"value": "1", "unit": "MPa", "source": " "})["error"] == "bad_strength"
+    assert C.safety_factor(_amp("1", "kN"), _amp("1", "MPa"))["error"] == "bad_unit"
