@@ -180,10 +180,90 @@ def test_result_names_method_and_source():
     assert "Machin" in r["method"] and r["clamped"] is False and P.NOTE_CDF in r["notes"]
 
 
+# ---------------------------------------------------------------- power (published)
+
+def test_the_pinned_z_values_are_right_to_the_places_shown():
+    low, high = bounds(P.normal_cdf("1.959964"))
+    assert round(low, 6) == round(high, 6) == Fraction("0.975")
+    low, high = bounds(P.normal_cdf("0.8416"))
+    assert round(low, 4) == round(high, 4) == Fraction("0.8")
+
+
+def test_stata_example_6_through_the_formula():
+    # the public function refuses this case (550 * 0.001 = 0.55 expected successes); the formula itself gives Stata's 0.7416
+    _, low, high = P._power_bounds(Fraction("0.015"), Fraction("0.001"), 550, 550, Fraction("1.959964"))
+    assert round(Fraction(low), 4) == round(Fraction(high), 4) == Fraction("0.7416")
+    # with the three-place 1.960 of the NIST table the fourth place moves: the result depends on z
+    _, low, high = P._power_bounds(Fraction("0.015"), Fraction("0.001"), 550, 550, Fraction("1.960"))
+    assert round(Fraction(low), 4) == Fraction("0.7415")
+
+
+def test_stata_example_6_is_refused_by_the_rule_of_five():
+    r = P.power_two_proportions("0.015", "0.001", 550, 550, confidence="95")
+    assert r["ok"] is False and r["error"] == "approximation_poor" and r["minimum"] == 5
+    assert Fraction(r["expected_counts"][2]["exact"]) == Fraction("0.55")
+
+
+def test_stata_example_10_power_crosses_0_8_between_3460_and_3461():
+    args = {"alpha_z": "1.959964", "alpha_z_source": "Phi(1.959964) = 0.975000 to six places by normal_cdf"}
+    at_3461 = P.power_two_proportions("0.0171", "0.0094", 3461, 3461, **args)
+    at_3460 = P.power_two_proportions("0.0171", "0.0094", 3460, 3460, **args)
+    assert Fraction(at_3461["power_low"]) > Fraction("0.8") > Fraction(at_3460["power_high"])
+    assert at_3461["approximate"] is True and "PSS-2" in at_3461["source"] and "OpenStax" in at_3461["rule_source"]
+
+
+# ---------------------------------------------------------------- power (synthetic)
+
+def test_equal_proportions_give_power_alpha_synthetic():
+    # synthetic: p1 = p2 makes both arguments -z, so the power is 2 Phi(-1.96)
+    r = P.power_two_proportions("0.3", "0.3", 200, 200, confidence="95")
+    tail_low, tail_high = bounds(P.normal_cdf("-1.96"))
+    assert 2 * tail_low <= Fraction(r["power_low"]) and Fraction(r["power_high"]) <= 2 * tail_high + Fraction(2, 10 ** 20)
+    assert round(Fraction(r["power_low"]), 4) == Fraction("0.05")
+
+
+def test_power_grows_with_the_sample_synthetic():
+    lows = [Fraction(P.power_two_proportions("0.3", "0.15", n, n, confidence="95")["power_low"]) for n in (40, 80, 120, 200, 400)]
+    assert lows == sorted(lows) and lows[-1] > Fraction("0.99")
+
+
+def test_pooled_p_is_weighted_by_group_size_synthetic():
+    r = P.power_two_proportions("0.2", "0.4", 100, 300, confidence="95")
+    assert Fraction(r["pooled_p"]["exact"]) == Fraction(100 * Fraction("0.2") + 300 * Fraction("0.4"), 400)
+
+
+def test_power_bounds_are_tight_synthetic():
+    r = P.power_two_proportions("0.3", "0.15", 120, 130, confidence="99")
+    assert 0 <= Fraction(r["power_high"]) - Fraction(r["power_low"]) <= Fraction(1, 10 ** 18)
+
+
 # ---------------------------------------------------------------- refusals
+
+@pytest.mark.parametrize("args, kwargs, code", [
+    (("0", "0.2", 100, 100), {"confidence": "95"}, "bad_p1"), (("0.2", "1", 100, 100), {"confidence": "95"}, "bad_p2"),
+    (("0.2", "0.3", 0, 100), {"confidence": "95"}, "bad_n1"), (("0.2", "0.3", 100, "1/2"), {"confidence": "95"}, "bad_n2"),
+    (("0.2", "0.3", 10 ** 9 + 1, 100), {"confidence": "95"}, "too_big"), (("0.2", "0.3", 100, 100), {}, "missing_z"),
+    (("0.2", "0.3", 100, 100), {"confidence": "80"}, "bad_confidence"), (("0.2", "0.3", 100, 100), {"alpha_z": "1.96"}, "missing_z_source"),
+    (("0.2", "0.3", 100, 100), {"alpha_z": "0", "alpha_z_source": "s"}, "bad_z"),
+    (("0.2", "0.3", 100, 100), {"confidence": "95", "alpha_z": "1.96", "alpha_z_source": "s"}, "z_and_confidence"),
+    (("0.01", "0.3", 100, 100), {"confidence": "95"}, "approximation_poor"),
+])
+def test_power_refusals(args, kwargs, code):
+    assert P.power_two_proportions(*args, **kwargs)["error"] == code
+
+
+def test_results_carry_assumptions_and_never_say_proves():
+    results = [P.power_two_proportions("0.3", "0.15", 200, 200, confidence="95")]
+    for r in results:
+        assert "the two samples are independent of each other" in r["assumptions"]
+        assert "the samples are large enough for the normal approximation" in r["assumptions"]
+        assert P.NOTE_PROVES in r["notes"] and P.NOTE_POWER in r["notes"] and P.NOTE_RULE in r["notes"]
+        assert "proves" not in r["statement"] and r["statement"].startswith("Under these assumptions the calculation gives")
+
 
 def test_results_are_deterministic():
     assert P.normal_cdf("1/3") == P.normal_cdf("1/3")
+    assert P.power_two_proportions("0.3", "0.15", 120, 130, confidence="95") == P.power_two_proportions("0.3", "0.15", 120, 130, confidence="95")
 
 
 # ---------------------------------------------------------------- never raises
@@ -192,11 +272,16 @@ BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), floa
        object(), 10 ** 5000, -10 ** 5000, -1, [[1, [2]]], {"low": [], "high": {}}, Fraction(1, 3 ** 4000), "1e999", "²"]
 VALID = {
     "normal_cdf": ("1.5",),
+    "power_two_proportions": ("0.3", "0.15", 200, 200, None, "1.96", "synthetic"),
 }
-TABLE_ROUTE = {}
-# normal_cdf takes any exact number, so -1 is valid there.
-ALLOWED = {("normal_cdf", 0): (-1,)}
-SOURCE_POSITIONS = {}
+TABLE_ROUTE = {
+    "power_two_proportions": ("0.3", "0.15", 200, 200, "95"),
+}
+# normal_cdf takes any exact number, so -1 is valid there. None is the valid way to say "use alpha_z instead" for confidence (position 4).
+# Any non-blank text is a valid source. In the table route the z and its source are not used (study_checks._z reads them only when no
+# confidence is given), so the source position is not fuzzed there.
+ALLOWED = {("normal_cdf", 0): (-1,), ("power_two_proportions", 4): (None,)}
+SOURCE_POSITIONS = {"power_two_proportions": (6,)}
 
 
 def test_public_functions_are_the_ones_fuzzed():
@@ -228,3 +313,8 @@ def _fuzz(name, args, table_route):
 @pytest.mark.parametrize("name", sorted(VALID))
 def test_every_bad_value_in_every_position_is_a_refusal(name):
     _fuzz(name, VALID[name], False)
+
+
+@pytest.mark.parametrize("name", sorted(TABLE_ROUTE))
+def test_every_bad_value_in_the_table_route_is_a_refusal(name):
+    _fuzz(name, TABLE_ROUTE[name], True)
