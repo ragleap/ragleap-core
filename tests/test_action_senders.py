@@ -263,6 +263,28 @@ class _FakeHubSpotHTTP:
             assert not trip.calls, f"unexpected {verb} request"
 
 
+
+
+def _crm_client(fake):
+    """The CRM sender now goes through core.http_client; the strict fake keeps its contract (a requests-style call: url, json, timeout,
+    allow_redirects, headers) through this adapter, and the contract of the client call itself is asserted here."""
+    class _AsResponse:
+        def __init__(self, r):
+            self._r = r
+
+        @property
+        def status(self):
+            return self._r.status_code
+
+    def request(method, url, *, json=None, headers=None, timeout=None, max_redirects=0, **kw):
+        assert method == "PATCH" and kw.get("trust") == "owner" and kw.get("enforce") is True and kw.get("allow_http") is False, (method, kw)
+        assert kw.get("purpose") == "crm:hubspot" and kw.get("truncate") is True, kw
+        return _AsResponse(fake(url, json=json, timeout=timeout, allow_redirects=(False if max_redirects == 0 else True), headers=headers))
+    return request
+
+
+
+
 def _send_crm(target, content, env="default", status=200):
     """One CRM update through the sender with the whole HTTP layer replaced:
     requests.patch is answered by the fake modeling exactly the one allowlisted
@@ -276,7 +298,7 @@ def _send_crm(target, content, env="default", status=200):
     http = _FakeHubSpotHTTP(patch_status=status)
     environment = CRM_ENV if env == "default" else env
     with patch.dict(os.environ, environment, clear=True), \
-         patch.object(a.requests, "patch", http), \
+         patch.object(a.http_client, "request", _crm_client(http)), \
          patch.object(a.requests, "post", http.forbidden["post"]), \
          patch.object(a.requests, "put", http.forbidden["put"]), \
          patch.object(a.requests, "delete", http.forbidden["delete"]), \
@@ -468,7 +490,7 @@ def test_crm_http_errors_fail_closed_without_raising():
     sender = getattr(a, "send_crm_update", None)
     assert callable(sender), "send_crm_update missing from core.action_senders"
     with patch.dict(os.environ, CRM_ENV, clear=True), \
-         patch.object(a.requests, "patch", side_effect=Exception("connection reset")):
+         patch.object(a.http_client, "request", side_effect=Exception("connection reset")):
         assert sender("", CRM_CONTENT) is False
 
 
@@ -621,7 +643,7 @@ def test_crm_client_exception_details_never_reach_the_log(caplog, sentinel,
         errors = []
         ok = None
         with patch.dict(os.environ, env, clear=True), \
-             patch.object(a.requests, "patch",
+             patch.object(a.http_client, "request",
                           side_effect=side_effect_factory()) as patch_mock:
             try:
                 ok = sender("", CRM_CONTENT)
@@ -697,7 +719,7 @@ def test_validate_plan_crm_update_never_lets_the_model_choose_target_or_bypass_t
     assert actions_module.ACTION_TOOLS.get("update_crm_record", {}).get("channel") == "crm"
     tools = {"update_crm_record": "desc"}
     http = _FakeHubSpotHTTP()
-    with patch.dict(os.environ, CRM_ENV, clear=True), patch.object(a.requests, "patch", http):
+    with patch.dict(os.environ, CRM_ENV, clear=True), patch.object(a.http_client, "request", _crm_client(http)):
         plan = actions_module._validate_plan(
             {"tool": "update_crm_record", "target": MODEL_TARGET, "content": CRM_CONTENT}, tools)
         assert plan is not None
@@ -724,7 +746,7 @@ def test_autonomy_dispatch_updates_crm_record_end_to_end():
     sender = getattr(a, "send_crm_update", None)
     assert callable(sender), "send_crm_update missing from core.action_senders"
     http = _FakeHubSpotHTTP()
-    with patch.dict(os.environ, CRM_ENV, clear=True), patch.object(a.requests, "patch", http):
+    with patch.dict(os.environ, CRM_ENV, clear=True), patch.object(a.http_client, "request", _crm_client(http)):
         out = autonomy._send_via_channel("crm", MODEL_TARGET, CRM_CONTENT)
     assert "updated" in out and "failed" not in out
     assert len(http.calls) == 1
@@ -734,7 +756,7 @@ def test_autonomy_dispatch_reports_failed_for_crm():
     sender = getattr(a, "send_crm_update", None)
     assert callable(sender), "send_crm_update missing from core.action_senders"
     http = _FakeHubSpotHTTP(patch_status=404)
-    with patch.dict(os.environ, CRM_ENV, clear=True), patch.object(a.requests, "patch", http):
+    with patch.dict(os.environ, CRM_ENV, clear=True), patch.object(a.http_client, "request", _crm_client(http)):
         out = autonomy._send_via_channel("crm", "", CRM_CONTENT)
     assert "failed" in out and "updated" not in out
 
@@ -745,7 +767,7 @@ def test_autonomy_crm_dispatch_without_config_fails_closed():
     sender = getattr(a, "send_crm_update", None)
     assert callable(sender), "send_crm_update missing from core.action_senders"
     http = _FakeHubSpotHTTP()
-    with patch.dict(os.environ, {}, clear=True), patch.object(a.requests, "patch", http):
+    with patch.dict(os.environ, {}, clear=True), patch.object(a.http_client, "request", _crm_client(http)):
         out = autonomy._send_via_channel("crm", "", CRM_CONTENT)
     assert "failed" in out
     http.assert_not_called()
