@@ -1,4 +1,4 @@
-"""AI court checks for encrypted-looking text: letter counts, classical ciphers, encodings and check digits (part of #1981, toolkit #1973).
+"""AI court checks for encrypted-looking text: letter counts, classical ciphers, encodings, check digits and CRC-32 (part of #1981, toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Rates and test statistics are exact fractions; the Shannon entropy is irrational in general
@@ -6,11 +6,13 @@ and is given as a decimal from 60-digit arithmetic, with the counts so a reader 
 
 What this does and does not do: it measures text and runs the classical ciphers (Caesar, Vigenere, columnar transposition) with a key the
 caller supplies. The only key it ever tries by itself is each of Caesar's 26 shifts. It does not break modern encryption, does not guess keys
-or passwords, does not reach any system and does not hash (the evidence ledger already records sha256). A reading such as "consistent with a
-simple substitution cipher" holds under the listed assumptions and thresholds only; it does not name an author, a cause or a match.
+or passwords, does not reach any system and does not hash (the evidence ledger already records sha256); CRC-32 here is an error-detecting
+checksum, not a cryptographic hash. A reading such as "consistent with a simple substitution cipher" holds under the listed assumptions and
+thresholds only; it does not name an author, a cause or a match.
 """
 import base64
 import binascii
+import zlib
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from itertools import pairwise
@@ -26,12 +28,15 @@ MAX_REPEAT = 5
 MAX_REPEATS = 100
 MAX_POSITIONS = 50
 MAX_DIGITS = 64
+MAX_IBAN_BBAN = 30
+MAX_BYTES = 1_000_000
 MIN_LETTERS = 300
 PRECISION = stats.PRECISION
 ENGLISH = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 DIRECTIONS = ("encode", "decode")
 ENCODINGS = ("base64", "hex")
-SCHEMES = ("luhn", "isbn10", "isbn13")
+KINDS = ("crc32",)
+SCHEMES = ("luhn", "isbn10", "isbn13", "iban", "ean13", "upca", "issn", "vin")
 DEFAULT_LANGUAGE_IC_FLOOR = "0.055"
 DEFAULT_RANDOM_IC_CEILING = "0.047"
 DEFAULT_MAX_DISTANCE = "0.5"
@@ -356,33 +361,136 @@ def _digits_ok(text, length):
     return len(text) == length and all(c in _DIGITS for c in text)
 
 
+def _luhn(digits):
+    if not 2 <= len(digits) <= MAX_DIGITS or not all(c in _DIGITS for c in digits):
+        return None
+    total = 0
+    for i, c in enumerate(reversed(digits[:-1])):
+        d = int(c) * (2 if i % 2 == 0 else 1)
+        total += d - 9 if d > 9 else d
+    return digits, digits[-1], str((10 - total % 10) % 10), total
+
+
+def _isbn10(digits):
+    if len(digits) != 10 or not _digits_ok(digits[:9], 9) or digits[9] not in _DIGITS + "Xx":
+        return None
+    total = sum((10 - i) * int(c) for i, c in enumerate(digits[:9]))
+    rest = (11 - total % 11) % 11
+    return digits, digits[9].upper(), "X" if rest == 10 else str(rest), total
+
+
+def _isbn13(digits):
+    if not _digits_ok(digits, 13):
+        return None
+    total = sum((1 if i % 2 == 0 else 3) * int(c) for i, c in enumerate(digits[:12]))
+    return digits, digits[-1], str((10 - total % 10) % 10), total
+
+
+def _issn(digits):
+    """ISSN, mod 11: weights 8 down to 2 on the first 7 digits; a check value of 10 is written X."""
+    if len(digits) != 8 or not _digits_ok(digits[:7], 7) or digits[7] not in _DIGITS + "Xx":
+        return None
+    total = sum((8 - i) * int(c) for i, c in enumerate(digits[:7]))
+    rest = (11 - total % 11) % 11
+    return digits, digits[7].upper(), "X" if rest == 10 else str(rest), total
+
+
+_VIN_VALUES = dict(zip("ABCDEFGHJKLMNPRSTUVWXYZ", (1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 7, 9, 2, 3, 4, 5, 6, 7, 8, 9)))
+_VIN_VALUES.update((d, int(d)) for d in _DIGITS)
+_VIN_WEIGHTS = (8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2)
+
+
+def _vin(text):
+    """VIN check digit in position 9 (US 49 CFR 565.15): letters become values, each position has a weight, and the sum mod 11 is the check digit (10 is X)."""
+    if len(text) != 17 or not all(c in _ASCII_LETTERS + _DIGITS for c in text):
+        return None
+    text = text.upper()
+    if not all(c in _VIN_VALUES for c in text):
+        return None
+    total = sum(_VIN_VALUES[c] * w for c, w in zip(text, _VIN_WEIGHTS))
+    rest = total % 11
+    return text, text[8], "X" if rest == 10 else str(rest), total
+
+
+def _gs1(digits, length):
+    """GS1 mod 10: from the right, the digit next to the check digit has weight 3, then 1, 3, 1 and so on."""
+    if not _digits_ok(digits, length):
+        return None
+    total = sum((3 if (length - 2 - i) % 2 == 0 else 1) * int(c) for i, c in enumerate(digits[:-1]))
+    return digits, digits[-1], str((10 - total % 10) % 10), total
+
+
+def _iban(text):
+    """ISO 13616 IBAN, ISO 7064 MOD 97-10: the country code and 00 move behind the rest, letters become 10 to 35, and the usual check digits are 98 minus the remainder mod 97."""
+    if not all(c in _ASCII_LETTERS + _DIGITS for c in text):
+        return None
+    text = text.upper()
+    if not 5 <= len(text) <= 4 + MAX_IBAN_BBAN or not all(c in ENGLISH for c in text[:2]) or not _digits_ok(text[2:4], 2):
+        return None
+    moved = text[4:] + text[:2] + "00"
+    rest = int("".join(str(ENGLISH.index(c) + 10) if c in ENGLISH else c for c in moved)) % 97
+    return text, text[2:4], f"{98 - rest:02d}", rest
+
+
+_SCHEME_CHECKS = {"luhn": _luhn, "isbn10": _isbn10, "isbn13": _isbn13, "iban": _iban,
+                  "ean13": lambda d: _gs1(d, 13), "upca": lambda d: _gs1(d, 12), "issn": _issn, "vin": _vin}
+NOTE_GS1 = "A valid GS1 check digit does not show that the company prefix was licensed by GS1 or that the number is on any product."
+NOTE_CHECK_DIGIT = "A check digit catches most single typing errors. Passing it does not show that the number was issued, is in use or belongs to anyone."
+_SCHEME_NOTES = {
+    "iban": ["Only the ISO 7064 MOD 97-10 rule and the general shape (2 letters, 2 digits, then 1 to 30 letters or digits) are checked. The length for each country and whether the country code is in use are not checked.",
+             "Valid means the whole rearranged number leaves remainder 1 when divided by 97. The expected check digits are the pair from 02 to 98 that the usual method makes (98 minus the remainder with 00); 00, 01 and 99 can also leave remainder 1, and the standard is silent on whether they may be used, so they are reported as valid.",
+             "For iban, weighted_sum_without_check_digit is the remainder mod 97 of the rearranged number with the check digits set to 00."],
+    "ean13": [NOTE_GS1],
+    "upca": [NOTE_GS1],
+    "vin": ["The position 9 check digit is the North American rule (US 49 CFR 565.15). It is also required in China but not in Europe, so a VIN from elsewhere can fail it and still be the number on a real vehicle.",
+            "A valid check digit does not show that the VIN was assigned, which vehicle carries it or who owns it."],
+    "issn": ["A valid ISSN check digit does not show that the ISSN was assigned or which publication it belongs to."],
+}
+
+
 def check_digit(value, scheme) -> dict:
-    """Checks the check digit of a number: `luhn` (payment cards and other identifiers), `isbn10` or `isbn13`. Spaces and hyphens are removed first."""
+    """Checks the check digit of a number: `luhn` (payment cards and other identifiers), `isbn10`, `isbn13`, `iban`, `ean13`, `upca`, `issn` or `vin`. Spaces and hyphens are removed first."""
     if not isinstance(value, str) or len(value) > MAX_DIGITS * 2:
         return _fail("bad_value")
-    if scheme not in SCHEMES:
+    if not isinstance(scheme, str) or scheme not in SCHEMES:
         return _fail("bad_scheme")
-    digits = value.replace(" ", "").replace("-", "")
-    if scheme == "luhn":
-        if not 2 <= len(digits) <= MAX_DIGITS or not all(c in _DIGITS for c in digits):
-            return _fail("bad_value")
-        total = 0
-        for i, c in enumerate(reversed(digits[:-1])):
-            d = int(c) * (2 if i % 2 == 0 else 1)
-            total += d - 9 if d > 9 else d
-        expected = str((10 - total % 10) % 10)
-    elif scheme == "isbn10":
-        if len(digits) != 10 or not _digits_ok(digits[:9], 9) or digits[9] not in _DIGITS + "Xx":
-            return _fail("bad_value")
-        total = sum((10 - i) * int(c) for i, c in enumerate(digits[:9]))
-        rest = (11 - total % 11) % 11
-        expected = "X" if rest == 10 else str(rest)
-    else:
-        if not _digits_ok(digits, 13):
-            return _fail("bad_value")
-        total = sum((1 if i % 2 == 0 else 3) * int(c) for i, c in enumerate(digits[:12]))
-        expected = str((10 - total % 10) % 10)
-    given = digits[-1].upper()
-    return {"ok": True, "scheme": scheme, "digits": digits, "valid": given == expected, "check_digit_given": given, "check_digit_expected": expected,
+    parts = _SCHEME_CHECKS[scheme](value.replace(" ", "").replace("-", ""))
+    if parts is None:
+        return _fail("bad_value")
+    digits, given, expected, total = parts
+    valid = (total + int(given)) % 97 == 1 if scheme == "iban" else given == expected
+    return {"ok": True, "scheme": scheme, "digits": digits, "valid": valid, "check_digit_given": given, "check_digit_expected": expected,
             "weighted_sum_without_check_digit": total,
-            "notes": ["A check digit catches most single typing errors. Passing it does not show that the number was issued, is in use or belongs to anyone."]}
+            "notes": [NOTE_CHECK_DIGIT, *_SCHEME_NOTES.get(scheme, [])]}
+
+
+def _data_bytes(data):
+    """The bytes to check: bytes as given, text as UTF-8. None when the data cannot be used."""
+    if isinstance(data, (bytes, bytearray)):
+        return bytes(data)
+    if isinstance(data, str):
+        try:
+            return data.encode("utf-8")
+        except UnicodeEncodeError:
+            return None
+    return None
+
+
+def checksum(data, kind, expected=None) -> dict:
+    """CRC-32 (zlib.crc32, CRC-32/ISO-HDLC) of bytes, or of text as UTF-8, as 8 lower-case hex digits, compared with an expected value if one is given."""
+    if isinstance(data, (str, bytes, bytearray)) and len(data) > MAX_BYTES:
+        return _fail("too_big")
+    raw = _data_bytes(data)
+    if raw is None:
+        return _fail("bad_data")
+    if len(raw) > MAX_BYTES:
+        return _fail("too_big")
+    if not isinstance(kind, str) or kind not in KINDS:
+        return _fail("bad_kind")
+    if expected is not None and not (isinstance(expected, str) and len(expected) == 8 and all(c in _HEX for c in expected)):
+        return _fail("bad_expected")
+    value = format(zlib.crc32(raw), "08x")
+    want = expected.lower() if expected is not None else None
+    return {"ok": True, "kind": kind, "bytes": len(raw), "value": value, "expected": want, "matches": None if want is None else value == want,
+            "notes": ["CRC-32 catches accidental changes such as a flipped bit or a short burst of errors. It is not a cryptographic hash: anyone can make different data with the same CRC-32.",
+                      "A matching value does not show that the data is genuine, unchanged on purpose or from any source. The evidence ledger records sha256 for the chain of custody."]}
