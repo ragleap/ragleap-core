@@ -1,0 +1,14 @@
+{
+  "runner": "Nishank-git",
+  "repository": "ragleap/ragleap-core",
+  "script": "benchmarks/voice/colab_multilang_comparison.py",
+  "script_commit": "658f338cdb02f7674f3f2676d2488fbcece9e552",
+  "commit_url": "https://github.com/ragleap/ragleap-core/commit/658f338cdb02f7674f3f2676d2488fbcece9e552",
+  "provenance_recorded_at_utc": "2026-12-20T05:48:59.053593+00:00",
+  "colab_gpu_assigned": "Tesla T4",
+  "whisper_device": "CUDA",
+  "indicconformer_device": "CPU",
+  "language": "Marathi",
+  "clips": 60,
+  "script_commit_short": "658f338c"
+}

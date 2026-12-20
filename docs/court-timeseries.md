@@ -18,7 +18,7 @@ Every function that gives a p-value also takes `tests_tried`: the number of seri
 
 A result says when or where the numbers changed under these assumptions. It does not say why, and it is not proof of any cause. The tests assume that, if nothing changed, the points could have come in any order: no trend, no season and no link between neighbouring points. A series with a trend or a season can show a change that is only the trend. Nothing here decides anything about a person.
 
-Not built yet: trend and seasonality, and cross-correlation with lags (#1982).
+Trends (Mann-Kendall and the Theil-Sen slope) and correlation at lags are in `core/court/trends.py` (see court-trends.md). Not built yet: seasonality (#1982).
 
 ## Functions
 

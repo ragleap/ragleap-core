@@ -83,6 +83,14 @@ _TABLES = MappingProxyType({
             ("60", "60", "frames per second"),
         ),
     ),
+    ("carbon-14-half-life", "1"): _Table(
+        name="carbon-14-half-life",
+        version="1",
+        source="https://www.nndc.bnl.gov/nudat3/decaysearchdirect.jsp?nuc=14C&unc=NDS",
+        source_date="ENSDF evaluation by F. Ajzenberg-Selove, Nuclear Physics A523, 1 (1991); NuDat 3 page read 2026-12-19",
+        # NuDat 3 lists the 14C half-life as 5700 y with uncertainty 30 y (a standard uncertainty, not a hard bound). "y" is the year as printed.
+        values=(("half_life", "5700", "y"), ("uncertainty", "30", "y")),
+    ),
     ("standard-atomic-weights", "1"): _Table(
         name="standard-atomic-weights",
         version="1",
