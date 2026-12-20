@@ -166,7 +166,7 @@ def theil_sen(values, times=None, confidence=DEFAULT_CONFIDENCE) -> dict:
     if ts is None:
         return _fail("bad_times")
     level = forensics.parse_number(confidence)
-    if level is None or not 0 < level < 1:
+    if level is None or not 0 < level < 1 or level.denominator.bit_length() > MAX_VALUE_BITS:
         return _fail("bad_confidence")
     if n * (n - 1) // 2 > MAX_PAIRS:
         return _fail("too_big", pairs=n * (n - 1) // 2)
