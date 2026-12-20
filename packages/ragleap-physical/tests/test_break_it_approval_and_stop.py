@@ -18,8 +18,17 @@ import json
 import threading
 
 import pytest
-from helpers import Clock, make, outcome, propose
-from ragleap_physical import ApprovalError, PhysicalTools, Proposal
+from helpers import BASE, Clock, make, outcome, propose
+from ragleap_physical import (
+    ApprovalError,
+    Bridge,
+    Capability,
+    Envelope,
+    PhysicalTools,
+    Proposal,
+    SafetyStop,
+)
+from ragleap_physical.adapters import FakeJointAdapter
 from ragleap_physical.errors import PhysicalError
 from ragleap_physical.mcp_server import MAX_BODY
 from test_mcp_server import Running, post, rpc
@@ -61,6 +70,34 @@ def joined(t):
 
 def codes(bridge):
     return [(e["event"], e.get("code")) for e in bridge.audit]
+
+
+class Gate(FakeJointAdapter):
+    """Pauses inside one named adapter call until the test lets it go."""
+
+    def __init__(self, where, nth=1):
+        super().__init__()
+        self.where, self.nth, self.calls = where, nth, 0
+        self.inside, self.go = threading.Event(), threading.Event()
+
+    def _gate(self, name):
+        if name == self.where:
+            self.calls += 1
+            if self.calls == self.nth:
+                self.inside.set()
+                assert self.go.wait(HANG_S)
+
+    def dry_run(self, *a, **kw):
+        self._gate("dry_run")
+        return super().dry_run(*a, **kw)
+
+    def advance(self, *a, **kw):
+        self._gate("advance")
+        return super().advance(*a, **kw)
+
+    def clear_stop(self):
+        self._gate("clear_stop")
+        super().clear_stop()
 
 
 # =====================================================================================================
@@ -318,3 +355,167 @@ def test_mcp_duplicate_keys_and_lookalike_names_cannot_reach_approve_or_apply():
     assert [r["state"] for r in bridge._ledger.values()] == ["validated"]
     assert all(r["approval"] is None for r in bridge._ledger.values())
     assert snapshot(adapter) == before
+
+
+# =====================================================================================================
+# #1118: stop must not wait, must not lose an apply, must not leave the device moving
+# =====================================================================================================
+
+def test_stop_from_another_thread_returns_while_the_dry_run_is_blocked_and_no_command_is_sent():
+    adapter = Gate("dry_run")
+    bridge, _, _ = make(adapter=adapter)
+    p = approved(bridge)
+    worker, box = in_thread(lambda: bridge.apply(p))
+    try:
+        assert adapter.inside.wait(HANG_S)
+        stopper, _ = in_thread(bridge.stop)
+        assert joined(stopper), "stop() waited for the running dry run"
+    finally:
+        adapter.go.set()
+    assert joined(worker)
+    assert box[0][0] == "err" and isinstance(box[0][1], SafetyStop)
+    assert adapter.applied == [] and adapter.stopped
+    assert ("rejected", "stopped_during_apply") in codes(bridge)
+
+
+def test_a_stop_storm_while_apply_runs_returns_at_once_and_ends_in_one_recorded_stop():
+    adapter = Gate("advance")
+    bridge, _, _ = make(adapter=adapter)
+    p = approved(bridge)
+    worker, box = in_thread(lambda: bridge.apply(p))
+    n = 16
+    barrier = threading.Barrier(n)
+
+    def storm():
+        barrier.wait(HANG_S)
+        bridge.stop()
+
+    try:
+        assert adapter.inside.wait(HANG_S)
+        stoppers = [in_thread(storm)[0] for _ in range(n)]
+        assert all(joined(t) for t in stoppers), "a stop waited for the running apply"
+        assert worker.is_alive(), "the apply must still be inside the slice"
+    finally:
+        adapter.go.set()
+    assert joined(worker)
+    assert box[0][0] == "err" and isinstance(box[0][1], SafetyStop)
+    assert adapter.stopped and adapter.vel == 0.0 and len(adapter.applied) == 1
+    assert codes(bridge).count(("rejected", "stopped_during_apply")) == 1
+    assert codes(bridge).count(("stop_requested_while_busy", None)) == n
+
+
+def test_two_concurrent_applies_of_one_approval_move_once_and_both_are_recorded():
+    adapter = Gate("advance")
+    bridge, _, _ = make(adapter=adapter)
+    p = approved(bridge)
+    first, box1 = in_thread(lambda: bridge.apply(p))
+    try:
+        assert adapter.inside.wait(HANG_S)
+        second, box2 = in_thread(lambda: bridge.apply(p))
+    finally:
+        adapter.go.set()
+    assert joined(first) and joined(second)
+    assert box1[0][0] == "ok" and box1[0][1].state == "verified"
+    assert box2[0][0] == "err" and isinstance(box2[0][1], ApprovalError)
+    assert len(adapter.applied) == 1
+    assert ("verified", None) in codes(bridge) and ("rejected", "no_valid_approval") in codes(bridge)
+
+
+def test_clear_stop_racing_a_running_apply_cannot_cancel_the_stop_it_overlaps():
+    adapter = Gate("advance")
+    bridge, _, _ = make(adapter=adapter)
+    p = approved(bridge)
+    worker, box = in_thread(lambda: bridge.apply(p))
+    try:
+        assert adapter.inside.wait(HANG_S)
+        bridge.stop()
+        clearer, _ = in_thread(bridge.clear_stop)
+    finally:
+        adapter.go.set()
+    assert joined(worker) and joined(clearer)
+    assert box[0][0] == "err" and isinstance(box[0][1], SafetyStop)
+    events = codes(bridge)
+    assert events.index(("rejected", "stopped_during_apply")) < events.index(("stop_cleared", None))
+    with pytest.raises(ApprovalError):  # the approval was used by the stopped apply
+        bridge.apply(p)
+    assert len(adapter.applied) == 1
+
+
+def test_apply_after_stop_without_clear_is_refused_and_recorded():
+    bridge, adapter, _ = make()
+    p = approved(bridge)
+    bridge.stop()
+    before = snapshot(adapter)
+    with pytest.raises(SafetyStop):
+        bridge.apply(p)
+    assert snapshot(adapter) == before and ("rejected", "stopped") in codes(bridge)
+
+
+def test_stop_during_the_outcome_check_still_holds_the_device():
+    bridge, adapter, _ = make()
+    p = approved(bridge)
+    inside, go = threading.Event(), threading.Event()
+    real = bridge._outcome_ok
+
+    def paused(obs, o):
+        inside.set()
+        assert go.wait(HANG_S)
+        return real(obs, o)
+
+    bridge._outcome_ok = paused
+    worker, box = in_thread(lambda: bridge.apply(p))
+    try:
+        assert inside.wait(HANG_S)
+        stopper, _ = in_thread(bridge.stop)
+        assert joined(stopper), "stop() waited for the outcome check"
+    finally:
+        go.set()
+    assert joined(worker)
+    assert box[0][0] == "ok" and box[0][1].state == "verified"
+    assert adapter.stopped and adapter.vel == 0.0
+    events = [e for e, _ in codes(bridge)]
+    assert events.index("verified") < events.index("safe_stop")
+
+
+class StopRaises(Gate):
+    def stop(self):
+        super().stop()
+        raise RuntimeError("adapter fault during stop")
+
+
+def _stop_while_stop_raises():
+    adapter = StopRaises("advance")
+    bridge, _, _ = make(adapter=adapter)
+    p = approved(bridge)
+    worker, box = in_thread(lambda: bridge.apply(p))
+    try:
+        assert adapter.inside.wait(HANG_S)
+        bridge.stop()
+    finally:
+        adapter.go.set()
+    assert joined(worker)
+    return bridge, adapter, p, box
+
+
+def test_an_adapter_that_raises_in_stop_still_leaves_the_bridge_stopped():
+    bridge, adapter, p, box = _stop_while_stop_raises()
+    assert box[0][0] == "err", "an apply that was stopped must not return normally"
+    assert adapter.stopped and ("safe_stop", None) in codes(bridge)
+    with pytest.raises((SafetyStop, RuntimeError)):  # each later call retries adapter.stop(), which raises again
+        bridge.apply(p)
+    assert len(adapter.applied) == 1
+
+
+def test_a_stuck_audit_sink_does_not_delay_holding_the_device():
+    """stop() calls the sink on its own thread, so its return waits for the sink. The hold must come first."""
+    seen = []
+    adapter = FakeJointAdapter()
+
+    def sink(rec):
+        if rec["event"] == "safe_stop":
+            seen.append(adapter.stopped)
+
+    bridge = Bridge(adapter, Envelope(BASE), org_id="org_demo", max_capability=Capability.CONTROL, clock=Clock(),
+                    audit_sink=sink)
+    bridge.stop()
+    assert seen == [True]
