@@ -29,7 +29,7 @@ PI_HIGH = PI_LOW + Fraction(1, 10 ** PI_PLACES)
 DIFFUSIVITY_UNITS = {"m^2/s": Fraction(1), "cm^2/s": Fraction(1, 10 ** 4), "mm^2/s": Fraction(1, 10 ** 6), "um^2/s": Fraction(1, 10 ** 12)}
 # <x^2> = 2 D t along one axis (Einstein 1905); in n dimensions <r^2> = 2 n D t. MIT OCW 1.061 (Nepf, Transport Processes in the Environment,
 # fall 2008, chapter 3) writes the cloud size as sigma = sqrt(2 D t). "erfc" is the length 2 sqrt(D t) in C = C0 erfc(x / (2 sqrt(D t))),
-# the solution for a constant surface concentration (Crank, The Mathematics of Diffusion, 2nd edition 1975, section 3.3).
+# the solution for a constant surface concentration (Crank, The Mathematics of Diffusion, 2nd edition 1975; section not checked against a copy).
 CONVENTIONS = {"rms_1d": 2, "rms_2d": 4, "rms_3d": 6, "erfc": 4}
 CONVENTION_TEXT = {"rms_1d": "root mean square displacement along one axis, sqrt(2 D t)",
                    "rms_2d": "root mean square distance in a plane, sqrt(4 D t)",

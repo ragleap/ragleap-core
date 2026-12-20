@@ -31,7 +31,7 @@ Units: diffusivity in `m^2/s`, `cm^2/s`, `mm^2/s` or `um^2/s`; time in `s`, `min
 | `rms_3d` | 6 | root mean square distance in space |
 | `erfc` | 4 | the length 2 sqrt(D t) in C = C0 erfc(x / (2 sqrt(D t))), for a constant surface concentration |
 
-Sources for the conventions: Einstein (1905) for <x^2> = 2 D t along one axis; MIT OpenCourseWare 1.061 Transport Processes in the Environment (Nepf, fall 2008), chapter 3, writes the cloud size as sigma = sqrt(2 D t); Crank, The Mathematics of Diffusion (2nd edition, 1975), section 3.3, for the erfc solution. The result gives the range in metres, the exact range of L^2, the convention and its meaning, the formula and the inputs with their sources.
+Sources for the conventions: Einstein (1905) for <x^2> = 2 D t along one axis; MIT OpenCourseWare 1.061 Transport Processes in the Environment (Nepf, fall 2008), chapter 3, writes the cloud size as sigma = sqrt(2 D t); Crank, The Mathematics of Diffusion (2nd edition, 1975), for the erfc solution (the section was not checked against a copy). The result gives the range in metres, the exact range of L^2, the convention and its meaning, the formula and the inputs with their sources.
 
 ## point_source_concentration
 
@@ -49,7 +49,7 @@ The result is always per cubic metre, `kg/m^3` or `mol/m^3`. `distance` may star
 
 ## Limits
 
-Interval bounds written in at most 400 characters and of at most 5000 bits each, numerator and denominator together (the limits in `core/court/intervals.py`), exponents capped at 10000, 12 significant digits in printed bounds and 60 digits for exponentials and for pi.
+Interval bounds written in at most 400 characters and of at most 5000 bits each, numerator and denominator together (`forensics.MAX_NUMBER_TEXT` and the bit limit that `core/court/intervals.py` applies), exponents capped at 10000, 12 significant digits in printed bounds and 60 digits for exponentials and for pi.
 
 ## Error codes
 
