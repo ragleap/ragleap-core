@@ -66,6 +66,9 @@ class Adapter(ABC):
     def refuse_commands(self) -> None:
         """Refuse every ``apply()`` from now until ``clear_stop()``. Safe from any thread, never raises, changes no motion state.
 
+        It must never block on a device: no device I/O, only setting an in-memory flag under a short lock. A busy
+        ``Bridge.stop()`` waits for this call, so a call that blocks would hold up the stop.
+
         The default does nothing, so an adapter that keeps it can still receive a command that a stop overtook.
         Every control adapter in this package overrides it.
         """

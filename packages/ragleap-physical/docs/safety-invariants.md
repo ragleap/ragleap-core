@@ -73,7 +73,7 @@ If something needed for a check is missing or unexpected, the answer is no, and 
 
 **Console (#1367, fixed):** the operator console serves each connection in its own thread, at most 32 at once. A stop request is answered while an apply is still running and behind a client that never finishes its request. A local client that holds every slot can still delay a stop for up to the read timeout (5 s); the next connection beyond the cap is refused with 503 at once. The MCP server still serves one request at a time; it has no stop tool.
 
-**Open gaps:** an adapter that keeps the default `Adapter.refuse_commands()`, which does nothing, can still receive a command that a stop from another thread overtook. Every control adapter in this package overrides it (#1339). A busy stop waits for an adapter call that is setting a command at that moment. Real devices are out of scope.
+**Open gaps:** an adapter that keeps the default `Adapter.refuse_commands()`, which does nothing, can still receive a command that a stop from another thread overtook. Every control adapter in this package overrides it (#1339). A busy stop waits for an adapter call that is setting a command at that moment. That wait is fine for the in-memory simulated adapters, but it must not become a wait on device I/O: an implementation of `refuse_commands()` must never block on a device. It only sets an in-memory flag under a short lock. Real devices are out of scope.
 
 ### S9 Device data is untrusted
 Text from a device is never trusted: unknown units are dropped, sizes are capped, duplicate ids are dropped, control and bidirectional characters are refused, and results are marked untrusted. Enforced in `observation.py` and `tools.py`.

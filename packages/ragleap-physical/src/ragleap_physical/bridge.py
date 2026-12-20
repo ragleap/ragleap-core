@@ -472,7 +472,8 @@ class Bridge:
         The flag is set at once. If nothing is running we hold the adapter now; otherwise the running call
         holds it (an apply notices within ``chunk_s``, any other call does it when it finishes). While a call is
         running, ``adapter.refuse_commands()`` is called at once, so a command the running apply has not sent yet
-        is refused by the adapter. It waits only for an adapter call that is setting a command at that moment.
+        is refused by the adapter. It waits only for an adapter call that is setting a command at that moment;
+        ``refuse_commands()`` must never block on a device.
         """
         self._stop_flag.set()
         if self._lock.acquire(blocking=False):
