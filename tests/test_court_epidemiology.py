@@ -12,7 +12,10 @@ Published (each number below was recomputed here from the printed inputs):
   1985, 18 age bands, expected 430.98, observed 481, SMR 1.12, excess 50.02. Every band's expected count matches the page to 2 places.
 Tests marked "synthetic" use hand-made inputs with closed-form answers.
 """
+from decimal import Decimal
 from fractions import Fraction
+
+import pytest
 
 from core.court import epidemiology as E
 
@@ -187,3 +190,70 @@ def test_epidemic_curve_refusals_synthetic():
 def test_epidemic_curve_at_the_end_of_the_calendar_synthetic():
     r = E.epidemic_curve(["9999-12-31"], 7, "9999-12-30")
     assert r["ok"] and r["bins"] == [{"start": "9999-12-30", "end": "9999-12-31", "count": 1}]
+
+
+# ---------------------------------------------------------------- never raises
+
+BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), float("inf"), Decimal("NaN"), "x", "nan", "inf", "", b"x",
+       object(), 10 ** 5000, -10 ** 5000, -1, [[1, [2]]], {"low": [], "high": {}}, Fraction(1, 3 ** 4000), "1e999", "²", [{}], [None]]
+GOOD_BAND = {"band": "all", "rate": "1/100", "per": 1000, "population": 100, "source": "synthetic", "source_date": "2026"}
+VALID = {
+    "attack_rate": (18, 1000),
+    "secondary_attack_rate": (17, 86, 18),
+    "case_fatality_ratio": (3, 555, 2),
+    "incidence_rate": (16, 6400, 1000, "person-years"),
+    "standardized_mortality_ratio": (1, [GOOD_BAND, dict(GOOD_BAND, band="other")]),
+    "epidemic_curve": (["2024-01-03", "2024-01-01"], 2, "2024-01-01"),
+}
+# None is the valid way to leave `start` out; a label (unit) may be any non-blank text.
+ALLOWED = {("epidemic_curve", 2): (None,)}
+LABELS = {("incidence_rate", 3)}
+LABEL_FIELDS = ("band", "source", "source_date")
+
+
+def _refused(out, where):
+    assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), where
+
+
+def test_public_functions_are_the_ones_fuzzed():
+    import inspect
+    public = sorted(n for n, f in inspect.getmembers(E, inspect.isfunction) if not n.startswith("_") and f.__module__ == E.__name__)
+    assert public == sorted(VALID)
+
+
+def test_valid_arguments_work():
+    for name, args in VALID.items():
+        assert getattr(E, name)(*args)["ok"] is True, name
+
+
+@pytest.mark.parametrize("name", sorted(VALID))
+def test_every_bad_value_in_every_position_is_a_refusal(name):
+    args = VALID[name]
+    for position in range(len(args)):
+        for bad in BAD:
+            if any(bad is ok for ok in ALLOWED.get((name, position), ())):
+                continue
+            if (name, position) in LABELS and isinstance(bad, str) and bad.strip():
+                continue
+            trial = list(args)
+            trial[position] = bad
+            _refused(getattr(E, name)(*trial), (name, position, bad))
+
+
+@pytest.mark.parametrize("field", E.BAND_FIELDS)
+def test_every_bad_value_in_every_field_of_a_band_is_a_refusal(field):
+    for bad in BAD:
+        if field in LABEL_FIELDS and isinstance(bad, str) and bad.strip():
+            continue
+        for index in (0, 1):
+            bands = [dict(GOOD_BAND), dict(GOOD_BAND, band="other")]
+            bands[index][field] = bad
+            _refused(E.standardized_mortality_ratio(1, bands), (field, index, bad))
+    without = {k: v for k, v in GOOD_BAND.items() if k != field}
+    _refused(E.standardized_mortality_ratio(1, [without]), (field, "missing"))
+
+
+def test_every_bad_band_entry_and_bad_onset_is_a_refusal():
+    for bad in BAD + [GOOD_BAND.copy() | {1: 2}, list(GOOD_BAND.items())]:
+        _refused(E.standardized_mortality_ratio(1, [GOOD_BAND, bad]), ("entry", bad))
+        _refused(E.epidemic_curve(["2024-01-01", bad]), ("onset", bad))
