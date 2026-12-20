@@ -483,8 +483,8 @@ class Bridge:
             finally:
                 self._lock.release()
         else:
-            refuse = getattr(self._adapter, "refuse_commands", None)  # a duck-typed adapter may not have it
             try:
+                refuse = getattr(self._adapter, "refuse_commands", None)  # a duck-typed adapter may not have it
                 if callable(refuse):
                     refuse()  # reaches the adapter without the bridge lock, so a command not yet sent is refused (#1339)
             except Exception as exc:  # a stop must keep working whatever the adapter does; the flag is already set

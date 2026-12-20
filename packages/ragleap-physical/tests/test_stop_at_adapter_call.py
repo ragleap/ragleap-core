@@ -194,6 +194,25 @@ def test_an_adapter_whose_refuse_commands_raises_does_not_make_stop_raise(case):
     assert "adapter fault" not in repr(failed), "the audit names the error type, not the adapter's message"
 
 
+class RaisingLookup(RaisingRefusal):
+    """An adapter where even looking up ``refuse_commands`` raises (a property that fails)."""
+
+    @property
+    def refuse_commands(self):
+        raise RuntimeError("adapter fault in the attribute lookup")
+
+
+@pytest.mark.parametrize("case", ONE_JOINT_CONTROL[:1], ids=lambda case: case.name)
+def test_an_adapter_whose_refuse_commands_lookup_raises_does_not_make_stop_raise(case):
+    adapter = _race(case, RaisingLookup)
+
+    assert adapter.stop_raised == [], "stop() raised because of the adapter"
+    assert adapter.bridge._stop_flag.is_set()
+    assert adapter.inner.stopped, "the apply must still end in the safe state"
+    failed = next(e for e in adapter.bridge.audit if e["event"] == "refuse_commands_failed")
+    assert failed["error"] == "RuntimeError"
+
+
 # ---- the adapter side of the contract, for every control adapter in the package
 
 CONTROL = [c for c in CASES if c.mode == "control"]
