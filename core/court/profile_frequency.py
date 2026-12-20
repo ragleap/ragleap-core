@@ -116,3 +116,107 @@ def _table_info(table):
     minimum = table["minimum"]
     out["minimum_frequency"] = None if minimum is None else {"value": _num(minimum["value"]), "rule": minimum["rule"], "source": minimum["source"]}
     return out
+
+
+# ---------------------------------------------------------------- one locus
+
+def _theta(theta, theta_source):
+    """(theta, source or None, None) or (None, None, refusal). A theta above 0 needs its source; 0 needs none."""
+    value = study_checks._exact(theta)
+    if value is None or not 0 <= value <= MAX_THETA:
+        return None, None, _fail("bad_theta")
+    if value == 0:
+        return value, None, None
+    source = _label(theta_source, MAX_SOURCE)
+    if source is None:
+        return None, None, _fail("missing_theta_source")
+    return value, source, None
+
+
+def _frequency(table, locus, allele):
+    """(frequency, raised, None) or (None, None, refusal). Below the table's minimum rule, if it has one, the minimum is used."""
+    if type(allele) is not str or not allele.strip():
+        return None, None, _fail("bad_allele")
+    alleles = table["loci"][locus]
+    if allele not in alleles:
+        return None, None, _fail("allele_not_in_table", locus=locus, allele=allele[:MAX_LABEL])
+    value, minimum = alleles[allele], table["minimum"]
+    if minimum is not None and value < minimum["value"]:
+        return minimum["value"], True, None
+    if value == 0:
+        return None, None, _fail("zero_frequency", locus=locus, allele=allele)
+    return value, False, None
+
+
+def _product_rule(p, q, same):
+    return p * p if same else 2 * p * q
+
+
+def _balding_nichols(p, q, same, theta):
+    """NRC II equations 4.10a (homozygote) and 4.10b (heterozygote). At theta = 0 both reduce to the product rule."""
+    bottom = (1 + theta) * (1 + 2 * theta)
+    if same:
+        return (2 * theta + (1 - theta) * p) * (3 * theta + (1 - theta) * p) / bottom
+    return 2 * (theta + (1 - theta) * p) * (theta + (1 - theta) * q) / bottom
+
+
+FORMULAS = {
+    ("product", True): "p^2 (homozygote, product rule, NRC II equation 4.1a)",
+    ("product", False): "2pq (heterozygote, product rule, NRC II equation 4.1b)",
+    ("theta", True): "[2*theta + (1 - theta)*p] * [3*theta + (1 - theta)*p] / [(1 + theta)*(1 + 2*theta)] (homozygote, NRC II equation 4.10a)",
+    ("theta", False): "2 * [theta + (1 - theta)*p] * [theta + (1 - theta)*q] / [(1 + theta)*(1 + 2*theta)] (heterozygote, NRC II equation 4.10b)",
+}
+NOTE_GIVEN = "The genotype is given: a laboratory typed it. This code does not call genotypes from raw data and does not check the typing."
+NOTE_CONDITIONAL = ("With theta above 0 this is the Balding-Nichols conditional match probability: the chance of seeing the genotype again in an "
+                    "unrelated person of the same subpopulation, given that it has been seen once. For rare alleles it is much larger than the product rule value.")
+NOTE_EXPERT = "Under these assumptions only. It names no one and does not show a match or a source; a qualified expert signs anything that does (#1996)."
+NOTE_TABLE = "The allele frequencies are estimates from the table's sample, not known values; a different sample or population gives other numbers."
+ASSUMPTION_HWE = "within the population the two alleles at a locus are independent (Hardy-Weinberg proportions)"
+ASSUMPTION_THETA = "the population structure is described by the stated theta (alleles shared by common ancestry in a subpopulation)"
+ASSUMPTION_UNRELATED = "the person compared is unrelated to the source of the profile: relatives share alleles and make a match more likely"
+ASSUMPTION_POPULATION = "the table's population is the right population for the person compared"
+
+
+def _genotype(table, locus, allele_a, allele_b, theta):
+    """(row dict, None) or (None, refusal) for one locus of a validated table."""
+    p, raised_a, refusal = _frequency(table, locus, allele_a)
+    if refusal:
+        return None, refusal
+    q, raised_b, refusal = _frequency(table, locus, allele_b)
+    if refusal:
+        return None, refusal
+    same = allele_a == allele_b
+    value = _product_rule(p, q, same) if theta == 0 else _balding_nichols(p, q, same, theta)
+    used = [{"allele": allele_a, "frequency": _num(p), "raised_to_minimum": raised_a}]
+    if not same:
+        used.append({"allele": allele_b, "frequency": _num(q), "raised_to_minimum": raised_b})
+    return {"locus": locus, "alleles": [allele_a, allele_b], "genotype": "homozygote" if same else "heterozygote", "frequencies_used": used,
+            "formula": FORMULAS[("product" if theta == 0 else "theta", same)], "genotype_frequency": value}, None
+
+
+def _assumptions(theta):
+    return [ASSUMPTION_HWE if theta == 0 else ASSUMPTION_THETA, ASSUMPTION_UNRELATED, ASSUMPTION_POPULATION]
+
+
+def genotype_frequency(locus, allele_a, allele_b, frequencies, theta, theta_source=None) -> dict:
+    """The genotype frequency at one locus for two given alleles (the same allele twice for a homozygote), from the allele frequency table
+    `frequencies`. With theta 0 it is the product rule: p^2 for a homozygote, 2pq for a heterozygote. With theta above 0 (and its source) it is
+    NRC II equations 4.10a and 4.10b (Balding and Nichols)."""
+    table, refusal = _table(frequencies)
+    if refusal:
+        return refusal
+    if type(locus) is not str or not locus.strip():
+        return _fail("bad_locus")
+    if locus not in table["loci"]:
+        return _fail("locus_not_in_table", locus=locus[:MAX_LABEL])
+    value, source, refusal = _theta(theta, theta_source)
+    if refusal:
+        return refusal
+    row, refusal = _genotype(table, locus, allele_a, allele_b, value)
+    if refusal:
+        return refusal
+    g = row.pop("genotype_frequency")
+    return {"ok": True, **row, "genotype_frequency": _num(g), "theta": _num(value), "theta_source": source, "table": _table_info(table),
+            "statement": f"Under these assumptions the calculation gives a genotype frequency of {_num(g)['decimal']} at locus {locus}.",
+            "assumptions": _assumptions(value),
+            "notes": [NOTE_GIVEN, NOTE_TABLE] + ([NOTE_CONDITIONAL] if value else []) + [NOTE_EXPERT]}
