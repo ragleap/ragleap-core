@@ -160,8 +160,8 @@ def _text(data: bytes | bytearray | str, max_bytes: int) -> str:
         except UnicodeDecodeError:
             raise RecordingError("the data is not UTF-8") from None
     if isinstance(data, str):
-        if len(data) > max_bytes:
-            raise RecordingError(f"the data is larger than {max_bytes} bytes")
+        if len(data) > max_bytes:  # checked before encoding, so a huge text is never copied
+            raise RecordingError(f"the text has more than {max_bytes} characters")
         try:
             size = len(data.encode("utf-8"))
         except UnicodeEncodeError:  # a lone surrogate: Python's own error would carry the whole text in its arguments

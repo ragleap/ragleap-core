@@ -328,8 +328,8 @@ def test_text_that_is_not_plain_printable_ascii_is_refused():
 
 def test_an_oversized_recording_is_refused_as_bytes_and_as_text():
     text = GOOD
-    refuse(text, max_bytes=len(text) - 1)
-    refuse(text.encode(), max_bytes=len(text) - 1)
+    assert "more than" in refuse(text, max_bytes=len(text) - 1) and "characters" in refuse(text, max_bytes=len(text) - 1)
+    assert "larger than" in refuse(text.encode(), max_bytes=len(text) - 1)
     parse_recording(text, SPEC, max_bytes=len(text))
     wide = GOOD + "\u00e9" * 10  # 10 characters, 20 bytes: only the UTF-8 size is above the cap
     assert "larger than" in refuse(wide, max_bytes=len(GOOD) + 15)
@@ -426,7 +426,10 @@ def test_a_name_that_leaves_the_directory_is_refused(tmp_path):
     inside = tmp_path / "in"
     inside.mkdir()
     write(tmp_path, GOOD, "secret.jsonl")
-    for name in ("../secret.jsonl", "a/../../secret.jsonl", str(tmp_path / "secret.jsonl"), "", "a\x00b", ".", "..\\secret.jsonl"):
+    for name in ("../secret.jsonl", "a/../../secret.jsonl", str(tmp_path / "secret.jsonl"), "a\x00b", "..\\secret.jsonl"):
+        with pytest.raises(RecordingError, match="relative path without"):  # refused before the path is resolved
+            read_recording(inside, name)
+    for name in ("", "."):
         with pytest.raises(RecordingError):
             read_recording(inside, name)
     for name in (None, 5, b"run.jsonl"):
