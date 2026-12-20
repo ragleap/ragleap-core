@@ -12,12 +12,12 @@ PUBLIC = sorted(n for n, f in inspect.getmembers(C, inspect.isfunction) if not n
 
 def test_no_jekyll_tags_and_no_dashes_or_curly_quotes():
     assert "{{" not in DOC and "{%" not in DOC
-    for char in ("–", "—", "‘", "’", "“", "”"):
+    for char in map(chr, (0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D)):
         assert char not in DOC and char not in SRC, repr(char)
 
 
 def test_every_function_has_its_own_heading():
-    assert PUBLIC == sorted(["axial_stress", "bending_stress", "safety_factor", "basquin_life", "miner_damage"])
+    assert PUBLIC == sorted(["axial_stress", "bending_stress", "safety_factor", "basquin_life", "miner_damage", "endurance_check"])
     headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     for name in PUBLIC:
         assert name in headings, name
@@ -25,14 +25,14 @@ def test_every_function_has_its_own_heading():
 
 def test_error_codes_match_in_both_directions():
     literal = set(re.findall(r'"((?:bad|mixed|missing|unknown)_[a-z_]+|life_out_of_range)"', SRC))
-    made = {f"bad_{k}" for k in ("force", "area", "moment", "section_modulus", "stress", "strength")}
+    made = {f"bad_{k}" for k in ("force", "area", "moment", "section_modulus", "stress", "strength", "endurance_limit")}
     assert literal | made == set(C.ERRORS)
     section = DOC.split("## Error codes", 1)[1]
     assert set(re.findall(r"`([a-z0-9_]+)`", section)) == set(C.ERRORS)
 
 
 def test_choices_and_units_are_the_ones_in_the_code():
-    for word in (*C.FORMS, *C.POSITIONS):
+    for word in (*C.FORMS, *C.STATUSES, *C.POSITIONS):
         assert f"`{word}`" in DOC, word
     for kind in ("force", "area", "moment", "section_modulus", "stress"):
         for unit in C.UNITS[kind]:

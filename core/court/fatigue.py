@@ -42,21 +42,22 @@ BOUND_PLACES = 12
 _ID = re.compile(rf"[A-Za-z0-9_.:-]{{1,{MAX_NAME}}}", re.ASCII)
 _REF = re.compile(r"E[1-9][0-9]{0,10}", re.ASCII)
 FORMS = ("basquin", "power")
+STATUSES = ("below_limit", "at_limit", "above_limit")
 POSITIONS = ("below_one", "spans_one", "above_one")
 SN_FIELDS = ("form", "unit", "source", "curve", "band", "valid_cycles")
 SN_REQUIRED = ("form", "unit", "source", "curve", "band")
 CURVE_FIELDS = ("coefficient", "exponent")
 BLOCK_FIELDS = ("name", "stress", "unit", "cycles", "ref")
 SYSTEMS = {"si": "MPa", "us": "psi"}
-ERRORS = ("bad_force", "bad_area", "bad_moment", "bad_section_modulus", "bad_stress", "bad_strength", "bad_unit",
+ERRORS = ("bad_force", "bad_area", "bad_moment", "bad_section_modulus", "bad_stress", "bad_strength", "bad_endurance_limit", "bad_unit",
           "mixed_unit_systems", "bad_sn", "bad_form", "bad_curve", "bad_band", "bad_life_factor", "bad_valid_cycles", "life_out_of_range",
           "bad_entries", "bad_entry", "unknown_field", "missing_field", "bad_name", "bad_ref", "bad_cycles")
 UNITS = {
     "name": "court-fatigue-units",
     "version": "1",
     "source": ("NIST Guide to the SI (SP 811), Appendix B.9, https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/"
-               "nist-guide-si-appendix-b9: 1 kip = 1000 lbf, ksi is kip per square inch, foot 0.3048 m and inch 0.0254 m (so 1 ft = 12 in); "
-               "SI prefixes k, M, G as powers of ten and 1 MPa = 1 N/mm^2"),
+               "nist-guide-si-appendix-b9: 1 kip = 1000 lbf, ksi is kip per square inch, foot 0.3048 m and inch 0.0254 m (so 1 ft = 12 in). "
+               "The SI prefixes k, M and G (10^3, 10^6, 10^9) and 1 MPa = 1 N/mm^2 are SI definitions, not rows of that page"),
     "source_date": "page created 2016-02-01, updated 2025-08-18; read 2026-12-20",
     "force": {"N": ("si", 1), "kN": ("si", 1000), "MN": ("si", 10 ** 6), "lbf": ("us", 1), "kip": ("us", 1000)},
     "area": {"mm^2": ("si", 1), "cm^2": ("si", 100), "m^2": ("si", 10 ** 6), "in^2": ("us", 1)},
@@ -480,3 +481,26 @@ def miner_damage(blocks, sn) -> dict:
                        "tests where lives differed from Miner's rule by large factors, and note that the rule ignores load sequence and "
                        "interaction effects although the order of high and low loads changes the life in tests."),
                       "A damage sum near or above 1 does not show that a part cracked or failed, and one below 1 does not show that it did not."]}
+
+
+# ---------------------------------------------------------------- endurance limit
+
+def endurance_check(stress, endurance_limit) -> dict:
+    """Where a stress amplitude lies against an endurance limit, both {"value", "unit", "source"} above zero in one unit system. The ratio
+    stress / limit is exact. A stress at the limit counts as at_limit."""
+    s, r, err = _pair(stress, endurance_limit, ("stress", "endurance_limit"), ("source", "source"))
+    if err:
+        return err
+    if s[0] <= 0:
+        return _fail("bad_stress")
+    s_base, r_base = s[0] * s[3], r[0] * r[3]
+    ratio = s_base / r_base
+    status = "below_limit" if ratio < 1 else "at_limit" if ratio == 1 else "above_limit"
+    return {"ok": True, "ratio": stats._num(ratio), "status": status, "base_unit": SYSTEMS[s[2]],
+            "stress": {**_shown(s, "source"), "in_base_unit": stats._num(s_base)},
+            "endurance_limit": {**_shown(r, "source"), "in_base_unit": stats._num(r_base)},
+            "reading": f"Under these assumptions the stress amplitude is {stats._num(ratio)['decimal']} times the stated endurance limit.",
+            "assumptions": ["the stress is the amplitude of fully reversed cycles, in the same measure as the limit",
+                            "the limit holds for this material, surface, size, mean stress and environment, as the source says"],
+            "notes": [NOTE_INPUTS, NOTE_CAUSE, NOTE_UNITS,
+                      "Many materials, for example aluminium alloys, show no true endurance limit, and corrosion can remove it; a stress below a stated limit does not show an unlimited life."]}

@@ -12,7 +12,7 @@ It holds no material table: every strength, endurance limit and S-N curve comes 
 
 ## Inputs
 
-Every number is an exact whole number, fraction or decimal written as text, or a Python whole number; a float is refused because it is not exact. A number longer than 256 bits is refused. A force, area, moment or section modulus is `{"value", "unit", "ref"}`, where `ref` is the evidence item that records it (E1, E2, ... as the ledger writes it). A stress or strength is `{"value", "unit", "source"}`. A load block is `{"name", "stress", "unit", "cycles", "ref"}` with an opaque `name` (letters, digits and `_ . : -` only).
+Every number is an exact whole number, fraction or decimal written as text, or a Python whole number; a float is refused because it is not exact. A number longer than 256 bits is refused. A force, area, moment or section modulus is `{"value", "unit", "ref"}`, where `ref` is the evidence item that records it (E1, E2, ... as the ledger writes it). A stress, strength or endurance limit is `{"value", "unit", "source"}`. A load block is `{"name", "stress", "unit", "cycles", "ref"}` with an opaque `name` (letters, digits and `_ . : -` only).
 
 ## Units
 
@@ -24,11 +24,11 @@ Two systems, never mixed in one call: a call that mixes them is refused with `mi
 - section modulus: `mm^3`, `cm^3`, `m^3`, `in^3`
 - stress: `Pa`, `kPa`, `MPa`, `N/mm^2`, `GPa`, `psi`, `ksi`
 
-Source: NIST Guide to the SI (SP 811), Appendix B.9 (https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b9, page created 2016-02-01, updated 2025-08-18, read 2026-12-20): 1 kip = 1000 lbf, ksi is kip per square inch, the foot is 0.3048 m and the inch 0.0254 m, so 1 ft = 12 in. The SI prefixes are powers of ten.
+Source: NIST Guide to the SI (SP 811), Appendix B.9 (https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b9, page created 2016-02-01, updated 2025-08-18, read 2026-12-20): 1 kip = 1000 lbf, ksi is kip per square inch, the foot is 0.3048 m and the inch 0.0254 m, so 1 ft = 12 in. The SI prefixes (k, M and G for 10^3, 10^6 and 10^9) and 1 MPa = 1 N/mm^2 are SI definitions, not rows of that page.
 
 ## Exact and approximate results
 
-Stresses and safety factors are exact fractions, each shown with an exact form and a decimal with 12 places. A fatigue life is exact when the curve's power is a whole number. Otherwise it is irrational in general: it is computed with 60 significant digits through Decimal ln and exp, widened by a relative slack and rounded outward, so the printed range contains the exact life on each curve. Lives are shown as whole cycles rounded outward and as decimals with 12 places rounded outward. Each block's damage bounds are rounded outward to 40 decimal places before they are added up, and the sum is shown with 12 places rounded outward.
+Stresses, safety factors and endurance ratios are exact fractions, each shown with an exact form and a decimal with 12 places. A fatigue life is exact when the curve's power is a whole number. Otherwise it is irrational in general: it is computed with 60 significant digits through Decimal ln and exp, widened by a relative slack and rounded outward, so the printed range contains the exact life on each curve. Lives are shown as whole cycles rounded outward and as decimals with 12 places rounded outward. Each block's damage bounds are rounded outward to 40 decimal places before they are added up, and the sum is shown with 12 places rounded outward.
 
 ## Functions
 
@@ -57,7 +57,11 @@ The band is `{"life_factor": F}` with F from 1 to 1000 (lives from N / F to N * 
 
 `miner_damage(blocks, sn)` gives the Palmgren-Miner cumulative damage D = sum(n_i / N_i) over the load blocks, as a range over the S-N band: each block's damage runs from n_i over its longest life on the band to n_i over its shortest. `against_one` is `below_one`, `spans_one` or `above_one`. D = 1 is the rule's conventional value for the end of life, not a measured threshold. A sum near or above 1 does not show that a part cracked or failed, and one below 1 does not show that it did not.
 
-Known limits of the rule, from Hectors, K. and De Waele, W. (2021), "Cumulative Damage and Life Prediction Models for High-Cycle Fatigue of Metals: A Review", Metals 11(2), 204, https://doi.org/10.3390/met11020204 (read 2026-12-20): the review reports large differences between test lives and the rule's predictions (for random load spectra, test lives shorter than predicted by factors of 10 and more were not uncommon) and lists the rule's independence from load level, from load sequence and from load interaction as its main shortcomings, although the order of high and low loads changes the life in tests. Blacha (2021), "Non-Linear Probabilistic Modification of Miner's Rule for Damage Accumulation", Materials 14(23), 7335, https://doi.org/10.3390/ma14237335 (read 2026-12-20), notes the wide scatter of the damage value at failure. Neither gives a single range for D at failure, so this module states none.
+Known limits of the rule, from Hectors, K. and De Waele, W. (2021), "Cumulative Damage and Life Prediction Models for High-Cycle Fatigue of Metals: A Review", Metals 11(2), 204, https://doi.org/10.3390/met11020204 (read 2026-12-20): the review reports large differences between test lives and the rule's predictions (for random load spectra, test lives shorter than predicted by factors of 10 and more were not uncommon) and lists the rule's independence from load level, from load sequence and from load interaction as its main shortcomings, although the order of high and low loads changes the life in tests. Blacha (2021), "Non-Linear Probabilistic Modification of Miner's Rule for Damage Accumulation", Materials 14(23), 7335, https://doi.org/10.3390/ma14237335 (read 2026-12-20), says the scatter of the critical damage value has been raised as an issue, and that linear rules can give a scatter band of three or more under some conditions (load sequence effects, notches, unusual environments). Neither gives a single range for D at failure, so this module states none.
+
+## endurance_check
+
+`endurance_check(stress, endurance_limit)` says where a stress amplitude lies against an endurance limit: `below_limit`, `at_limit` or `above_limit`, with the exact ratio. Many materials, for example aluminium alloys, show no true endurance limit, and corrosion can remove it; a stress below a stated limit does not show an unlimited life.
 
 ## Published example in the tests
 
@@ -69,4 +73,4 @@ At most 500 load blocks, numbers of at most 256 bits, curve powers of at most 10
 
 ## Error codes
 
-`bad_force`, `bad_area`, `bad_moment`, `bad_section_modulus`, `bad_stress`, `bad_strength`, `bad_unit`, `mixed_unit_systems`, `bad_sn`, `bad_form`, `bad_curve`, `bad_band`, `bad_life_factor`, `bad_valid_cycles`, `life_out_of_range`, `bad_entries`, `bad_entry`, `unknown_field`, `missing_field`, `bad_name`, `bad_ref` and `bad_cycles`.
+`bad_force`, `bad_area`, `bad_moment`, `bad_section_modulus`, `bad_stress`, `bad_strength`, `bad_endurance_limit`, `bad_unit`, `mixed_unit_systems`, `bad_sn`, `bad_form`, `bad_curve`, `bad_band`, `bad_life_factor`, `bad_valid_cycles`, `life_out_of_range`, `bad_entries`, `bad_entry`, `unknown_field`, `missing_field`, `bad_name`, `bad_ref` and `bad_cycles`.

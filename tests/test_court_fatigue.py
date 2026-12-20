@@ -263,6 +263,41 @@ def test_miner_refusals():
     assert C.miner_damage([_block("1/1000", 1, "MPa")], _power("1", "100"))["error"] == "life_out_of_range"
 
 
+# ---------------------------------------------------------------- endurance_check (synthetic)
+
+def test_endurance_check_statuses_and_exact_ratio():
+    limit = {"value": "40", "unit": "ksi", "source": "synthetic endurance limit"}
+    assert C.endurance_check(_amp("30000", "psi"), limit)["status"] == "below_limit"
+    at = C.endurance_check(_amp("40", "ksi"), limit)
+    assert at["status"] == "at_limit" and at["ratio"]["exact"] == "1"
+    above = C.endurance_check(_amp("45000", "psi"), limit)
+    assert above["status"] == "above_limit" and above["ratio"]["exact"] == "9/8"
+    assert "no true endurance limit" in json.dumps(above)
+
+
+def test_endurance_refusals():
+    limit = {"value": "40", "unit": "ksi", "source": "s"}
+    assert C.endurance_check(_amp("0", "psi"), limit)["error"] == "bad_stress"
+    assert C.endurance_check(_amp("1", "psi"), {**limit, "value": "0"})["error"] == "bad_endurance_limit"
+    assert C.endurance_check(_amp("1", "MPa"), limit)["error"] == "mixed_unit_systems"
+
+
+def test_every_listed_error_code_is_reached():
+    q = {"value": "1", "unit": "N", "ref": "E1"}
+    area = {"value": "1", "unit": "mm^2", "ref": "E2"}
+    sn = _power()
+    calls = [C.axial_stress(None, area), C.axial_stress(q, None), C.bending_stress(None, area), C.bending_stress({**q, "unit": "N*mm"}, None),
+             C.safety_factor(None, _amp("1")), C.safety_factor(_amp("1"), None), C.endurance_check(_amp("1"), None),
+             C.axial_stress({**q, "unit": "x"}, area), C.axial_stress({**q, "unit": "lbf"}, area), C.basquin_life(_amp("1"), None),
+             C.basquin_life(_amp("1"), {**sn, "form": "x"}), C.basquin_life(_amp("1"), {**sn, "curve": {}}),
+             C.basquin_life(_amp("1"), {**sn, "band": {}}), C.basquin_life(_amp("1"), {**sn, "band": {"life_factor": "0"}}),
+             C.basquin_life(_amp("1"), {**sn, "valid_cycles": []}), C.basquin_life(_amp("1/1000"), _power("1", "100")),
+             C.miner_damage([], sn), C.miner_damage([None], sn), C.miner_damage([{"zz": 1}], sn), C.miner_damage([{}], sn),
+             C.miner_damage([_block("1", 1, "MPa", name="a b")], sn), C.miner_damage([_block("1", 1, "MPa", ref="x")], sn),
+             C.miner_damage([_block("1", -1, "MPa")], sn), C.basquin_life(_amp("0"), sn)]
+    assert {c["error"] for c in calls} == set(C.ERRORS)
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, 0, [], {}, set(), (), 1.5, "", "x", " ", "a\nb", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {"a": []},
@@ -286,6 +321,7 @@ VALID = {
     "safety_factor": (S_SI, R_SI),
     "basquin_life": (S_SI, SN_FACTOR),
     "miner_damage": ([BLOCK, {**BLOCK, "name": "b2", "stress": "200"}], SN_CURVES),
+    "endurance_check": (S_SI, R_SI),
 }
 PUBLIC = sorted(n for n, f in inspect.getmembers(C, inspect.isfunction) if not n.startswith("_") and f.__module__ == C.__name__)
 
