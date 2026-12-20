@@ -191,7 +191,11 @@ class Bridge:
         if not all(_is_pos_int(v) for v in (max_pending, max_records, max_audit)):
             raise ConfigError("max_pending, max_records and max_audit must be positive whole numbers")
         for what, v in (("ttl_s", ttl_s), ("chunk_s", chunk_s)):
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not v > 0:
+            try:
+                ok = not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v) and v > 0
+            except OverflowError:
+                ok = False
+            if not ok:
                 raise ConfigError(what + " must be a finite number above zero")
         if envelope is None:  # a bridge that only reads needs no limits
             if max_capability > Capability.ANALYSE:

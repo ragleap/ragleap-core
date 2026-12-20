@@ -78,6 +78,14 @@ def test_standard_gravity_is_exact_and_sourced():
     assert validate_replay_record(result) == result
 
 
+@pytest.mark.parametrize("key,expected", [("23.976", Fraction(24000, 1001)), ("25", 25), ("29.97", Fraction(30000, 1001)),
+                                          ("59.94", Fraction(60000, 1001)), ("60", 60)])
+def test_video_frame_rates_are_the_exact_h262_values(key, expected):
+    result = lookup("video-frame-rates", "1", key)
+    assert result["ok"] and Fraction(result["exact"]) == expected and result["unit"] == "frames per second"
+    assert "Table 6-4" in result["table"]["source"] and validate_replay_record(result) == result
+
+
 def test_carbon_14_half_life_is_pinned_with_its_uncertainty():
     value, spread = lookup("carbon-14-half-life", "1", "half_life"), lookup("carbon-14-half-life", "1", "uncertainty")
     assert value["ok"] and value["exact"] == "5700" and value["unit"] == "y"

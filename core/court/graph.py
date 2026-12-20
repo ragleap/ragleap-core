@@ -50,7 +50,7 @@ def _edges(edges):
             return None, _fail("bad_edge", index=i)
         unknown = set(e) - _FIELDS
         if unknown:
-            return None, _fail("unknown_field", index=i, field=min(unknown))
+            return None, _fail("unknown_field", index=i, field=min(unknown, key=lambda k: (not isinstance(k, str), repr(k))))
         if not _item(e.get("from")) or not _item(e.get("to")):
             return None, _fail("bad_item", index=i)
         if not isinstance(e.get("ref"), str) or _REF.fullmatch(e["ref"]) is None:
