@@ -4,7 +4,7 @@ Published sources (each read on 2026-12-20):
 - AALBERS: Aalbers and Gettings, "Revisiting guidance on population sampling for highly polymorphic STR loci", Forensic Sci. Int. Genet. 80
   (2026) 103336, doi 10.1016/j.fsigen.2025.103336 (open access, Europe PMC PMC12382342). Table 4 gives NRC II equations 4.1 and 4.10 with
   theta = 0.01 for p = 1% and 10% (heterozygotes with a second allele at 5%), to 4 places; the text gives 0.006 for theta = 0.03 and p = 1%.
-- BUTLER: J.M. Butler, "NJSP 2006 Training Workshop" statistics slides (NIST, 2006-12-05), slides 6, 10 and 12: the D3S1358 16,17 example,
+- BUTLER: J.M. Butler, "NJSP 2006 Training Workshop" statistics handout (NIST, 2006-12-05), PDF pages 7 and 12: the D3S1358 16,17 example,
   the 13-locus U.S. Caucasian profile (1 in 837 trillion) and the 5/2N minimum for N = 302.
   https://archive.gfjc.fiu.edu/workshops/resources/literature/Stats/Misc/NJSP2006_Statistics.pdf
 - NIJ: "Coincidence Approach", NIJ course Population Genetics and Statistics for Forensic Analysts (created 2023-07-17, archived).
@@ -70,7 +70,7 @@ def test_nij_d3s1358_heterozygote_without_theta():
 
 
 def test_butler_minimum_allele_frequency_five_over_2n():
-    rule = {"value": "5/604", "rule": "5/2N with N = 302", "source": "Butler, NJSP 2006 slides, slide 12 (NRC II 5/2N rule)"}
+    rule = {"value": "5/604", "rule": "5/2N with N = 302", "source": "Butler, NJSP 2006 handout, PDF page 12 (NRC II 5/2N rule)"}
     table = _table({"D3S1358": {"11": "0.0017", "16": "0.2533"}}, minimum_frequency=rule)
     out = _freq("D3S1358", "11", "11", table)
     used = out["frequencies_used"][0]
@@ -154,8 +154,8 @@ BUTLER_PROFILE = [("D3S1358", "16", "0.2533", "17", "0.2152"), ("VWA", "17", "0.
 
 def _butler():
     loci = {locus: {a: pa, b: pb} for locus, a, pa, b, pb in BUTLER_PROFILE}
-    table = _table(loci, name="butler-2006-slide-10", population="U.S. Caucasian (N = 302), as printed on the slide",
-                   source="Butler, NJSP 2006 Training Workshop statistics slides, slide 10", source_date="2006-12-05")
+    table = _table(loci, name="butler-2006-handout-page-7", population="U.S. Caucasian (N = 302), as printed on the slide",
+                   source="Butler, NJSP 2006 Training Workshop statistics handout, PDF page 7", source_date="2006-12-05")
     profile = {"profile_id": "P-0001", "loci": {locus: [a, b] for locus, a, _, b, _ in BUTLER_PROFILE}}
     return profile, table
 
@@ -165,7 +165,7 @@ def test_butler_thirteen_locus_profile_is_one_in_837_trillion():
     out = F.profile_rmp(profile, table, 0)
     assert out["ok"] is True and out["loci_used"] == 13 and out["partial"] is False and out["loci_not_typed"] == []
     assert out["one_in"] == 836576205995208 and out["one_in_short"] == "1 in 8.36 x 10^14"
-    assert round(Fraction(out["one_in"], 10 ** 12)) == 837                      # the slide: "1 in 837 trillion"
+    assert round(Fraction(out["one_in"], 10 ** 12)) == 837                      # the handout: "1 in 837 trillion"
     assert [row["locus"] for row in out["loci"]] == [row[0] for row in BUTLER_PROFILE]
     assert round(1 / Fraction(out["loci"][0]["genotype_frequency"]["exact"]), 2) == Fraction("9.17")
     assert F.ASSUMPTION_LOCI in out["assumptions"] and F.NOTE_FALLACY in out["notes"] and F.NOTE_POPULATION in out["notes"]
