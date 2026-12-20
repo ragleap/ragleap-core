@@ -1,4 +1,4 @@
-"""AI court checks for entomology and botany: accumulated degree days (part of #1984,
+"""AI court checks for entomology and botany: accumulated degree days and a development window (part of #1984,
 toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
@@ -24,11 +24,14 @@ from core.court import forensics, ledger, provenance, stats
 MAX_DAYS = 1000
 MAX_TEMPERATURE = 200
 MAX_BITS = 64
+MAX_REQUIRED = 100000
+MAX_SOURCE = 500
 HOURS_PER_DAY = 24
 METHODS = ("average", "single_triangle")
 UNITS = ("C", "F")
 SCALES = ("days", "hours")
 FIELDS = ("date", "min", "max", "ref")
+REQUIRED_FIELDS = ("low", "high", "base", "unit", "source")
 FORMULAS = {
     "average": "degree days = max(0, (max + min) / 2 - base)",
     "single_triangle": ("temperature rises in a straight line from min to max over the day; degree days = the mean of max(0, T - base) over "
@@ -76,6 +79,13 @@ def _temperature(raw):
 
 def _choice(raw, options) -> bool:
     return type(raw) is str and raw in options
+
+
+def _text(raw, limit):
+    """Stripped non-blank text of at most `limit` characters, or None."""
+    if type(raw) is not str or len(raw) > limit or not raw.strip():
+        return None
+    return raw.strip()
 
 
 def _day(raw):
@@ -196,3 +206,83 @@ def accumulated_degree_days(temperatures, base, method, unit, upper=None, scale=
             "statement": f"Under these assumptions the calculation gives {forensics.decimal_string(total, 12)} {name} above the base.",
             "assumptions": ASSUMPTIONS + METHOD_ASSUMPTIONS[method],
             "notes": [NOTE_INPUTS, NOTE_UNCERTAINTY] + ([NOTE_HOURS] if scale == "hours" else []) + [NOTE_NO_TOD]}
+
+
+# ---------------------------------------------------------------- development window
+
+def _required(raw, unit):
+    """The required degree days {low, high, base, unit, source}, or a refusal."""
+    if not _plain_dict(raw, REQUIRED_FIELDS):
+        return None, _fail("bad_required_add")
+    low, high = _exact(raw["low"]), _exact(raw["high"])
+    if low is None or high is None or not 0 < low <= high <= MAX_REQUIRED:
+        return None, _fail("bad_required_add")
+    if not _choice(raw["unit"], UNITS):
+        return None, _fail("bad_unit")
+    if raw["unit"] != unit:
+        return None, _fail("unit_mismatch")
+    source = _text(raw["source"], MAX_SOURCE)
+    if source is None:
+        return None, _fail("missing_source")
+    return {"low": low, "high": high, "base": raw["base"], "source": source}, None
+
+
+def _window(totals, low, high):
+    """(earliest index, latest index, earliest bounded) over the totals from each day to the stated date, or None when even the first day
+    falls short. A start on day i, at any moment in it, gives a total between totals[i + 1] and totals[i]."""
+    latest = max((i for i in range(len(totals) - 1) if totals[i] >= low), default=None)
+    if latest is None:
+        return None
+    earliest = min(i for i in range(len(totals) - 1) if totals[i + 1] <= high)
+    return earliest, latest, not (earliest == 0 and totals[0] <= high)
+
+
+def development_window(temperatures, unit, required_add, by_date, method="average", upper=None) -> dict:
+    """The range of start dates from which the stated degree days could be reached by the end of `by_date`.
+
+    `required_add` is {low, high, base, unit, source}: the degree days a stage needs, as an interval from a published table, with the base it
+    was measured above, its unit and its source. The temperatures must be in the same unit. A start on a day counts the whole day when it is
+    at the start of the day and part of it otherwise; `by_date` counts in full."""
+    days, refusal = _read_days(temperatures)
+    if refusal:
+        return refusal
+    if not _choice(unit, UNITS):
+        return _fail("bad_unit")
+    need, refusal = _required(required_add, unit)
+    if refusal:
+        return refusal
+    base, high_threshold, refusal = _thresholds(need["base"], method, unit, upper)
+    if refusal:
+        return refusal
+    end = _day(by_date)
+    if end is None:
+        return _fail("bad_by_date")
+    if not days[0]["day"] <= end <= days[-1]["day"]:
+        return _fail("date_not_in_series")
+    used = days[:end - days[0]["day"] + 1]
+    values = [_degree_days(day, base, high_threshold, method) for day in used]
+    totals = [Fraction(0)] * (len(values) + 1)
+    for i in range(len(values) - 1, -1, -1):
+        totals[i] = totals[i + 1] + values[i]
+    found = _window(totals, need["low"], need["high"])
+    rows = [{"date": _iso(day["day"]), "ref": day["ref"], "value": stats._num(values[i]), "total_to_by_date": stats._num(totals[i]),
+             "possible_start": found is not None and found[0] <= i <= found[1]} for i, day in enumerate(used)]
+    out = {"ok": True, "kind": "court_development_window", **_threshold_info(base, high_threshold, unit, method), "by_date": _iso(end),
+           "required": {"low": stats._num(need["low"]), "high": stats._num(need["high"]), "source": need["source"]},
+           "total_from_first_day": stats._num(totals[0]), "rows": rows,
+           "assumptions": ASSUMPTIONS + METHOD_ASSUMPTIONS[method] + [
+               "the required degree days were measured above the same base and with a comparable method",
+               "a start part way through a day adds part of that day's degree days, between none and all of them",
+               "development is complete at the end of the stated date"],
+           "notes": [NOTE_INPUTS, NOTE_UNCERTAINTY, NOTE_NO_TOD]}
+    if found is None:
+        return {**out, "reached": False, "earliest_start": None, "latest_start": None, "earliest_bounded": False,
+                "statement": ("Under these assumptions the temperatures given do not reach the lower bound by the stated date. Temperatures from "
+                              "earlier days are needed.")}
+    earliest, latest, bounded = found
+    a, b = _iso(used[earliest]["day"]), _iso(used[latest]["day"])
+    statement = (f"Under these assumptions the development could have started between {a} and {b}." if bounded else
+                 f"Under these assumptions the development could have started on or before {b}. The temperatures given do not go back far "
+                 f"enough to bound the earliest start.")
+    return {**out, "reached": True, "earliest_start": a if bounded else None, "earliest_in_series": a, "latest_start": b,
+            "earliest_bounded": bounded, "statement": statement}

@@ -1,10 +1,11 @@
-"""Degree days (#1984): plain code.
+"""Degree days and development window (#1984): plain code.
 
 Published known answers: Utah State University Extension, "Using Degree Days to Time Treatments for Insect Pests" (Marion Murray, March 2020,
 https://extension.usu.edu/pests/research/degree-days, fetched 2026-12-20), Example 1: a high of 72 F and a low of 44 F give 8 degree days
 above a base of 50 F by the average method. UC IPM, "Degree-days" concepts page (https://ipm.ucanr.edu/WEATHER/ddconcepts.html, fetched
 2026-12-20): 52 F for 24 hours above a lower threshold of 51 F gives one degree-day. Neither page works a single triangle example with numbers,
-so the triangle cases are synthetic and are checked against an exact integral written here.
+so the triangle cases are synthetic and are checked against an exact integral written here. The development windows are synthetic,
+invented for the test.
 """
 import inspect
 import random
@@ -30,6 +31,10 @@ def total(pairs, base, method="average", upper=None, unit="F"):
     r = D.accumulated_degree_days(series(pairs), base, method, unit, upper)
     assert r["ok"] is True, r
     return Fraction(r["total"]["exact"])
+
+
+def required(low, high, base="10", unit="C", source="synthetic table"):
+    return {"low": low, "high": high, "base": base, "unit": unit, "source": source}
 
 
 # ---------------------------------------------------------------- published known answers
@@ -152,6 +157,86 @@ def test_limits():
     assert D.accumulated_degree_days([], "0", "average", "C")["error"] == "empty_series"
 
 
+# ---------------------------------------------------------------- development window (synthetic)
+
+def window(pairs, low, high, by, **kw):
+    r = D.development_window(series(pairs), "C", required(low, high), by, **kw)
+    assert r["ok"] is True, r
+    return r
+
+
+def test_window_from_a_steady_series():
+    # base 10, every day 15 to 25 gives 10 degree days. 30 to 40 degree days by the end of 2026-06-10: a start at the beginning of 06-08
+    # gives 30, and a start late on 06-06 (50 at its beginning, 40 at its end) can give 40.
+    r = window([("15", "25")] * 10, "30", "40", "2026-06-10")
+    assert (r["earliest_start"], r["latest_start"], r["earliest_bounded"], r["reached"]) == ("2026-06-06", "2026-06-08", True, True)
+    assert r["statement"] == "Under these assumptions the development could have started between 2026-06-06 and 2026-06-08."
+    assert [x["date"] for x in r["rows"] if x["possible_start"]] == ["2026-06-06", "2026-06-07", "2026-06-08"]
+    assert r["rows"][0]["total_to_by_date"]["exact"] == "100"
+
+
+def test_window_counts_part_days():
+    # 35 lies inside 2026-06-07 (totals 40 at its start, 30 after it): only that day fits an exact 35
+    r = window([("15", "25")] * 10, "35", "35", "2026-06-10")
+    assert (r["earliest_start"], r["latest_start"]) == ("2026-06-07", "2026-06-07")
+
+
+def test_one_hot_day_jumps_the_interval():
+    r = window([("15", "25")] * 3 + [("40", "60")] + [("15", "25")] * 2, "25", "30", "2026-06-06")
+    assert (r["earliest_start"], r["latest_start"]) == ("2026-06-04", "2026-06-04")
+
+
+def test_cold_days_widen_the_window():
+    r = window([("15", "25")] * 3 + [("0", "5")] * 3 + [("15", "25")] * 2, "20", "20", "2026-06-08")
+    assert (r["earliest_start"], r["latest_start"]) == ("2026-06-03", "2026-06-07")
+
+
+def test_window_open_at_the_first_day():
+    r = window([("15", "25")] * 5, "30", "60", "2026-06-05")
+    assert r["earliest_bounded"] is False and r["earliest_start"] is None and r["earliest_in_series"] == "2026-06-01"
+    assert r["latest_start"] == "2026-06-03" and "on or before 2026-06-03" in r["statement"]
+
+
+def test_window_not_reached():
+    r = window([("15", "25")] * 3, "50", "60", "2026-06-03")
+    assert r["reached"] is False and r["latest_start"] is None and "earlier days are needed" in r["statement"]
+    assert not any(x["possible_start"] for x in r["rows"])
+
+
+def test_days_after_by_date_are_ignored():
+    assert window([("15", "25")] * 10, "30", "40", "2026-06-05")["rows"][-1]["date"] == "2026-06-05"
+
+
+def test_window_refusals():
+    days = series([("15", "25")] * 3)
+    assert D.development_window(days, "F", required("1", "2"), "2026-06-02")["error"] == "unit_mismatch"
+    assert D.development_window(days, "C", required("1", "2"), "2026-06-09")["error"] == "date_not_in_series"
+    assert D.development_window(days, "C", required("1", "2"), "2026-6-2")["error"] == "bad_by_date"
+    assert D.development_window(days, "C", required("3", "2"), "2026-06-02")["error"] == "bad_required_add"
+    assert D.development_window(days, "C", required("0", "2"), "2026-06-02")["error"] == "bad_required_add"
+    assert D.development_window(days, "C", required("1", "2", source=" "), "2026-06-02")["error"] == "missing_source"
+    assert D.development_window(days, "C", {**required("1", "2"), "extra": 1}, "2026-06-02")["error"] == "bad_required_add"
+
+
+def test_window_with_the_triangle_and_upper():
+    r = window([("15", "25")] * 5, "10", "10", "2026-06-05", method="single_triangle", upper="20")
+    # each day gives 20 - 10 - 5^2 / 20 = 35/4, so 10 needs a start on 2026-06-04
+    assert r["upper"]["exact"] == "20" and r["rows"][0]["value"]["exact"] == "35/4" and r["latest_start"] == "2026-06-04"
+
+
+def test_degree_days_never_give_a_time_of_death():
+    r = D.accumulated_degree_days(series([("44", "72")]), "50", "average", "F")
+    assert r["statement"].startswith("Under these assumptions") and r["assumptions"] and D.NOTE_NO_TOD in r["notes"]
+    assert "match" not in repr(r).lower()
+
+
+def test_window_never_gives_a_time_of_death():
+    r = window([("15", "25")] * 10, "30", "40", "2026-06-10")
+    assert r["statement"].startswith("Under these assumptions") and r["assumptions"]
+    assert D.NOTE_NO_TOD in r["notes"] and D.NOTE_UNCERTAINTY in r["notes"] and "match" not in repr(r).lower()
+    assert r == window([("15", "25")] * 10, "30", "40", "2026-06-10")
+
+
 # ---------------------------------------------------------------- never raises
 
 class _BadLen(str):
@@ -172,9 +257,11 @@ BAD = [None, True, False, [], {}, set(), frozenset(), {1: 2, "a": 3}, 1.5, float
 DAYS = series([("15", "25")] * 4)
 VALID = {
     "accumulated_degree_days": (DAYS, "10", "single_triangle", "C", "30", "hours"),
+    "development_window": (DAYS, "C", required("10", "20"), "2026-06-04", "single_triangle", "30"),
 }
 # None is a valid upper threshold (none given).
-ALLOWED_NONE = {("accumulated_degree_days", 4)}
+ALLOWED_TEXT = set()
+ALLOWED_NONE = {("accumulated_degree_days", 4), ("development_window", 5)}
 
 
 def _refused(out):
@@ -184,7 +271,9 @@ def _refused(out):
 def _allowed(name, position, bad):
     if (name, position) == ("accumulated_degree_days", 1) and type(bad) is int and bad == -1:   # a base of -1 is a valid base
         return True
-    return (name, position) in ALLOWED_NONE and bad is None
+    if (name, position) in ALLOWED_NONE and bad is None:
+        return True
+    return (name, position) in ALLOWED_TEXT and type(bad) is str and bool(bad.strip()) and len(bad) <= D.MAX_SOURCE
 
 
 def test_public_functions_are_the_ones_fuzzed():
@@ -209,7 +298,7 @@ def test_every_bad_value_in_every_position_is_a_refusal(name):
             assert _refused(getattr(D, name)(*trial)), (name, position, bad)
 
 
-@pytest.mark.parametrize("name", ["accumulated_degree_days"])
+@pytest.mark.parametrize("name", ["accumulated_degree_days", "development_window"])
 def test_every_bad_value_in_every_day_field_is_a_refusal(name):
     extra = {"date": ["2026-06-31", "2026-6-1", "20260601", "2026-06-01T00:00"], "ref": ["E0", "E01", "e1", "H1"], "min": ["201", "26"],
              "max": ["-201", "14"], "extra": ["1"]}
@@ -233,6 +322,25 @@ def test_every_bad_value_in_every_day_field_is_a_refusal(name):
             trial = list(VALID[name])
             trial[0] = [*DAYS[:which], bad, *DAYS[which + 1:]]
             assert _refused(getattr(D, name)(*trial)), (name, which, bad)
+
+
+def test_every_bad_value_in_every_required_field_is_a_refusal():
+    args = VALID["development_window"]
+    extra = {"low": ["0", "21", "100001"], "high": ["9", "100001"], "base": ["201", "30"], "unit": ["F", "K", "c"], "source": ["x" * 501],
+             "extra": ["1"]}
+    for key in (*D.REQUIRED_FIELDS, "extra"):
+        for bad in BAD + extra[key]:
+            if key == "source" and type(bad) is str and bad.strip() and len(bad) <= D.MAX_SOURCE:
+                continue
+            if key == "base" and type(bad) is int and bad == -1:   # a base of -1 is a valid base
+                continue
+            trial = list(args)
+            trial[2] = {**args[2], key: bad}
+            assert _refused(D.development_window(*trial)), (key, bad)
+    for key in D.REQUIRED_FIELDS:
+        trial = list(args)
+        trial[2] = {k: v for k, v in args[2].items() if k != key}
+        assert _refused(D.development_window(*trial)), key
 
 
 def test_random_junk_never_raises():
