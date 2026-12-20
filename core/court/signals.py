@@ -340,6 +340,8 @@ def _roots(n):
 
 
 def _scientific(value):
+    if value == 0:
+        return "0.000E+0"
     with localcontext() as ctx:
         ctx.prec = PRECISION
         return format(Decimal(value.numerator) / Decimal(value.denominator), ".3E")

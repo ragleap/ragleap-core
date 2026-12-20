@@ -196,6 +196,10 @@ def test_a_constant_has_no_peak_above_0_hz():
     assert r["peak_bins"] == [] and r["bin_0_sum"]["exact"] == "24" and "no magnitude above 0 Hz" in r["reading"]
 
 
+def test_silence_has_a_zero_error_bound_written_plainly():
+    assert S.spectrum([0] * 8, 8)["error_bound"] == {"exact": "0", "scientific": "0.000E+0"}
+
+
 def test_spectrum_refusals_and_limits():
     assert S.spectrum([1, 2, 3], 8)["error"] == "bad_samples"
     assert S.spectrum([1] * (S.MAX_SAMPLES + 1), 8)["error"] == "bad_samples"
