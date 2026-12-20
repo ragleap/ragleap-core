@@ -16,7 +16,14 @@ Not built here, and not planned for this module: matching a bullet or a cartridg
 
 ## Inputs
 
-Every record carries the evidence item that records it (`ref`, a ledger id such as `E3`) and a time `at` in ISO 8601 with a zone offset (`Z`, `+02:00` or `-05:00`), read the same way as `core/court/tracks.py` reads a fix. Times with different offsets are put on one clock. Ids and types are 1 to 60 characters of letters, digits and `_ . : -`. Numbers are whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Times and durations are exact: whole microseconds, shown as an exact fraction of a second with a decimal.
+What each function takes:
+
+- `alarm_response`: alarms and actions each carry the evidence item that records them (`ref`, a ledger id such as `E3`) and a time `at` in ISO 8601 with a zone offset (`Z`, `+02:00` or `-05:00`), read the same way as `core/court/tracks.py` reads a fix. Times with different offsets are put on one clock.
+- `reaction_bounds`: a plain number of seconds has no ref or source; an interval carries a `source` text, and the reference range carries a `source` and a `source_date`.
+- `checklist_compare`: the expected checklist carries a `source` and a `source_date`; each recorded step carries a `ref` and no time.
+- `form_arithmetic`: each line and the total carry a `ref` and no time.
+
+Dates are YYYY-MM-DD. Ids and types are 1 to 60 characters of letters, digits and `_ . : -`. Numbers are whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Times and durations are exact: whole microseconds, shown as an exact fraction of a second with a decimal.
 
 ## Functions
 
@@ -68,7 +75,7 @@ The check is exact, with no rounding rule: a line of 2 at 1/3 stated as 0.67 is 
 
 ## Limits
 
-At most 500 alarms, 2000 actions and 50 action types in one `answered_by` list. Windows of at most 1000000 seconds, in whole microseconds. Response times and perception-reaction bounds from 0 to 1000000 seconds. At most 500 expected steps and 500 recorded steps, step texts of at most 200 printable characters and sources of at most 500. At most 2000 form lines; each amount, quantity and unit price at most 1000000000000000 in size, with a denominator of at most 1000000000000000; a form whose common denominator passes 20000 bits is refused as `too_big`.
+At most 500 alarms, 2000 actions and 50 action types in one `answered_by` list (more is refused as `too_big`). Windows of at most 1000000 seconds, in whole microseconds. Response times and perception-reaction bounds from 0 to 1000000 seconds. At most 500 expected steps and 500 recorded steps, step texts of at most 200 printable characters and sources of at most 500. At most 2000 form lines; each amount, quantity and unit price at most 1000000000000000 in size, with a denominator of at most 1000000000000000; a form whose common denominator passes 20000 bits is refused as `too_big`.
 
 ## Error codes
 

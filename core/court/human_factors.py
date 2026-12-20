@@ -2,10 +2,11 @@
 #1989, toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
-raises; a refusal is {"ok": False, "error": code}. Every record carries the evidence item that records it (`ref`, a ledger id such as E3)
-and a time in ISO 8601 with a zone offset, read the same way as core/court/tracks.py reads a fix. Times and durations are exact: whole
-microseconds, shown as exact fractions of a second. Numbers are whole numbers, fractions or decimals written as text; a float is refused
-because it is not exact.
+raises; a refusal is {"ok": False, "error": code}. Alarms, actions, recorded checklist steps, form lines and the form total each carry the
+evidence item that records them (`ref`, a ledger id such as E3). Alarms and actions also carry a time in ISO 8601 with a zone offset, read
+the same way as core/court/tracks.py reads a fix. Ranges and expected checklists carry a source text; a reference range and a checklist also
+carry the date of their source. Times and durations are exact: whole microseconds, shown as exact fractions of a second. Numbers are whole
+numbers, fractions or decimals written as text; a float is refused because it is not exact.
 
 What this does and does not do: it puts alarms and operator actions on one clock and reports facts: which action came first, how long after
 the alarm, which alarms have no matching action inside the window and how many alarms were active at once. Which action answers which alarm
@@ -125,8 +126,11 @@ def _record(raw, keys, where, index):
     out = {"index": index, "id": raw["id"], "type": raw["type"], "ref": raw["ref"], "at": raw["at"], "us": us}
     if "answered_by" in keys:
         answers = raw["answered_by"]
-        if (type(answers) not in (list, tuple) or not 0 < len(answers) <= MAX_ANSWERS
-                or not all(finance_checks._id(a) for a in answers)):
+        if type(answers) not in (list, tuple) or not answers:
+            return None, _fail("bad_answered_by", where=where, index=index)
+        if len(answers) > MAX_ANSWERS:
+            return None, _fail("too_big", where=where, index=index)
+        if not all(finance_checks._id(a) for a in answers):
             return None, _fail("bad_answered_by", where=where, index=index)
         out["answered_by"] = set(answers)
     return out, None

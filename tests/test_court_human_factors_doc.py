@@ -47,7 +47,7 @@ def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
     assert ("At most 2000 form lines; each amount, quantity and unit price at most 1000000000000000 in size, with a denominator of at most "
             "1000000000000000; a form whose common denominator passes 20000 bits is refused as `too_big`.") in DOC
     assert "At most 500 expected steps and 500 recorded steps, step texts of at most 200 printable characters and sources of at most 500." in DOC
-    assert "At most 500 alarms, 2000 actions and 50 action types in one `answered_by` list. Windows of at most 1000000 seconds" in DOC
+    assert "At most 500 alarms, 2000 actions and 50 action types in one `answered_by` list (more is refused as `too_big`). Windows of at most 1000000 seconds" in DOC
     assert "Response times and perception-reaction bounds from 0 to 1000000 seconds." in DOC
 
 

@@ -119,6 +119,9 @@ def test_size_limits():
     assert H.alarm_response(ALARMS, ACTIONS, H.MAX_SECONDS + 1)["error"] == "bad_window"
     assert H.alarm_response(ALARMS, ACTIONS, "0.0000001")["error"] == "bad_window"
     assert H.alarm_response(ALARMS, ACTIONS, 0)["error"] == "bad_window"
+    wide = [{**ALARMS[0], "answered_by": [f"t{i}" for i in range(H.MAX_ANSWERS + 1)]}]
+    assert H.alarm_response(wide, [], "1") == {"ok": False, "error": "too_big", "where": "alarms", "index": 0}
+    assert H.alarm_response([{**ALARMS[0], "answered_by": [f"t{i}" for i in range(H.MAX_ANSWERS)]}], [], "1")["ok"]
 
 
 # ---------------------------------------------------------------- reaction_bounds
@@ -292,7 +295,7 @@ def test_form_refusals_and_limits():
 
 # ---------------------------------------------------------------- never raises
 
-BAD = [None, True, False, [], {}, set(), (), 1.5, float("nan"), float("inf"), Decimal("NaN"), Decimal(1), "x y", "", " ", b"x",
+BAD = [None, True, False, [], {}, set(), (), 0, -1, 1.5, float("nan"), float("inf"), Decimal("NaN"), Decimal(1), "x y", "", " ", b"x",
        bytearray(b"x"), object(), 10 ** 5000, -10 ** 5000, "1e999", "1/0", "²", "\ud800", "9" * 401, [[1, [2]]], {1: 0, "zz": 0},
        {"low": [], "high": {}, "source": None}, Fraction(1, 3 ** 4000), [{"ref": "E1"}], H.alarm_response]
 VALID = {
@@ -305,6 +308,9 @@ BAD_ID = [b for b in BAD if type(b) is not str] + ["", " ", "x y", "\ud800", "x"
 ID_FIELDS = {"id", "type", "answered_by", "line"}
 BAD_TEXT = [b for b in BAD if type(b) is not str] + ["", " ", "x" * 501, "a\nb", "\ud800"]
 TEXT_FIELDS = {"source", "steps", "step"}
+BAD_NUMBER = [b for b in BAD if not (type(b) is int and b in (0, -1))]          # 0 is a valid response or bound; amounts may be negative
+NUMBER_FIELDS = {"low", "high", "amount", "quantity", "unit_price"}
+NUMBER_POSITIONS = {("reaction_bounds", 0)}
 EMPTY_OK = {("alarm_response", 1), ("checklist_compare", 1)}      # empty actions or recorded steps are a valid record
 PUBLIC = sorted(VALID)
 REMOVE = object()
@@ -332,20 +338,28 @@ def damaged(value, path, bad):
 
 
 def leaf_paths(value, path=()):
+    """Every path inside an argument: each leaf and each dict or list on the way, so whole records and whole lists are damaged too."""
+    if path:
+        yield path
     if type(value) is dict:
         for k, v in value.items():
             yield from leaf_paths(v, (*path, k))
     elif type(value) in (list, tuple):
         for i, v in enumerate(value):
             yield from leaf_paths(v, (*path, i))
-    else:
-        yield path
 
 
-def bad_values(path):
-    """The bad values for a field: id fields accept "x" and text fields accept "x y", so they get their own lists."""
+def bad_values(path, value):
+    """The bad values for a field: id fields accept "x", text fields accept "x y" and number fields accept 0 or -1, so each gets its own
+    list. A whole record or list gets the general list."""
+    if type(value) in (dict, list, tuple):
+        return BAD
     keys = {p for p in path if type(p) is str}
-    return BAD_ID if ID_FIELDS & keys else BAD_TEXT if TEXT_FIELDS & keys else BAD
+    if ID_FIELDS & keys:
+        return BAD_ID
+    if TEXT_FIELDS & keys:
+        return BAD_TEXT
+    return BAD_NUMBER if NUMBER_FIELDS & keys else BAD
 
 
 def test_public_functions_are_the_ones_fuzzed():
@@ -363,7 +377,7 @@ def test_valid_arguments_work():
 def test_every_bad_value_in_every_argument_position(name):
     args = VALID[name]
     for position in range(len(args)):
-        for bad in BAD:
+        for bad in (BAD_NUMBER if (name, position) in NUMBER_POSITIONS else BAD):
             if (name, position) in EMPTY_OK and type(bad) in (list, tuple) and not bad:
                 continue                                   # covered by its own test: an empty list there is valid
             trial = list(args)
@@ -376,7 +390,10 @@ def test_every_bad_value_in_every_record_field(name):
     args = VALID[name]
     for position, arg in enumerate(args):
         for path in leaf_paths(arg):
-            for bad in bad_values(path):
+            target = arg
+            for step in path:
+                target = target[step]
+            for bad in bad_values(path, target):
                 trial = list(args)
                 trial[position] = damaged(arg, path, bad)
                 refused(getattr(H, name)(*trial), (name, position, path, bad))
@@ -389,7 +406,7 @@ def test_missing_extra_mixed_keys_and_subclasses(name):
 
     args = VALID[name]
     for position, arg in enumerate(args):
-        dict_paths = {p[:-1] for p in leaf_paths(arg) if p}
+        dict_paths = {()} | set(leaf_paths(arg))
         for path in dict_paths:
             target = arg
             for step in path:
