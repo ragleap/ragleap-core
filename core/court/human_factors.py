@@ -1,4 +1,4 @@
-"""AI court checks for human factors: alarm response times and reaction-time bounds (part of #1989, toolkit #1973).
+"""AI court checks for human factors: alarm response, reaction-time bounds and checklist order (part of #1989, toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Every record carries the evidence item that records it (`ref`, a ledger id such as E3)
@@ -9,7 +9,8 @@ because it is not exact.
 What this does and does not do: it puts alarms and operator actions on one clock and reports facts: which action came first, how long after
 the alarm, which alarms have no matching action inside the window and how many alarms were active at once. Which action answers which alarm
 is the caller's input, with the alarm record. It compares a response time with a perception-reaction range that the caller supplies with
-its source and date; inside or outside that range is a signal, never a conclusion about a person. It never judges a person's competence, never assigns blame and never names a cause. A gap in
+its source and date; inside or outside that range is a signal, never a conclusion about a person. It aligns recorded checklist steps with
+an expected checklist (with its source) and lists steps missing, extra, out of order or duplicated, with positions and refs. It never judges a person's competence, never assigns blame and never names a cause. A gap in
 the record is not proof that nothing was done. Results say "under these assumptions the calculation gives X".
 """
 from fractions import Fraction
@@ -20,11 +21,16 @@ MAX_ALARMS = 500
 MAX_ACTIONS = 2000
 MAX_ANSWERS = 50
 MAX_SECONDS = 10 ** 6
+MAX_STEPS = 500
+MAX_STEP_TEXT = 200
+MAX_SOURCE = 500
 US = timelines.US
 ALARM_KEYS = {"id", "type", "at", "ref", "answered_by"}
 ACTION_KEYS = {"id", "type", "at", "ref"}
 INTERVAL_KEYS = tracks.INTERVAL_KEYS
 REFERENCE_KEYS = INTERVAL_KEYS | {"source_date"}
+CHECKLIST_KEYS = {"source", "source_date", "steps"}
+STEP_KEYS = {"step", "ref"}
 STATUSES = {
     "response_within_window": "Under these assumptions the first matching action in the record came at or before the end of the window.",
     "first_response_after_window": "Under these assumptions the first matching action in the record came after the end of the window.",
@@ -48,6 +54,16 @@ REACTION_ASSUMPTIONS = [
     "the response time is measured the same way as the reference range: from the onset of the signal to the start of the response",
     "the reference range applies to the task and the conditions of the case; whether it does is a question for a qualified expert",
     "both bounds of each range are included",
+]
+NOTE_ALIGNMENT = ("The alignment is a longest common subsequence, exact. Other alignments of the same length can exist; they label "
+                  "different positions, but the counts of missing, extra, duplicated and out of order steps are the same for all of them.")
+NOTE_CHECKLIST = ("A step missing from the record may have been done and not recorded, and a step out of order may have been done in order "
+                  "and recorded afterwards. The expected checklist is the caller's input with its source; whether it applied is a question "
+                  "for an expert.")
+CHECKLIST_ASSUMPTIONS = [
+    "the recorded order is the order of the list",
+    "steps are compared as exact texts: the same step written two ways counts as two different steps",
+    "on a tie between alignments of the same length, the expected step is set aside first, which keeps the earlier recorded step",
 ]
 ALARM_ASSUMPTIONS = [
     "all times are on one clock; a clock offset between the alarm log and the action log would shift every response time",
@@ -172,11 +188,11 @@ def alarm_response(alarms, actions, window_s) -> dict:
 # ---------------------------------------------------------------- reaction time against a stated range
 
 def _range(raw, keys):
-    """(low, high, source, None) for a {low, high, source} range from 0 to MAX_SECONDS seconds, read through tracks._interval, else
-    (None, None, None, refusal)."""
+    """(low, high, source, None) for a {low, high, source} range from 0 to MAX_SECONDS seconds, read through tracks._interval, with a
+    printable source of at most MAX_SOURCE characters; else (None, None, None, refusal)."""
     part = {k: raw[k] for k in INTERVAL_KEYS} if keys == REFERENCE_KEYS else raw
     low, high, source, code = tracks._interval(part, Fraction(0), Fraction(MAX_SECONDS))
-    if code == "bad_source":
+    if code == "bad_source" or not finance_checks._text(part["source"], MAX_SOURCE):
         return None, None, None, _fail("bad_source")
     if code is not None:
         return None, None, None, _fail("bad_bounds")
@@ -223,3 +239,104 @@ def reaction_bounds(response_s, perception_reaction) -> dict:
                                       "source_date": ref["source_date"]},
             "outside_by_s": None if difference is None else stats._num(difference),
             "assumptions": list(REACTION_ASSUMPTIONS), "notes": [NOTE_RANGE, NOTE_FACTS]}
+
+
+# ---------------------------------------------------------------- checklist order
+
+def _checklist(raw):
+    """(source, source_date, steps, None) for an expected checklist, else (None, None, None, refusal)."""
+    if type(raw) is not dict or not all(type(k) is str for k in raw) or set(raw) != CHECKLIST_KEYS:
+        return None, None, None, _fail("bad_checklist")
+    if not finance_checks._text(raw["source"], MAX_SOURCE):
+        return None, None, None, _fail("bad_source")
+    if finance_checks._day(raw["source_date"]) is None:
+        return None, None, None, _fail("bad_source_date")
+    steps = raw["steps"]
+    if type(steps) not in (list, tuple) or not steps:
+        return None, None, None, _fail("bad_checklist")
+    if len(steps) > MAX_STEPS:
+        return None, None, None, _fail("too_big", where="expected")
+    for i, step in enumerate(steps):
+        if not finance_checks._text(step, MAX_STEP_TEXT):
+            return None, None, None, _fail("bad_step", where="expected", index=i)
+    return raw["source"], raw["source_date"], list(steps), None
+
+
+def _recorded(raw):
+    """(steps, refs, None) for the recorded steps {step, ref}, else (None, None, refusal). An empty list is valid."""
+    if type(raw) not in (list, tuple):
+        return None, None, _fail("bad_steps")
+    if len(raw) > MAX_STEPS:
+        return None, None, _fail("too_big", where="recorded")
+    steps, refs = [], []
+    for i, item in enumerate(raw):
+        if type(item) is not dict or not all(type(k) is str for k in item) or set(item) != STEP_KEYS:
+            return None, None, _fail("bad_steps", where="recorded", index=i)
+        if not finance_checks._text(item["step"], MAX_STEP_TEXT):
+            return None, None, _fail("bad_step", where="recorded", index=i)
+        if not ledger._ref_ok(item["ref"], "E"):
+            return None, None, _fail("bad_ref", where="recorded", index=i)
+        steps.append(item["step"])
+        refs.append(item["ref"])
+    return steps, refs, None
+
+
+def _align(a, b):
+    """Pairs (i, j) of one longest common subsequence of a and b, from a table of suffix lengths. On a tie the step of `a` is set aside."""
+    n, m = len(a), len(b)
+    table = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        row, below = table[i], table[i + 1]
+        for j in range(m - 1, -1, -1):
+            row[j] = below[j + 1] + 1 if a[i] == b[j] else max(below[j], row[j + 1])
+    pairs, i, j = [], 0, 0
+    while i < n and j < m:
+        if a[i] == b[j]:
+            pairs.append((i, j))
+            i, j = i + 1, j + 1
+        elif table[i + 1][j] >= table[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+    return pairs
+
+
+def checklist_compare(expected_steps, recorded_steps) -> dict:
+    """Align recorded steps [{step, ref}] with an expected checklist {source, source_date, steps} in order, and list the steps that are
+    matched, missing, extra, out of order or duplicated, with 1-based positions and refs."""
+    source, source_date, expected, bad = _checklist(expected_steps)
+    if bad:
+        return bad
+    recorded, refs, bad = _recorded(recorded_steps)
+    if bad:
+        return bad
+    pairs = _align(expected, recorded)
+    aligned_e, aligned_r = {i for i, _ in pairs}, {j for _, j in pairs}
+    loose_e, loose_r = {}, {}
+    for i, step in enumerate(expected):
+        if i not in aligned_e:
+            loose_e.setdefault(step, []).append(i)
+    for j, step in enumerate(recorded):
+        if j not in aligned_r:
+            loose_r.setdefault(step, []).append(j)
+    missing, out_of_order, duplicated, extra = [], [], [], []
+    for step, where in loose_e.items():
+        others = loose_r.get(step, [])
+        out_of_order.extend({"step": step, "expected_position": i + 1, "recorded_position": j + 1, "ref": refs[j]} for i, j in zip(where, others))
+        missing.extend({"expected_position": i + 1, "step": step} for i in where[len(others):])
+    in_list = set(expected)
+    for step, where in loose_r.items():
+        rest = where[len(loose_e.get(step, [])):]
+        target = duplicated if step in in_list else extra
+        target.extend({"recorded_position": j + 1, "step": step, "ref": refs[j]} for j in rest)
+    missing.sort(key=lambda row: row["expected_position"])
+    out_of_order.sort(key=lambda row: row["expected_position"])
+    duplicated.sort(key=lambda row: row["recorded_position"])
+    extra.sort(key=lambda row: row["recorded_position"])
+    counts = {"expected": len(expected), "recorded": len(recorded), "matched_in_order": len(pairs), "missing": len(missing),
+              "out_of_order": len(out_of_order), "duplicated": len(duplicated), "extra": len(extra)}
+    return {"ok": True, "checklist": {"source": source, "source_date": source_date},
+            "same_as_expected": len(pairs) == len(expected) == len(recorded),
+            "matched": [{"expected_position": i + 1, "recorded_position": j + 1, "step": expected[i], "ref": refs[j]} for i, j in pairs],
+            "missing": missing, "out_of_order": out_of_order, "duplicated": duplicated, "extra": extra, "counts": counts,
+            "assumptions": list(CHECKLIST_ASSUMPTIONS), "notes": [NOTE_ALIGNMENT, NOTE_CHECKLIST, NOTE_FACTS]}

@@ -9,7 +9,8 @@ DOC = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "court-human-fa
 SRC = inspect.getsource(H)
 PUBLIC = sorted(n for n, f in inspect.getmembers(H, inspect.isfunction) if not n.startswith("_") and f.__module__ == H.__name__)
 CODES = ["bad_alarms", "bad_alarm", "bad_actions", "bad_action", "bad_id", "bad_type", "bad_answered_by", "bad_ref", "bad_time",
-         "duplicate_id", "too_big", "bad_window", "bad_response", "bad_reference", "bad_source", "bad_bounds", "bad_source_date"]
+         "duplicate_id", "too_big", "bad_window", "bad_response", "bad_reference", "bad_source", "bad_bounds", "bad_source_date",
+         "bad_checklist", "bad_steps", "bad_step"]
 
 
 def test_no_jekyll_tags():
@@ -22,7 +23,7 @@ def test_no_dashes_that_read_as_generated():
 
 
 def test_every_function_has_its_own_heading():
-    assert PUBLIC == sorted(["alarm_response", "reaction_bounds"])
+    assert PUBLIC == sorted(["alarm_response", "checklist_compare", "reaction_bounds"])
     headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     for name in PUBLIC:
         assert name in headings, name
@@ -42,8 +43,15 @@ def test_statuses_and_relations_are_the_ones_in_the_code():
 
 def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
     assert (H.MAX_ALARMS, H.MAX_ACTIONS, H.MAX_ANSWERS, H.MAX_SECONDS) == (500, 2000, 50, 1000000)
+    assert (H.MAX_STEPS, H.MAX_STEP_TEXT, H.MAX_SOURCE) == (500, 200, 500)
+    assert "At most 500 expected steps and 500 recorded steps, step texts of at most 200 printable characters and sources of at most 500." in DOC
     assert "At most 500 alarms, 2000 actions and 50 action types in one `answered_by` list. Windows of at most 1000000 seconds" in DOC
     assert "Response times and perception-reaction bounds from 0 to 1000000 seconds." in DOC
+
+
+def test_checklist_result_keys_are_described():
+    for key in ("matched", "out_of_order", "missing", "duplicated", "extra", "same_as_expected"):
+        assert f"`{key}`" in DOC, key
 
 
 def test_the_page_says_what_it_does_not_do():

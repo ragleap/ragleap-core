@@ -4,7 +4,7 @@ Status: **library only, nothing calls it yet** (part of issue #1989, in the math
 
 ## What it is for
 
-Accident and incident timelines where people work with alarms and procedures. The module puts alarms and operator actions on one clock and reports facts: which action came first after each alarm, how long after it, which alarms have no matching action inside a window and how many alarms were active at once. It compares a response time with a perception-reaction range that the caller supplies with its source and date.
+Accident and incident timelines where people work with alarms and procedures. The module puts alarms and operator actions on one clock and reports facts: which action came first after each alarm, how long after it, which alarms have no matching action inside a window and how many alarms were active at once. It compares a response time with a perception-reaction range that the caller supplies with its source and date. It compares the recorded steps of a checklist with the expected checklist and lists what is missing, extra, out of order or duplicated.
 
 ## What it does not do
 
@@ -42,14 +42,30 @@ The count of active alarms is a workload signal only. It counts alarms, not thei
 
 For `faster_than` and `slower_than`, `outside_by_s` is the exact distance to the nearest bound. The reading starts "Under these assumptions". A published range describes a tested group under stated conditions, such as alerted or surprised drivers. A time outside it is a signal for review, not a conclusion about this person. The result assumes that the response time is measured the same way as the range (from the onset of the signal to the start of the response) and that the range applies to the task and conditions of the case; whether it does is a question for a qualified expert.
 
+## checklist_compare
+
+`checklist_compare(expected_steps, recorded_steps)` takes the expected checklist as `{source, source_date, steps}`, where `steps` is the list of step texts in order, and the recorded steps as a list of `{step, ref}` in the order they were recorded. Step texts are compared exactly: the same step written two ways counts as two different steps. Positions count from 1.
+
+It aligns the two lists with a longest common subsequence, exact, and reports:
+
+- `matched`: the steps in the alignment, with both positions and the ref.
+- `out_of_order`: an expected step that is not in the alignment but is recorded at another place, paired with that recorded step.
+- `missing`: an expected step that is not in the alignment and has no recorded step left to pair with.
+- `duplicated`: a recorded step that is in the checklist but is recorded more often than the checklist lists it.
+- `extra`: a recorded step that is not in the checklist at all.
+
+`same_as_expected` is true when every step matches in order. Other alignments of the same length can exist: for expected `A B` and recorded `B A`, either step can be the matched one. On a tie the expected step is set aside first, which keeps the earlier recorded step, so this example matches `B` and reports `A` out of order. Which positions are labelled can change with the alignment, but the counts of missing, extra, duplicated and out of order steps are the same for all of them (a test checks this against the formulas on 300 random lists). An empty list of recorded steps is valid: every expected step is then missing.
+
+A step missing from the record may have been done and not recorded, and a step out of order may have been done in order and recorded afterwards. The expected checklist is the caller's input with its source; whether it applied is a question for an expert.
+
 ## Limits
 
-At most 500 alarms, 2000 actions and 50 action types in one `answered_by` list. Windows of at most 1000000 seconds, in whole microseconds. Response times and perception-reaction bounds from 0 to 1000000 seconds.
+At most 500 alarms, 2000 actions and 50 action types in one `answered_by` list. Windows of at most 1000000 seconds, in whole microseconds. Response times and perception-reaction bounds from 0 to 1000000 seconds. At most 500 expected steps and 500 recorded steps, step texts of at most 200 printable characters and sources of at most 500.
 
 ## Error codes
 
-`bad_alarms`, `bad_alarm`, `bad_actions`, `bad_action`, `bad_id`, `bad_type`, `bad_answered_by`, `bad_ref`, `bad_time`, `duplicate_id`, `too_big`, `bad_window`, `bad_response`, `bad_reference`, `bad_source`, `bad_bounds` and `bad_source_date`.
+`bad_alarms`, `bad_alarm`, `bad_actions`, `bad_action`, `bad_id`, `bad_type`, `bad_answered_by`, `bad_ref`, `bad_time`, `duplicate_id`, `too_big`, `bad_window`, `bad_response`, `bad_reference`, `bad_source`, `bad_bounds`, `bad_source_date`, `bad_checklist`, `bad_steps` and `bad_step`.
 
 ## Tests
 
-`tests/test_court_human_factors.py` uses synthetic timelines written for the tests; none is taken from a published accident report. The perception-reaction range in the tests is illustrative and labelled so; it is not a published value. A fuzz test puts bad values (None, booleans, floats, NaN, 10**5000, unhashable values, nested junk, mixed-type dictionary keys and dict subclasses) into every argument position and every record field of every public function and checks that each one is refused, never raised.
+`tests/test_court_human_factors.py` uses synthetic timelines and checklists written for the tests; none is taken from a published accident report. The perception-reaction range in the tests is illustrative and labelled so; it is not a published value. A fuzz test puts bad values (None, booleans, floats, NaN, 10**5000, unhashable values, nested junk, mixed-type dictionary keys and dict subclasses) into every argument position and every record field of every public function and checks that each one is refused, never raised.

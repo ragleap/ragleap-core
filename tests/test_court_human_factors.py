@@ -163,6 +163,84 @@ def test_reaction_bounds_refusals(response, reference, code):
     assert H.reaction_bounds(response, reference) == {"ok": False, "error": code}
 
 
+# ---------------------------------------------------------------- checklist_compare
+
+CHECKLIST = {"source": "synthetic checklist written for these tests", "source_date": "2026-12-20",
+             "steps": ["Parking brake SET", "Flaps 15", "Trim SET", "Transponder ON"]}
+
+
+def recorded(*steps):
+    return [{"step": step, "ref": f"E{i + 1}"} for i, step in enumerate(steps)]
+
+
+def test_checklist_compare_known_answer():
+    # expected A B C D, recorded B A C C X. One longest common subsequence is B C (length 2); on the first tie A is set aside.
+    rec = recorded("Flaps 15", "Parking brake SET", "Trim SET", "Trim SET", "Lights ON")
+    r = H.checklist_compare(CHECKLIST, rec)
+    assert r["ok"] and r["same_as_expected"] is False
+    assert r["matched"] == [{"expected_position": 2, "recorded_position": 1, "step": "Flaps 15", "ref": "E1"},
+                            {"expected_position": 3, "recorded_position": 3, "step": "Trim SET", "ref": "E3"}]
+    assert r["out_of_order"] == [{"step": "Parking brake SET", "expected_position": 1, "recorded_position": 2, "ref": "E2"}]
+    assert r["missing"] == [{"expected_position": 4, "step": "Transponder ON"}]
+    assert r["duplicated"] == [{"recorded_position": 4, "step": "Trim SET", "ref": "E4"}]
+    assert r["extra"] == [{"recorded_position": 5, "step": "Lights ON", "ref": "E5"}]
+    assert r["counts"] == {"expected": 4, "recorded": 5, "matched_in_order": 2, "missing": 1, "out_of_order": 1, "duplicated": 1, "extra": 1}
+    assert r["checklist"] == {"source": CHECKLIST["source"], "source_date": "2026-12-20"}
+
+
+def test_checklist_in_order_and_swapped_pair():
+    r = H.checklist_compare(CHECKLIST, recorded(*CHECKLIST["steps"]))
+    assert r["same_as_expected"] is True and r["counts"]["matched_in_order"] == 4
+    swap = {**CHECKLIST, "steps": ["A", "B"]}
+    r = H.checklist_compare(swap, recorded("B", "A"))
+    assert [m["step"] for m in r["matched"]] == ["B"] and r["out_of_order"][0]["step"] == "A"
+
+
+def test_checklist_repeated_expected_steps_and_empty_record():
+    twice = {**CHECKLIST, "steps": ["Check", "Arm", "Check"]}
+    r = H.checklist_compare(twice, recorded("Check", "Arm"))
+    assert r["missing"] == [{"expected_position": 3, "step": "Check"}] and r["duplicated"] == []
+    r = H.checklist_compare(CHECKLIST, [])
+    assert r["ok"] and r["counts"]["missing"] == 4 and r["matched"] == []
+
+
+def lcs_length(a, b):
+    table = [[0] * (len(b) + 1) for _ in range(len(a) + 1)]
+    for i, x in enumerate(a):
+        for j, y in enumerate(b):
+            table[i + 1][j + 1] = table[i][j] + 1 if x == y else max(table[i][j + 1], table[i + 1][j])
+    return table[-1][-1]
+
+
+def test_checklist_counts_do_not_depend_on_which_alignment_is_chosen():
+    import random
+    rng = random.Random(1989)
+    for _ in range(300):
+        a = [rng.choice("ABCDE") for _ in range(rng.randint(1, 9))]
+        b = [rng.choice("ABCDEF") for _ in range(rng.randint(0, 9))]
+        r = H.checklist_compare({**CHECKLIST, "steps": a}, recorded(*b))
+        counts, steps = r["counts"], set(a)
+        assert counts["matched_in_order"] == lcs_length(a, b)
+        assert counts["missing"] == sum(max(0, a.count(s) - b.count(s)) for s in steps)
+        assert counts["duplicated"] == sum(max(0, b.count(s) - a.count(s)) for s in steps)
+        assert counts["extra"] == sum(1 for s in b if s not in steps)
+        assert counts["out_of_order"] == sum(min(a.count(s), b.count(s)) for s in steps) - lcs_length(a, b)
+        positions = sorted([m["recorded_position"] for m in r["matched"]] + [m["recorded_position"] for m in r["out_of_order"]]
+                           + [m["recorded_position"] for m in r["duplicated"]] + [m["recorded_position"] for m in r["extra"]])
+        assert positions == list(range(1, len(b) + 1))
+
+
+def test_checklist_limits_and_refusals():
+    big = {**CHECKLIST, "steps": ["s"] * (H.MAX_STEPS + 1)}
+    assert H.checklist_compare(big, []) == {"ok": False, "error": "too_big", "where": "expected"}
+    assert H.checklist_compare(CHECKLIST, recorded(*["s"] * (H.MAX_STEPS + 1))) == {"ok": False, "error": "too_big", "where": "recorded"}
+    full = {**CHECKLIST, "steps": [f"s{i}" for i in range(H.MAX_STEPS)]}
+    assert H.checklist_compare(full, recorded(*[f"s{H.MAX_STEPS - 1 - i}" for i in range(H.MAX_STEPS)]))["counts"]["matched_in_order"] == 1
+    assert H.checklist_compare({**CHECKLIST, "steps": ["ok", "a\tb"]}, []) == {"ok": False, "error": "bad_step", "where": "expected", "index": 1}
+    assert H.checklist_compare(CHECKLIST, [{"step": "x", "ref": "E0"}]) == {"ok": False, "error": "bad_ref", "where": "recorded", "index": 0}
+    assert H.checklist_compare({**CHECKLIST, "steps": []}, [])["error"] == "bad_checklist"
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, False, [], {}, set(), (), -1, 1.5, float("nan"), float("inf"), Decimal("NaN"), Decimal(1), "x y", "", " ", b"x",
@@ -171,12 +249,13 @@ BAD = [None, True, False, [], {}, set(), (), -1, 1.5, float("nan"), float("inf")
 VALID = {
     "alarm_response": (ALARMS, ACTIONS, "30"),
     "reaction_bounds": ({"low": "1.2", "high": "1.8", "source": "E7"}, PRT),
+    "checklist_compare": (CHECKLIST, recorded("Flaps 15", "Parking brake SET", "Trim SET", "Trim SET", "Lights ON")),
 }
 BAD_ID = [b for b in BAD if type(b) is not str] + ["", " ", "x y", "\ud800", "x" * 61, "\u00e9", "1/0", "a\nb"]
 ID_FIELDS = {"id", "type", "answered_by"}
-BAD_TEXT = [b for b in BAD if type(b) is not str] + ["", " ", "x" * 501]
-TEXT_FIELDS = {"source"}
-EMPTY_OK = {("alarm_response", 1)}          # an empty list of actions is a valid record: every alarm then has no response
+BAD_TEXT = [b for b in BAD if type(b) is not str] + ["", " ", "x" * 501, "a\nb", "\ud800"]
+TEXT_FIELDS = {"source", "steps", "step"}
+EMPTY_OK = {("alarm_response", 1), ("checklist_compare", 1)}      # empty actions or recorded steps are a valid record
 PUBLIC = sorted(VALID)
 REMOVE = object()
 
@@ -214,7 +293,7 @@ def leaf_paths(value, path=()):
 
 
 def bad_values(path):
-    """The bad values for a field: id and source fields accept "x" or "x y", so they get their own lists."""
+    """The bad values for a field: id fields accept "x" and text fields accept "x y", so they get their own lists."""
     keys = {p for p in path if type(p) is str}
     return BAD_ID if ID_FIELDS & keys else BAD_TEXT if TEXT_FIELDS & keys else BAD
 
