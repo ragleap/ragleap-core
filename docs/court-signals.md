@@ -8,7 +8,7 @@ Checks on audio and video evidence that a person can repeat by hand (#1844, #193
 
 ## What it does not do
 
-It does not identify speakers and does not match voices. Error rates for that are high and the risk to real people is serious; at most a later slice may give similarity signals with stated error rates and expert sign-off (#1996). It does not match mains frequency (ENF) traces against a grid database: that needs reference data from the grid operator, which this module does not have. It does not build filters, spectrograms or speech-rate and timing measures yet. It does not say why a recording looks the way it does. It does not name a cause, a match or a person; a qualified human expert signs anything that does (#1996).
+It does not identify speakers and does not match voices. Error rates for that are high and the risk to real people is serious; at most a later slice may give similarity signals with stated error rates and expert sign-off (#1996). It does not match mains frequency (ENF) traces against a grid database: that needs reference data from the grid operator, which this module does not have. Filters, spectrograms and speech timing are in `core/court/signal_filters.py` (court-signal-filters.md). It does not say why a recording looks the way it does. It does not name a cause, a match or a person; a qualified human expert signs anything that does (#1996).
 
 ## Exact and approximate results
 

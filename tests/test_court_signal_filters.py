@@ -116,6 +116,64 @@ def test_spectrogram_refusals_and_limits():
     assert F.spectrogram([str(k % 7) for k in range(6000)], 48000, 64, 64)["ok"]
 
 
+# ---------------------------------------------------------------- speech timing
+
+def _seg(kind, start, end):
+    return {"kind": kind, "start": start, "end": end}
+
+
+HAND_BUILT = [_seg("speech", "0", "2.5"), _seg("pause", "2.5", "3"), _seg("speech", "3", "6"), _seg("pause", "7", "8"),
+              _seg("speech", "8", "10")]
+COUNT = {"count": 30, "unit": "syllables", "source": "hand count of the transcript by the test author"}
+
+
+def test_speech_timing_on_a_hand_built_segment_list_synthetic():
+    r = F.speech_timing(HAND_BUILT, COUNT)
+    assert r["ok"] and r["segments"] == 5 and r["speech_segments"] == 3 and r["pause_count"] == 2
+    assert (r["span"]["exact"], r["speaking_time"]["exact"], r["pause_time"]["exact"], r["unlabelled_time"]["exact"]) == ("10", "15/2", "3/2", "1")
+    assert r["speaking_fraction"]["exact"] == "3/4"
+    assert {k: v["exact"] for k, v in r["pause_lengths"].items()} == {"shortest": "1/2", "longest": "1", "mean": "3/4", "median": "3/4"}
+    assert {k: v["exact"] for k, v in r["speech_lengths"].items()} == {"shortest": "2", "longest": "3", "mean": "5/2", "median": "5/2"}
+    assert [(p["segment"], p["start"]["exact"], p["length"]["exact"]) for p in r["pauses"]] == [(1, "5/2", "1/2"), (3, "7", "1")]
+    assert r["rates"]["per_minute_of_speech"]["exact"] == "240" and r["rates"]["per_minute_overall"]["exact"] == "180"   # 30 * 60 / 7.5, / 10
+    assert r["rates"]["source"] == COUNT["source"] and r["rates"]["unit"] == "syllables"
+    assert r["reading"] == ("Under these assumptions the calculation gives 7.5 s of speech in 3 segments and 1.5 s of pause in 2 pauses, over a "
+                            "span of 10 s. That is 240 syllables per minute of speech.")
+
+
+def test_speech_timing_without_a_count_and_with_pauses_only_synthetic():
+    r = F.speech_timing(HAND_BUILT)
+    assert r["ok"] and r["rates"] is None and r["reading"].endswith("over a span of 10 s.")
+    r = F.speech_timing([_seg("pause", "1/3", "1")], {"count": 0, "unit": "words", "source": "none spoken"})
+    assert r["speech_lengths"] is None and r["rates"]["per_minute_of_speech"] is None and r["rates"]["per_minute_overall"]["exact"] == "0"
+    assert r["speaking_fraction"]["exact"] == "0" and r["span"]["exact"] == "2/3"
+
+
+def test_even_pause_counts_take_the_middle_two_for_the_median_and_long_lists_are_capped():
+    segs = []
+    for i in range(F.MAX_ROWS + 4):                                    # 52 pauses of 1 s and 52 of 2 s
+        segs += [_seg("speech", str(4 * i), str(4 * i + 2)), _seg("pause", str(4 * i + 2), str(4 * i + 2 + (i % 2) + 1))]
+    r = F.speech_timing(segs)
+    assert r["pause_count"] == F.MAX_ROWS + 4 and len(r["pauses"]) == F.MAX_ROWS and r["truncated"]
+    assert r["pause_lengths"]["median"]["exact"] == "3/2" and r["pause_lengths"]["shortest"]["exact"] == "1"
+
+
+def test_speech_timing_refusals():
+    assert F.speech_timing([])["error"] == "bad_segments"
+    assert F.speech_timing([_seg("laugh", "0", "1")])["error"] == "bad_segments"
+    assert F.speech_timing([_seg("speech", "1", "1")])["error"] == "bad_segments"
+    assert F.speech_timing([_seg("speech", "0", "1.5"), _seg("pause", "1", "2")])["error"] == "bad_order"
+    assert F.speech_timing([_seg("speech", "2", "3"), _seg("pause", "0", "1")]) == {"ok": False, "error": "bad_order", "segment": 1}
+    assert F.speech_timing(HAND_BUILT, None)["error"] == "bad_units"
+    assert F.speech_timing(HAND_BUILT, dict(COUNT, unit="phonemes"))["error"] == "bad_units"
+    assert F.speech_timing(HAND_BUILT, dict(COUNT, count=-1))["error"] == "bad_units"
+    assert F.speech_timing(HAND_BUILT, dict(COUNT, source=""))["error"] == "bad_units"
+    assert F.speech_timing(HAND_BUILT, dict(COUNT, source="x" * (F.MAX_SOURCE + 1)))["error"] == "bad_units"
+    assert F.speech_timing([_seg("speech", "0", "1")] * 2)["error"] == "bad_order"
+    starts = [2 * k + Fraction(1, 2 ** 250 + k) for k in range(30)]      # each is allowed, their common denominator is not
+    assert F.speech_timing([_seg("speech", str(s), str(s + 1)) for s in starts])["error"] == "too_big"
+
+
 # ---------------------------------------------------------------- fuzz: odd input never raises
 
 BAD = [None, [], {}, set(), (), 1.5, float("nan"), float("inf"), True, False, "x", "", b"x", object(), 10 ** 400, 10 ** 5000, -(10 ** 5000),
@@ -129,6 +187,7 @@ VALID = {
     F.moving_average: (NIST_SUPPLIERS, 3),
     F.fir_filter: ([0, 0, 1, 0, 0], ["1/4", "1/2", "1/4"]),
     F.spectrogram: (["0", "1", "0", "-1"] * 4, "16", 8, 4),
+    F.speech_timing: (HAND_BUILT, COUNT),
 }
 
 

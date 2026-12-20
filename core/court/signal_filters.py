@@ -160,3 +160,93 @@ def spectrogram(samples, sample_rate, window, hop) -> dict:
                       "Samples after the last full frame are not used; unused_samples counts them.",
                       "A shorter window gives finer times and wider bins; a longer one gives narrower bins and coarser times.",
                       NOTE_WHY]}
+
+
+# ---------------------------------------------------------------- speech timing
+
+def _segments(raw):
+    """(kind, start, end) triples, or a refusal dict."""
+    if not isinstance(raw, (list, tuple)) or not 1 <= len(raw) <= MAX_SEGMENTS:
+        return S._fail("bad_segments")
+    out = []
+    for i, seg in enumerate(raw):
+        if type(seg) is not dict:
+            return S._fail("bad_segments", segment=i)
+        kind = seg.get("kind")
+        start, end = S._number(seg.get("start")), S._number(seg.get("end"))
+        if type(kind) is not str or kind not in SEGMENT_KINDS or start is None or end is None or not 0 <= start < end:
+            return S._fail("bad_segments", segment=i)
+        if out and start < out[-1][2]:
+            return S._fail("bad_order", segment=i)
+        out.append((kind, start, end))
+    if S._common_denominator([t for _, a, b in out for t in (a, b)]) is None:
+        return S._fail("too_big")
+    return out
+
+
+def _units(raw):
+    """(count, unit, source), None when not supplied, or False when malformed."""
+    if type(raw) is str and raw == NO_UNITS:
+        return None
+    if type(raw) is not dict:
+        return False
+    count, unit, source = raw.get("count"), raw.get("unit"), raw.get("source")
+    if type(count) is not int or not 0 <= count <= MAX_UNITS or type(unit) is not str or unit not in UNIT_KINDS:
+        return False
+    if type(source) is not str or not source.strip() or len(source) > MAX_SOURCE:
+        return False
+    return count, unit, source.strip()
+
+
+def _lengths(values):
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    median = ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+    return {"shortest": stats._num(ordered[0]), "longest": stats._num(ordered[-1]), "mean": stats._num(sum(ordered) / len(ordered)),
+            "median": stats._num(median)}
+
+
+def _rates(units, speaking, span):
+    if units is None:
+        return None
+    count, unit, source = units
+    return {"count": count, "unit": unit, "source": source,
+            "per_minute_of_speech": stats._num(count * 60 / speaking) if speaking else None,
+            "per_minute_overall": stats._num(count * 60 / span)}
+
+
+def speech_timing(segments, units=NO_UNITS) -> dict:
+    """Timing measures from caller-supplied segments, each {"kind": "speech" or "pause", "start": seconds, "end": seconds}, in time order
+    and not overlapping. Time between segments that is in neither kind is reported as unlabelled. With `units` ({"count": whole number,
+    "unit": "syllables" or "words", "source": who counted and how}) it also gives the count per minute of speech and per minute overall."""
+    segs = _segments(segments)
+    if type(segs) is dict:
+        return segs
+    units_in = _units(units)
+    if units_in is False:
+        return S._fail("bad_units")
+    speech = [b - a for kind, a, b in segs if kind == "speech"]
+    pauses = [(i, a, b - a) for i, (kind, a, b) in enumerate(segs) if kind == "pause"]
+    span = segs[-1][2] - segs[0][1]
+    speaking, pausing = sum(speech, Fraction(0)), sum((p[2] for p in pauses), Fraction(0))
+    unlabelled = span - speaking - pausing
+    rates = _rates(units_in, speaking, span)
+    reading = (f"Under these assumptions the calculation gives {stats._num(speaking)['decimal']} s of speech in {len(speech)} segments and "
+               f"{stats._num(pausing)['decimal']} s of pause in {len(pauses)} pauses, over a span of {stats._num(span)['decimal']} s.")
+    if rates and rates["per_minute_of_speech"] is not None:
+        reading += f" That is {rates['per_minute_of_speech']['decimal']} {rates['unit']} per minute of speech."
+    return {"ok": True, "segments": len(segs), "speech_segments": len(speech), "pause_count": len(pauses),
+            "span": stats._num(span), "speaking_time": stats._num(speaking), "pause_time": stats._num(pausing),
+            "unlabelled_time": stats._num(unlabelled), "speaking_fraction": stats._num(speaking / span),
+            "speech_lengths": _lengths(speech), "pause_lengths": _lengths([p[2] for p in pauses]),
+            "pauses": [{"segment": i, "start": stats._num(a), "length": stats._num(d)} for i, a, d in pauses[:MAX_ROWS]],
+            "truncated": len(pauses) > MAX_ROWS, "rates": rates, "reading": reading,
+            "assumptions": ["the segment times are in seconds on one clock and were marked by the caller, whose method is theirs to state",
+                            "segments are in time order and do not overlap; time between them is unlabelled, not pause",
+                            "the span runs from the start of the first segment to the end of the last"],
+            "notes": [NOTE_SPEECH,
+                      "per_minute_of_speech divides the count by speaking time only (pauses left out); per_minute_overall divides it by the whole span.",
+                      "The count and its source come from the caller; this function does not check them.",
+                      NOTE_WHY]}
