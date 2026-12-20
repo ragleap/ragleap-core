@@ -2,7 +2,9 @@
 import inspect
 import pathlib
 import re
+from fractions import Fraction
 
+from core.court import forensics, probability
 from core.court import profile_frequency as F
 
 DOC = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "court-profile-frequency.md").read_text()
@@ -39,11 +41,13 @@ def test_the_formulas_in_the_page_are_the_formulas_in_the_code():
         assert f"`{formula.rsplit(' (', 1)[0]}`" in DOC, formula
     for field in F.TABLE_FIELDS + F.OPTIONAL_TABLE_FIELDS + F.PROFILE_FIELDS:
         assert f"`{field}`" in DOC, field
+    assert "`match_probability_input`" in DOC and "probability.match_probability(input, population)" in DOC and "below its floor of 1e-80" in DOC and "Fraction(result[" in DOC
     assert F.NOTE_MIXTURE in DOC and "rounded down to a whole number" in DOC and "cut down, not rounded" in DOC
 
 
 def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
     assert (F.MAX_LOCI, F.MAX_ALLELES, F.MAX_LABEL, F.MAX_SOURCE, F.MAX_ONE_IN_BITS, F.SHORT_DIGITS, F.SCIENTIFIC_DIGITS) == (100, 200, 100, 500, 3000, 3, 4)
+    assert forensics.MAX_NUMBER_TEXT == 400 and probability.MIN_P == Fraction(1, 10 ** 80)
     assert (str(F.MAX_THETA), str(F.SUM_TOLERANCE)) == ("1/4", "1/100")
     assert ("At most 100 loci in a table or a profile, at most 200 alleles at a locus, labels of at most 100 characters and sources of at most 500. "
             "Numbers are limited to 256 bits in their numerator and denominator. Theta is from 0 to 1/4. A \"1 in N\" with more than 3000 bits is "

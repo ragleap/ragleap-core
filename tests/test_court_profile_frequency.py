@@ -16,6 +16,7 @@ from fractions import Fraction
 
 import pytest
 
+from core.court import probability
 from core.court import profile_frequency as F
 
 AALBERS = "Aalbers and Gettings, Forensic Sci. Int. Genet. 80 (2026) 103336, Table 4"
@@ -231,6 +232,32 @@ def test_a_one_in_too_long_to_show_is_too_big():
 def test_the_scientific_form_rounds_up():
     assert F._scientific(Fraction(1, 3)) == "3.334 x 10^-1" and F._scientific(Fraction(1, 100)) == "1 x 10^-2"
     assert F._scientific(Fraction(2, 3 * 10 ** 20)) == "6.667 x 10^-21"
+
+
+def test_the_rmp_passes_to_match_probability_with_its_fallacy_notes():
+    # synthetic population size: 300 million people who could be the source
+    profile, table = _butler()
+    out = F.profile_rmp(profile, table, 0)
+    assert out["match_probability_input"] == out["random_match_probability"]["exact"] and F.NOTE_HANDOFF in out["notes"]
+    expected = probability.match_probability(out["match_probability_input"], 300_000_000)
+    assert expected["ok"] is True
+    assert Fraction(expected["expected_other_matches"]["exact"]) == 300_000_000 * Fraction(out["random_match_probability"]["exact"])
+    assert "A match shows that a person cannot be ruled out, not that the person is the source." in expected["notes"]
+    tiny = "1/" + str(2 ** 250)
+    small = F.profile_rmp({"profile_id": "x", "loci": {"L0": ["a", "a"]}}, _table({"L0": {"a": tiny}}), 0)
+    assert small["ok"] is True and small["match_probability_input"] is None
+    assert probability.match_probability(small["random_match_probability"]["exact"], 10)["ok"] is False
+    assert probability.match_probability(Fraction(small["random_match_probability"]["exact"]), 10)["ok"] is False
+
+
+def test_a_long_exact_text_goes_to_match_probability_as_a_fraction():
+    # synthetic 24-locus table with 4-place frequencies and theta 1/100: the exact text passes the 400 characters parse_number reads
+    loci = {f"L{i}": {"a": f"0.1{i * 37 % 1000:03d}", "b": f"0.2{i * 53 % 1000:03d}"} for i in range(24)}
+    out = F.profile_rmp({"profile_id": "x", "loci": {k: ["a", "b"] for k in loci}}, _table(loci), "1/100", "synthetic")
+    assert len(out["random_match_probability"]["exact"]) > 400 and out["match_probability_input"] is None
+    assert probability.match_probability(out["random_match_probability"]["exact"], 10 ** 9)["ok"] is False
+    expected = probability.match_probability(Fraction(out["random_match_probability"]["exact"]), 10 ** 9)
+    assert expected["ok"] is True
 
 
 def test_results_are_deterministic():

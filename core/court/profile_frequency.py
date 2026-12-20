@@ -13,7 +13,7 @@ qualified expert signs anything that names a person or a match (#1996).
 from decimal import ROUND_CEILING, Decimal, localcontext
 from fractions import Fraction
 
-from core.court import stats, study_checks
+from core.court import forensics, probability, stats, study_checks
 
 MAX_LOCI = 100
 MAX_ALLELES = 200
@@ -240,6 +240,9 @@ NOTE_FALLACY = ("The random match probability is the chance that an unrelated pe
 NOTE_POPULATION = ("A rare profile is not a unique one. For how many other people in a population of a given size are expected to share it, pass the "
                    "random match probability to probability.match_probability. A profile found by searching a database needs the number of "
                    "profiles searched as well.")
+NOTE_HANDOFF = ("`match_probability_input` is the exact random match probability as text for probability.match_probability(input, population). "
+                "It is None when that function cannot take it as text: the text is longer than it reads (pass Fraction(exact) instead) or the "
+                "probability is below its floor of 1e-80 (then that function refuses it in any form).")
 NOTE_PARTIAL = "Partial profile: some loci of the table were not typed. Fewer loci give a larger random match probability; the result covers the typed loci only."
 NOTE_MIXTURE = "single-source profiles only; mixtures need an expert and other methods"
 NOTE_SINGLE = "A homozygote is written as the same allele twice. A single allele can mean an allele dropped out; that needs an expert."
@@ -291,6 +294,12 @@ def _scientific(value):
     return f"{mantissa} x 10^{int(exponent)}"
 
 
+def _handoff(rmp):
+    """The exact text that probability.match_probability accepts for this probability, or None when it would refuse it."""
+    text = _num(rmp)["exact"]
+    return text if forensics.parse_number(text) is not None and rmp >= probability.MIN_P else None
+
+
 def profile_rmp(profile, frequencies, theta, theta_source=None) -> dict:
     """The random match probability of a single-source profile: the product of the genotype frequencies over its loci (see
     genotype_frequency), with "1 in N" rounded down. `profile` is {"profile_id": opaque text, "loci": {locus: [allele, allele]}}."""
@@ -318,9 +327,10 @@ def profile_rmp(profile, frequencies, theta, theta_source=None) -> dict:
     missing = [locus for locus in table["loci"] if locus not in typed_loci]
     return {"ok": True, "profile_id": profile_id, "loci": rows, "loci_used": len(rows), "partial": bool(missing), "loci_not_typed": missing,
             "random_match_probability": _num(rmp), "random_match_probability_scientific": _scientific(rmp), "one_in": n, "one_in_short": short, "rounding_rule": ROUNDING_RULE,
+            "match_probability_input": _handoff(rmp),
             "theta": _num(value), "theta_source": source, "table": _table_info(table),
             "statement": (f"Under these assumptions the calculation gives a random match probability of about {_scientific(rmp)} ({short}) for "
                           f"profile {profile_id} at {len(rows)} {'locus' if len(rows) == 1 else 'loci'}."),
             "assumptions": _assumptions(value) + [ASSUMPTION_LOCI],
-            "notes": [NOTE_GIVEN, NOTE_TABLE, NOTE_FALLACY, NOTE_POPULATION] + ([NOTE_PARTIAL] if missing else [])
+            "notes": [NOTE_GIVEN, NOTE_TABLE, NOTE_FALLACY, NOTE_POPULATION, NOTE_HANDOFF] + ([NOTE_PARTIAL] if missing else [])
             + ([NOTE_CONDITIONAL] if value else []) + [NOTE_EXPERT]}
