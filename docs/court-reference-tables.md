@@ -42,3 +42,10 @@ whole numbers. The unit is `frames per second`. The values were checked
 against the Draft International Standard (ISO/IEC JTC1/SC29/WG11 N0702,
 25 March 1994). `core/court/signals.py` accepts a lookup result from this
 table as the stated frame rate.
+
+Table `carbon-14-half-life`, version `1`, holds the half-life of carbon-14 as
+listed by [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/decaysearchdirect.jsp?nuc=14C&unc=NDS):
+`half_life` is `5700` y and `uncertainty` is `30` y, from the ENSDF evaluation
+by F. Ajzenberg-Selove, Nuclear Physics A523, 1 (1991). The page was read on
+2026-12-19. The uncertainty is a standard uncertainty, not a hard bound.
+`core/court/motion_models.py` can use it for a decay elapsed-time range.
