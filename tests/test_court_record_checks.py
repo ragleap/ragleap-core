@@ -1,6 +1,12 @@
 """Known-answer tests for core/court/record_checks.py.
 
 Every record here is invented. No real patient data is used. Tests marked "synthetic" use hand-made inputs with answers worked out by hand.
+
+Published:
+- Pump rates: Open Resources for Nursing (Open RN), section 5.15 "IV Infusion by Pump", Practice Problems Example 1 (200 mL over 2 hours
+  gives 100 mL/hr) and Example 2 (100 mL over 30 minutes gives 200 mL/hr), as hosted in ACC Nursing Resources,
+  https://pressbooks.ccconline.org/accnur/chapter/5-15-iv-infusion-by-pump/ (page modified 2024-01-17, read 2026-12-20). The page's
+  example patients are textbook inventions; only the numbers are used here.
 """
 from fractions import Fraction
 
@@ -181,3 +187,71 @@ def test_the_range_note_says_it_is_not_a_diagnosis():
 ])
 def test_reference_range_refusals(value, unit, rng, code):
     assert R.reference_range(value, unit, rng)["error"] == code
+
+
+# ---------------------------------------------------------------- dose and rate arithmetic
+
+def test_open_rn_example_1_200_ml_over_2_hours_is_100_ml_per_hour():
+    out = R.dose_rate("200", "mL", "2", "h")
+    assert out["ok"] is True and out["rates"] == [{"value": {"exact": "100", "decimal": "100"}, "unit": "mL/h"}]
+    assert out["statement"] == "Under these assumptions the calculation gives 100 mL/h."
+
+
+def test_open_rn_example_2_100_ml_over_30_minutes_is_200_ml_per_hour():
+    out = R.dose_rate("100", "mL", "30", "min", reported={"value": "200", "unit": "mL/h", "source": "Open RN 5.15 Example 2"})
+    assert out["rates"][0] == {"value": {"exact": "10/3", "decimal": "3.333333333333"}, "unit": "mL/min"}
+    assert out["rates"][1] == {"value": {"exact": "200", "decimal": "200"}, "unit": "mL/h"}
+    assert out["reported"]["matches"] is True and out["reported"]["difference"]["exact"] == "0"
+
+
+def test_dose_per_weight_and_per_weight_per_time_synthetic():
+    out = R.dose_rate("350", "mg", "2", "h", "70", "kg")
+    by_unit = {r["unit"]: r["value"]["exact"] for r in out["rates"]}
+    assert by_unit == {"mg/kg/h": "5/2"}
+    out = R.dose_rate("350", "mg", weight="70", weight_unit="kg")
+    assert out["rates"] == [{"value": {"exact": "5", "decimal": "5"}, "unit": "mg/kg"}]
+
+
+def test_caller_units_and_standard_units_are_both_given_synthetic():
+    out = R.dose_rate("1500", "mcg", "30", "min", "154", "lb")
+    units = [r["unit"] for r in out["rates"]]
+    assert units == ["mcg/lb/min", "mcg/lb/h", "mcg/kg/min", "mcg/kg/h"]
+    # 154 lb is 69.85322498 kg exactly (0.45359237 kg per lb)
+    kg = Fraction(154) * Fraction("0.45359237")
+    assert frac(out["rates"][2]["value"]) == Fraction(1500) / kg / 30
+
+
+def test_a_reported_rate_that_differs_synthetic():
+    out = R.dose_rate("1000", "mL", "8", "h", reported={"value": "120", "unit": "mL/h", "source": "invented chart"})
+    assert out["reported"]["matches"] is False and out["reported"]["computed"]["exact"] == "125"
+    assert out["reported"]["difference"]["exact"] == "-5" and out["reported"]["ratio"]["exact"] == "24/25"
+
+
+def test_a_reported_rate_in_other_units_is_changed_exactly_synthetic():
+    out = R.dose_rate("2", "g", "4", "h", "50", "kg", reported={"value": "1/6", "unit": "mg/kg/min", "source": "invented"})
+    assert out["reported"]["matches"] is True
+
+
+def test_a_zero_amount_gives_zero_and_no_ratio_synthetic():
+    out = R.dose_rate("0", "mL", "1", "h", reported={"value": "0", "unit": "mL/h", "source": "invented"})
+    assert out["rates"][0]["value"]["exact"] == "0" and out["reported"]["ratio"] is None and out["reported"]["matches"] is True
+
+
+def test_dose_notes_give_no_clinical_judgement():
+    out = R.dose_rate("200", "mL", "2", "h")
+    assert R.NOTE_DOSE in out["notes"] and "no recommended doses" in R.NOTE_DOSE
+
+
+@pytest.mark.parametrize("args, kwargs, code", [
+    (("-1", "mL", "1", "h"), {}, "bad_amount"), ((1.0, "mL", "1", "h"), {}, "bad_amount"), (("1", "ml", "1", "h"), {}, "bad_unit"),
+    (("1", "mL"), {}, "missing_divisor"), (("1", "mL", "1"), {}, "bad_duration_unit"), (("1", "mL", None, "h"), {}, "bad_duration"),
+    (("1", "mL", "0", "h"), {}, "bad_duration"), (("1", "mL", "20000", "day"), {}, "bad_duration"),
+    (("1", "mL"), {"weight": "0", "weight_unit": "kg"}, "bad_weight"), (("1", "mL"), {"weight": "2000", "weight_unit": "kg"}, "bad_weight"),
+    (("1", "mL"), {"weight": "70", "weight_unit": "stone"}, "bad_weight_unit"),
+    (("1", "mL", "1", "h"), {"reported": {"value": "1", "unit": "mg/h", "source": "s"}}, "bad_reported_unit"),
+    (("1", "mL", "1", "h"), {"reported": {"value": "1", "unit": "mL/kg", "source": "s"}}, "reported_not_computable"),
+    (("1", "mL", "1", "h"), {"reported": {"value": "1", "unit": "mL/h"}}, "bad_reported"),
+    (("1", "mL", "1", "h"), {"reported": {"value": "1", "unit": "mL/h/kg", "source": "s"}}, "bad_reported_unit"),
+])
+def test_dose_refusals(args, kwargs, code):
+    assert R.dose_rate(*args, **kwargs)["error"] == code

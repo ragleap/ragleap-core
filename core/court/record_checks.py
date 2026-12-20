@@ -33,6 +33,12 @@ RATE_KEYS = ("kind", "unit", "max_change", "per_seconds", "source")
 RANGE_KEYS = ("low", "high", "unit", "source", "population", "source_date")
 RANGE_NEEDED = ("low", "high", "unit", "source", "population")
 POSITIONS = ("below", "at_low", "inside", "at_high", "above")
+MAX_WEIGHT_KG = 1000
+AMOUNT_UNITS = {"mcg": ("mass", Fraction(1, 1000)), "mg": ("mass", Fraction(1)), "g": ("mass", Fraction(1000)),
+                "mL": ("volume", Fraction(1)), "L": ("volume", Fraction(1000))}       # scale to mg or to mL
+TIME_UNITS = dict(forensics._UNITS["time"])                                           # s, min, h, day: scale to seconds
+WEIGHT_UNITS = dict(forensics._UNITS["mass"])                                         # kg, g, lb, oz: scale to kilograms
+REPORTED_KEYS = ("value", "unit", "source")
 FINDINGS = ("out_of_order", "before_start", "after_end", "mixed_units", "duplicates", "conflicting_values", "fast_changes")
 NOTE_NOT_DIAGNOSIS = ("This checks the record, not the patient. A finding is a fact about the entries as written. It is not a diagnosis and "
                       "says nothing about a cause, a person's identity or a person's state of mind.")
@@ -40,6 +46,8 @@ NOTE_PRIVATE = ("Health data is sensitive and private by default (#1849). The re
                 "caller gave.")
 NOTE_RANGE = ("A reference range is not a diagnosis. Ranges differ between laboratories, methods and populations, and a value outside a range "
               "also occurs in healthy people; a value inside a range does not show that a person is well.")
+NOTE_DOSE = ("This is arithmetic on reported numbers. It does not say whether a dose or a rate is right, safe or usual, and it gives no "
+             "recommended doses.")
 NOTE_EXPERT = "A qualified expert signs anything that names a cause, a person or a match (#1996)."
 
 
@@ -337,3 +345,96 @@ def reference_range(value, unit, range) -> dict:
                             "the range, its source and its population are the caller's; this module holds no ranges of its own",
                             "the value and the range use the same unit, written the same way; nothing is converted"],
             "notes": [NOTE_RANGE, NOTE_PRIVATE, NOTE_EXPERT]}
+
+
+# ---------------------------------------------------------------- dose and rate arithmetic
+
+def _divisor(raw, unit, units, limit, bad, bad_unit):
+    """(value in the unit, scale of the unit, None), (None, None, None) when neither is given, or (None, None, refusal)."""
+    if raw is None and unit is None:
+        return None, None, None
+    if type(unit) is not str or unit not in units:
+        return None, None, _fail(bad_unit)
+    v = _exact(raw)
+    if v is None or v <= 0 or v * units[unit] > limit:
+        return None, None, _fail(bad)
+    return v, units[unit], None
+
+
+def _reported_unit(text, dimension):
+    """(amount unit, weight unit or None, time unit or None) from text such as mL/h, mg/kg or mcg/kg/min, or None."""
+    parts = text.split("/") if type(text) is str and len(text) <= MAX_UNIT else []
+    if not 2 <= len(parts) <= 3 or parts[0] not in AMOUNT_UNITS or AMOUNT_UNITS[parts[0]][0] != dimension:
+        return None
+    if len(parts) == 3:
+        return (parts[0], parts[1], parts[2]) if parts[1] in WEIGHT_UNITS and parts[2] in TIME_UNITS else None
+    if parts[1] in WEIGHT_UNITS:
+        return parts[0], parts[1], None
+    return (parts[0], None, parts[1]) if parts[1] in TIME_UNITS else None
+
+
+def _in_unit(base, seconds, kilograms, amount_unit, weight_unit, time_unit):
+    """The amount (in mg or mL) per weight and per time, in the named units."""
+    value = base / AMOUNT_UNITS[amount_unit][1]
+    if weight_unit is not None:
+        value /= kilograms / WEIGHT_UNITS[weight_unit]
+    if time_unit is not None:
+        value /= seconds / TIME_UNITS[time_unit]
+    return value
+
+
+def _check_reported(reported, unit, base, seconds, kilograms):
+    """(comparison, None) or (None, refusal)."""
+    if not _dict(reported, REPORTED_KEYS, REPORTED_KEYS) or _exact(reported["value"]) is None or not _text(reported["source"]):
+        return None, _fail("bad_reported")
+    parsed = _reported_unit(reported["unit"], AMOUNT_UNITS[unit][0])
+    if parsed is None:
+        return None, _fail("bad_reported_unit")
+    if (parsed[1] is not None and kilograms is None) or (parsed[2] is not None and seconds is None):
+        return None, _fail("reported_not_computable")
+    value, computed = _exact(reported["value"]), _in_unit(base, seconds, kilograms, *parsed)
+    return {"value": _num(value), "unit": reported["unit"], "source": reported["source"], "computed": _num(computed),
+            "matches": value == computed, "difference": _num(value - computed),
+            "ratio": _num(value / computed) if computed else None}, None
+
+
+def dose_rate(amount, unit, duration=None, duration_unit=None, weight=None, weight_unit=None, reported=None) -> dict:
+    """Exact dose and rate arithmetic from reported numbers: amount per time (such as mL/h), amount per body weight (such as mg/kg) and both
+    (such as mg/kg/h). Give a duration with its unit, a weight with its unit, or both. `reported` is an optional {"value", "unit", "source"}:
+    a rate written in the record, compared with the computed one after an exact change of units."""
+    a = _exact(amount)
+    if a is None or a < 0:
+        return _fail("bad_amount")
+    if type(unit) is not str or unit not in AMOUNT_UNITS:
+        return _fail("bad_unit")
+    d, d_scale, refusal = _divisor(duration, duration_unit, TIME_UNITS, MAX_SECONDS, "bad_duration", "bad_duration_unit")
+    if refusal:
+        return refusal
+    w, w_scale, refusal = _divisor(weight, weight_unit, WEIGHT_UNITS, MAX_WEIGHT_KG, "bad_weight", "bad_weight_unit")
+    if refusal:
+        return refusal
+    if d is None and w is None:
+        return _fail("missing_divisor")
+    base = a * AMOUNT_UNITS[unit][1]
+    seconds = None if d is None else d * d_scale
+    kilograms = None if w is None else w * w_scale
+    weights = [None] if w is None else [weight_unit, "kg"]
+    times = [None] if d is None else [duration_unit, "h"]
+    shapes = []
+    for shape in ((unit, wu, tu) for wu in weights for tu in times):
+        if shape not in shapes:
+            shapes.append(shape)
+    rates = [{"value": _num(_in_unit(base, seconds, kilograms, *shape)), "unit": "/".join(p for p in shape if p)} for shape in shapes]
+    comparison = None
+    if reported is not None:
+        comparison, refusal = _check_reported(reported, unit, base, seconds, kilograms)
+        if refusal:
+            return refusal
+    first = rates[0]
+    return {"ok": True, "amount": _num(a), "unit": unit, "duration": None if d is None else {"value": _num(d), "unit": duration_unit},
+            "weight": None if w is None else {"value": _num(w), "unit": weight_unit}, "rates": rates, "reported": comparison,
+            "statement": f"Under these assumptions the calculation gives {first['value']['decimal']} {first['unit']}.",
+            "assumptions": ["the amount is the total over the whole duration, given at a constant rate",
+                            "the weight is the one the record states; nothing is estimated",
+                            "units are changed with exact factors only; mass and volume are never mixed"],
+            "notes": [NOTE_DOSE, "Reported figures are often rounded; a small difference from the computed value can be rounding.", NOTE_PRIVATE]}
