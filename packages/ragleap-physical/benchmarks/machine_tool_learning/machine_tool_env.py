@@ -4,10 +4,12 @@ Simulation only. It sits outside the safety layer: every action becomes a Propos
 ``Bridge.propose``, ``Bridge.approve`` and ``Bridge.apply``, so the envelope and a stop still decide. A refusal
 or a stop comes back to the agent as information (a penalty and ``info``), never as a way around the bridge.
 
-Approval: the wrapper approves every proposal the bridge has validated, under the fixed id ``experiment:auto``.
-That is a rubber stamp, not a human gate. It is acceptable only because the bridge refuses any adapter whose
-``simulated`` flag is not exactly True. The wrapper builds a bridge when it is constructed, so a non-simulated
-adapter is refused before any episode starts.
+Approval: the wrapper takes a required ``approver``, a named person id such as ``person:alice``, and approves
+every proposal the bridge has validated in that person's name. That is the person's standing approval of the whole
+experiment, given once at the start. The wrapper checks only the form of the id; it cannot know that the person
+agreed. It is acceptable only in simulation: the bridge refuses any adapter whose ``simulated`` flag is not exactly
+True, and the wrapper builds a bridge when it is constructed, so a non-simulated adapter is refused before any
+episode starts. The Bridge itself has no standing approval; do not copy this outside simulation.
 
 Time: one step is one gauge period (5 parts, 5 s of simulated time). The parts are made by the machine's own clock
 (``adapter.advance``), the same way ``benchmarks/thermal_drift_study.py`` runs the machine. No command reaches the
@@ -25,6 +27,7 @@ from typing import Any
 from ragleap_physical import (
     Bridge,
     Capability,
+    ConfigError,
     Envelope,
     EnvelopeViolation,
     ExpectedOutcome,
@@ -32,8 +35,10 @@ from ragleap_physical import (
     SafetyStop,
 )
 from ragleap_physical.adapters import FakeMachineToolAdapter
+from ragleap_physical.errors import ValidationError
+from ragleap_physical.observation import actor
 
-APPROVER_ID = "experiment:auto"  # automated, simulation only; never a person
+PERSON_PREFIX = "person:"
 REQUESTER_ID = "agent:policy"
 ORG_ID = "org_experiment"
 TARGET = "tool_1"
@@ -84,6 +89,17 @@ OBSERVATION_SPACE = {
 }
 
 
+def check_approver(approver: Any) -> str:
+    """Return ``approver`` if it is a named person id (``person:alice``), the rule the operator console applies."""
+    try:
+        actor(approver, "approver")
+    except ValidationError:
+        raise ConfigError("the approver must be a named person id such as person:alice") from None
+    if not approver.startswith(PERSON_PREFIX) or len(approver) == len(PERSON_PREFIX):
+        raise ConfigError("the approver must be a named person id such as person:alice")
+    return approver
+
+
 def default_adapter(seed: int) -> FakeMachineToolAdapter:
     return FakeMachineToolAdapter(seed=seed)
 
@@ -129,13 +145,18 @@ def reward(before: dict, after: dict, refused: bool) -> float:
 
 
 class MachineToolEnv:
-    """reset(seed) -> (obs, info); step(action) -> (obs, reward, terminated, truncated, info)."""
+    """reset(seed) -> (obs, info); step(action) -> (obs, reward, terminated, truncated, info).
+
+    ``approver`` is required and has no default: the named person whose standing approval covers every proposal of
+    this run.
+    """
 
     action_space = ACTION_SPACE
     observation_space = OBSERVATION_SPACE
 
-    def __init__(self, *, horizon: int = DEFAULT_HORIZON,
+    def __init__(self, *, approver: str, horizon: int = DEFAULT_HORIZON,
                  adapter_factory: Callable[[int], FakeMachineToolAdapter] = default_adapter) -> None:
+        self._approver = check_approver(approver)
         if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1:
             raise ValueError("horizon must be a positive whole number")
         self.horizon = horizon
@@ -147,6 +168,10 @@ class MachineToolEnv:
         self._stopped = False
         self._last: dict = {}
 
+    @property
+    def approver(self) -> str:
+        return self._approver
+
     def reset(self, seed: int | None = None) -> tuple[dict, dict]:
         if self._stopped:
             raise SafetyStop("an operator stop ended this experiment; build a new environment")
@@ -155,7 +180,7 @@ class MachineToolEnv:
         self.adapter, self.bridge = _build(self._factory, seed)
         self._seed, self._steps, self._done = seed, 0, False
         self._last = to_dict(self.bridge.observe())
-        return dict(self._last), {"seed": seed, "approver": APPROVER_ID, "simulated": True}
+        return dict(self._last), {"seed": seed, "approver": self._approver, "simulated": True}
 
     def step(self, action: float) -> tuple[dict, float, bool, bool, dict]:
         if self._done:
@@ -189,7 +214,7 @@ class MachineToolEnv:
             proposal = self.bridge.propose(requested_by=REQUESTER_ID, target=TARGET, command="set_tool_offset",
                                            value=value, unit="um", expected_outcome=outcome,
                                            reason="automated experiment step, simulation only")
-            self.bridge.approve(proposal, APPROVER_ID)
+            self.bridge.approve(proposal, self._approver)
             result = self.bridge.apply(proposal)
         except EnvelopeViolation as exc:
             info["refused"], info["refusal_code"] = True, exc.code

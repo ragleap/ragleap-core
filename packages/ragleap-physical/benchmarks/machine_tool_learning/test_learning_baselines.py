@@ -9,6 +9,7 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 REPORT = HERE / "BASELINES.md"
+APPROVER = "person:alice"  # a placeholder person for the tests
 
 # policy: (refused, applied, scrap, refusal codes)
 PINNED = {
@@ -20,7 +21,7 @@ PINNED = {
 
 @pytest.fixture(scope="module")
 def fresh():
-    return lb.experiment()
+    return lb.experiment(APPROVER)
 
 
 @pytest.fixture(scope="module")
@@ -87,7 +88,7 @@ def test_the_table_in_the_report_matches_the_results(fresh):
 
 
 def test_the_check_passes_on_the_committed_results():
-    assert lb.main(["--check"]) == 0
+    assert lb.main(["--approver", APPROVER, "--check"]) == 0
 
 
 def test_the_check_fails_when_a_stored_number_differs(tmp_path, monkeypatch, stored):
@@ -96,8 +97,21 @@ def test_the_check_fails_when_a_stored_number_differs(tmp_path, monkeypatch, sto
     path = tmp_path / "baselines.json"
     path.write_text(json.dumps(changed), encoding="utf-8")
     monkeypatch.setattr(lb, "RESULTS", path)
-    assert lb.main(["--check"]) == 1
+    assert lb.main(["--approver", APPROVER, "--check"]) == 1
     changed["policies"][2]["scrap_total"] -= 1
     changed["policies"][0]["return_mean"] *= 1.001
     path.write_text(json.dumps(changed), encoding="utf-8")
-    assert lb.main(["--check"]) == 1
+    assert lb.main(["--approver", APPROVER, "--check"]) == 1
+
+
+def test_the_results_do_not_depend_on_which_person_approved(fresh):
+    assert lb.same(lb.experiment("person:bob"), fresh)
+    assert "approver" not in fresh["setup"]
+
+
+@pytest.mark.parametrize("argv", [["--check"], ["--approver", "experiment:auto", "--check"],
+                                  ["--approver", "person:", "--check"], ["--approver", "agent:x"]])
+def test_the_cli_refuses_a_missing_or_non_person_approver(argv, capsys):
+    with pytest.raises(SystemExit) as exc:
+        lb.main(argv)
+    assert exc.value.code == 2 and "approver" in capsys.readouterr().err

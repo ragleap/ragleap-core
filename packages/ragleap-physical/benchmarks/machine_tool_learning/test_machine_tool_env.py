@@ -5,14 +5,19 @@ import pytest
 from learning_policies import ProportionalPolicy, RandomPolicy
 from machine_tool_env import (
     ACTION_SPACE,
-    APPROVER_ID,
     OBSERVATION_SPACE,
     REQUESTER_ID,
     MachineToolEnv,
 )
 
-from ragleap_physical import CapabilityError, SafetyStop, verify_audit
+from ragleap_physical import CapabilityError, ConfigError, SafetyStop, verify_audit
 from ragleap_physical.adapters import FakeJointAdapter, FakeMachineToolAdapter
+
+APPROVER = "person:alice"  # a placeholder person for the tests
+
+
+def _env(**kwargs):
+    return MachineToolEnv(approver=APPROVER, **kwargs)
 
 
 class _NotSimulated(FakeMachineToolAdapter):
@@ -32,9 +37,9 @@ def _run(env, policy, seed):
 
 
 def test_reset_and_step_return_the_gymnasium_shapes():
-    env = MachineToolEnv(horizon=3)
+    env = _env(horizon=3)
     obs, info = env.reset(seed=1)
-    assert set(obs) == set(OBSERVATION_SPACE) and info["seed"] == 1 and info["approver"] == APPROVER_ID
+    assert set(obs) == set(OBSERVATION_SPACE) and info["seed"] == 1 and info["approver"] == APPROVER
     assert all(OBSERVATION_SPACE[k].contains(v) for k, v in obs.items())
     out = env.step(1.0)
     assert len(out) == 5
@@ -46,7 +51,7 @@ def test_reset_and_step_return_the_gymnasium_shapes():
 
 
 def test_the_horizon_truncates_and_a_finished_episode_needs_reset():
-    env = MachineToolEnv(horizon=2)
+    env = _env(horizon=2)
     env.reset(seed=0)
     assert env.step(0.0)[3] is False
     _, _, terminated, truncated, _ = env.step(0.0)
@@ -56,7 +61,7 @@ def test_the_horizon_truncates_and_a_finished_episode_needs_reset():
 
 
 def test_the_same_seed_gives_the_same_episode_and_another_seed_does_not():
-    env = MachineToolEnv(horizon=10)
+    env = _env(horizon=10)
     a = _run(env, ProportionalPolicy(3), 3)
     b = _run(env, ProportionalPolicy(3), 3)
     c = _run(env, ProportionalPolicy(4), 4)
@@ -64,7 +69,7 @@ def test_the_same_seed_gives_the_same_episode_and_another_seed_does_not():
 
 
 def test_an_action_over_the_step_limit_is_refused_by_the_bridge_and_nothing_moves():
-    env = MachineToolEnv()
+    env = _env()
     env.reset(seed=0)
     obs, r, _, _, info = env.step(8.0)  # the envelope allows 4 um per change
     assert info["refused"] is True and info["refusal_code"] == "step" and info["applied"] is False
@@ -73,7 +78,7 @@ def test_an_action_over_the_step_limit_is_refused_by_the_bridge_and_nothing_move
 
 
 def test_the_offset_never_passes_the_envelope_range():
-    env = MachineToolEnv(horizon=20)
+    env = _env(horizon=20)
     env.reset(seed=0)
     infos = []
     for _ in range(16):
@@ -85,7 +90,7 @@ def test_the_offset_never_passes_the_envelope_range():
 
 
 def test_an_operator_stop_during_an_episode_terminates_it_and_no_command_runs():
-    env = MachineToolEnv()
+    env = _env()
     env.reset(seed=0)
     env.step(2.0)
     applied = list(env.adapter.applied)
@@ -98,7 +103,7 @@ def test_an_operator_stop_during_an_episode_terminates_it_and_no_command_runs():
 
 
 def test_a_stop_while_holding_also_terminates():
-    env = MachineToolEnv()
+    env = _env()
     env.reset(seed=0)
     env.bridge.stop()
     obs, _, terminated, _, info = env.step(0.0)
@@ -106,7 +111,7 @@ def test_a_stop_while_holding_also_terminates():
 
 
 def test_a_stop_latches_the_environment():
-    env = MachineToolEnv()
+    env = _env()
     env.reset(seed=0)
     env.bridge.stop()
     env.step(0.0)
@@ -116,17 +121,17 @@ def test_a_stop_latches_the_environment():
 
 def test_the_wrapper_refuses_a_non_simulated_adapter_when_it_is_built():
     with pytest.raises(CapabilityError):
-        MachineToolEnv(adapter_factory=lambda seed: _NotSimulated(seed=seed))
+        _env(adapter_factory=lambda seed: _NotSimulated(seed=seed))
 
 
 def test_the_wrapper_refuses_an_adapter_that_is_not_the_machine_tool():
     with pytest.raises(TypeError):
-        MachineToolEnv(adapter_factory=lambda seed: FakeJointAdapter())
+        _env(adapter_factory=lambda seed: FakeJointAdapter())
 
 
 @pytest.mark.parametrize("bad", [True, math.nan, math.inf, "1.0", None])
 def test_an_action_that_is_not_a_finite_number_is_refused_before_the_bridge(bad):
-    env = MachineToolEnv()
+    env = _env()
     env.reset(seed=0)
     first = env.bridge.audit_anchor()
     with pytest.raises(ValueError):
@@ -134,17 +139,51 @@ def test_an_action_that_is_not_a_finite_number_is_refused_before_the_bridge(bad)
     assert env.bridge.audit_anchor() == first and env.adapter.applied == []
 
 
-def test_the_automated_approver_is_named_in_the_audit_and_the_chain_verifies():
-    env = MachineToolEnv(horizon=10)
-    _run(env, ProportionalPolicy(0), 0)
-    approvals = [r for r in env.bridge.audit if r["event"] == "approved"]
-    assert approvals and all(r["approver"] == APPROVER_ID for r in approvals)
-    assert APPROVER_ID.startswith("experiment:") and REQUESTER_ID != APPROVER_ID
-    assert verify_audit(env.bridge.audit).ok
+def test_creating_the_wrapper_without_an_approver_fails():
+    with pytest.raises(TypeError, match="approver"):
+        MachineToolEnv()
+    with pytest.raises(TypeError, match="approver"):
+        MachineToolEnv(horizon=3)
+
+
+def test_the_approver_cannot_be_passed_by_position():
+    with pytest.raises(TypeError):
+        MachineToolEnv(APPROVER)
+
+
+@pytest.mark.parametrize("bad", ["experiment:auto", "auto", "", "person:", "agent:x", "agent:policy", "Person:alice",
+                                 "employee:ops", "person:alice\n", "person:al ice", ":alice", None, 7, b"person:alice",
+                                 ["person:alice"]])
+def test_an_approver_that_is_not_a_person_id_is_refused(bad):
+    with pytest.raises(ConfigError, match="named person"):
+        MachineToolEnv(approver=bad)
+
+
+def test_a_person_approver_is_accepted_and_kept():
+    env = MachineToolEnv(approver="person:bob")
+    _, info = env.reset(seed=0)
+    assert env.approver == "person:bob" and info["approver"] == "person:bob"
+
+
+@pytest.mark.parametrize("approver", ["person:alice", "person:bob"])
+def test_the_audit_records_the_given_approver_for_every_applied_command(approver):
+    env = MachineToolEnv(approver=approver, horizon=10)
+    applied = 0
+    for seed in (0, 1):  # two episodes: each reset builds a new bridge, the approver stays the same
+        trace = _run(env, RandomPolicy(seed), seed)
+        audit = env.bridge.audit
+        approver_of = {r["proposal_id"]: r["approver"] for r in audit if r["event"] == "approved"}
+        checked = [r for r in audit if r["event"] in ("verified", "failed")]
+        assert len(checked) == len(env.adapter.applied) == sum(step[4]["applied"] for step in trace[1:]) > 0
+        assert [approver_of.get(r["proposal_id"]) for r in checked] == [approver] * len(checked)
+        assert set(approver_of.values()) == {approver} and REQUESTER_ID != approver
+        assert verify_audit(audit).ok
+        applied += len(checked)
+    assert applied > 0
 
 
 def test_every_command_that_reached_the_adapter_went_through_bridge_apply():
-    env = MachineToolEnv()
+    env = _env()
     trace = _run(env, RandomPolicy(5), 5)
     checked = [r for r in env.bridge.audit if r["event"] in ("verified", "failed")]
     approved = {r["proposal_id"] for r in env.bridge.audit if r["event"] == "approved"}
@@ -153,7 +192,7 @@ def test_every_command_that_reached_the_adapter_went_through_bridge_apply():
 
 
 def test_refusals_are_counted_and_penalised():
-    env = MachineToolEnv()
+    env = _env()
     trace = _run(env, RandomPolicy(5), 5)
     refused = [step for step in trace[1:] if step[4]["refused"]]
     assert refused and all(step[4]["refusal_code"] == "step" for step in refused)

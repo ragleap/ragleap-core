@@ -678,7 +678,6 @@
   }
  ],
  "setup": {
-  "approver": "experiment:auto",
   "horizon_steps": 40,
   "machine": "FakeMachineToolAdapter (default parameters)",
   "parts_per_step": 5,

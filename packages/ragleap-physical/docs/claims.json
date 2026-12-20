@@ -1169,7 +1169,7 @@
      "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_table_in_the_report_matches_the_results"
     }
    ],
-   "note": "REAL, CPython 3.12.13 and 3.10.20, macOS 26.6.2 arm64, ragleap-physical 0.0.7 (this branch): both runs gave identical results apart from the environment block; test_learning_baselines.py reruns the experiment and compares it with baselines.json (integers exact, floats to a relative 1e-9); breakcheck_learning.py caught 14 of 14 one-line breaks. Scope: the invented FakeMachineToolAdapter with default parameters, one envelope, seeds 0 to 19, 20 episodes of 40 steps per policy; fixed policies, nothing learned; the approver is a named person's standing approval for the run, given with --approver and not stored in the results; no claim about real machines. Not yet run on Linux or Windows outside CI."
+   "note": "REAL, CPython 3.12.13 and 3.10.20, macOS 26.6.2 arm64, ragleap-physical 0.0.7 (this branch): both runs gave identical results apart from the environment block; test_learning_baselines.py reruns the experiment and compares it with baselines.json (integers exact, floats to a relative 1e-9); breakcheck_learning.py caught 18 of 18 one-line breaks. Scope: the invented FakeMachineToolAdapter with default parameters, one envelope, seeds 0 to 19, 20 episodes of 40 steps per policy; fixed policies, nothing learned; the approver is a named person's standing approval for the run, given with --approver and not stored in the results; no claim about real machines. Not yet run on Linux or Windows outside CI."
   },
   {
    "id": "C70",
@@ -1204,7 +1204,15 @@
    "evidence": [
     {
      "type": "test",
-     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_the_automated_approver_is_named_in_the_audit_and_the_chain_verifies"
+     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_creating_the_wrapper_without_an_approver_fails"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_an_approver_that_is_not_a_person_id_is_refused"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_the_audit_records_the_given_approver_for_every_applied_command"
     },
     {
      "type": "test",
