@@ -277,6 +277,7 @@ GOOD_BAND = {"band": "all", "rate": "1/100", "per": 1000, "population": 100, "so
 GOOD_STUDY = {"band": "all", "cases": 3, "population": 100}
 GOOD_STANDARD = {"name": "synthetic", "source": "synthetic", "source_date": "2026",
                  "bands": [{"band": "all", "weight": 3}, {"band": "other", "weight": "1/2"}]}
+GOOD_RESULT = E.direct_standardized_rate([GOOD_STUDY, dict(GOOD_STUDY, band="other")], GOOD_STANDARD)
 VALID = {
     "attack_rate": (18, 1000),
     "secondary_attack_rate": (17, 86, 18),
@@ -285,6 +286,7 @@ VALID = {
     "standardized_mortality_ratio": (1, [GOOD_BAND, dict(GOOD_BAND, band="other")], "95"),
     "epidemic_curve": (["2024-01-03", "2024-01-01"], 2, "2024-01-01"),
     "direct_standardized_rate": ([GOOD_STUDY, dict(GOOD_STUDY, band="other")], GOOD_STANDARD, 1000, "95"),
+    "rate_ratio": (GOOD_RESULT, GOOD_RESULT),
 }
 # None is the valid way to leave `start` or `confidence` out; a label (unit) may be any non-blank text.
 ALLOWED = {("epidemic_curve", 2): (None,), ("incidence_rate", 4): (None,), ("standardized_mortality_ratio", 2): (None,),
@@ -381,3 +383,34 @@ def test_every_bad_study_band_and_standard_band_entry_is_a_refusal():
     for bad in BAD + [GOOD_STUDY.copy() | {1: 2}, list(GOOD_STUDY.items())]:
         _refused(E.direct_standardized_rate([GOOD_STUDY, bad], GOOD_STANDARD), ("study entry", bad))
         _refused(E.direct_standardized_rate(study, dict(GOOD_STANDARD, bands=[GOOD_STANDARD["bands"][0], bad])), ("standard entry", bad))
+
+
+@pytest.mark.parametrize("position", (0, 1))
+def test_every_bad_value_in_every_field_of_a_rate_result_is_a_refusal(position):
+    def trial(result):
+        args = [GOOD_RESULT, GOOD_RESULT]
+        args[position] = result
+        _refused(E.rate_ratio(*args), (position, result))
+    for bad in BAD:
+        for key in ("ok", "bands", "standard"):
+            if key == "ok" and bad is True:   # the valid value
+                continue
+            trial(dict(GOOD_RESULT, **{key: bad}))
+        for field in E.STUDY_FIELDS:
+            if field == "band" and isinstance(bad, str) and bad.strip():
+                continue
+            trial(dict(GOOD_RESULT, bands=[dict(GOOD_RESULT["bands"][0], **{field: bad})] + GOOD_RESULT["bands"][1:]))
+        for field in E.STANDARD_FIELDS:
+            if field != "bands" and isinstance(bad, str) and bad.strip():
+                continue
+            trial(dict(GOOD_RESULT, standard=dict(GOOD_RESULT["standard"], **{field: bad})))
+        for field in E.STANDARD_BAND_FIELDS:
+            if field == "band" and isinstance(bad, str) and bad.strip():
+                continue
+            bands = [dict(GOOD_RESULT["standard"]["bands"][0], **{field: bad})] + GOOD_RESULT["standard"]["bands"][1:]
+            trial(dict(GOOD_RESULT, standard=dict(GOOD_RESULT["standard"], bands=bands)))
+        trial(dict(GOOD_RESULT, bands=[GOOD_RESULT["bands"][0], bad]))
+    for key in ("ok", "bands", "standard"):
+        trial({k: v for k, v in GOOD_RESULT.items() if k != key})
+    # Fields other than ok, bands and standard are not read, so extra keys of any type change nothing.
+    assert E.rate_ratio(GOOD_RESULT | {1: 2, ("x",): 3}, GOOD_RESULT)["ok"] is True

@@ -12,7 +12,7 @@ It never diagnoses and it never names a person. It does not name the cause of a 
 
 Already elsewhere and not repeated here: the Wilson interval for a proportion such as an attack rate (`stats.wilson_interval`), the risk ratio and odds ratio of a 2 by 2 table (`study_checks.two_by_two`, and `stats.risk_comparison` for intervals), Fisher's exact test (`stats.fisher_exact`) and changes in a series over time (`timeseries`).
 
-Not built yet: transmission models (an SIR sketch, #1977), cluster tests and checks on how cases were found.
+Not built yet: an interval for the ratio of two standardized rates, transmission models (an SIR sketch, #1977), cluster tests and checks on how cases were found.
 
 ## Exact and approximate results
 
@@ -76,6 +76,10 @@ With `confidence` the result also gives the gamma interval (see below); with non
 
 A directly standardized rate is an index for comparison only. Its size depends on the standard chosen, so compare two such rates only when both use the same standard. Rates from few cases vary a lot from chance alone; Curtin and Klein give at least 25 deaths in total as a very rough guide. The function uses the exact band rates. NCHS rounds band rates to one decimal before weighting, so a published rate can differ in the last place.
 
+## rate_ratio
+
+`rate_ratio(rate_a, rate_b)` gives rate A / rate B for two results of `direct_standardized_rate`, and the difference per person. The result is exact. Both rates must use the same standard: the same name, source and date, and the same shares band by band. Otherwise the result is `different_standards`. The function does not trust the rate fields of the results. It recomputes each rate from the bands and the standard the result echoes, so an edited rate field changes nothing. A band or a standard that fails the checks is refused (`bad_rate_result`, with `which` naming the result and `reason` the refusal). The function cannot tell whether valid counts were changed after the fact: it trusts the counts it is given, as every function here does. A rate B of 0 gives `zero_rate`. The `per` of the two results does not matter. A ratio of standardized rates depends on the standard when the band rates of the two groups do not keep the same ratio from band to band; then compare the band rates instead. No interval is given for the ratio.
+
 ## The interval for a count
 
 `incidence_rate` and `standardized_mortality_ratio` take an optional `confidence`, one of `80`, `90`, `95`, `98`, `99` and `99.8` (the levels of the published table the tests use). The limits are the exact Poisson limits of Garwood. The lower limit is the mean that makes a count this large or larger have probability alpha/2; the upper limit is the mean that makes a count this small or smaller have probability alpha/2; for a count of 0 the lower limit is 0. That definition is exact. The limits are found by bisection on the Poisson tail sums computed with 60 significant digits, to within 1e-25, then rounded outward to 10 decimal places (`count_low`, `count_high`). The rate or SMR limits are those numbers times the scale, given exactly (`low_exact`, `high_exact`) and as 12-place decimals rounded outward (`low`, `high`). The interval assumes the count follows a Poisson distribution: cases occur independently at a constant rate. It covers counts of at most 1000; a larger count gives `too_big`. The person-time or the expected count is treated as known without error. For larger counts and for proportions, `stats.wilson_interval` and `stats.risk_comparison` hold the approximate intervals.
@@ -102,4 +106,4 @@ Counts and populations of at most 1000000000000, person-time of at most 10000000
 
 ## Error codes
 
-`bad_cases`, `bad_population`, `cases_above_population`, `bad_contacts`, `bad_primary_cases`, `bad_secondary_cases`, `no_one_at_risk`, `bad_deaths`, `bad_still_ill`, `deaths_above_cases`, `still_ill_above_survivors`, `bad_person_time`, `bad_per`, `bad_unit`, `bad_observed`, `bad_bands`, `bad_band_entry`, `bad_band`, `bad_rate`, `missing_source`, `missing_source_date`, `duplicate_band`, `zero_expected`, `bad_confidence`, `bad_onsets`, `no_onsets`, `bad_onset`, `bad_bin_days`, `bad_start`, `start_after_first_onset`, `zero_population`, `bad_standard`, `bad_standard_name`, `bad_weight`, `zero_standard`, `bands_do_not_match` and `too_big`.
+`bad_cases`, `bad_population`, `cases_above_population`, `bad_contacts`, `bad_primary_cases`, `bad_secondary_cases`, `no_one_at_risk`, `bad_deaths`, `bad_still_ill`, `deaths_above_cases`, `still_ill_above_survivors`, `bad_person_time`, `bad_per`, `bad_unit`, `bad_observed`, `bad_bands`, `bad_band_entry`, `bad_band`, `bad_rate`, `missing_source`, `missing_source_date`, `duplicate_band`, `zero_expected`, `bad_confidence`, `bad_onsets`, `no_onsets`, `bad_onset`, `bad_bin_days`, `bad_start`, `start_after_first_onset`, `zero_population`, `bad_standard`, `bad_standard_name`, `bad_weight`, `zero_standard`, `bands_do_not_match`, `bad_rate_result`, `different_standards`, `zero_rate` and `too_big`.

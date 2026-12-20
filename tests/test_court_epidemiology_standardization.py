@@ -109,7 +109,7 @@ def test_results_carry_assumptions_and_notes():
 
 # ---------------------------------------------------------------- refusals (synthetic)
 
-def test_bands_must_match_the_standard_exactly():
+def test_bands_must_match_the_standard_exactly_synthetic():
     r = E.direct_standardized_rate(COMMUNITY_A[:2], TABLE_B)
     assert r["error"] == "bands_do_not_match" and r["missing"] == ["65 years and over"] and r["extra"] == []
     renamed = COMMUNITY_A[:2] + [dict(COMMUNITY_A[2], band="65+")]
@@ -227,3 +227,60 @@ def test_interval_refusals_synthetic():
     assert E.direct_standardized_rate(exactly, TABLE_B, 1000, "99.8")["ok"]
     over = [dict(b, cases=c) for b, c in zip(COMMUNITY_A, (334, 334, 333))]
     assert E.direct_standardized_rate(over, TABLE_B, 1000, "95")["error"] == "too_big"
+
+
+# ---------------------------------------------------------------- rate ratio
+
+def test_nchs_table_b_rate_ratio():
+    # Not printed as a ratio in the source: it follows from the printed rates, 52 / 42 = 26 / 21.
+    a = E.direct_standardized_rate(COMMUNITY_A, TABLE_B, 1000)
+    b = E.direct_standardized_rate(COMMUNITY_B, TABLE_B, 100000, "95")   # a different `per` and an interval change nothing
+    r = E.rate_ratio(b, a)
+    assert r["ok"] and frac(r["rate_ratio"]) == Fraction(26, 21) and frac(r["difference_per_person"]) == Fraction(1, 100)
+    assert r["statement"] == ("Under these assumptions the calculation gives a rate ratio of 1.238095238095 (rate A over rate B, on the standard "
+                              "Curtin and Klein table B standard).")
+    assert E.NOTE_SIGNAL in r["notes"] and "No interval is given for the ratio." in r["notes"] and r == E.rate_ratio(b, a)
+
+
+def test_rate_ratio_recomputes_and_ignores_an_edited_rate_synthetic():
+    a = E.direct_standardized_rate(COMMUNITY_A, TABLE_B, 1000)
+    b = E.direct_standardized_rate(COMMUNITY_B, TABLE_B, 1000)
+    forged = dict(b, rate={"exact": "1", "decimal": "1"}, rate_per_person={"exact": "1", "decimal": "1"})
+    assert E.rate_ratio(forged, a)["rate_ratio"] == E.rate_ratio(b, a)["rate_ratio"]
+    edited_cases = dict(b, bands=[dict(b["bands"][0], cases=b["bands"][0]["cases"] + 6000)] + b["bands"][1:])
+    r = E.rate_ratio(edited_cases, a)
+    assert r["error"] == "bad_rate_result" and r["which"] == "a" and r["reason"] == "cases_above_population"
+
+
+def test_rate_ratio_refuses_different_standards_synthetic():
+    a = E.direct_standardized_rate(COMMUNITY_A, TABLE_B, 1000)
+    for change in ({"name": "other"}, {"source": "other"}, {"source_date": "2025"},
+                   {"bands": [dict(b, weight=1) for b in TABLE_B["bands"]]}):
+        b = E.direct_standardized_rate(COMMUNITY_B, dict(TABLE_B, **change), 1000)
+        assert b["ok"] and E.rate_ratio(a, b)["error"] == "different_standards", change
+    shares = dict(TABLE_B, bands=[dict(b, weight=str(Fraction(b["weight"], 10000))) for b in reversed(TABLE_B["bands"])])
+    assert frac(E.rate_ratio(E.direct_standardized_rate(COMMUNITY_B, shares), a)["rate_ratio"]) == Fraction(26, 21)
+
+
+def test_rate_ratio_refusals_synthetic():
+    a = E.direct_standardized_rate(COMMUNITY_A, TABLE_B, 1000)
+    none = E.direct_standardized_rate([dict(b, cases=0) for b in COMMUNITY_A], TABLE_B)
+    assert E.rate_ratio(a, none)["error"] == "zero_rate"
+    assert frac(E.rate_ratio(none, a)["rate_ratio"]) == 0
+    refused = E.direct_standardized_rate([], TABLE_B)
+    assert E.rate_ratio(refused, a)["error"] == "bad_rate_result" and E.rate_ratio(a, refused)["which"] == "b"
+    assert E.rate_ratio(dict(a, bands="x"), a)["error"] == "bad_rate_result"
+    assert E.rate_ratio(dict(a, bands=[{"band": "0-34 years"}]), a)["error"] == "bad_rate_result"
+    assert E.rate_ratio({k: v for k, v in a.items() if k != "standard"}, a)["error"] == "bad_rate_result"
+
+
+def test_inputs_at_every_limit_work_and_round_trip_synthetic():
+    # 200 bands, 255-bit weights, populations near the limit, 1000 cases in total, the largest `per` and the widest interval.
+    standard = {"name": "limits", "source": "synthetic", "source_date": "2026",
+                "bands": [{"band": f"b{i}", "weight": Fraction(2 ** 255 - 2 * i - 1, 2 ** 254 + 7 * i + 3)} for i in range(200)]}
+    bands = [{"band": f"b{i}", "cases": 5, "population": 10 ** 12 - i} for i in range(200)]
+    r = E.direct_standardized_rate(bands, standard, 10 ** 12, "99.8")
+    assert r["ok"] and r["rate"]["exact"] == "too large to show"   # more than stats.MAX_SHOWN_BITS bits; the decimal is still given
+    assert Fraction(r["interval"]["low"]) < Fraction(r["rate"]["decimal"]) < Fraction(r["interval"]["high"])
+    ratio = E.rate_ratio(r, r)
+    assert ratio["ok"] and frac(ratio["rate_ratio"]) == 1

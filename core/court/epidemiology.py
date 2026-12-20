@@ -59,7 +59,7 @@ COMPLETE = "case finding is complete: every case in the population was found and
 STUDY_FIELDS = ("band", "cases", "population")
 STANDARD_FIELDS = ("name", "source", "source_date", "bands")
 STANDARD_BAND_FIELDS = ("band", "weight")
-# A versioned reference table in the shape direct_standardized_rate takes. The source prints the age bands with en dashes; they are hyphens here.
+# A reference table with its source and date, in the shape direct_standardized_rate takes. The source prints the age bands with en dashes; they are hyphens here.
 STANDARD_MILLION_1940 = {
     "name": "US 1940 standard million (NCHS)",
     "source": ("Curtin LR, Klein RJ. Direct standardization (age-adjusted death rates). Healthy People 2000 Statistical Notes No. 6 Revised, "
@@ -552,6 +552,53 @@ def direct_standardized_rate(bands, standard, per=100000, confidence=None) -> di
             + ([POISSON_BANDS, "the populations and the standard are treated as known without error"] if interval else []),
             "notes": [NOTE_INDEX, NOTE_SMALL, NOTE_ROUNDING] + ([NOTE_GAMMA] if interval else []) + [NOTE_SIGNAL]}
 
+
+
+def _rate_from_result(result, which):
+    """(rate per person, parsed standard, None) or (None, None, refusal). The rate is recomputed from the bands and the standard a result of
+    direct_standardized_rate echoes; its other fields are not trusted."""
+    bad = _fail("bad_rate_result", which=which)
+    if type(result) is not dict or result.get("ok") is not True:
+        return None, None, bad
+    rows = result.get("bands")
+    if not isinstance(rows, (list, tuple)) or len(rows) > MAX_BANDS:
+        return None, None, bad
+    if any(type(row) is not dict or any(field not in row for field in STUDY_FIELDS) for row in rows):
+        return None, None, bad
+    study, std, refusal = _direct([{field: row[field] for field in STUDY_FIELDS} for row in rows], result.get("standard"))
+    if refusal:
+        return None, None, dict(bad, reason=refusal["error"])
+    rate = sum((std["weights"][b["band"]] / std["total"] * Fraction(b["cases"], b["population"]) for b in study), Fraction(0))
+    return rate, std, None
+
+
+def _same_standard(one, two):
+    shares = [{label: weight / s["total"] for label, weight in s["weights"].items()} for s in (one, two)]
+    return shares[0] == shares[1] and all(one[key] == two[key] for key in ("name", "source", "source_date"))
+
+
+def rate_ratio(rate_a, rate_b) -> dict:
+    """The ratio of two directly standardized rates, rate A / rate B, each given as the result of direct_standardized_rate. Exact. Both must use
+    the same standard: the same name, source, date and shares band by band. The rates are recomputed from the bands and the standard each result
+    echoes, so an edited rate field changes nothing; a band that fails the checks is refused, but a valid count that was changed cannot be told
+    apart. No interval is given for the ratio."""
+    a, std_a, refusal = _rate_from_result(rate_a, "a")
+    if refusal:
+        return refusal
+    b, std_b, refusal = _rate_from_result(rate_b, "b")
+    if refusal:
+        return refusal
+    if not _same_standard(std_a, std_b):
+        return _fail("different_standards")
+    if b == 0:
+        return _fail("zero_rate")
+    ratio = a / b
+    return {"ok": True, "rate_ratio": _num(ratio), "rate_a_per_person": _num(a), "rate_b_per_person": _num(b), "difference_per_person": _num(a - b),
+            "standard": std_a["name"], "formula": "rate ratio = directly standardized rate A / directly standardized rate B, on the same standard",
+            "statement": f"Under these assumptions the calculation gives a rate ratio of {_dec(ratio)} (rate A over rate B, on the standard {std_a['name']}).",
+            "assumptions": ["both rates use the same standard and the same bands", "the assumptions of each directly standardized rate hold"],
+            "notes": [("A ratio of standardized rates depends on the standard when the band rates of the two groups do not keep the same ratio "
+                       "from band to band; then compare the band rates instead."), "No interval is given for the ratio.", NOTE_SIGNAL]}
 
 # ---------------------------------------------------------------- epidemic curve
 
