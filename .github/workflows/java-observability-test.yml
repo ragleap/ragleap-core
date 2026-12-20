@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/scripts/java-observability-parity.sh'
+      - '.github/scripts/mvn-retry.sh'
       - '.github/workflows/java-observability-test.yml'
       - 'java/ragleap-observability/**'
       - 'packages/ragleap-observability/**'

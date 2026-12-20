@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/scripts/java-ops-parity.sh'
+      - '.github/scripts/mvn-retry.sh'
       - '.github/workflows/java-ops-test.yml'
       - 'java/ragleap-ops/**'
       - 'packages/ragleap-ops/**'
