@@ -345,6 +345,31 @@ def _scientific(value):
         return format(Decimal(value.numerator) / Decimal(value.denominator), ".3E")
 
 
+def _bound(values):
+    """The error bound on each magnitude: 2 times the sum of the absolute values times 10 ** -PRECISION."""
+    return 2 * sum(abs(x) for x in values) / 10 ** PRECISION
+
+
+def _magnitudes(ints, denominator, cos, sin):
+    """|X_k| for k = 0 .. N / 2 from samples scaled to whole numbers (ints / denominator) and the scaled roots of _roots(N)."""
+    n = len(ints)
+    scale = denominator * 10 ** PRECISION
+    out = []
+    with localcontext() as ctx:
+        ctx.prec = PRECISION + GUARD_DIGITS
+        for k in range(n // 2 + 1):
+            re = sum(x * cos[k * i % n] for i, x in enumerate(ints))
+            im = -sum(x * sin[k * i % n] for i, x in enumerate(ints))
+            out.append(Fraction(Decimal(re * re + im * im).sqrt()) / scale)
+    return out
+
+
+def _peaks(magnitudes, bound):
+    """Bins above 0 Hz within twice the bound of the largest magnitude, or none when nothing is larger than the bound."""
+    top = max(magnitudes[1:])
+    return [k for k in range(1, len(magnitudes)) if top > bound and magnitudes[k] >= top - 2 * bound]
+
+
 def spectrum(samples, sample_rate) -> dict:
     """Discrete Fourier transform X_k = sum of x_n * exp(-2 pi i k n / N), computed directly for bins k = 0 .. N / 2, with no window (a
     rectangular one) and no scaling. Bin k is centred at k * sample_rate / N. The magnitudes are approximate, each within error_bound."""
@@ -361,20 +386,11 @@ def spectrum(samples, sample_rate) -> dict:
     if _cost(n * (n // 2 + 1), ints) > MAX_WORK:
         return _fail("too_big", work=_cost(n * (n // 2 + 1), ints))
     cos, sin = _roots(n)
-    total_size = sum(abs(x) for x in xs)
-    bound = 2 * total_size / 10 ** PRECISION
-    scale = denominator * 10 ** PRECISION
-    magnitudes = []
-    with localcontext() as ctx:
-        ctx.prec = PRECISION + GUARD_DIGITS
-        for k in range(n // 2 + 1):
-            re = sum(x * cos[k * i % n] for i, x in enumerate(ints))
-            im = -sum(x * sin[k * i % n] for i, x in enumerate(ints))
-            magnitudes.append(Fraction(Decimal(re * re + im * im).sqrt()) / scale)
+    bound = _bound(xs)
+    magnitudes = _magnitudes(ints, denominator, cos, sin)
     width = rate / n
     rows = [{"bin": k, "frequency": stats._num(k * width), "magnitude": forensics.decimal_string(m, PLACES)} for k, m in enumerate(magnitudes)]
-    top = max(magnitudes[1:])
-    peaks = [k for k in range(1, len(magnitudes)) if top > bound and magnitudes[k] >= top - 2 * bound]
+    peaks = _peaks(magnitudes, bound)
     if peaks:
         centres = ", ".join(stats._num(k * width)["decimal"] for k in peaks)
         reading = (f"Under these assumptions the calculation gives the largest magnitude above 0 Hz in bin {', '.join(map(str, peaks))}, "
