@@ -158,7 +158,8 @@ def test_dilution_echoes_units_sources_and_direction():
     out = C.dilution(Q("5.00", "M"), Q("0.850", "L"), None, Q("1.80", "L"))
     assert out["unit"] == "M" and out["direction"] == "dilution"
     assert out["inputs"]["v2"] == {"value": {"exact": "9/5", "decimal": "1.8"}, "unit": "L", "source": "OpenStax Chemistry 2e, section 3.3"}
-    assert C.dilution(None, Q("2", "mL"), Q("1", "g/L"), Q("1", "mL"))["direction"] == "concentration"      # synthetic
+    solved_c1 = C.dilution(None, Q("2", "mL"), Q("1", "g/L"), Q("1", "mL"))                               # synthetic
+    assert solved_c1["solved_for"] == "c1" and solved_c1["value"]["exact"] == "1/2" and solved_c1["direction"] == "concentration"
     assert C.dilution(Q("1", "g/L"), Q("2", "mL"), Q("1", "g/L"), None)["direction"] == "none"             # synthetic
 
 
@@ -234,8 +235,10 @@ VALID = {
     "mass_concentration_to_molar": (Q("50.4", "g/L"), "CH3CO2H", "standard-atomic-weights", "1", "mol/L"),
     "molar_to_mass_concentration": (Q("5.30", "mol/L"), "NaCl", "standard-atomic-weights", "1", "g/L"),
 }
+# A second route for dilution with v2 unknown, so that c2 is fuzzed as a quantity too.
+ROUTES = {**VALID, "dilution_v2": (Q("0.45", "M"), Q("0.011", "L"), Q("0.12", "M"), None)}
 # (function, position): values that are valid there and so are skipped by the fuzz test.
-ALLOWED = {("dilution", 2): (None,)}
+ALLOWED = {("dilution", 2): (None,), ("dilution_v2", 3): (None,)}
 
 
 def test_public_functions_are_the_ones_fuzzed():
@@ -249,31 +252,34 @@ def test_valid_arguments_work():
         assert getattr(C, name)(*args)["ok"] is True, name
 
 
-@pytest.mark.parametrize("name", sorted(VALID))
-def test_every_bad_value_in_every_position_is_a_refusal(name):
-    args = VALID[name]
+@pytest.mark.parametrize("route", sorted(ROUTES))
+def test_every_bad_value_in_every_position_is_a_refusal(route):
+    args, function = ROUTES[route], getattr(C, route.removesuffix("_v2"))
+    assert function(*args)["ok"] is True
     for position in range(len(args)):
         for bad in BAD:
-            if any(bad is ok for ok in ALLOWED.get((name, position), ())):
+            if any(bad is ok for ok in ALLOWED.get((route, position), ())):
                 continue
             trial = list(args)
             trial[position] = bad
-            out = getattr(C, name)(*trial)
-            assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (name, position, bad)
+            out = function(*trial)
+            assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (route, position, bad)
 
 
-@pytest.mark.parametrize("name,position", [(name, p) for name, args in sorted(VALID.items()) for p, a in enumerate(args) if type(a) is dict])
-def test_every_bad_value_inside_a_quantity_is_a_refusal(name, position):
+@pytest.mark.parametrize("route,position", [(route, p) for route, args in sorted(ROUTES.items()) for p, a in enumerate(args) if type(a) is dict])
+def test_every_bad_value_inside_a_quantity_is_a_refusal(route, position):
+    function = getattr(C, route.removesuffix("_v2"))
     for key in ("value", "unit", "source"):
         for bad in BAD:
             if key == "source" and isinstance(bad, str) and bad.strip():
                 continue
-            if key == "unit" and name == "dilution" and position == 0 and isinstance(bad, str) and 1 <= len(bad) <= 20 and bad.isascii() and bad.isprintable() and " " not in bad:
-                continue        # c1 has no partner in this call (c2 is the unknown), so any printable label is a valid unit for it
-            trial = list(VALID[name])
+            if ((route, position) in (("dilution", 0), ("dilution_v2", 1)) and key == "unit" and isinstance(bad, str) and 1 <= len(bad) <= 20
+                    and bad.isascii() and bad.isprintable() and " " not in bad):
+                continue        # its partner is the unknown in this call, so any printable label is a valid unit for it
+            trial = list(ROUTES[route])
             trial[position] = {**trial[position], key: bad}
-            out = getattr(C, name)(*trial)
-            assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (name, position, key, bad)
+            out = function(*trial)
+            assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (route, position, key, bad)
 
 
 def test_results_are_deterministic():
