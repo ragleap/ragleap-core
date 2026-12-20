@@ -48,18 +48,19 @@ def test_fields_and_choices_are_the_ones_in_the_code():
 
 def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
     assert (C.MAX_ITEMS, C.MAX_DIMENSIONS, C.MAX_LOADS, C.MAX_POINTS, C.MAX_VALUE_BITS, C.MAX_BITS, C.MAX_COUNT, C.MAX_NAME, C.MAX_UNIT,
-            C.MAX_SOURCE, C.BOUND_PLACES, C.MAX_SAMPLES, C.MAX_ROWS) == (500, 200, 200, 100, 256, 20000, 10000, 100, 20, 500, 12, 5000, 100)
+            C.MAX_SOURCE, C.BOUND_PLACES, C.MAX_SAMPLES, C.MAX_ROWS) == (500, 200, 200, 100, 256, 20000, 10000, 60, 20, 500, 12, 5000, 100)
     assert C.geometry.MAX_ABS == 10 ** 12
     assert ("At most 500 items, 200 dimensions, 200 loads and 5000 samples per list (2 samples at least), at most 100 jump rows (then `truncated` is true), and envelopes of 3 to 100 corners with coordinates of at most 10^12. "
             "Numbers with more than 256 bits are refused, and a list whose common denominator has more than 20000 bits is refused with `too_big`") in DOC
-    assert "Names hold at most 100 characters, units 20 and sources 500." in DOC
+    assert "Names hold at most 60 characters, units 20 and sources 500." in DOC
     assert "a whole number from 1 to 10000" in DOC and "a bracket of two 12-place decimals" in DOC
 
 
 def test_the_page_says_what_it_does_not_do():
     assert "library only, nothing calls it yet" in DOC and "It is off by default" in DOC
     for text in ("A float is refused because it is not exact", "This module holds no reference table and knows no limit of its own",
-                 "never says what caused an accident, a failure or a fire", "never names a person", "(#1996)",
+                 "never says what caused an accident, a failure or a fire", "never names a person", "never a person's name",
+                 "`combine_intervals` in `core/court/intervals.py`", "`combine_dimensioned_intervals` in `core/court/dimensions.py`", "(#1996)",
                  "`point_in_polygon` and `polygon_area` in `core/court/geometry.py`", "`frame_timing` and `sampling_check` in `core/court/signals.py`",
                  "fatigue-life estimates from S-N data", "hardness, composition and fracture data", "indicator matching and hash checks",
                  "Nothing here tests, probes or reaches any system (#1999)", "The RSS range is an estimate, not a limit",

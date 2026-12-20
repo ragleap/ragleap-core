@@ -30,9 +30,10 @@ MAX_ROWS = 100
 MAX_POINTS = 100
 MAX_VALUE_BITS = 256
 MAX_BITS = stats.MAX_BITS
-MAX_NAME = 100
+MAX_NAME = 60
 MAX_UNIT = 20
 MAX_SOURCE = 500
+_ID = re.compile(rf"[A-Za-z0-9_.:-]{{1,{MAX_NAME}}}", re.ASCII)            # the same opaque ids finance_checks accepts
 _REF = re.compile(r"E[1-9][0-9]{0,10}", re.ASCII)          # the same refs ledger._ref_ok accepts
 ITEM_FIELDS = ("name", "weight", "arm", "ref")
 ENVELOPE_FIELDS = ("points", "source", "weight_unit", "arm_unit")
@@ -131,7 +132,8 @@ def _ref(value):
 
 
 def _name(value):
-    return value if _text(value, MAX_NAME) else None
+    """An opaque case-local id such as `fuel` or `part-2`: letters, digits and _ . : - only, so a person's name cannot be written in."""
+    return value if type(value) is str and _ID.fullmatch(value) else None
 
 
 def _cite(row):
@@ -296,8 +298,8 @@ def tolerance_stack(dimensions) -> dict:
                             "every size and tolerance is in the one stated unit",
                             "the list holds every dimension in the chain"],
             "notes": [NOTE_INPUTS, NOTE_CAUSE,
-                      f"The RSS half width lies within the bracket of two {BOUND_PLACES}-place decimals; low_at_least and high_at_most use its upper end, so they are rounded outward, "
-                      "but never past the worst case: the exact RSS range always lies inside it."]}
+                      (f"The RSS half width lies within the bracket of two {BOUND_PLACES}-place decimals; low_at_least and high_at_most use its upper end, "
+                       "so they are rounded outward, but never past the worst case: the exact RSS range always lies inside it.")]}
 
 
 # ---------------------------------------------------------------- electrical load

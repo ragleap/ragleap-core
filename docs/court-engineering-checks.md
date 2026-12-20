@@ -9,7 +9,7 @@ Engineering cases often turn on simple arithmetic that someone did, or did not, 
 ## Inputs and sources
 
 - Every number is an exact whole number, fraction or decimal written as text, or a Python whole number. A float is refused because it is not exact. A `Fraction` object is refused too: write the fraction as text. A number with more than 256 bits in its numerator or denominator is refused.
-- Every item carries `ref`: the evidence item that records it (`E1`, `E2`, ...), as the ledger writes it. Every item also has a `name`, which is short printable text such as `fuel` or `part 2`.
+- Every item carries `ref`: the evidence item that records it (`E1`, `E2`, ...), as the ledger writes it. Every item also has a `name`: an opaque case-local id such as `fuel` or `part-2` (letters, digits and `_ . : -`, up to 60 characters). Use an id, never a person's name.
 - Every limit the caller supplies carries its `source`: the CG envelope, the supply voltage, the fuse or breaker rating and the largest rate of change. This module holds no reference table and knows no limit of its own.
 - Unknown fields are refused, so a misspelled field cannot pass silently. A field that is present is checked even when it is `None`: `None` never means "absent".
 
@@ -23,7 +23,7 @@ Every result lists its assumptions and gives a reading that starts "Under these 
 
 ## What it does not do
 
-It does not repeat checks that already exist. Points against a polygon and the polygon check are `point_in_polygon` and `polygon_area` in `core/court/geometry.py` (see court-geometry.md). Sample timing, repeated and missing samples and sample-rate checks are `frame_timing` and `sampling_check` in `core/court/signals.py` (see court-signals.md). Implied speeds between position fixes are `check_track` in `core/court/tracks.py`. So `parameter_jumps` checks only the rate of change of one recorded parameter between neighbouring samples: no module had that.
+It does not repeat checks that already exist. Points against a polygon and the polygon check are `point_in_polygon` and `polygon_area` in `core/court/geometry.py` (see court-geometry.md). Sample timing, repeated and missing samples and sample-rate checks are `frame_timing` and `sampling_check` in `core/court/signals.py` (see court-signals.md). Implied speeds between position fixes are `check_track` in `core/court/tracks.py`. The worst-case tolerance stack is interval addition, the same as `combine_intervals` in `core/court/intervals.py`, and a test checks that both give the same bounds. It is not called directly because it adds two intervals at a time, returns text and caps each bound at 5000 bits; `combine_dimensioned_intervals` in `core/court/dimensions.py` converts length units, but a stack here refuses mixed units instead. So `parameter_jumps` checks only the rate of change of one recorded parameter between neighbouring samples: no module had that.
 
 Not built yet (#1985): fatigue-life estimates from S-N data, hardness, composition and fracture data against reference tables, energy and performance bounds, comparing recorder timelines with other sources (#1990), load and stress arithmetic, fault-current arithmetic, and cyber log parsing, indicator matching and hash checks. Each needs its own reference tables or published cases first. Nothing here tests, probes or reaches any system (#1999).
 
@@ -67,7 +67,7 @@ A rate above the stated largest is a signal and not a conclusion: a sensor fault
 
 ## Limits
 
-At most 500 items, 200 dimensions, 200 loads and 5000 samples per list (2 samples at least), at most 100 jump rows (then `truncated` is true), and envelopes of 3 to 100 corners with coordinates of at most 10^12. Numbers with more than 256 bits are refused, and a list whose common denominator has more than 20000 bits is refused with `too_big`, so every exact sum stays cheap. Names hold at most 100 characters, units 20 and sources 500.
+At most 500 items, 200 dimensions, 200 loads and 5000 samples per list (2 samples at least), at most 100 jump rows (then `truncated` is true), and envelopes of 3 to 100 corners with coordinates of at most 10^12. Numbers with more than 256 bits are refused, and a list whose common denominator has more than 20000 bits is refused with `too_big`, so every exact sum stays cheap. Names hold at most 60 characters, units 20 and sources 500.
 
 ## Error codes
 
@@ -75,7 +75,7 @@ At most 500 items, 200 dimensions, 200 loads and 5000 samples per list (2 sample
 - `bad_entry`: an entry is not a dictionary.
 - `unknown_field`: an entry has a field this function does not know, or a field name that is not text.
 - `missing_field`: an entry lacks a required field.
-- `bad_name`: not printable text of 1 to 100 characters.
+- `bad_name`: not an opaque id of 1 to 60 letters, digits and `_ . : -`.
 - `bad_ref`: not an evidence ref such as `E12`.
 - `bad_weight`, `bad_arm`, `bad_nominal`: not an exact number.
 - `bad_plus`, `bad_minus`, `bad_watts`: not an exact number at or above zero.

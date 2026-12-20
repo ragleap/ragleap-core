@@ -21,11 +21,11 @@ from core.court import intervals
 
 FAA_ITEMS = [
     {"name": "airplane", "weight": "1874", "arm": "36.1", "ref": "E1"},
-    {"name": "front seats", "weight": "300", "arm": "37.0", "ref": "E2"},
-    {"name": "rear seats", "weight": "175", "arm": "74.0", "ref": "E2"},
-    {"name": "fuel 88 gal usable", "weight": "528", "arm": "46.6", "ref": "E3"},
-    {"name": "baggage A", "weight": "100", "arm": "97.0", "ref": "E4"},
-    {"name": "baggage B", "weight": "50", "arm": "116.0", "ref": "E4"},
+    {"name": "front-seats", "weight": "300", "arm": "37.0", "ref": "E2"},
+    {"name": "rear-seats", "weight": "175", "arm": "74.0", "ref": "E2"},
+    {"name": "fuel-88-gal-usable", "weight": "528", "arm": "46.6", "ref": "E3"},
+    {"name": "baggage-A", "weight": "100", "arm": "97.0", "ref": "E4"},
+    {"name": "baggage-B", "weight": "50", "arm": "116.0", "ref": "E4"},
 ]
 FAA_SOURCE = "FAA-H-8083-1B (2016), Figure 5-1 CG range; 1,800 lb floor is synthetic (lowest weight on the Figure 5-5 axis)"
 FAA_ENVELOPE = {"points": [["33.0", "1800"], ["33.0", "2250"], ["40.9", "3100"], ["46.0", "3100"], ["46.0", "1800"]],
@@ -111,6 +111,8 @@ def test_item_refusals():
     assert C.weight_and_balance([_item(5.0, "1")], SQUARE)["error"] == "bad_weight"
     assert C.weight_and_balance([_item("5", None)], SQUARE)["error"] == "bad_arm"
     assert C.weight_and_balance([_item("5", "1", name="a\nb")], SQUARE)["error"] == "bad_name"
+    assert C.weight_and_balance([_item("5", "1", name="Jane Doe")], SQUARE)["error"] == "bad_name"
+    assert C.weight_and_balance([_item("5", "1", name="x" * (C.MAX_NAME + 1))], SQUARE)["error"] == "bad_name"
     assert C.weight_and_balance([], SQUARE)["error"] == "bad_entries"
 
 
@@ -126,7 +128,7 @@ def _dim(nominal, plus, minus, direction=None, unit="mm", ref="E1", name="x"):
     return out if direction is None else {**out, "direction": direction}
 
 
-GAP = [_dim("30.5", "0.2", "0", name="housing"), _dim("10", "0.1", "0.1", -1, name="part 1"), _dim("20", "0.2", "0.2", -1, name="part 2")]
+GAP = [_dim("30.5", "0.2", "0", name="housing"), _dim("10", "0.1", "0.1", -1, name="part-1"), _dim("20", "0.2", "0.2", -1, name="part-2")]
 
 
 def test_gap_stack_worst_case_is_exact():
@@ -324,13 +326,16 @@ def test_valid_arguments_work():
 TEXT_OK = {"x", "E0", "1e999", "-5", "1/0", "nan", "inf", str(10 ** 399)}
 NUMBER_OK = {0, "-5"}
 OPTIONAL = {"direction", "count"}
+ID_OK = {"x", "E0", "1e999", "-5", "nan", "inf"}
 
 
 def _ok_here(where, bad):
     """True when `bad` is a valid value at `where` (a field name), so the call may succeed."""
     if where == "t":
         return type(bad) in (str, int) and bad in ("-5", 0)       # still before the next sample at t = 1
-    if where in ("name", "source", "weight_unit", "arm_unit", "unit"):
+    if where == "name":
+        return type(bad) is str and bad in ID_OK
+    if where in ("source", "weight_unit", "arm_unit", "unit"):
         return type(bad) is str and bad in TEXT_OK
     if where in ("weight", "arm", "corner", "nominal", "value"):
         return type(bad) in (str, int) and bad in NUMBER_OK
