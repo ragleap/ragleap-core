@@ -9,6 +9,11 @@
 4. Conformance: seeded and exhaustive short sequences run through the model and the real Bridge
    (FakeJointAdapter, fake clock) give the same answers and the same ledger states.
 The model is abstract; these tests compare it with the code on the traces they run, nothing more.
+
+The tests use small bounds so that the file runs in a few seconds: m.Bounds() (one proposal, a clock
+of three values, four approver ids), replay sequences of up to SHORT_MAX_ACTIONS actions and
+SEEDED_RUNS seeded sequences. The documented run at larger bounds is
+`python benchmarks/approval_lifecycle_model.py`; both are in docs/design/approval-model.md.
 """
 import dataclasses
 import importlib.util
@@ -38,16 +43,22 @@ sys.modules[_spec.name] = m  # dataclasses look the module up while the file run
 _spec.loader.exec_module(m)
 
 TTL_S = 300.0  # one model tick is one ttl of the real Bridge
-STATES_AT_DEFAULT_BOUNDS = 183054  # quoted in docs/design/approval-model.md
-SHORT_SEQUENCES, SHORT_STEPS = 53696, 237462  # one proposal, up to five actions; quoted in the same note
+# The tests' bounds and the counts they give; all quoted in docs/design/approval-model.md.
+STATES_AT_DEFAULT_BOUNDS = 1410  # m.Bounds(); the benchmark bounds give 183054
+SHORT_MAX_ACTIONS = 4
+SHORT_SEQUENCES, SHORT_STEPS = 4550, 16301  # one proposal, up to SHORT_MAX_ACTIONS actions
+SEEDED_RUNS = 300  # sequences of 12 actions with two proposals
+PENDING_BOUNDS = m.Bounds(proposals=2, max_pending=1, ttl=0, max_time=1)  # the limit is reached, and expiry frees it
 
 
 @pytest.fixture(scope="module")
 def full():
+    """Every reachable state at the tests' default bounds, m.Bounds()."""
     return m.check(m.Bounds(), properties={**m.INVARIANTS, **m.KNOWN_GAPS})
 
 
 def test_every_invariant_holds_at_the_default_bounds(full):
+    """The tests' default bounds, m.Bounds(). The benchmark script checks the larger ones."""
     broken = sorted(set(full.counterexamples) & set(m.INVARIANTS))
     assert broken == [], {n: m.format_trace(full.counterexamples[n]) for n in broken}
     assert full.states == STATES_AT_DEFAULT_BOUNDS
@@ -62,7 +73,7 @@ def test_the_model_is_not_vacuous(full):
 
 
 def test_the_pending_limit_is_reached_and_every_invariant_still_holds():
-    res = m.check(m.Bounds(proposals=2, max_pending=1))
+    res = m.check(PENDING_BOUNDS)
     assert res.counterexamples == {}
     assert "propose" in res.actions_accepted and "propose" in res.actions_refused
 
@@ -231,7 +242,8 @@ def _valid(seq):
 
 def test_every_short_sequence_gives_the_same_answers_on_the_model_and_the_bridge():
     b = m.Bounds(proposals=1)
-    seqs = [seq for n in range(1, 6) for seq in itertools.product(replay_domain(b), repeat=n) if _valid(seq)]
+    seqs = [seq for n in range(1, SHORT_MAX_ACTIONS + 1)
+            for seq in itertools.product(replay_domain(b), repeat=n) if _valid(seq)]
     before = COMPARED["steps"]
     bad = [(seq, p) for seq in seqs for p in [replay(seq, b)] if p]
     assert bad == [], bad[:3]
@@ -240,11 +252,11 @@ def test_every_short_sequence_gives_the_same_answers_on_the_model_and_the_bridge
 
 
 def test_seeded_long_sequences_with_two_proposals_agree():
-    b = m.Bounds()
+    b = m.Bounds(proposals=2)
     rng = random.Random(1206)
     domain = replay_domain(b)
     bad, checked, before = [], 0, COMPARED["steps"]
-    while checked < 3000:
+    while checked < SEEDED_RUNS:
         seq = [("propose",)] + [rng.choice(domain) for _ in range(11)]
         if not _valid(seq):
             continue
@@ -253,7 +265,7 @@ def test_seeded_long_sequences_with_two_proposals_agree():
         if p:
             bad.append((seq, p))
     assert bad == [], bad[:3]
-    assert COMPARED["steps"] - before > 25000
+    assert COMPARED["steps"] - before > 3000
 
 
 INSIDE_APPLY = {"dry_run_ok", "command_sent", "outcome_verified", "outcome_failed", "refused_before_command",

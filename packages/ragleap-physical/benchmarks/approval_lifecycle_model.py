@@ -49,9 +49,10 @@ MUTATIONS = {
 
 @dataclass(frozen=True)
 class Bounds:
-    """How far the checker looks. The defaults are the bounds of the documented run."""
+    """How far the checker looks. The defaults are the small bounds the tests use (one proposal);
+    ``BENCHMARK_BOUNDS`` below are the bounds of the documented run."""
 
-    proposals: int = 2  # proposal slots
+    proposals: int = 1  # proposal slots
     max_pending: int = 2  # Bridge(max_pending=...)
     ttl: int = 1  # clock ticks; a proposal made at t expires when the clock is above t + ttl
     max_time: int = 2  # the clock stops here
@@ -59,7 +60,7 @@ class Bounds:
 
 
 # The documented run (python benchmarks/approval_lifecycle_model.py): two proposals, and a second
-# check where the pending limit is reached.
+# check where the pending limit is reached. Too slow for every test run; the tests use Bounds().
 BENCHMARK_BOUNDS = Bounds(proposals=2)
 BENCHMARK_PENDING_BOUNDS = Bounds(proposals=2, max_pending=1)
 
