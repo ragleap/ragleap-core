@@ -1,0 +1,210 @@
+"""AI court checks for engineering: weight and balance (part of #1985, toolkit #1973).
+
+Plain code, standard library only: no network, no database, no files and no model. Every function returns a dict with "ok" and never
+raises; a refusal is {"ok": False, "error": code}. Off by default: nothing calls this module yet.
+
+Every input number is an exact whole number, fraction or decimal written as text, or a Python whole number; a float is refused because it
+is not exact. Every item carries the evidence item that records it (`ref`, written E1, E2, ... as the ledger writes it), and every limit
+the caller supplies (an envelope) carries its `source`. This module holds no reference table and knows no limit of its own.
+
+A result says what the calculation gives under the listed assumptions. It never says what caused an accident or a failure, and it never
+names a person. Plane geometry is geometry.point_in_polygon and geometry.polygon_area.
+"""
+import re
+from math import lcm
+
+from core.court import forensics, geometry, stats
+
+MAX_ITEMS = 500
+MAX_POINTS = 100
+MAX_VALUE_BITS = 256
+MAX_BITS = stats.MAX_BITS
+MAX_NAME = 100
+MAX_UNIT = 20
+MAX_SOURCE = 500
+_REF = re.compile(r"E[1-9][0-9]{0,10}", re.ASCII)          # the same refs ledger._ref_ok accepts
+ITEM_FIELDS = ("name", "weight", "arm", "ref")
+ENVELOPE_FIELDS = ("points", "source", "weight_unit", "arm_unit")
+POSITIONS = ("inside", "boundary", "outside")
+NOTE_CAUSE = "Under these assumptions the calculation gives the numbers above. It does not say what caused anything and it names no person."
+NOTE_INPUTS = "Every number is an input from the case file or the caller's stated source; this code only does the arithmetic."
+
+
+def _fail(code, **more):
+    out = {"ok": False, "error": code}
+    out.update(more)
+    return out
+
+
+def _text(value, limit):
+    return type(value) is str and 0 < len(value) <= limit and bool(value.strip()) and value.isprintable()
+
+
+def _exact(value, low=None):
+    """An exact number, or None. Only text and whole numbers are read: a float, a bool, a Fraction object and anything longer than
+    MAX_VALUE_BITS bits are refused, before the parser turns a large integer into text."""
+    if type(value) is int:
+        if value.bit_length() > MAX_VALUE_BITS:
+            return None
+    elif type(value) is not str:
+        return None
+    v = forensics.parse_number(value)
+    if v is None or max(v.numerator.bit_length(), v.denominator.bit_length()) > MAX_VALUE_BITS:
+        return None
+    if low is not None and v < low:
+        return None
+    return v
+
+
+def _bounded(values):
+    """True when the common denominator stays small enough that every exact sum is cheap."""
+    common = 1
+    for v in values:
+        common = lcm(common, v.denominator)
+        if common.bit_length() > MAX_BITS:
+            return False
+    return True
+
+
+def _str_keys(raw):
+    return all(type(k) is str for k in raw)
+
+
+def _record(raw, index, fields, required, checks):
+    """One dict entry checked field by field: (dict of parsed values, None) or (None, failure). A field that is present is checked even
+    when it is None: None never means absent. Keys that are not text are refused before any sort."""
+    if not isinstance(raw, dict):
+        return None, _fail("bad_entry", index=index)
+    if not _str_keys(raw):
+        return None, _fail("unknown_field", index=index, field=None)
+    unknown = sorted(k for k in raw if k not in fields)
+    if unknown:
+        return None, _fail("unknown_field", index=index, field=unknown[0])
+    missing = [k for k in required if k not in raw]
+    if missing:
+        return None, _fail("missing_field", index=index, field=missing[0])
+    row = {"index": index}
+    for k in fields:
+        if k in raw:
+            code, check = checks[k]
+            value = check(raw[k])
+            if value is None:
+                return None, _fail(code, index=index)
+            row[k] = value
+    return row, None
+
+
+def _entries(raw, high, fields, required, checks):
+    if not isinstance(raw, (list, tuple)) or not 1 <= len(raw) <= high:
+        return None, _fail("bad_entries")
+    out = []
+    for i, e in enumerate(raw):
+        row, err = _record(e, i, fields, required, checks)
+        if err:
+            return None, err
+        out.append(row)
+    return out, None
+
+
+def _ref(value):
+    return value if type(value) is str and _REF.fullmatch(value) else None
+
+
+def _name(value):
+    return value if _text(value, MAX_NAME) else None
+
+
+def _cite(row):
+    return {"index": row["index"], "ref": row["ref"], "name": row["name"]}
+
+
+# ---------------------------------------------------------------- weight and balance
+
+_ITEM_CHECKS = {
+    "name": ("bad_name", _name),
+    "ref": ("bad_ref", _ref),
+    "weight": ("bad_weight", _exact),
+    "arm": ("bad_arm", _exact),
+}
+
+
+def _corner(raw):
+    if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+        return None
+    arm, weight = _exact(raw[0]), _exact(raw[1])
+    if arm is None or weight is None or abs(arm) > geometry.MAX_ABS or abs(weight) > geometry.MAX_ABS:
+        return None
+    return arm, weight
+
+
+def _envelope(raw):
+    """(corners, source, weight_unit, arm_unit, None) or (None, ..., failure)."""
+    nothing = (None, None, None, None)
+    if not isinstance(raw, dict) or not _str_keys(raw) or set(raw) != set(ENVELOPE_FIELDS):
+        return (*nothing, _fail("bad_envelope"))
+    if not _text(raw["source"], MAX_SOURCE):
+        return (*nothing, _fail("bad_source"))
+    if not _text(raw["weight_unit"], MAX_UNIT) or not _text(raw["arm_unit"], MAX_UNIT):
+        return (*nothing, _fail("bad_unit"))
+    points = raw["points"]
+    if not isinstance(points, (list, tuple)) or not 3 <= len(points) <= MAX_POINTS:
+        return (*nothing, _fail("bad_envelope"))
+    corners = []
+    for i, p in enumerate(points):
+        c = _corner(p)
+        if c is None:
+            return (*nothing, _fail("bad_point", index=i))
+        corners.append(c)
+    shape = geometry.polygon_area(corners)
+    if shape.get("ok") is not True:
+        return (*nothing, _fail("envelope_not_simple"))
+    return corners, raw["source"], raw["weight_unit"], raw["arm_unit"], None
+
+
+def _position(cg, weight, corners):
+    """Where (cg, weight) lies against the envelope: a point outside the corners' bounding box is outside, so geometry is only asked
+    about points inside its coordinate limit."""
+    arms, weights = [c[0] for c in corners], [c[1] for c in corners]
+    if not (min(arms) <= cg <= max(arms) and min(weights) <= weight <= max(weights)):
+        return "outside"
+    found = geometry.point_in_polygon((cg, weight), corners)
+    return found["position"] if found.get("ok") is True and found.get("position") in POSITIONS else None
+
+
+def weight_and_balance(items, envelope) -> dict:
+    """Total weight, total moment and centre of gravity (CG = total moment / total weight, exact) of the listed items, and where the point
+    (CG, total weight) lies against a CG envelope the caller supplies with its source. A point on the envelope's edge counts as within it.
+    An item's weight may be negative (an item removed); the total must be above zero."""
+    rows, err = _entries(items, MAX_ITEMS, ITEM_FIELDS, ITEM_FIELDS, _ITEM_CHECKS)
+    if err:
+        return err
+    corners, source, weight_unit, arm_unit, err = _envelope(envelope)
+    if err:
+        return err
+    if not _bounded([r["weight"] for r in rows] + [r["arm"] for r in rows]):
+        return _fail("too_big")
+    total_weight = sum(r["weight"] for r in rows)
+    total_moment = sum(r["weight"] * r["arm"] for r in rows)
+    if total_weight <= 0:
+        return _fail("bad_total_weight")
+    cg = total_moment / total_weight
+    position = _position(cg, total_weight, corners)
+    if position is None:
+        return _fail("bad_envelope")
+    within = position != "outside"
+    place = {"inside": "inside", "boundary": "on the edge of", "outside": "outside"}[position]
+    moment_unit = f"{weight_unit} x {arm_unit}"
+    return {"ok": True, "weight_unit": weight_unit, "arm_unit": arm_unit, "moment_unit": moment_unit,
+            "items": [{**_cite(r), "weight": stats._num(r["weight"]), "arm": stats._num(r["arm"]), "moment": stats._num(r["weight"] * r["arm"])}
+                      for r in rows],
+            "total_weight": stats._num(total_weight), "total_moment": stats._num(total_moment), "cg": stats._num(cg),
+            "position": position, "within_envelope": within,
+            "envelope": {"source": source, "corners": [[stats._num(a), stats._num(w)] for a, w in corners]},
+            "reading": (f"Under these assumptions the calculation gives a total weight of {stats._num(total_weight)['decimal']} {weight_unit} "
+                        f"and a CG {stats._num(cg)['decimal']} {arm_unit} from the datum, {place} the stated envelope."),
+            "assumptions": ["every weight is in the envelope's weight unit and every arm in its arm unit, measured from the same datum",
+                            "the list holds every item on board, including the empty weight, fuel, people and cargo",
+                            "the envelope is the one that applies to this aircraft or machine and this phase (for example takeoff), as the source says",
+                            "a point on the edge of the envelope counts as within it"],
+            "notes": [NOTE_INPUTS, NOTE_CAUSE,
+                      "The CG is exact. A loading chart read by eye, or a CG rounded to two places, can differ from it in the last digits."]}
