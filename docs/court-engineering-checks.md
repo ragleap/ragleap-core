@@ -1,0 +1,85 @@
+# AI court checks: weight and balance, tolerance stacks and electrical loads
+
+Status: **library only, nothing calls it yet** (part of issue #1985, in the mathematics and science toolkit, issue #1973, see ai-court.md). This page describes `core/court/engineering_checks.py`. It is plain code: standard library only, no network, no database, no files and no model. It is off by default because no checker, route or pack calls it. Every function returns a dictionary with `ok` and never raises. A refusal comes back as `{"ok": False, "error": code}`.
+
+## What it is for
+
+Engineering cases often turn on simple arithmetic that someone did, or did not, do. Was the aircraft loaded inside its envelope? Do the parts fit in the worst case? Did the loads on a circuit add up to more than its fuse? This module redoes that arithmetic exactly from the numbers in the case file. It is the plain-code checker that comes first; a model, if one is ever used, comes second.
+
+## Inputs and sources
+
+- Every number is an exact whole number, fraction or decimal written as text, or a Python whole number. A float is refused because it is not exact. A `Fraction` object is refused too: write the fraction as text. A number with more than 256 bits in its numerator or denominator is refused.
+- Every item carries `ref`: the evidence item that records it (`E1`, `E2`, ...), as the ledger writes it. Every item also has a `name`, which is short printable text such as `fuel` or `part 2`.
+- Every limit the caller supplies carries its `source`: the CG envelope, the supply voltage and the fuse or breaker rating. This module holds no reference table and knows no limit of its own.
+- Unknown fields are refused, so a misspelled field cannot pass silently. A field that is present is checked even when it is `None`: `None` never means "absent".
+
+## Exact and approximate
+
+Weight and balance, the worst-case tolerance stack and the load currents are exact fractions. Each result gives the exact form and a 12-place decimal. The root sum of squares (RSS) of a tolerance stack is a square root, which is irrational in general. It comes as the exact sum of squares and a bracket of two 12-place decimals that contains the root, and the RSS range is widened outward to the top of the bracket.
+
+## Under these assumptions
+
+Every result lists its assumptions and gives a reading that starts "Under these assumptions the calculation gives". A result never says what caused an accident, a failure or a fire, and it never names a person. A qualified human expert signs anything that does (#1996).
+
+## What it does not do
+
+It does not repeat checks that already exist. Points against a polygon and the polygon check are `point_in_polygon` and `polygon_area` in `core/court/geometry.py` (see court-geometry.md). Sample timing, repeated and missing samples and sample-rate checks are `frame_timing` and `sampling_check` in `core/court/signals.py` (see court-signals.md). Implied speeds between position fixes are `check_track` in `core/court/tracks.py`.
+
+Not built yet (#1985): fatigue-life estimates from S-N data, hardness, composition and fracture data against reference tables, energy and performance bounds, comparing recorder timelines with other sources (#1990), load and stress arithmetic, fault-current arithmetic, and cyber log parsing, indicator matching and hash checks. Each needs its own reference tables or published cases first. Nothing here tests, probes or reaches any system (#1999).
+
+## Functions
+
+## weight_and_balance
+
+`weight_and_balance(items, envelope)` adds up the items on board and finds the centre of gravity. An item has `name`, `weight`, `arm` and `ref`, all required. The arm is the distance from the datum; it may be negative (ahead of the datum). A weight may be negative for an item removed, but the total weight must be above zero.
+
+The result gives each item's moment (weight times arm), the total weight, the total moment and the CG, which is the total moment over the total weight, exact. A CG read off a chart or rounded to two places can differ in the last digits.
+
+`envelope` is a dictionary with `points`, `source`, `weight_unit` and `arm_unit`. `points` is the closed CG envelope as `[arm, weight]` corners, 3 to 100 of them. It must not cross or touch itself (`polygon_area` checks that). Every weight and arm is taken to be in the envelope's units, from the same datum. `position` is `inside`, `boundary` or `outside` for the point (CG, total weight). A point on the edge or a corner of the envelope counts as within it, so `within_envelope` is true for `inside` and `boundary`.
+
+The test case is the FAA Aircraft Weight and Balance Handbook (FAA-H-8083-1B, 2016), Figures 5-1 and 5-3: six items, 3,027 lb, 131,806.2 lb-in, a CG of +43.54 in, inside the envelope. The handbook gives no lower weight for its envelope, so the test's floor is synthetic and says so.
+
+## tolerance_stack
+
+`tolerance_stack(dimensions)` adds up a linear chain of dimensions. A dimension has `name`, `nominal`, `plus`, `minus`, `unit` and `ref`, and may have `direction`. `plus` and `minus` are sizes at or above zero: the part lies from nominal minus `minus` to nominal plus `plus`. `direction` is the whole number 1 (adds to the stack) or -1 (takes away); it is 1 unless given. All dimensions must be in one unit.
+
+- `nominal`: the stack of nominal sizes.
+- `worst_case`: every dimension at its limits, exact. This is the limit of the stack.
+- `rss`: each band centred on its middle (an uneven band is shifted), and the half widths added as a root sum of squares. It gives `centre`, `sum_of_squares`, `half_width_bracket` (two decimals that contain the root), `half_width_exact` (true when the root is exactly a 12-place decimal, as for 3 and 4 giving 5), and the range `low_at_least` and `high_at_most`, rounded outward.
+
+The RSS range is an estimate, not a limit. It assumes the dimensions vary independently, each is centred on the middle of its band, and each is spread roughly like a normal distribution with its tolerance the same number of standard deviations for every dimension.
+
+## electrical_load
+
+`electrical_load(loads, supply_voltage, fuse_rating)` adds up the current on one circuit. A load has `name`, `watts` and `ref`, and may have `count` (a whole number from 1 to 10000, 1 unless given). `supply_voltage` is `{"volts": number, "source": text}` and `fuse_rating` is `{"amps": number, "source": text}`, both above zero.
+
+Each load draws count times watts over volts, exact. The result gives each current, `total_watts`, `total_amps`, `margin_amps` (the rating minus the total), `share_of_rating` and `status`: `below_rating`, `at_rating` or `above_rating`.
+
+It assumes every load is resistive (power factor 1), steady (no start-up or inrush current), on at once at its stated power, and on the protected circuit, and that the stated voltage is the voltage at the loads. No derating rule is applied. A fuse or breaker does not open at its rating at once; its time-current curve is not modelled. The check compares currents with a rating. It does not say whether a fuse opened, whether a wire overheated or what started a fire.
+
+## Limits
+
+At most 500 items, 200 dimensions and 200 loads per list, and envelopes of 3 to 100 corners with coordinates of at most 10^12. Numbers with more than 256 bits are refused, and a list whose common denominator has more than 20000 bits is refused with `too_big`, so every exact sum stays cheap. Names hold at most 100 characters, units 20 and sources 500.
+
+## Error codes
+
+- `bad_entries`: not a list, empty, or longer than the limit.
+- `bad_entry`: an entry is not a dictionary.
+- `unknown_field`: an entry has a field this function does not know, or a field name that is not text.
+- `missing_field`: an entry lacks a required field.
+- `bad_name`: not printable text of 1 to 100 characters.
+- `bad_ref`: not an evidence ref such as `E12`.
+- `bad_weight`, `bad_arm`, `bad_nominal`: not an exact number.
+- `bad_plus`, `bad_minus`, `bad_watts`: not an exact number at or above zero.
+- `bad_direction`: not the whole number 1 or -1.
+- `bad_count`: not a whole number from 1 to 10000.
+- `bad_unit`: not printable text of 1 to 20 characters.
+- `mixed_units`: dimensions in more than one unit.
+- `bad_envelope`: not a dictionary with exactly `points`, `source`, `weight_unit` and `arm_unit`, or not 3 to 100 corners.
+- `bad_point`: a corner is not a pair of exact numbers of at most 10^12.
+- `envelope_not_simple`: the envelope crosses or touches itself, or repeats a corner.
+- `bad_source`: the envelope source is not printable text of 1 to 500 characters.
+- `bad_total_weight`: the total weight is not above zero.
+- `bad_voltage`: not `{"volts": number, "source": text}` with a number above zero.
+- `bad_rating`: not `{"amps": number, "source": text}` with a number above zero.
+- `too_big`: the common denominator is too long.
