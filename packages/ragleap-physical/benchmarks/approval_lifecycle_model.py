@@ -58,6 +58,12 @@ class Bounds:
     approvers: tuple = APPROVERS
 
 
+# The documented run (python benchmarks/approval_lifecycle_model.py): two proposals, and a second
+# check where the pending limit is reached.
+BENCHMARK_BOUNDS = Bounds(proposals=2)
+BENCHMARK_PENDING_BOUNDS = Bounds(proposals=2, max_pending=1)
+
+
 @dataclass(frozen=True)
 class Approval:
     approver: str
@@ -452,12 +458,15 @@ def format_trace(trace: tuple) -> list:
 
 def main() -> int:
     import platform
-    b = Bounds()
+    import time
+    b = BENCHMARK_BOUNDS
+    started = time.perf_counter()
     res = check(b, properties={**INVARIANTS, **KNOWN_GAPS})
+    elapsed = time.perf_counter() - started
     print(f"Proposal lifecycle model (issue #1206), Python {platform.python_version()}")
     print(f"Bounds: {b.proposals} proposals, max_pending {b.max_pending}, ttl {b.ttl} tick,"
           f" clock 0..{b.max_time}, approvers {', '.join(b.approvers)}")
-    print(f"Reachable states: {res.states}, transitions: {res.edges}")
+    print(f"Reachable states: {res.states}, transitions: {res.edges}, {elapsed:.1f} s")
     for name in INVARIANTS:
         print(f"{'FAIL' if name in res.counterexamples else 'PASS'}: {name}")
         for line in format_trace(res.counterexamples.get(name, ())):
@@ -467,6 +476,11 @@ def main() -> int:
         print(f"{'KNOWN GAP, trace found' if trace else 'holds'}: {name}")
         for line in format_trace(trace or ()):
             print("    " + line)
+    pb = BENCHMARK_PENDING_BOUNDS
+    pending = check(pb)
+    pending_ok = not pending.counterexamples and "propose" in pending.actions_refused
+    print(f"{'PASS' if pending_ok else 'FAIL'}: every invariant with max_pending {pb.max_pending}"
+          f" ({pending.states} states, the pending limit {'is' if 'propose' in pending.actions_refused else 'is not'} reached)")
     print("Deliberate breaks (one guard removed each):")
     missed = 0
     for mutation, prop in BREAKS.items():
@@ -476,7 +490,7 @@ def main() -> int:
         print(f"  {'caught' if caught else 'MISSED'}: {mutation} -> {prop}")
     print("Limits: abstract model, not a proof. Threads beyond stop(), timing, the adapter, the envelope")
     print("checks and real hardware are not modelled; see docs/design/approval-model.md.")
-    return 1 if set(res.counterexamples) & set(INVARIANTS) or missed else 0
+    return 1 if set(res.counterexamples) & set(INVARIANTS) or missed or not pending_ok else 0
 
 
 if __name__ == "__main__":
