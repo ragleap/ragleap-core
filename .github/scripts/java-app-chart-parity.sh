@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/mvn-retry.sh"
 
 if [[ "${GITHUB_ACTIONS:-}" != "true" && "${FORCE:-0}" != "1" ]]; then
   echo "ERROR: parity script is restricted to GitHub Actions; set FORCE=1 only for an intentional local test." >&2
@@ -43,7 +44,7 @@ trap cleanup EXIT
 
 echo
 echo "=== Maven verify (tests, main JAR, sources and Javadocs) ==="
-mvn -B -f "$JAVA_PROJECT/pom.xml" verify
+mvn_retry -B -f "$JAVA_PROJECT/pom.xml" verify
 
 JAR="$JAVA_PROJECT/target/ragleap-app-chart-$PY_VERSION.jar"
 SOURCES_JAR="$JAVA_PROJECT/target/ragleap-app-chart-$PY_VERSION-sources.jar"
