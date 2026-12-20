@@ -11,7 +11,7 @@ and two of them are negative results. The design and its limits are in
 
 - Machine: `FakeMachineToolAdapter` with its default parameters (one tool, gauge every 5 parts, scrap if the part error is above 10 um).
 - Envelope: `set_tool_offset` only, offset within -60 to 60 um, at most 4 um per change, at least 5 s between changes.
-- Approver: `experiment:auto`, an automated id. Every validated proposal is approved. See the caveat in the design note.
+- Approver: a named person, given with `--approver person:...` (required, no default). It is that person's standing approval of the whole run, given once at the start: every validated proposal is approved in their name. The results do not depend on which person it is, so `baselines.json` does not store it. See the caveat in the design note.
 - One step is 5 parts (5 s of simulated time). An episode is 40 steps (200 parts).
 - Seeds 0 to 19, one episode per seed and policy (20 episodes per policy, 800 steps, 4000 parts).
 - Reward per step: minus the absolute gauge reading divided by 10 um, minus 1 per new scrap part, minus 0.5 if the bridge refused the command.
@@ -60,7 +60,7 @@ check. Integer counts must match exactly; floating returns must match to a relat
 From `packages/ragleap-physical`, with the package installed:
 
 ```sh
-python benchmarks/machine_tool_learning/learning_baselines.py
-python benchmarks/machine_tool_learning/learning_baselines.py --check
+python benchmarks/machine_tool_learning/learning_baselines.py --approver person:alice
+python benchmarks/machine_tool_learning/learning_baselines.py --approver person:alice --check
 python -m pytest benchmarks/machine_tool_learning -q
 ```
