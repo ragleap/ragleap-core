@@ -144,3 +144,46 @@ def test_smr_refusals_synthetic():
                                ("source", "  ", "missing_source"), ("source_date", None, "missing_source_date"), ("per", 10 ** 13, "too_big")):
         r = E.standardized_mortality_ratio(2, [dict(good, **{field: value})])
         assert r["error"] == code and r["index"] == 0, field
+
+
+# ---------------------------------------------------------------- epidemic curve (synthetic)
+
+def test_epidemic_curve_daily_synthetic():
+    r = E.epidemic_curve(["2024-03-03", "2024-03-01", "2024-03-01", "2024-03-06"])
+    assert r["ok"] and r["cases"] == 4 and r["first_onset"] == "2024-03-01" and r["last_onset"] == "2024-03-06" and r["span_days"] == 6
+    assert [b["count"] for b in r["bins"]] == [2, 0, 1, 0, 0, 1]
+    assert r["gaps"] == [{"from": "2024-03-02", "to": "2024-03-02", "empty_bins": 1}, {"from": "2024-03-04", "to": "2024-03-05", "empty_bins": 2}]
+    assert E.epidemic_curve(["2024-03-06", "2024-03-01", "2024-03-03", "2024-03-01"]) == r
+
+
+def test_epidemic_curve_weeks_from_a_monday_synthetic():
+    # 2024-02-26 is a Monday. Onsets on Wednesday 28 Feb, Sunday 3 Mar, Monday 4 Mar and Monday 18 Mar (29 Feb exists in 2024).
+    r = E.epidemic_curve(["2024-02-28", "2024-03-03", "2024-03-04", "2024-03-18"], 7, "2024-02-26")
+    assert [(b["start"], b["end"], b["count"]) for b in r["bins"]] == [
+        ("2024-02-26", "2024-03-03", 2), ("2024-03-04", "2024-03-10", 1), ("2024-03-11", "2024-03-17", 0), ("2024-03-18", "2024-03-24", 1)]
+    assert r["gaps"] == [{"from": "2024-03-11", "to": "2024-03-17", "empty_bins": 1}] and r["anchor"] == "2024-02-26"
+
+
+def test_epidemic_curve_leading_empty_bins_are_not_gaps_synthetic():
+    r = E.epidemic_curve(["2024-01-10"], 1, "2024-01-08")
+    assert [b["count"] for b in r["bins"]] == [0, 0, 1] and r["gaps"] == []
+
+
+def test_epidemic_curve_refusals_synthetic():
+    assert E.epidemic_curve([])["error"] == "no_onsets"
+    assert E.epidemic_curve("2024-01-01")["error"] == "bad_onsets"
+    r = E.epidemic_curve(["2024-01-01", "2023-02-29"])
+    assert r["error"] == "bad_onset" and r["index"] == 1
+    for bad in ("2024-1-01", "2024/01/01", "２０２４-01-01", "2024-01-01T00:00", {"date": "2024-01-01", "name": "x"}, 20240101):
+        assert E.epidemic_curve([bad])["error"] == "bad_onset", bad
+    assert E.epidemic_curve(["2024-01-01"], 0)["error"] == "bad_bin_days"
+    assert E.epidemic_curve(["2024-01-01"], 367)["error"] == "too_big"
+    assert E.epidemic_curve(["2024-01-01"], 1, "2024-01-02")["error"] == "start_after_first_onset"
+    assert E.epidemic_curve(["2024-01-01"], 1, "monday")["error"] == "bad_start"
+    assert E.epidemic_curve(["0001-01-01", "9999-12-31"])["error"] == "too_big"
+    assert E.epidemic_curve(["2024-01-01"] * 100_001)["error"] == "too_big"
+
+
+def test_epidemic_curve_at_the_end_of_the_calendar_synthetic():
+    r = E.epidemic_curve(["9999-12-31"], 7, "9999-12-30")
+    assert r["ok"] and r["bins"] == [{"start": "9999-12-30", "end": "9999-12-31", "count": 1}]

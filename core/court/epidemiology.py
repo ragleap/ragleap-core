@@ -11,6 +11,7 @@ give under stated assumptions (a closed population, complete case finding). It n
 outbreak, and never says a rate proves anything. A result is a signal for an epidemiologist. Intervals for a proportion are stats.wilson_interval;
 risk ratios and odds ratios are study_checks.two_by_two and stats.risk_comparison; changes in a series over time are timeseries.
 """
+from datetime import date, timedelta
 from fractions import Fraction
 
 from core.court import forensics, stats, study_checks
@@ -21,6 +22,9 @@ MAX_PER = 10 ** 12
 MAX_LABEL = 100
 MAX_SOURCE = 500
 MAX_BANDS = 200
+MAX_ONSETS = 100_000
+MAX_BIN_DAYS = 366
+MAX_BINS = 5000
 BAND_FIELDS = ("band", "rate", "per", "population", "source", "source_date")
 NOTE_SIGNAL = "Under these assumptions only. This is a signal for an epidemiologist: it names no one, makes no diagnosis and does not show a cause."
 NOTE_PROPORTION = "This is a proportion of people, not a rate over time. For an interval use stats.wilson_interval."
@@ -225,3 +229,70 @@ def standardized_mortality_ratio(observed, bands) -> dict:
                             "the observed deaths are complete and come from the same population and period"],
             "notes": [("An SMR compares one population with the reference rates only. Two SMRs with different age structures are not comparable with "
                        "each other."), "An SMR above 1 is more deaths than the reference rates give; it does not show why.", NOTE_SIGNAL]}
+
+
+# ---------------------------------------------------------------- epidemic curve
+
+def _day(raw):
+    """A date from text "YYYY-MM-DD" (ASCII digits at fixed places, a real calendar day), or None."""
+    if type(raw) is not str or len(raw) != 10 or raw[4] != "-" or raw[7] != "-":
+        return None
+    if not all(c in "0123456789" for i, c in enumerate(raw) if i not in (4, 7)):
+        return None
+    try:
+        return date(int(raw[:4]), int(raw[5:7]), int(raw[8:]))
+    except ValueError:
+        return None
+
+
+def epidemic_curve(onsets, bin_days=1, start=None) -> dict:
+    """Counts of onset dates per bin of `bin_days` days. `onsets` is a list of dates "YYYY-MM-DD", one per case and nothing else: no names, no
+    record numbers. The first bin starts at `start` if given (it must not be after the first onset; give a Monday for weeks from Monday) and
+    at the first onset otherwise. Every bin up to the one holding the last onset is listed, empty ones too. A gap is a run of empty bins between
+    the first and the last onset."""
+    if not isinstance(onsets, (list, tuple)):
+        return _fail("bad_onsets")
+    if not onsets:
+        return _fail("no_onsets")
+    if len(onsets) > MAX_ONSETS:
+        return _fail("too_big")
+    days = [_day(x) for x in onsets]
+    bad = next((i for i, d in enumerate(days) if d is None), None)
+    if bad is not None:
+        return _fail("bad_onset", index=bad)
+    width, refusal = _count(bin_days, 1, MAX_BIN_DAYS, "bad_bin_days")
+    if refusal:
+        return refusal
+    first, last = min(days), max(days)
+    anchor = first
+    if start is not None:
+        anchor = _day(start)
+        if anchor is None:
+            return _fail("bad_start")
+        if anchor > first:
+            return _fail("start_after_first_onset")
+    size = (last - anchor).days // width + 1
+    if size > MAX_BINS:
+        return _fail("too_big")
+    counts = [0] * size
+    for d in days:
+        counts[(d - anchor).days // width] += 1
+    bins = []
+    for i, c in enumerate(counts):
+        low = anchor + timedelta(days=i * width)
+        high = date.max if (date.max - low).days < width - 1 else low + timedelta(days=width - 1)   # the calendar ends at 9999-12-31
+        bins.append({"start": low.isoformat(), "end": high.isoformat(), "count": c})
+    gaps, run = [], None
+    for i in range((first - anchor).days // width, size):
+        if counts[i] == 0 and run is None:
+            run = i
+        elif counts[i] and run is not None:
+            gaps.append({"from": bins[run]["start"], "to": bins[i - 1]["end"], "empty_bins": i - run})
+            run = None
+    return {"ok": True, "cases": len(days), "first_onset": first.isoformat(), "last_onset": last.isoformat(), "span_days": (last - first).days + 1,
+            "bin_days": width, "anchor": anchor.isoformat(), "bins": bins, "gaps": gaps,
+            "statement": f"Under these assumptions the counts give {len(days)} onsets from {first.isoformat()} to {last.isoformat()} in {size} bins of {width} days.",
+            "assumptions": [COMPLETE, "each date is the onset date of one case as recorded", "the bins start at the anchor date and do not overlap"],
+            "notes": ["The shape of a curve does not identify the source of an outbreak or how it spread; that needs an epidemiologist and more evidence.",
+                      "Recent bins are often incomplete because cases are reported late, and a gap can be a gap in reporting.",
+                      "The curve depends on the bin width and the anchor; try more than one before reading a shape into it.", NOTE_SIGNAL]}
