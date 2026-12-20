@@ -1,7 +1,9 @@
 """#729: office file generator. Caps, formula escape, uuid names, folder limits, time cap, name checks, typed results."""
+import concurrent.futures
 import contextvars
 import json
 import os
+import threading
 import time
 
 import pytest
@@ -250,6 +252,37 @@ def test_each_return_path_has_one_typed_outcome(monkeypatch, _on, name, setup, e
         size = os.path.getsize(of.resolve(made))
         text = f"Office file created: {made} ({size // 1024 + 1} KB). The owner can download it from /office-files/{made}"
     assert r == text
+
+
+def test_a_partly_written_file_is_removed_after_the_time_cap(monkeypatch, _on):
+    written, release, before, pools = threading.Event(), threading.Event(), [], []
+
+    def half_written(spec, path):
+        with open(path, "wb") as f:
+            f.write(b"PK")
+        written.set()
+        release.wait(10)
+
+    class Pool(concurrent.futures.ThreadPoolExecutor):
+        def submit(self, *args):
+            pools.append(self)
+            fut = super().submit(*args)
+            written.wait(10)   # the cap starts only when the partial file is on disk, so no sleep races it
+            before.extend(os.listdir(_on))
+            return fut
+
+    monkeypatch.setitem(of._BUILDERS, "docx", half_written)
+    monkeypatch.setattr(of.concurrent.futures, "ThreadPoolExecutor", Pool)
+    monkeypatch.setattr(of, "TIME_CAP_SECONDS", 0)
+    try:
+        r = of.create_office_file(_docx())
+        _check(r, "unknown", "timed_out", _on)
+        assert len(before) == 1
+        assert os.listdir(_on) == []   # read while the builder is still held, so it cannot write in between
+    finally:
+        release.set()
+        for pool in pools:
+            pool.shutdown()   # waits for the worker thread
 
 
 _CHART = {"type": "sales_chart", "labels": ["2024"], "values": ["1.00"]}
