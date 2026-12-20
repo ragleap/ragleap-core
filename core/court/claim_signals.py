@@ -1,0 +1,204 @@
+"""AI court checks: insurance claim signals (part of #1993, in the toolkit #1973).
+
+Plain code, standard library only: no network, no database, no files and no model. Every function returns a dict with "ok" and never
+raises; a refusal is {"ok": False, "error": code}. Off by default: nothing calls this module yet.
+
+Every claim and policy event carries the evidence item that records it (`ref`, written E1, E2, ... as the ledger writes it), and every
+finding lists the position and ref of each record behind it. Claims, policies, claimants, addresses, accounts, phones, repairers and
+providers are opaque case-local ids, never names. Amounts are exact; a float is refused. Windows, limits and bands come from the caller
+with their source: this module knows no threshold.
+
+A claim dated before its cover started is a fact of the records. Everything else here is a signal to review, not proof. False-positive
+rates are not measured, because that needs labelled cases, and each result lists innocent reasons for the same pattern. Results never name
+a cause or a person; a qualified human expert signs anything that does (#1996).
+"""
+from core.court import finance_checks as F
+
+MAX_ENTRIES = F.MAX_ENTRIES
+MAX_GROUPS = F.MAX_GROUPS
+MAX_WINDOW = F.MAX_WINDOW
+MAX_SOURCE = F.MAX_SOURCE
+CLAIM_KEYS = ("claimant", "address", "bank_account", "phone", "repairer", "provider")
+EVENTS = ("start", "increase", "cancel")
+_CLAIM_FIELDS = {"claim", "policy", "ref", "filed", "loss", "amount", "unit", *CLAIM_KEYS}
+_CLAIM_REQUIRED = ("claim", "policy", "ref", "filed")
+_POLICY_FIELDS = {"policy", "ref", "event", "date"}
+NOT_MEASURED = F.NOT_MEASURED
+NOTE_SIGNAL = "A signal to review, not proof. It does not show why a claim was made and it names no person."
+NOTE_FACT = "Under these assumptions the calculation gives the dates listed. A date before cover started is a fact of the records, not a cause."
+NOTE_REFS = F.NOTE_REFS
+TIMING_INNOCENT = ["cover bought or raised because a new risk began, such as a new car, home, trip or valuable item",
+                   "a genuine loss that happened by chance soon after cover began or was raised",
+                   "a cancellation that followed the loss, or one the policyholder did not plan",
+                   "a date typed wrongly in the claim or the policy record",
+                   "cover agreed or backdated to a date earlier than the start date recorded"]
+
+
+def _id_or_none(value):
+    return value if F._id(value) else None
+
+
+_CHECKS = {
+    "ref": ("bad_ref", lambda v: v if type(v) is str and F._REF.fullmatch(v) else None),
+    "claim": ("bad_claim", _id_or_none),
+    "policy": ("bad_policy", _id_or_none),
+    "filed": ("bad_date", F._day),
+    "loss": ("bad_date", F._day),
+    "date": ("bad_date", F._day),
+    "amount": ("bad_amount", lambda v: F._exact(v, 0) or None),          # above zero: a zero amount is refused too
+    "unit": ("bad_unit", lambda v: v if F._text(v, F.MAX_UNIT) else None),
+    "event": ("bad_event", lambda v: v if type(v) is str and v in EVENTS else None),
+    "claimant": ("bad_claimant", _id_or_none),
+    "address": ("bad_address", _id_or_none),
+    "bank_account": ("bad_bank_account", _id_or_none),
+    "phone": ("bad_phone", _id_or_none),
+    "repairer": ("bad_repairer", _id_or_none),
+    "provider": ("bad_provider", _id_or_none),
+}
+
+
+def _rows(raw, fields, required, name):
+    """The records checked, as (list of dicts with parsed values, None), or (None, failure). A field that is present is checked even when it
+    is None: None never means absent."""
+    if not isinstance(raw, (list, tuple)) or len(raw) > MAX_ENTRIES:
+        return None, F._fail("bad_entries", list=name)
+    out = []
+    for i, e in enumerate(raw):
+        if not isinstance(e, dict):
+            return None, F._fail("bad_entry", list=name, index=i)
+        if not all(type(k) is str for k in e):
+            return None, F._fail("unknown_field", list=name, index=i, field=None)
+        unknown = sorted(k for k in e if k not in fields)
+        if unknown:
+            return None, F._fail("unknown_field", list=name, index=i, field=unknown[0])
+        missing = sorted(set(required) - set(e))
+        if missing:
+            return None, F._fail("missing_field", list=name, index=i, field=missing[0])
+        row = {"index": i}
+        for k in sorted(e):
+            code, check = _CHECKS[k]
+            value = check(e[k])
+            if value is None:
+                return None, F._fail(code, list=name, index=i, field=k)
+            row[k] = value
+        out.append(row)
+    return out, None
+
+
+def _claims(raw):
+    rows, err = _rows(raw, _CLAIM_FIELDS, _CLAIM_REQUIRED, "claims")
+    if err:
+        return None, err
+    seen = set()
+    for r in rows:
+        if r["claim"] in seen:
+            return None, F._fail("duplicate_claim", list="claims", index=r["index"])
+        seen.add(r["claim"])
+    return rows, None
+
+
+def _policies(raw):
+    """Policy events grouped by policy: {"start": row, "cancel": row or None, "increase": [rows]}, or a failure. Each policy needs one
+    start; it may have one cancel and any number of increases, none dated before the start."""
+    rows, err = _rows(raw, _POLICY_FIELDS, ("policy", "ref", "event", "date"), "policies")
+    if err:
+        return None, err
+    out = {}
+    for r in rows:
+        p = out.setdefault(r["policy"], {"start": None, "cancel": None, "increase": []})
+        if r["event"] == "increase":
+            p["increase"].append(r)
+        elif r["event"] == "start" and p["start"] is not None:
+            return None, F._fail("duplicate_start", list="policies", index=r["index"])
+        elif r["event"] == "cancel" and p["cancel"] is not None:
+            return None, F._fail("duplicate_cancel", list="policies", index=r["index"])
+        else:
+            p[r["event"]] = r
+    for policy in sorted(out):
+        p = out[policy]
+        if p["start"] is None:
+            first = min([r["index"] for r in p["increase"]] + ([p["cancel"]["index"]] if p["cancel"] else []))
+            return None, F._fail("missing_start", list="policies", index=first)
+        for r in p["increase"] + ([p["cancel"]] if p["cancel"] else []):
+            if r["date"] < p["start"]["date"]:
+                return None, F._fail("bad_policy_dates", list="policies", index=r["index"])
+        p["increase"].sort(key=lambda r: (r["date"], r["index"]))
+    return out, None
+
+
+def _cite(row, name):
+    return {"list": name, "index": row["index"], "ref": row["ref"]}
+
+
+def _source(raw):
+    return raw if F._text(raw, MAX_SOURCE) else None
+
+
+class _Capped:
+    """Lists that stop at MAX_GROUPS items each and remember whether anything was left out."""
+
+    def __init__(self):
+        self.truncated = False
+
+    def add(self, items, item):
+        if len(items) >= MAX_GROUPS:
+            self.truncated = True
+        else:
+            items.append(item)
+
+
+# ---------------------------------------------------------------- timing
+
+def claim_timing(claims, policies, window_days, source) -> dict:
+    """Claims filed at most `window_days` days after their policy started or after a cover increase, and claims filed at most `window_days`
+    days before the policy was cancelled (0 means the same day). The window comes from the caller with its `source`. As facts: claims filed
+    before cover started, claims whose loss date is before cover started, and claims whose policy is not in the list."""
+    rows, err = _claims(claims)
+    if err:
+        return err
+    pols, err = _policies(policies)
+    if err:
+        return err
+    days = F._window(window_days)
+    if days is None:
+        return F._fail("bad_window")
+    if _source(source) is None:
+        return F._fail("bad_source")
+    cap = _Capped()
+    after_start, after_increase, before_cancel = [], [], []
+    filed_before, loss_before, no_policy = [], [], []
+    for c in sorted(rows, key=lambda r: (r["filed"], r["index"])):
+        p = pols.get(c["policy"])
+        base = {"claim": c["claim"], "policy": c["policy"], "filed": c["filed"].isoformat()}
+        if p is None:
+            cap.add(no_policy, {**base, "entries": [_cite(c, "claims")]})
+            continue
+        start = p["start"]
+        lead = (c["filed"] - start["date"]).days
+        if 0 <= lead <= days:
+            cap.add(after_start, {**base, "start": start["date"].isoformat(), "days_after": lead,
+                                  "entries": [_cite(c, "claims"), _cite(start, "policies")]})
+        if lead < 0:
+            cap.add(filed_before, {**base, "start": start["date"].isoformat(), "days_before_start": -lead,
+                                   "entries": [_cite(c, "claims"), _cite(start, "policies")]})
+        if "loss" in c and c["loss"] < start["date"]:
+            cap.add(loss_before, {**base, "loss": c["loss"].isoformat(), "start": start["date"].isoformat(),
+                                  "days_before_start": (start["date"] - c["loss"]).days, "entries": [_cite(c, "claims"), _cite(start, "policies")]})
+        for inc in p["increase"]:
+            gap = (c["filed"] - inc["date"]).days
+            if 0 <= gap <= days:
+                cap.add(after_increase, {**base, "increase": inc["date"].isoformat(), "days_after": gap,
+                                         "entries": [_cite(c, "claims"), _cite(inc, "policies")]})
+        cancel = p["cancel"]
+        if cancel is not None and 0 <= (cancel["date"] - c["filed"]).days <= days:
+            cap.add(before_cancel, {**base, "cancel": cancel["date"].isoformat(), "days_before": (cancel["date"] - c["filed"]).days,
+                                    "entries": [_cite(c, "claims"), _cite(cancel, "policies")]})
+    return {"ok": True, "window_days": days, "source": source, "claims": len(rows), "policies": len(pols),
+            "after_start": after_start, "after_increase": after_increase, "before_cancel": before_cancel,
+            "facts": {"filed_before_start": filed_before, "loss_before_start": loss_before, "no_policy": no_policy},
+            "truncated": cap.truncated, **F._signal(TIMING_INNOCENT),
+            "assumptions": ["the window applied to these policies and dates, as the source says",
+                            "`filed` is the date the claim was made and `loss` the date of the loss; the windows use `filed`, the loss fact uses `loss`",
+                            "every start, increase and cancel event of each policy is in the list"],
+            "notes": [NOTE_SIGNAL, NOTE_FACT, NOTE_REFS,
+                      "The false-positive rate and innocent explanations belong to the three signal lists; the facts are facts of the records."]}
