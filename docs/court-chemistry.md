@@ -16,7 +16,7 @@ Never built: synthesis routes, reaction recipes, or quantities for making any su
 
 ## Exact and approximate results
 
-Numbers are given as whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Element counts are whole numbers. A molar mass is the exact sum of count times atomic weight. Dilution results are exact fractions. Each value is shown as an exact form and a decimal with 12 places.
+Numbers are given as whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Element counts are whole numbers. A molar mass is the exact sum of count times atomic weight. Dilution results and concentration conversions are exact fractions. Each value is shown as an exact form and a decimal with 12 places.
 
 A molar mass also comes with exact bounds, `low` and `high`. They add every element's plus-or-minus from the table in the same direction, the widest case the table allows. CIAAW states that the atomic weights of normal materials are expected to lie in the value plus or minus its uncertainty. Elements with footnote `g` or `m` can fall outside it; the result lists those footnotes for each element in the formula.
 
@@ -28,7 +28,7 @@ Atomic weights come from table `standard-atomic-weights`, version `1`, in `core/
 
 ## Quantities
 
-`dilution` takes each quantity as a dictionary with exactly three keys: `value` (a positive exact number), `unit` (a label) and `source` (the evidence locator the figure came from, for example a ledger entry). The source is echoed, not verified.
+`dilution`, `mass_concentration_to_molar` and `molar_to_mass_concentration` take each quantity as a dictionary with exactly three keys: `value` (a positive exact number), `unit` (a label) and `source` (the evidence locator the figure came from, for example a ledger entry). The source is echoed, not verified.
 
 ## Functions
 
@@ -45,6 +45,14 @@ Atomic weights come from table `standard-atomic-weights`, version `1`, in `core/
 `dilution(c1, v1, c2, v2)` solves C1 V1 = C2 V2 for the one quantity given as `None` (`c2` and `v2` are `None` unless given). Units are labels the caller states, such as `M`, `mol/L`, `mg/L`, `L` or `mL`. Both concentrations must carry the same label and both volumes the same label; the answer is in that label. No unit is converted, so the labels only need to match each other. The result gives `solved_for`, the exact value, the unit, the inputs with their sources and `direction`: `dilution` when C2 is below C1, `concentration` when it is above, `none` when they are equal. It assumes the amount of solute is the same before and after and that V2 is the final volume of the solution as stated or measured. Volumes of mixed liquids do not always add up.
 
 `core/court/dimensions.py` handles length, mass and time only, so it is not used for volumes or concentrations here.
+
+## mass_concentration_to_molar
+
+`mass_concentration_to_molar(mass_concentration, formula, table, version, to_unit)` turns a mass concentration in `g/L`, `mg/L` or `mg/mL` into an amount concentration in `mol/L` or `mmol/L` (`mol/L` unless given) by dividing by the molar mass of the formula from the table. The factors are exact: a `mg/L` is 1/1000 `g/L`, a `mg/mL` is one `g/L` and a `mmol/L` is 1/1000 `mol/L`. The result gives the value, bounds `low` and `high` from the molar mass bounds, the molar mass used, the input with its source, the table and the footnotes. The reported concentration is taken as exact; the bounds cover the atomic weights only. It assumes the concentration refers to the substance with this formula only.
+
+## molar_to_mass_concentration
+
+`molar_to_mass_concentration(molar_concentration, formula, table, version, to_unit)` is the inverse: an amount concentration in `mol/L` or `mmol/L` times the molar mass gives a mass concentration in `g/L`, `mg/L` or `mg/mL` (`g/L` unless given), with the same bounds, echoes and assumptions.
 
 ## Limits
 

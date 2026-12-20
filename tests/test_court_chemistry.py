@@ -179,6 +179,50 @@ def test_dilution_refuses(args, error):
     assert out["ok"] is False and out["error"] == error, out
 
 
+# ---------------------------------------------------------------- concentration conversions
+
+def test_mass_to_molar_reproduces_openstax_example_3_16():
+    # 25.2 g acetic acid in 0.500 L is 50.4 g/L; OpenStax gives 0.839 M with 60.052 g/mol, the same molar mass as the table.
+    out = C.mass_concentration_to_molar(Q("50.4", "g/L"), "CH3CO2H", T, V)
+    assert out["ok"] is True and out["unit"] == "mol/L"
+    assert Fraction(out["value"]["exact"]) == Fraction("50.4") / Fraction("60.052")
+    assert round(Fraction(out["value"]["exact"]), 3) == Fraction("0.839")
+    assert Fraction(out["low"]["exact"]) == Fraction("50.4") / Fraction(out["molar_mass"]["high"]["exact"])
+    assert out["input"]["source"] == "OpenStax Chemistry 2e, section 3.3" and out["table"]["name"] == T
+
+
+def test_molar_to_mass_reproduces_openstax_example_3_17_and_its_check():
+    # 5.30 M NaCl: 5.30 x 58.44 g/L; in 0.250 L that is 77.4 g. 0.200 M CaCl2: in 0.2500 L that is 5.55 g.
+    nacl = C.molar_to_mass_concentration(Q("5.30", "mol/L"), "NaCl", T, V)
+    assert Fraction(nacl["value"]["exact"]) == Fraction("5.30") * Fraction("58.44")
+    assert round(Fraction(nacl["value"]["exact"]) * Fraction("0.250"), 1) == Fraction("77.4")
+    cacl2 = C.molar_to_mass_concentration(Q("0.200", "mol/L"), "CaCl2", T, V)
+    assert round(Fraction(cacl2["value"]["exact"]) * Fraction("0.2500"), 2) == Fraction("5.55")
+
+
+def test_concentration_units_convert_exactly_and_round_trip():
+    # synthetic: 180.156 mg/L glucose is exactly 1 mmol/L at the table's molar mass
+    out = C.mass_concentration_to_molar(Q("180.156", "mg/L", "synthetic"), "C6H12O6", T, V, "mmol/L")
+    assert out["value"]["exact"] == "1" and out["unit"] == "mmol/L"
+    back = C.molar_to_mass_concentration(Q("1", "mmol/L", "synthetic"), "C6H12O6", T, V, "mg/L")
+    assert Fraction(back["value"]["exact"]) == Fraction("180.156")
+    assert C.molar_to_mass_concentration(Q("1", "mmol/L", "synthetic"), "C6H12O6", T, V, "mg/mL")["value"]["exact"] == "45039/250000"
+    assert Fraction(back["low"]["exact"]) < Fraction("180.156") < Fraction(back["high"]["exact"])
+
+
+@pytest.mark.parametrize("call,error", [
+    (lambda: C.mass_concentration_to_molar(Q("1", "mol/L"), "NaCl", T, V), "unknown_unit"),
+    (lambda: C.mass_concentration_to_molar(Q("1", "g/L"), "NaCl", T, V, "M"), "unknown_unit"),
+    (lambda: C.molar_to_mass_concentration(Q("1", "g/L"), "NaCl", T, V), "unknown_unit"),
+    (lambda: C.molar_to_mass_concentration(Q("1", "mol/L"), "TcO2", T, V), "no_atomic_weight"),
+    (lambda: C.molar_to_mass_concentration(Q("1", "mol/L"), "NaCl", T, "0"), "unknown_table_version"),
+    (lambda: C.molar_to_mass_concentration(Q("0", "mol/L"), "NaCl", T, V), "bad_value"),
+])
+def test_concentration_conversions_refuse(call, error):
+    out = call()
+    assert out["ok"] is False and out["error"] == error
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), float("inf"), Decimal("NaN"), "x", "nan", "inf", "", b"x",
@@ -187,6 +231,8 @@ VALID = {
     "parse_formula": ("C6H12O6",),
     "molar_mass": ("C6H12O6", "standard-atomic-weights", "1"),
     "dilution": (Q("5.00", "M"), Q("0.850", "L"), None, Q("1.80", "L")),
+    "mass_concentration_to_molar": (Q("50.4", "g/L"), "CH3CO2H", "standard-atomic-weights", "1", "mol/L"),
+    "molar_to_mass_concentration": (Q("5.30", "mol/L"), "NaCl", "standard-atomic-weights", "1", "g/L"),
 }
 # (function, position): values that are valid there and so are skipped by the fuzz test.
 ALLOWED = {("dilution", 2): (None,)}

@@ -18,7 +18,7 @@ def test_no_jekyll_tags():
 
 
 def test_every_function_has_its_own_heading():
-    assert PUBLIC == sorted(["dilution", "molar_mass", "parse_formula"])
+    assert PUBLIC == sorted(["dilution", "mass_concentration_to_molar", "molar_mass", "molar_to_mass_concentration", "parse_formula"])
     headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     for name in PUBLIC:
         assert name in headings, name
@@ -39,6 +39,8 @@ def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
         assert text in DOC, text
     assert C.HYDRATE_DOTS == ("·", ".") and "`·` (U+00B7) or `.`" in DOC
     assert len(C.ELEMENTS) == 118 and "118 IUPAC symbols" in DOC
+    for unit in (*C.MASS_CONCENTRATION_UNITS, *C.MOLAR_CONCENTRATION_UNITS):
+        assert f"`{unit}`" in DOC, unit
 
 
 def test_the_table_and_the_assumptions_are_on_the_page():

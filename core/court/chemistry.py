@@ -40,6 +40,9 @@ MAX_BITS = 256
 MAX_UNIT = 20
 MAX_SOURCE = 500
 QUANTITY_KEYS = frozenset({"value", "unit", "source"})
+# Exact factors to g/L and to mol/L. Milli is 1/1000 (BIPM SI Brochure, also table si-prefix-scale); a mg/mL is a g/L.
+MASS_CONCENTRATION_UNITS = {"g/L": Fraction(1), "mg/L": Fraction(1, 1000), "mg/mL": Fraction(1)}
+MOLAR_CONCENTRATION_UNITS = {"mol/L": Fraction(1), "mmol/L": Fraction(1, 1000)}
 TABLES = ("standard-atomic-weights",)
 FOOTNOTES = {
     "g": "geological or biological materials are known in which the element has an isotopic composition outside the limits for normal material",
@@ -314,3 +317,43 @@ def dilution(c1, v1, c2=None, v2=None) -> dict:
                             "V2 is the final volume of the solution as stated or measured"],
             "notes": ["Volumes of mixed liquids do not always add up, so V2 is not always V1 plus the volume added.",
                       "The unit labels are the caller's and are not converted; a concentration label on a volume is not detected."]}
+
+
+def _convert(quantity, formula, table, version, to_unit, from_units, to_units, to_molar):
+    """Shared body of the two concentration conversions. Bounds follow from the molar mass bounds."""
+    value, unit, source, refusal = _quantity(quantity, "concentration", from_units)
+    if refusal:
+        return refusal
+    if not isinstance(to_unit, str) or to_unit not in to_units:
+        return _fail("unknown_unit", argument="to_unit")
+    found, refusal = _molar(formula, table, version)
+    if refusal:
+        return refusal
+    base, scale = value * from_units[unit], to_units[to_unit]
+    if to_molar:
+        point, low, high = base / found["value"] / scale, base / found["high"] / scale, base / found["low"] / scale
+    else:
+        point, low, high = base * found["value"] / scale, base * found["low"] / scale, base * found["high"] / scale
+    return {"ok": True, "value": _num(point), "low": _num(low), "high": _num(high), "unit": to_unit,
+            "input": _echo(value, unit, source), "formula": formula,
+            "molar_mass": {"value": _num(found["value"]), "low": _num(found["low"]), "high": _num(found["high"]), "unit": "g/mol"},
+            "table": found["table"], "footnotes": found["footnotes"],
+            "statement": (f"Under these assumptions the calculation gives {forensics.decimal_string(point)} {to_unit}, between "
+                          f"{forensics.decimal_string(low)} and {forensics.decimal_string(high)} {to_unit} from the molar mass bounds."),
+            "assumptions": ["the concentration is per volume of solution and refers to the substance with this formula only",
+                            "each element has the atomic weight of normal material in the pinned table (CIAAW abridged value)",
+                            "the molar mass constant is exactly 1 g/mol"],
+            "notes": ["The bounds come from the molar mass bounds only; the reported concentration is taken as exact.",
+                      NOTE_MU, *_footnote_notes(found["footnotes"])]}
+
+
+def mass_concentration_to_molar(mass_concentration, formula, table, version, to_unit="mol/L") -> dict:
+    """A mass concentration (g/L, mg/L or mg/mL) as an amount concentration (mol/L or mmol/L): divide by the molar mass of the formula from a
+    pinned table. The quantity is {"value", "unit", "source"}."""
+    return _convert(mass_concentration, formula, table, version, to_unit, MASS_CONCENTRATION_UNITS, MOLAR_CONCENTRATION_UNITS, True)
+
+
+def molar_to_mass_concentration(molar_concentration, formula, table, version, to_unit="g/L") -> dict:
+    """An amount concentration (mol/L or mmol/L) as a mass concentration (g/L, mg/L or mg/mL): multiply by the molar mass of the formula from
+    a pinned table. The quantity is {"value", "unit", "source"}."""
+    return _convert(molar_concentration, formula, table, version, to_unit, MOLAR_CONCENTRATION_UNITS, MASS_CONCENTRATION_UNITS, False)
