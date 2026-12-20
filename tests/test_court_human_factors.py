@@ -118,18 +118,64 @@ def test_size_limits():
     assert H.alarm_response(ALARMS, acts, "1") == {"ok": False, "error": "too_big", "where": "actions"}
     assert H.alarm_response(ALARMS, ACTIONS, H.MAX_SECONDS + 1)["error"] == "bad_window"
     assert H.alarm_response(ALARMS, ACTIONS, "0.0000001")["error"] == "bad_window"
+    assert H.alarm_response(ALARMS, ACTIONS, 0)["error"] == "bad_window"
+
+
+# ---------------------------------------------------------------- reaction_bounds
+
+PRT = {"low": "0.7", "high": "1.5", "source": "illustrative range written for these tests, not a published value", "source_date": "2026-12-20"}
+
+
+@pytest.mark.parametrize("response, relation, outside", [
+    ("1", "inside", None), ("0.7", "inside", None), ("1.5", "inside", None),
+    ("0.5", "faster_than", "1/5"), ("5/2", "slower_than", "1"), (0, "faster_than", "7/10"),
+])
+def test_reaction_bounds_known_answers(response, relation, outside):
+    r = H.reaction_bounds(response, PRT)
+    assert r["ok"] and r["relation"] == relation and r["reading"] == H.RELATIONS[relation]
+    assert (r["outside_by_s"] or {}).get("exact") == outside
+    assert r["perception_reaction_s"]["source"] == PRT["source"] and r["perception_reaction_s"]["source_date"] == "2026-12-20"
+
+
+def test_reaction_bounds_with_an_interval_response():
+    timing = {"low": "1.2", "high": "1.8", "source": "E7 and E8: two clocks"}
+    r = H.reaction_bounds(timing, PRT)
+    assert r["relation"] == "partly_inside" and r["outside_by_s"] is None and r["response_s"]["source"] == "E7 and E8: two clocks"
+    assert H.reaction_bounds({**timing, "low": "1.6"}, PRT)["outside_by_s"]["exact"] == "1/10"
+    assert H.reaction_bounds({**timing, "low": "0.1", "high": "0.2"}, PRT)["relation"] == "faster_than"
+    assert H.reaction_bounds({**timing, "low": "0.8", "high": "1.4"}, PRT)["relation"] == "inside"
+
+
+def test_reaction_bounds_takes_a_response_from_alarm_response():
+    measured = H.alarm_response(ALARMS, ACTIONS, "30")["alarms"][0]["response_s"]["exact"]      # 5/2
+    r = H.reaction_bounds(measured, PRT)
+    assert r["relation"] == "slower_than" and r["outside_by_s"] == {"exact": "1", "decimal": "1"}
+    assert H.NOTE_RANGE in r["notes"]
+
+
+@pytest.mark.parametrize("response, reference, code", [
+    ("-1", PRT, "bad_response"), (H.MAX_SECONDS + 1, PRT, "bad_response"), ({"low": "1", "high": "2"}, PRT, "bad_response"),
+    ({"low": "2", "high": "1", "source": "s"}, PRT, "bad_bounds"), ({"low": "1", "high": "2", "source": " "}, PRT, "bad_source"),
+    ("1", {**PRT, "source_date": "2026-02-30"}, "bad_source_date"), ("1", {**PRT, "source": ""}, "bad_source"),
+    ("1", {**PRT, "low": "2"}, "bad_bounds"), ("1", {k: v for k, v in PRT.items() if k != "source_date"}, "bad_reference"),
+])
+def test_reaction_bounds_refusals(response, reference, code):
+    assert H.reaction_bounds(response, reference) == {"ok": False, "error": code}
 
 
 # ---------------------------------------------------------------- never raises
 
-BAD = [None, True, False, [], {}, set(), (), 0, -1, 1.5, float("nan"), float("inf"), Decimal("NaN"), Decimal(1), "x y", "", " ", b"x",
+BAD = [None, True, False, [], {}, set(), (), -1, 1.5, float("nan"), float("inf"), Decimal("NaN"), Decimal(1), "x y", "", " ", b"x",
        bytearray(b"x"), object(), 10 ** 5000, -10 ** 5000, "1e999", "1/0", "²", "\ud800", "9" * 401, [[1, [2]]], {1: 0, "zz": 0},
        {"low": [], "high": {}, "source": None}, Fraction(1, 3 ** 4000), [{"ref": "E1"}], H.alarm_response]
 VALID = {
     "alarm_response": (ALARMS, ACTIONS, "30"),
+    "reaction_bounds": ({"low": "1.2", "high": "1.8", "source": "E7"}, PRT),
 }
 BAD_ID = [b for b in BAD if type(b) is not str] + ["", " ", "x y", "\ud800", "x" * 61, "\u00e9", "1/0", "a\nb"]
 ID_FIELDS = {"id", "type", "answered_by"}
+BAD_TEXT = [b for b in BAD if type(b) is not str] + ["", " ", "x" * 501]
+TEXT_FIELDS = {"source"}
 EMPTY_OK = {("alarm_response", 1)}          # an empty list of actions is a valid record: every alarm then has no response
 PUBLIC = sorted(VALID)
 REMOVE = object()
@@ -168,8 +214,9 @@ def leaf_paths(value, path=()):
 
 
 def bad_values(path):
-    """The bad values for a field: a text id field accepts "x", so it gets its own list."""
-    return BAD_ID if ID_FIELDS & {p for p in path if type(p) is str} else BAD
+    """The bad values for a field: id and source fields accept "x" or "x y", so they get their own lists."""
+    keys = {p for p in path if type(p) is str}
+    return BAD_ID if ID_FIELDS & keys else BAD_TEXT if TEXT_FIELDS & keys else BAD
 
 
 def test_public_functions_are_the_ones_fuzzed():

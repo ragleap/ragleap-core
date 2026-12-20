@@ -4,7 +4,7 @@ Status: **library only, nothing calls it yet** (part of issue #1989, in the math
 
 ## What it is for
 
-Accident and incident timelines where people work with alarms and procedures. The module puts alarms and operator actions on one clock and reports facts: which action came first after each alarm, how long after it, which alarms have no matching action inside a window and how many alarms were active at once.
+Accident and incident timelines where people work with alarms and procedures. The module puts alarms and operator actions on one clock and reports facts: which action came first after each alarm, how long after it, which alarms have no matching action inside a window and how many alarms were active at once. It compares a response time with a perception-reaction range that the caller supplies with its source and date.
 
 ## What it does not do
 
@@ -31,14 +31,25 @@ The result also lists `no_recorded_response_in_window` (the alarms whose status 
 
 The count of active alarms is a workload signal only. It counts alarms, not their urgency, and it does not show what the operator could see or hear. All times are assumed to be on one clock; a clock offset between the alarm log and the action log would shift every response time.
 
+## reaction_bounds
+
+`reaction_bounds(response_s, perception_reaction)` compares a response time with a perception-reaction range. `response_s` is one number of seconds (for example the `response_s` of `alarm_response`) or an interval `{low, high, source}` when the time is only known within bounds. `perception_reaction` is `{low, high, source, source_date}`: the range the caller takes from a published study or a versioned reference table, with its source and the date it was read (YYYY-MM-DD). The module holds no range of its own. Both bounds are included. The result is one `relation`:
+
+- `inside`: the whole response lies inside the range.
+- `faster_than`: the response is shorter than the lowest value of the range.
+- `slower_than`: the response is longer than the highest value of the range.
+- `partly_inside`: an interval response is partly inside the range, so the calculation cannot settle it.
+
+For `faster_than` and `slower_than`, `outside_by_s` is the exact distance to the nearest bound. The reading starts "Under these assumptions". A published range describes a tested group under stated conditions, such as alerted or surprised drivers. A time outside it is a signal for review, not a conclusion about this person. The result assumes that the response time is measured the same way as the range (from the onset of the signal to the start of the response) and that the range applies to the task and conditions of the case; whether it does is a question for a qualified expert.
+
 ## Limits
 
-At most 500 alarms, 2000 actions and 50 action types in one `answered_by` list. Windows of at most 1000000 seconds, in whole microseconds.
+At most 500 alarms, 2000 actions and 50 action types in one `answered_by` list. Windows of at most 1000000 seconds, in whole microseconds. Response times and perception-reaction bounds from 0 to 1000000 seconds.
 
 ## Error codes
 
-`bad_alarms`, `bad_alarm`, `bad_actions`, `bad_action`, `bad_id`, `bad_type`, `bad_answered_by`, `bad_ref`, `bad_time`, `duplicate_id`, `too_big` and `bad_window`.
+`bad_alarms`, `bad_alarm`, `bad_actions`, `bad_action`, `bad_id`, `bad_type`, `bad_answered_by`, `bad_ref`, `bad_time`, `duplicate_id`, `too_big`, `bad_window`, `bad_response`, `bad_reference`, `bad_source`, `bad_bounds` and `bad_source_date`.
 
 ## Tests
 
-`tests/test_court_human_factors.py` uses synthetic timelines written for the tests; none is taken from a published accident report. A fuzz test puts bad values (None, booleans, floats, NaN, 10**5000, unhashable values, nested junk, mixed-type dictionary keys and dict subclasses) into every argument position and every record field of every public function and checks that each one is refused, never raised.
+`tests/test_court_human_factors.py` uses synthetic timelines written for the tests; none is taken from a published accident report. The perception-reaction range in the tests is illustrative and labelled so; it is not a published value. A fuzz test puts bad values (None, booleans, floats, NaN, 10**5000, unhashable values, nested junk, mixed-type dictionary keys and dict subclasses) into every argument position and every record field of every public function and checks that each one is refused, never raised.

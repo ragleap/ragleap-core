@@ -1,4 +1,4 @@
-"""AI court checks for human factors: alarm response times from a timeline (part of #1989, toolkit #1973).
+"""AI court checks for human factors: alarm response times and reaction-time bounds (part of #1989, toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Every record carries the evidence item that records it (`ref`, a ledger id such as E3)
@@ -8,7 +8,8 @@ because it is not exact.
 
 What this does and does not do: it puts alarms and operator actions on one clock and reports facts: which action came first, how long after
 the alarm, which alarms have no matching action inside the window and how many alarms were active at once. Which action answers which alarm
-is the caller's input, with the alarm record. It never judges a person's competence, never assigns blame and never names a cause. A gap in
+is the caller's input, with the alarm record. It compares a response time with a perception-reaction range that the caller supplies with
+its source and date; inside or outside that range is a signal, never a conclusion about a person. It never judges a person's competence, never assigns blame and never names a cause. A gap in
 the record is not proof that nothing was done. Results say "under these assumptions the calculation gives X".
 """
 from fractions import Fraction
@@ -22,10 +23,18 @@ MAX_SECONDS = 10 ** 6
 US = timelines.US
 ALARM_KEYS = {"id", "type", "at", "ref", "answered_by"}
 ACTION_KEYS = {"id", "type", "at", "ref"}
+INTERVAL_KEYS = tracks.INTERVAL_KEYS
+REFERENCE_KEYS = INTERVAL_KEYS | {"source_date"}
 STATUSES = {
     "response_within_window": "Under these assumptions the first matching action in the record came at or before the end of the window.",
     "first_response_after_window": "Under these assumptions the first matching action in the record came after the end of the window.",
     "no_matching_action_in_record": "Under these assumptions the record holds no matching action at or after the alarm.",
+}
+RELATIONS = {
+    "inside": "Under these assumptions the response time lies inside the stated perception-reaction range.",
+    "faster_than": "Under these assumptions the response time is shorter than the lowest value of the stated perception-reaction range.",
+    "slower_than": "Under these assumptions the response time is longer than the highest value of the stated perception-reaction range.",
+    "partly_inside": "Under these assumptions the calculation cannot settle it: the response interval is partly inside the stated range.",
 }
 NOTE_FACTS = ("These are facts of the record under the stated assumptions. They do not judge anyone's competence, assign blame or name a "
               "cause; a qualified human expert signs anything that does (#1996).")
@@ -33,6 +42,13 @@ NOTE_GAPS = ("A gap in the record is not proof that nothing was done: an action 
              "recorded on a clock that differs from the alarm clock.")
 NOTE_WORKLOAD = ("The count of active alarms is a workload signal only. It counts alarms, not their urgency, and it does not show what the "
                  "operator could see or hear.")
+NOTE_RANGE = ("A published perception-reaction range describes a tested group under stated conditions, such as alerted or surprised "
+              "drivers. A time outside it is a signal for review, not a conclusion about this person.")
+REACTION_ASSUMPTIONS = [
+    "the response time is measured the same way as the reference range: from the onset of the signal to the start of the response",
+    "the reference range applies to the task and the conditions of the case; whether it does is a question for a qualified expert",
+    "both bounds of each range are included",
+]
 ALARM_ASSUMPTIONS = [
     "all times are on one clock; a clock offset between the alarm log and the action log would shift every response time",
     "an action answers an alarm when its type is in the alarm's answered_by list (the caller's input) and its time is at or after the alarm",
@@ -151,3 +167,59 @@ def alarm_response(alarms, actions, window_s) -> dict:
             "peak_concurrent": peak, "counts": {"alarms": len(alarm_list), "actions": len(action_list),
                                                 "no_recorded_response_in_window": len(quiet)},
             "assumptions": list(ALARM_ASSUMPTIONS), "notes": [NOTE_FACTS, NOTE_GAPS, NOTE_WORKLOAD]}
+
+
+# ---------------------------------------------------------------- reaction time against a stated range
+
+def _range(raw, keys):
+    """(low, high, source, None) for a {low, high, source} range from 0 to MAX_SECONDS seconds, read through tracks._interval, else
+    (None, None, None, refusal)."""
+    part = {k: raw[k] for k in INTERVAL_KEYS} if keys == REFERENCE_KEYS else raw
+    low, high, source, code = tracks._interval(part, Fraction(0), Fraction(MAX_SECONDS))
+    if code == "bad_source":
+        return None, None, None, _fail("bad_source")
+    if code is not None:
+        return None, None, None, _fail("bad_bounds")
+    return low, high, source, None
+
+
+def _response(raw):
+    """(low, high, source or None, None) for a response time: one number of seconds or a {low, high, source} interval; else a refusal last."""
+    if type(raw) is dict:
+        if not all(type(k) is str for k in raw) or set(raw) != INTERVAL_KEYS:
+            return None, None, None, _fail("bad_response")
+        return _range(raw, INTERVAL_KEYS)
+    v = timelines._number(raw)
+    if v is None or not 0 <= v <= MAX_SECONDS:
+        return None, None, None, _fail("bad_response")
+    return v, v, None, None
+
+
+def reaction_bounds(response_s, perception_reaction) -> dict:
+    """Compare a response time (seconds, or a {low, high, source} interval) with a perception-reaction range {low, high, source,
+    source_date} supplied by the caller: inside, faster_than, slower_than or partly_inside, with the exact difference."""
+    low, high, response_source, bad = _response(response_s)
+    if bad:
+        return bad
+    ref = perception_reaction
+    if type(ref) is not dict or not all(type(k) is str for k in ref) or set(ref) != REFERENCE_KEYS:
+        return _fail("bad_reference")
+    if finance_checks._day(ref["source_date"]) is None:
+        return _fail("bad_source_date")
+    ref_low, ref_high, ref_source, bad = _range(ref, REFERENCE_KEYS)
+    if bad:
+        return bad
+    if high < ref_low:
+        relation, difference = "faster_than", ref_low - high
+    elif low > ref_high:
+        relation, difference = "slower_than", low - ref_high
+    elif ref_low <= low and high <= ref_high:
+        relation, difference = "inside", None
+    else:
+        relation, difference = "partly_inside", None
+    return {"ok": True, "relation": relation, "reading": RELATIONS[relation],
+            "response_s": {"low": stats._num(low), "high": stats._num(high), "source": response_source},
+            "perception_reaction_s": {"low": stats._num(ref_low), "high": stats._num(ref_high), "source": ref_source,
+                                      "source_date": ref["source_date"]},
+            "outside_by_s": None if difference is None else stats._num(difference),
+            "assumptions": list(REACTION_ASSUMPTIONS), "notes": [NOTE_RANGE, NOTE_FACTS]}
