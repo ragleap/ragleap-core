@@ -1,4 +1,4 @@
-"""AI court checks for engineering: weight and balance (part of #1985, toolkit #1973).
+"""AI court checks for engineering: weight and balance and tolerance stacks (part of #1985, toolkit #1973).
 
 Plain code, standard library only: no network, no database, no files and no model. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Off by default: nothing calls this module yet.
@@ -9,13 +9,18 @@ the caller supplies (an envelope) carries its `source`. This module holds no ref
 
 A result says what the calculation gives under the listed assumptions. It never says what caused an accident or a failure, and it never
 names a person. Plane geometry is geometry.point_in_polygon and geometry.polygon_area.
+
+Exact and approximate: weight and balance and the worst-case stack are exact fractions. The root sum of squares (RSS) of a stack is a
+square root, irrational in general: it is given as the exact sum of squares and a bracket of two 12-place decimals that contains the root
+(study_checks._root_bracket), and the RSS range is widened outward to the bracket.
 """
 import re
 from math import lcm
 
-from core.court import forensics, geometry, stats
+from core.court import forensics, geometry, stats, study_checks
 
 MAX_ITEMS = 500
+MAX_DIMENSIONS = 200
 MAX_POINTS = 100
 MAX_VALUE_BITS = 256
 MAX_BITS = stats.MAX_BITS
@@ -26,6 +31,10 @@ _REF = re.compile(r"E[1-9][0-9]{0,10}", re.ASCII)          # the same refs ledge
 ITEM_FIELDS = ("name", "weight", "arm", "ref")
 ENVELOPE_FIELDS = ("points", "source", "weight_unit", "arm_unit")
 POSITIONS = ("inside", "boundary", "outside")
+DIMENSION_FIELDS = ("name", "nominal", "plus", "minus", "unit", "ref", "direction")
+DIMENSION_REQUIRED = ("name", "nominal", "plus", "minus", "unit", "ref")
+DIRECTIONS = (1, -1)
+BOUND_PLACES = study_checks.BOUND_PLACES
 NOTE_CAUSE = "Under these assumptions the calculation gives the numbers above. It does not say what caused anything and it names no person."
 NOTE_INPUTS = "Every number is an input from the case file or the caller's stated source; this code only does the arithmetic."
 
@@ -208,3 +217,71 @@ def weight_and_balance(items, envelope) -> dict:
                             "a point on the edge of the envelope counts as within it"],
             "notes": [NOTE_INPUTS, NOTE_CAUSE,
                       "The CG is exact. A loading chart read by eye, or a CG rounded to two places, can differ from it in the last digits."]}
+
+
+# ---------------------------------------------------------------- tolerance stack
+
+def _unit(value):
+    return value if _text(value, MAX_UNIT) else None
+
+
+def _direction(value):
+    return value if type(value) is int and value in DIRECTIONS else None
+
+
+_DIMENSION_CHECKS = {
+    "name": ("bad_name", _name),
+    "ref": ("bad_ref", _ref),
+    "unit": ("bad_unit", _unit),
+    "nominal": ("bad_nominal", _exact),
+    "plus": ("bad_plus", lambda v: _exact(v, 0)),
+    "minus": ("bad_minus", lambda v: _exact(v, 0)),
+    "direction": ("bad_direction", _direction),
+}
+
+
+def _band(r):
+    """The lowest and highest value one dimension adds to the stack, with its direction applied."""
+    low, high = r["nominal"] - r["minus"], r["nominal"] + r["plus"]
+    return (low, high) if r.get("direction", 1) == 1 else (-high, -low)
+
+
+def tolerance_stack(dimensions) -> dict:
+    """A linear stack of dimensions, each a nominal size with a plus and a minus tolerance (both given as sizes at or above zero) and a
+    direction (1 adds it, -1 takes it away; 1 unless given). The worst case adds every band at its limits and is exact. The root sum of
+    squares (RSS) centres each band on its middle and adds the half widths as a root sum of squares; it is a statistical estimate, not a
+    bound, and the root comes as a bracket of two decimals."""
+    rows, err = _entries(dimensions, MAX_DIMENSIONS, DIMENSION_FIELDS, DIMENSION_REQUIRED, _DIMENSION_CHECKS)
+    if err:
+        return err
+    units = {r["unit"] for r in rows}
+    if len(units) != 1:
+        return _fail("mixed_units")
+    unit = units.pop()
+    if not _bounded([v for r in rows for v in (r["nominal"], r["plus"], r["minus"])]):
+        return _fail("too_big")
+    bands = [_band(r) for r in rows]
+    nominal = sum(r["nominal"] * r.get("direction", 1) for r in rows)
+    worst_low, worst_high = sum(b[0] for b in bands), sum(b[1] for b in bands)
+    centre = sum((b[0] + b[1]) / 2 for b in bands)
+    squares = sum(((b[1] - b[0]) / 2) ** 2 for b in bands)
+    root_low, root_high = study_checks._root_bracket(squares)
+    widest = forensics.parse_number(root_high)
+    return {"ok": True, "unit": unit, "dimensions": len(rows),
+            "contributions": [{**_cite(r), "direction": r.get("direction", 1), "low": stats._num(b[0]), "high": stats._num(b[1])}
+                              for r, b in zip(rows, bands)],
+            "nominal": stats._num(nominal),
+            "worst_case": {"low": stats._num(worst_low), "high": stats._num(worst_high), "width": stats._num(worst_high - worst_low)},
+            "rss": {"centre": stats._num(centre), "sum_of_squares": stats._num(squares), "half_width_bracket": [root_low, root_high],
+                    "half_width_exact": root_low == root_high, "low_at_least": stats._num(centre - widest), "high_at_most": stats._num(centre + widest),
+                    "assumptions": ["the dimensions vary independently of each other",
+                                    "each dimension is centred on the middle of its tolerance band (an uneven band is shifted to its middle)",
+                                    "each dimension is spread roughly like a normal distribution, with its tolerance the same number of standard deviations for every dimension (for example 3)"],
+                    "note": "The RSS range is an estimate of where most assemblies fall under these assumptions, not a limit. The worst case is the limit."},
+            "reading": (f"Under these assumptions the calculation gives a worst-case stack from {stats._num(worst_low)['decimal']} to "
+                        f"{stats._num(worst_high)['decimal']} {unit}."),
+            "assumptions": ["the stack is linear: each dimension adds or takes away along one line",
+                            "every size and tolerance is in the one stated unit",
+                            "the list holds every dimension in the chain"],
+            "notes": [NOTE_INPUTS, NOTE_CAUSE,
+                      f"The RSS half width lies within the bracket of two {BOUND_PLACES}-place decimals; low_at_least and high_at_most use its upper end, so they are rounded outward."]}

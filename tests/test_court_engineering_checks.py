@@ -118,6 +118,62 @@ def test_too_big_common_denominator():
     assert C.weight_and_balance(many, SQUARE)["error"] == "too_big"
 
 
+# ---------------------------------------------------------------- tolerance stack, synthetic
+
+def _dim(nominal, plus, minus, direction=None, unit="mm", ref="E1", name="x"):
+    out = {"name": name, "nominal": nominal, "plus": plus, "minus": minus, "unit": unit, "ref": ref}
+    return out if direction is None else {**out, "direction": direction}
+
+
+GAP = [_dim("30.5", "0.2", "0", name="housing"), _dim("10", "0.1", "0.1", -1, name="part 1"), _dim("20", "0.2", "0.2", -1, name="part 2")]
+
+
+def test_gap_stack_worst_case_is_exact():
+    out = C.tolerance_stack(GAP)
+    assert out["ok"] is True and out["unit"] == "mm" and out["dimensions"] == 3
+    assert Fraction(out["nominal"]["exact"]) == Fraction("0.5")
+    assert Fraction(out["worst_case"]["low"]["exact"]) == Fraction("0.2")
+    assert Fraction(out["worst_case"]["high"]["exact"]) == Fraction("1.0")
+    assert Fraction(out["worst_case"]["width"]["exact"]) == Fraction("0.8")
+    assert [(c["low"]["decimal"], c["high"]["decimal"]) for c in out["contributions"]] == [("30.5", "30.7"), ("-10.1", "-9.9"), ("-20.2", "-19.8")]
+
+
+def test_gap_stack_rss_brackets_the_root_and_widens_outward():
+    rss = C.tolerance_stack(GAP)["rss"]
+    assert Fraction(rss["centre"]["exact"]) == Fraction("0.6")             # the housing's uneven band is centred on 30.6
+    assert Fraction(rss["sum_of_squares"]["exact"]) == Fraction("0.06")
+    low, high = (Decimal(x) for x in rss["half_width_bracket"])
+    assert low * low < Decimal("0.06") < high * high and high - low == Decimal("1e-12")
+    assert rss["half_width_exact"] is False
+    assert Fraction(rss["low_at_least"]["exact"]) == Fraction("0.6") - Fraction(str(high))
+    assert Fraction(rss["high_at_most"]["exact"]) == Fraction("0.6") + Fraction(str(high))
+    assert "not a limit" in rss["note"] and any("independently" in a for a in rss["assumptions"])
+
+
+def test_rss_of_3_and_4_is_exactly_5():
+    rss = C.tolerance_stack([_dim("100", "3", "3"), _dim("50", "4", "4")])["rss"]
+    assert rss["half_width_bracket"] == ["5", "5"] and rss["half_width_exact"] is True
+    assert rss["low_at_least"]["exact"] == "145" and rss["high_at_most"]["exact"] == "155"
+
+
+def test_rss_is_never_wider_than_worst_case():
+    out = C.tolerance_stack(GAP)
+    assert Fraction(out["worst_case"]["low"]["exact"]) <= Fraction(out["rss"]["low_at_least"]["exact"])
+    assert Fraction(out["rss"]["high_at_most"]["exact"]) <= Fraction(out["worst_case"]["high"]["exact"])
+
+
+def test_tolerance_refusals():
+    assert C.tolerance_stack([_dim("1", "0", "0"), _dim("1", "0", "0", unit="in")])["error"] == "mixed_units"
+    assert C.tolerance_stack([_dim("1", "-0.1", "0")])["error"] == "bad_plus"
+    assert C.tolerance_stack([_dim("1", "0", "-0.1")])["error"] == "bad_minus"
+    assert C.tolerance_stack([_dim("1", "0", "0", direction=True)])["error"] == "bad_direction"
+    assert C.tolerance_stack([_dim("1", "0", "0", direction=0)])["error"] == "bad_direction"
+    assert C.tolerance_stack([_dim("1", "0", "0", direction="1")])["error"] == "bad_direction"
+    assert C.tolerance_stack([_dim(1.0, "0", "0")])["error"] == "bad_nominal"
+    assert C.tolerance_stack([_dim("1", "0", "0")] * (C.MAX_DIMENSIONS + 1))["error"] == "bad_entries"
+    assert C.tolerance_stack([_dim(f"1/{10 ** 70 + k}", "0", "0") for k in range(200)])["error"] == "too_big"
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, 0, [], {}, set(), (), 1.5, "", "x", " ", "a\nb", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {"a": []},
@@ -125,6 +181,7 @@ BAD = [None, True, 0, [], {}, set(), (), 1.5, "", "x", " ", "a\nb", b"x", object
        "E0", "1e999", "-5", "1/0", "nan", "inf", str(10 ** 399)]
 VALID = {
     "weight_and_balance": ([_item("50", "5")], SQUARE),
+    "tolerance_stack": ([_dim("10", "0.1", "0.2", -1), _dim("30", "0.1", "0.1")],),
 }
 PUBLIC = sorted(n for n, f in inspect.getmembers(C, inspect.isfunction) if not n.startswith("_") and f.__module__ == C.__name__)
 
@@ -153,14 +210,17 @@ def test_valid_arguments_work():
 # A value from BAD that is valid in one place: (function, where, value). Text fields accept any printable text.
 TEXT_OK = {"x", "E0", "1e999", "-5", "1/0", "nan", "inf", str(10 ** 399)}
 NUMBER_OK = {0, "-5"}
+OPTIONAL = {"direction"}
 
 
 def _ok_here(where, bad):
     """True when `bad` is a valid value at `where` (a field name), so the call may succeed."""
-    if where in ("name", "source", "weight_unit", "arm_unit"):
+    if where in ("name", "source", "weight_unit", "arm_unit", "unit"):
         return type(bad) is str and bad in TEXT_OK
-    if where in ("weight", "arm", "corner"):
+    if where in ("weight", "arm", "corner", "nominal"):
         return type(bad) in (str, int) and bad in NUMBER_OK
+    if where in ("plus", "minus"):
+        return type(bad) is int and bad == 0
     return False
 
 
@@ -198,7 +258,7 @@ def test_every_bad_value_in_every_field_is_a_refusal(name):
                 if not _ok_here(key, bad):
                     assert out["ok"] is False and isinstance(out["error"], str), (name, position, key, bad)
             trial = _with(name, position, is_list, {k: v for k, v in template.items() if k != key})
-            assert _refused(name, trial), (name, position, key, "missing")
+            assert _run(name, trial)["ok"] is (key in OPTIONAL), (name, position, key, "missing")
         for odd in ({**template, 1: "x"}, {**template, "zz": 1}, {**template, (1, 2): 1, "a": 1}):
             assert _refused(name, _with(name, position, is_list, odd)), (name, position, odd)
         if is_list:
