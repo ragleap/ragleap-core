@@ -11,8 +11,8 @@ reference data that this module does not have.
 """
 from fractions import Fraction
 
+from core.court import forensics, stats
 from core.court import signals as S
-from core.court import stats
 
 MAX_FILTER_SAMPLES = 20_000
 MAX_TAPS = 1024
@@ -98,3 +98,65 @@ def moving_average(samples, width) -> dict:
     hs = [Fraction(1, w)] * w
     ys = _convolve(xs, hs)
     return ys if type(ys) is dict else dict(_filter_result(xs, hs, ys, "moving average"), width=w)
+
+
+# ---------------------------------------------------------------- spectrogram
+
+def _frame_row(index, start, rate, magnitudes, bound, peaks):
+    return {"frame": index, "start_sample": start, "start_time": stats._num(start / rate), "peak_bins": peaks,
+            "magnitudes": [forensics.decimal_string(m, PLACES) for m in magnitudes],
+            "error_bound": {"exact": stats._num(bound)["exact"], "scientific": S._scientific(bound)}}
+
+
+def spectrogram(samples, sample_rate, window, hop) -> dict:
+    """The spectrum of signals.py over frames: frame f holds samples f * hop to f * hop + window - 1 and gets the discrete Fourier transform
+    of those samples alone, with a rectangular window and no scaling. Only full frames are used. Frame f starts at f * hop / sample_rate
+    seconds and bin k is centred at k * sample_rate / window; both are exact. Each magnitude is within its frame's error_bound."""
+    xs = S._series(samples, MIN_SAMPLES, MAX_SPECTROGRAM_SAMPLES)
+    if xs is None:
+        return S._fail("bad_samples")
+    rate = S._positive(sample_rate)
+    if rate is None:
+        return S._fail("bad_sample_rate")
+    n = S._whole(window, MIN_SAMPLES, MAX_WINDOW)
+    if n is None:
+        return S._fail("bad_window")
+    step = S._whole(hop, 1, n)
+    if step is None:
+        return S._fail("bad_hop")
+    if n > len(xs):
+        return S._fail("too_short")
+    frames = (len(xs) - n) // step + 1
+    if frames > MAX_SPECTROGRAM_FRAMES:
+        return S._fail("too_big", frames=frames)
+    ints, denominator = S._scaled(xs)
+    if ints is None:
+        return S._fail("too_big")
+    work = S._cost(frames * n * (n // 2 + 1), ints)
+    if work > MAX_WORK:
+        return S._fail("too_big", work=work)
+    cos, sin = S._roots(n)
+    rows, bounds = [], []
+    for f in range(frames):
+        start = f * step
+        bound = S._bound(xs[start:start + n])
+        magnitudes = S._magnitudes(ints[start:start + n], denominator, cos, sin)
+        rows.append(_frame_row(f, start, rate, magnitudes, bound, S._peaks(magnitudes, bound)))
+        bounds.append(bound)
+    width = rate / n
+    with_peak = sum(1 for r in rows if r["peak_bins"])
+    largest = max(bounds)
+    return {"ok": True, "samples": len(xs), "sample_rate": stats._num(rate), "window": n, "hop": step, "frames": frames,
+            "frame_duration": stats._num(n / rate), "hop_duration": stats._num(step / rate),
+            "unused_samples": len(xs) - ((frames - 1) * step + n), "bin_width": stats._num(width), "nyquist": stats._num(rate / 2),
+            "bin_frequencies": [stats._num(k * width) for k in range(n // 2 + 1)], "rows": rows,
+            "largest_error_bound": {"exact": stats._num(largest)["exact"], "scientific": S._scientific(largest)}, "approximate": True,
+            "reading": (f"Under these assumptions the calculation gives {frames} frames of {n} samples every {step} samples, with bins "
+                        f"{stats._num(width)['decimal']} Hz wide; {with_peak} frames have a magnitude above 0 Hz larger than the error bound."),
+            "assumptions": ["the samples are equally spaced at the stated sample rate",
+                            "each frame is one stretch of the signal, treated as if it repeated (rectangular window, no taper)",
+                            "the signal holds nothing above the Nyquist frequency, or it was filtered out before sampling (see sampling_check)"],
+            "notes": [S.NOTE_BOUND, S.NOTE_LEAKAGE,
+                      "Samples after the last full frame are not used; unused_samples counts them.",
+                      "A shorter window gives finer times and wider bins; a longer one gives narrower bins and coarser times.",
+                      NOTE_WHY]}

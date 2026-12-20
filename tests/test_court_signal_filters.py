@@ -71,3 +71,46 @@ def test_fir_refusals_and_limits():
     assert F.fir_filter([f"1/{2 ** 250 + k}" for k in range(30)], [1])["error"] == "too_big"
     assert F.fir_filter([1] * F.MAX_FILTER_SAMPLES, [1] * 100)["ok"]
     assert F.fir_filter([str(2 ** 200)] * F.MAX_FILTER_SAMPLES, [1] * 100)["error"] == "too_big"   # big numbers cost more
+
+
+# ---------------------------------------------------------------- spectrogram
+
+def test_spectrogram_of_a_sampled_sine_peaks_in_bin_4_in_every_frame_synthetic():
+    r = F.spectrogram(["0", "1", "0", "-1"] * 20, "16", 16, 5)             # 4 cycles per 16 samples; hop 5 is not a multiple of 4
+    assert r["ok"] and r["frames"] == 13 and r["unused_samples"] == 4 and r["approximate"] is True
+    assert all(row["peak_bins"] == [4] for row in r["rows"])
+    assert all(row["magnitudes"] == ["0", "0", "0", "0", "8", "0", "0", "0", "0"] for row in r["rows"])   # A * N / 2 = 8
+    assert [row["start_time"]["exact"] for row in r["rows"][:3]] == ["0", "5/16", "5/8"]
+    assert r["bin_frequencies"][4]["exact"] == "4" and r["bin_width"]["exact"] == "1" and r["frame_duration"]["exact"] == "1"
+    assert r["hop_duration"]["exact"] == "5/16" and r["nyquist"]["exact"] == "8"
+
+
+def test_spectrogram_follows_a_change_of_tone_synthetic():
+    low = ["1", "1/2", "-1/2", "-1", "-1/2", "1/2"] * 2                       # period 6: bin 2 of 12
+    high = ["0", "1", "0", "-1"] * 3                                         # period 4: bin 3 of 12
+    r = F.spectrogram(low + high, "12", 12, 12)
+    assert r["frames"] == 2 and [row["peak_bins"] for row in r["rows"]] == [[2], [3]]
+    assert r["rows"][0]["magnitudes"][2] == "6" and r["rows"][1]["magnitudes"][3] == "6"
+    assert r["reading"] == ("Under these assumptions the calculation gives 2 frames of 12 samples every 12 samples, with bins 1 Hz wide; "
+                            "2 frames have a magnitude above 0 Hz larger than the error bound.")
+
+
+def test_spectrogram_frame_bounds_and_silent_frames():
+    r = F.spectrogram([0] * 8 + [1, 1, 0, 0, 0, 0, 0, 0], 8, 8, 8)
+    assert r["rows"][0]["peak_bins"] == [] and r["rows"][0]["error_bound"]["exact"] == "0"
+    assert r["rows"][1]["magnitudes"] == ["2", "1.847759065023", "1.414213562373", "0.76536686473", "0"]   # 2 |cos(pi k / 8)|
+    assert r["largest_error_bound"]["scientific"] == "4.000E-60"
+
+
+def test_spectrogram_refusals_and_limits():
+    assert F.spectrogram([1, 2, 3], 8, 4, 1)["error"] == "bad_samples"
+    assert F.spectrogram([1] * 8, "0", 4, 1)["error"] == "bad_sample_rate"
+    assert F.spectrogram([1] * 8, 8, 3, 1)["error"] == "bad_window"
+    assert F.spectrogram([1] * 8, 8, F.MAX_WINDOW + 1, 1)["error"] == "bad_window"
+    assert F.spectrogram([1] * 8, 8, 4, 0)["error"] == "bad_hop"
+    assert F.spectrogram([1] * 8, 8, 4, 5)["error"] == "bad_hop"
+    assert F.spectrogram([1] * 8, 8, 16, 1)["error"] == "too_short"
+    assert F.spectrogram([1] * 2000, 8, 4, 1)["error"] == "too_big"           # more than 1000 frames
+    assert F.spectrogram([1] * 20000, 8, 1024, 1024)["error"] == "too_big"    # 19 frames of 1024 samples is too much work
+    assert F.spectrogram([f"1/{2 ** 250 + k}" for k in range(30)], 8, 4, 4)["error"] == "too_big"
+    assert F.spectrogram([str(k % 7) for k in range(6000)], 48000, 64, 64)["ok"]
