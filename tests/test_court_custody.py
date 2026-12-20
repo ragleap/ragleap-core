@@ -146,3 +146,11 @@ def test_verify_chain_counts_unreadable_content_as_a_mismatch():
     out = custody.verify_chain(ORIGINAL, copies(), {"E1": "\ud800"})
     assert out["ok"] is True and out["intact"] is False
     assert {"code": "hash_mismatch", "item": "E1"} in out["problems"]
+
+
+def test_mixed_type_field_names_are_refused_not_raised():
+    for extra in ({1: 0, "zz": 0}, {None: 1, "zz": 0}, {(1,): 2, "zz": 0}):
+        bad = copies()
+        bad[0].update(extra)
+        assert custody.verify_chain(ORIGINAL, bad)["error"] == "unknown_field"
+        assert custody.lineage(bad, "C1")["error"] == "unknown_field"

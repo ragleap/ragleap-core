@@ -72,7 +72,7 @@ def _check_copy(item):
         return _fail("bad_copy")
     unknown = set(item) - _COPY_FIELDS
     if unknown:
-        return _fail("unknown_field", field=sorted(unknown)[0])
+        return _fail("unknown_field", field=min(unknown, key=lambda k: (not isinstance(k, str), repr(k))))
     if not isinstance(item.get("id"), str) or not _COPY_ID.match(item["id"]):
         return _fail("bad_copy_id")
     parent = item.get("parent")

@@ -2,10 +2,15 @@
 
 Published examples: the Caesar, Vigenere and columnar transposition examples on the English Wikipedia pages for those ciphers, the classic
 ATTACKATDAWN / LEMON Vigenere textbook example, the RFC 4648 section 10 test vectors, the Luhn example 79927398713 and the ISBN examples
-0-306-40615-2 and 978-0-306-40615-7. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
+0-306-40615-2 and 978-0-306-40615-7, the IBAN example GB82 WEST 1234 5698 7654 32 from the Wikipedia IBAN article,
+the EAN-13 example 4006381333931 and the UPC-A example 036000291452 from the Wikipedia EAN and UPC articles,
+the ISSN examples 0317-8471 and 1050-124X from issn.org and 0378-5955 from the Wikipedia ISSN article,
+the VIN sample in 49 CFR 565.15 Table VI (1G4AH59H45G118341) and the VIN 1M8GDM9AXKP042788 from the Wikipedia VIN article,
+and the CRC-32 check value 0xCBF43926 for "123456789" from the RevEng CRC catalogue. The Gettysburg Address (Bliss copy, public domain, text from abrahamlincolnonline.org) is a published
 text; the ciphertexts made from it in these tests are synthetic. Tests marked "synthetic" use hand-made inputs.
 """
 import base64
+from decimal import Decimal
 from fractions import Fraction
 
 import pytest
@@ -89,6 +94,136 @@ def test_isbn10_check_digit_x():
     assert C.check_digit("0-8044-2957-X", "isbn10")["valid"]
     assert C.check_digit("080442957x", "isbn10")["check_digit_given"] == "X"
     assert C.check_digit("0-8044-2957-1", "isbn10")["check_digit_expected"] == "X"
+
+
+LUHN_KEYS = set(C.check_digit("79927398713", "luhn"))
+
+
+def test_iban_published_example():
+    # published: GB82 WEST 1234 5698 7654 32 from the Wikipedia IBAN article (rearranged number 3214282912345698765432161182, mod 97 = 1)
+    out = C.check_digit("GB82 WEST 1234 5698 7654 32", "iban")
+    assert out["ok"] and out["valid"] and out["digits"] == "GB82WEST12345698765432"
+    assert out["check_digit_given"] == "82" and out["check_digit_expected"] == "82" and set(out) == LUHN_KEYS
+    assert int("3214282912345698765432161182") % 97 == 1
+    assert C.check_digit("gb82-west-1234-5698-7654-32", "iban")["valid"]
+    wrong = C.check_digit("GB82 WEST 1234 5698 7654 33", "iban")
+    assert wrong["ok"] and not wrong["valid"] and wrong["check_digit_given"] == "82"
+    assert any("not checked" in n for n in out["notes"])
+
+
+@pytest.mark.parametrize("bban,expected,other", [("WEST00000009", "98", "01"), ("WEST00000027", "97", "00"), ("WEST00000088", "02", "99")])
+def test_iban_check_digits_00_01_99_pass_the_remainder_rule(bban, expected, other):
+    # synthetic: the other pair also leaves remainder 1 mod 97; the standard is silent on it, so it passes and the usual pair is shown
+    assert C.check_digit("GB" + expected + bban, "iban")["valid"]
+    out = C.check_digit("GB" + other + bban, "iban")
+    assert out["ok"] and out["valid"] and out["check_digit_given"] == other and out["check_digit_expected"] == expected
+    assert not C.check_digit("GB" + f"{(int(other) + 1) % 100:02d}" + bban, "iban")["valid"]
+
+
+@pytest.mark.parametrize("value", ["GB82", "12WEST1234", "GB8AWEST1", "G182WEST", "GB82WEST!", "GB82" + "1" * 31, "GB82WEST١٢٣", "GB82ſEST1", "ĞB82WEST1"])
+def test_iban_bad_shape(value):
+    assert C.check_digit(value, "iban") == {"ok": False, "error": "bad_value"}
+
+
+def test_longest_iban_is_accepted():
+    assert C.check_digit("GB00" + "1" * C.MAX_IBAN_BBAN, "iban")["ok"]
+
+
+def test_ean13_published_example():
+    # published: 4006381333931 from the Wikipedia EAN article (products 4, 0, 0, 18, 3, 24, 1, 9, 3, 9, 9, 9, sum 89)
+    out = C.check_digit("4006381333931", "ean13")
+    assert out["valid"] and out["weighted_sum_without_check_digit"] == 89 and out["check_digit_expected"] == "1" and set(out) == LUHN_KEYS
+    assert not C.check_digit("4006381333932", "ean13")["valid"]
+    assert any("GS1" in n for n in out["notes"])
+
+
+def test_upca_published_example():
+    # published: 036000291452 from the Wikipedia UPC article (14 * 3 + 16 = 58, check digit 10 - 8 = 2)
+    out = C.check_digit("0 36000 29145 2", "upca")
+    assert out["valid"] and out["weighted_sum_without_check_digit"] == 58 and out["digits"] == "036000291452"
+    assert C.check_digit("036000291450", "upca")["check_digit_expected"] == "2"
+
+
+def test_a_upca_with_a_leading_zero_is_the_same_ean13():
+    # synthetic: GS1 weights count from the right, so a leading 0 does not change the check digit
+    assert C.check_digit("0036000291452", "ean13")["valid"] and C.check_digit("0036000291452", "ean13")["weighted_sum_without_check_digit"] == 58
+
+
+@pytest.mark.parametrize("value,scheme", [("400638133393", "ean13"), ("40063813339311", "ean13"), ("400638133393X", "ean13"), ("03600029145", "upca"),
+                                          ("03600029145٢", "upca"), ("4006381333931", "upca")])
+def test_gs1_bad_shape(value, scheme):
+    assert C.check_digit(value, scheme) == {"ok": False, "error": "bad_value"}
+
+
+def test_issn_published_examples():
+    # published: 0317-8471 and 1050-124X from issn.org ("What is an ISSN?"), 0378-5955 (weighted sum 160) from the Wikipedia ISSN article
+    out = C.check_digit("0317-8471", "issn")
+    assert out["valid"] and out["digits"] == "03178471" and out["check_digit_expected"] == "1" and set(out) == LUHN_KEYS
+    assert C.check_digit("0378-5955", "issn")["weighted_sum_without_check_digit"] == 160
+    x = C.check_digit("1050-124X", "issn")
+    assert x["valid"] and x["check_digit_expected"] == "X"
+    assert C.check_digit("1050-124x", "issn")["check_digit_given"] == "X"
+    assert not C.check_digit("0317-8472", "issn")["valid"] and C.check_digit("1050-1240", "issn")["check_digit_expected"] == "X"
+
+
+@pytest.mark.parametrize("value", ["0317-847", "0317-84711", "X317-8471", "0317-847Y", "0317-847١"])
+def test_issn_bad_shape(value):
+    assert C.check_digit(value, "issn") == {"ok": False, "error": "bad_value"}
+
+
+def test_vin_published_examples():
+    # published: the 49 CFR 565.15 Table VI sample 1G4AH59H?5G118341 (sum 411, check digit 4) and 1M8GDM9AXKP042788 from the Wikipedia VIN article (sum 351)
+    cfr = C.check_digit("1G4AH59H45G118341", "vin")
+    assert cfr["valid"] and cfr["weighted_sum_without_check_digit"] == 411 and cfr["check_digit_expected"] == "4" and set(cfr) == LUHN_KEYS
+    wiki = C.check_digit("1M8GDM9AXKP042788", "vin")
+    assert wiki["valid"] and wiki["weighted_sum_without_check_digit"] == 351 and wiki["check_digit_expected"] == "X"
+    assert C.check_digit("1m8gdm9axkp042788", "vin")["valid"]
+    assert any("North American" in n for n in wiki["notes"])
+
+
+def test_vin_wrong_or_non_digit_position_9_is_a_fact_not_a_refusal():
+    # synthetic: a changed check digit, and a letter in position 9 as some non North American VINs have
+    for value in ("1M8GDM9A1KP042788", "1M8GDM9AZKP042788"):
+        out = C.check_digit(value, "vin")
+        assert out["ok"] and not out["valid"] and out["check_digit_expected"] == "X"
+
+
+@pytest.mark.parametrize("value", ["1M8GDM9AXKP04278", "1M8GDM9AXKP0427888", "1M8GDM9AXKP04278I", "OM8GDM9AXKP042788", "1M8GDM9AXKP04278Q",
+                                   "1M8GDM9AXKP04278٨", "1M8GDM9AXKP04278!", "1M8GDM9AXKP04278ſ"])
+def test_vin_bad_shape(value):
+    assert C.check_digit(value, "vin") == {"ok": False, "error": "bad_value"}
+
+
+def test_crc32_published_check_value():
+    # published: CRC-32/ISO-HDLC check value 0xCBF43926 for "123456789" in the RevEng CRC catalogue
+    out = C.checksum("123456789", "crc32")
+    assert out == {**out, "ok": True, "kind": "crc32", "bytes": 9, "value": "cbf43926", "expected": None, "matches": None}
+    assert C.checksum(b"123456789", "crc32", "CBF43926")["matches"] is True
+    assert C.checksum(bytearray(b"123456789"), "crc32", "cbf43926")["matches"] is True
+    miss = C.checksum("123456780", "crc32", "cbf43926")
+    assert miss["ok"] and miss["matches"] is False and miss["expected"] == "cbf43926"
+    assert any("not a cryptographic hash" in n for n in out["notes"])
+
+
+def test_crc32_text_is_utf8_and_empty_data_is_zero():
+    # synthetic: text is read as UTF-8, and the CRC-32 of nothing is 0
+    assert C.checksum("é", "crc32")["value"] == C.checksum("é".encode(), "crc32")["value"] and C.checksum("é", "crc32")["bytes"] == 2
+    assert C.checksum("", "crc32")["value"] == "00000000" and C.checksum(b"", "crc32", "00000000")["matches"]
+
+
+@pytest.mark.parametrize("data,kind,expected,code", [
+    ("\ud800", "crc32", None, "bad_data"), (None, "crc32", None, "bad_data"), (123, "crc32", None, "bad_data"), (memoryview(b"x"), "crc32", None, "bad_data"),
+    ("x", "md5", None, "bad_kind"), ("x", ["crc32"], None, "bad_kind"), ("x", "crc32", "cbf4392", "bad_expected"), ("x", "crc32", "0xcbf439", "bad_expected"),
+    ("x", "crc32", "cbf4_926", "bad_expected"), ("x", "crc32", " cbf4392", "bad_expected"), ("x", "crc32", 0xCBF43926, "bad_expected"),
+    ("x", "crc32", "cbf4392٦", "bad_expected"),
+    ("x" * (C.MAX_BYTES + 1), "crc32", None, "too_big"), (b"x" * (C.MAX_BYTES + 1), "crc32", None, "too_big"), ("é" * (C.MAX_BYTES // 2 + 1), "crc32", None, "too_big"),
+])
+def test_checksum_refusals(data, kind, expected, code):
+    assert C.checksum(data, kind, expected) == {"ok": False, "error": code}
+
+
+def test_largest_checksum_input_is_accepted():
+    assert C.checksum(b"\0" * C.MAX_BYTES, "crc32")["bytes"] == C.MAX_BYTES
 
 
 # ---------------------------------------------------------------- the Gettysburg Address and synthetic ciphertexts made from it
@@ -323,3 +458,42 @@ def test_results_carry_assumptions_and_no_identifying_words():
         assert C.NOTE_READING in out["notes"]
         text = str(out).lower()
         assert "the cause was" not in text and "this is a match" not in text
+
+
+# ---------------------------------------------------------------- never raises, synthetic
+
+BAD = [None, True, False, 0, -1, 1.5, float("nan"), Decimal("NaN"), 10 ** 5000, -10 ** 5000, "", "x", " ", "\ud800", "٣", "ſ", "\0" * 3,
+       "9" * 5000, "X" * (C.MAX_TEXT + 1), b"x", bytearray(b"x"), [], {}, set(), (), [[1, [2]]], {"a": []}, object(), C.check_digit, Fraction(1, 3)]
+VALID = {
+    "letter_profile": ("ABCABC", C.ENGLISH),
+    "classify": (GETTYSBURG, *TABLE, 300, "0.055", "0.047", "0.5"),
+    "caesar": ("ABC", 3, "encode"),
+    "caesar_shifts": ("ABC", *TABLE),
+    "vigenere": ("ABC", "KEY", "encode"),
+    "columnar_transposition": ("ABC", "KEY", "encode"),
+    "check_encoding": ("Zm9v", "base64"),
+    "checksum": ("123456789", "crc32", "cbf43926"),
+}
+SCHEME_EXAMPLES = {"luhn": "79927398713", "isbn10": "0-306-40615-2", "isbn13": "978-0-306-40615-7", "iban": "GB82 WEST 1234 5698 7654 32",
+                   "ean13": "4006381333931", "upca": "036000291452", "issn": "0317-8471", "vin": "1M8GDM9AXKP042788"}
+VALID.update({f"check_digit:{scheme}": (value, scheme) for scheme, value in SCHEME_EXAMPLES.items()})
+
+
+def test_every_public_function_and_scheme_is_fuzzed():
+    public = {n for n in dir(C) if not n.startswith("_") and callable(getattr(C, n)) and getattr(getattr(C, n), "__module__", "") == C.__name__}
+    assert public == {name.split(":")[0] for name in VALID}
+    assert set(SCHEME_EXAMPLES) == set(C.SCHEMES)
+
+
+@pytest.mark.parametrize("name", sorted(VALID))
+def test_every_bad_value_in_every_argument_position_never_raises(name):
+    func, args = getattr(C, name.split(":")[0]), VALID[name]
+    assert func(*args)["ok"] is True, name
+    for position in range(len(args)):
+        for bad in BAD:
+            trial = list(args)
+            trial[position] = bad
+            out = func(*trial)
+            assert type(out) is dict and out["ok"] in (True, False), (name, position, bad)
+            if out["ok"] is False:
+                assert type(out["error"]) is str, (name, position, bad)

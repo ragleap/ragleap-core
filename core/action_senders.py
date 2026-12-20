@@ -130,11 +130,16 @@ def send_slack(target: str, content: str) -> bool:
         if not url.startswith(SLACK_PREFIX):
             logger.error("SLACK_WEBHOOK_URL is not set to a hooks.slack.com URL - refused")
             return False
-        resp = requests.post(
-            url, json={"text": (content or "")[:MAX_TEXT]},
-            timeout=HTTP_TIMEOUT, allow_redirects=False,
+        # SLACK_WEBHOOK_URL is owner-configured and must start with SLACK_PREFIX (https only): trust "owner". Public-only before (the prefix is a
+        # public host), so enforce=True keeps it no looser: a private destination is refused whatever HTTP_PRIVATE_POLICY says. Redirects stay
+        # off. Only the status is used; the answer is read up to WEBHOOK_MAX_RESPONSE and then cut (truncate=True), so a delivered, 2xx-answered
+        # message is a SENT message and the model does not send it twice. One call, and so does the gate.
+        resp = http_client.request(
+            "POST", url, json={"text": (content or "")[:MAX_TEXT]},
+            timeout=HTTP_TIMEOUT, total_timeout=2 * HTTP_TIMEOUT, max_bytes=WEBHOOK_MAX_RESPONSE,
+            allow_http=False, purpose="slack", trust="owner", enforce=True, truncate=True,
         )
-        return 200 <= resp.status_code < 300
+        return 200 <= resp.status < 300
     except Exception:
         logger.error("Slack send failed")
         return False
@@ -342,13 +347,18 @@ def send_crm_update(target: str, content: str) -> bool:
             return False
         url = (f"{HUBSPOT_API_BASE}/crm/v3/objects/"
                f"{quote(update['object'], safe='')}/{update['id']}")
-        resp = requests.patch(
-            url, json={"properties": update["properties"]},
-            timeout=HTTP_TIMEOUT, allow_redirects=False,
+        # The destination is the fixed HUBSPOT_API_BASE constant (public host, https), the token is the owner's: trust "owner". Public-only
+        # before, so enforce=True keeps it no looser (a private address is refused whatever HTTP_PRIVATE_POLICY says unless it is in
+        # HTTP_PRIVATE_ALLOW). Redirects stay off. Only the status is used; the answer (the record) is read up to WEBHOOK_MAX_RESPONSE and then
+        # cut (truncate=True), so a delivered 2xx update is a SENT update and is never repeated because its answer was long. One call.
+        resp = http_client.request(
+            "PATCH", url, json={"properties": update["properties"]},
             headers={"Authorization": f"Bearer {cfg['HUBSPOT_ACCESS_TOKEN']}"},
+            timeout=HTTP_TIMEOUT, total_timeout=2 * HTTP_TIMEOUT, max_bytes=WEBHOOK_MAX_RESPONSE,
+            allow_http=False, purpose="crm:hubspot", trust="owner", enforce=True, truncate=True,
         )
-        if not 200 <= resp.status_code < 300:
-            logger.error(f"CRM update failed with status {resp.status_code}")
+        if not 200 <= resp.status < 300:
+            logger.error(f"CRM update failed with status {resp.status}")
             return False
         return True
     except Exception:

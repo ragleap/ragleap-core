@@ -68,3 +68,19 @@ def test_english_letter_counts_are_pinned_as_published():
     assert all(r["ok"] for r in letters)
     assert sum(int(r["exact"]) for r in letters) == 3_563_505_777_820
     assert lookup("english-letter-counts", "1", "e") == {"ok": False, "error": "unknown_reference_key"}
+
+
+def test_standard_gravity_is_exact_and_sourced():
+    result = lookup("standard-gravity", "1", "g_n")
+    assert result["ok"] and Fraction(result["exact"]) == Fraction(980665, 100000) and result["unit"] == "m/s^2"
+    assert result["table"]["source"] == "https://physics.nist.gov/cgi-bin/cuu/Value?gn"
+    assert "2022 CODATA" in result["table"]["source_date"]
+    assert validate_replay_record(result) == result
+
+
+@pytest.mark.parametrize("key,expected", [("23.976", Fraction(24000, 1001)), ("25", 25), ("29.97", Fraction(30000, 1001)),
+                                          ("59.94", Fraction(60000, 1001)), ("60", 60)])
+def test_video_frame_rates_are_the_exact_h262_values(key, expected):
+    result = lookup("video-frame-rates", "1", key)
+    assert result["ok"] and Fraction(result["exact"]) == expected and result["unit"] == "frames per second"
+    assert "Table 6-4" in result["table"]["source"] and validate_replay_record(result) == result
