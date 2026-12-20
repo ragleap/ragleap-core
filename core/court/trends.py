@@ -8,9 +8,12 @@ interval are exact fractions. The lagged correlation test uses shuffles with a f
 gives the same answer. A result says how the numbers moved under the stated assumptions. It never says why, and it decides nothing about
 a person.
 """
+import random
 from collections import Counter
 from fractions import Fraction
 from functools import lru_cache
+from math import isqrt
+from operator import mul
 
 from core.court import forensics, stats
 from core.court import timeseries as T
@@ -198,3 +201,103 @@ def theil_sen(values, times=None, confidence=DEFAULT_CONFIDENCE) -> dict:
             if len(set(ys)) < n:
                 out["notes"].append("Some values are tied, so the interval's stated confidence is only close: it assumes no ties.")
     return out
+
+
+# ---------------------------------------------------------------- correlation at lags
+
+def _window_sums(values):
+    sums, squares = [0], [0]
+    for v in values:
+        sums.append(sums[-1] + v)
+        squares.append(squares[-1] + v * v)
+    return sums, squares
+
+
+def _lag_terms(xs, ys, xw, yw, k):
+    """Pearson's r at lag k as (numerator, x part, y part), all whole numbers: r = numerator / sqrt(x part * y part).
+    Lag k pairs a[t] with b[t + k]."""
+    n = len(xs)
+    start, stop = max(0, -k), min(n, n - k)
+    m = stop - start
+    sx, sxx = xw[0][stop] - xw[0][start], xw[1][stop] - xw[1][start]
+    sy, syy = yw[0][stop + k] - yw[0][start + k], yw[1][stop + k] - yw[1][start + k]
+    sxy = sum(map(mul, xs[start:stop], ys[start + k:stop + k]))
+    return m * sxy - sx * sy, m * sxx - sx * sx, m * syy - sy * sy
+
+
+def _best(xs, ys, xw, lags):
+    """The largest r squared over the lags as (numerator, denominator); lags with a constant part are skipped."""
+    yw = _window_sums(ys)
+    best = (0, 1)
+    for k in lags:
+        num, vx, vy = _lag_terms(xs, ys, xw, yw, k)
+        if vx and vy and num * num * best[1] > best[0] * vx * vy:
+            best = (num * num, vx * vy)
+    return best
+
+
+def _r_text(num, den):
+    """r = num / sqrt(den) cut (not rounded) to R_PLACES decimal places, from whole numbers only."""
+    q = isqrt(num * num * 10 ** (2 * R_PLACES) // den)
+    return f"{'-' if num < 0 else ''}{q // 10 ** R_PLACES}.{q % 10 ** R_PLACES:0{R_PLACES}d}"
+
+
+def lagged_correlation(a, b, max_lag, tests_tried=1, shuffles=DEFAULT_SHUFFLES, seed=DEFAULT_SEED) -> dict:
+    """Pearson's correlation of two equally spaced series at every lag from -max_lag to max_lag. Lag k pairs a[t] with b[t + k] over the
+    points both series have, with the means taken over those pairs; a positive best lag means b moves k steps after a. r squared is exact;
+    r is shown cut to 12 decimal places. The p-value is a shuffle test of the largest r squared over all lags, so the search over lags is
+    part of the test."""
+    xs, ys = _series(a), _series(b)
+    if xs is None or ys is None:
+        return _fail("bad_values")
+    if len(xs) != len(ys):
+        return _fail("bad_lengths")
+    n = len(xs)
+    lag = T._whole(max_lag, 0, n - MIN_OVERLAP)
+    if lag is None:
+        return _fail("bad_max_lag")
+    t = T._whole(tests_tried, 1, MAX_TESTS)
+    if t is None:
+        return _fail("bad_tests_tried")
+    count = T._whole(shuffles, 1, MAX_SHUFFLES)
+    if count is None:
+        return _fail("bad_shuffles")
+    s = T._whole(seed, 0, MAX_SEED)
+    if s is None:
+        return _fail("bad_seed")
+    lags = range(-lag, lag + 1)
+    work = count * sum(n - abs(k) for k in lags)
+    if work > MAX_WORK:
+        return _fail("too_big", work=work)
+    scaled_x, scaled_y = _scaled(xs), _scaled(ys)
+    if scaled_x is None or scaled_y is None:
+        return _fail("too_big")
+    xi, yi = scaled_x[0], scaled_y[0]
+    xw, yw = _window_sums(xi), _window_sums(yi)
+    rows = []
+    for k in lags:
+        num, vx, vy = _lag_terms(xi, yi, xw, yw, k)
+        defined = bool(vx and vy)
+        rows.append({"lag": k, "pairs": n - abs(k), "r_squared": stats._num(Fraction(num * num, vx * vy)) if defined else None,
+                     "sign": (num > 0) - (num < 0) if defined else None, "r": _r_text(num, vx * vy) if defined else None,
+                     "_key": (num * num, vx * vy) if defined else None})
+    defined_rows = [r for r in rows if r["_key"] is not None]
+    if not defined_rows:
+        return _fail("no_spread")
+    top = max(Fraction(*r["_key"]) for r in defined_rows)
+    best_lags = [r["lag"] for r in defined_rows if Fraction(*r["_key"]) == top]
+    rng, pool, hits = random.Random(s), list(yi), 0
+    for _ in range(count):
+        rng.shuffle(pool)
+        snum, sden = _best(xi, pool, xw, lags)
+        hits += snum * top.denominator >= top.numerator * sden
+    p = Fraction(hits + 1, count + 1)
+    for r in rows:
+        del r["_key"]
+    return {"ok": True, "rows": rows, "best_lags": best_lags, "best_r_squared": stats._num(top), "lags_tried": len(rows),
+            "points": n, "shuffles": count, "seed": s, "p_value": stats._num(p), "tests_tried": t, "adjusted_p_value": T._adjusted(p, t),
+            "approximate": True, "r_places": R_PLACES,
+            "statement": f"Under these assumptions the calculation gives the largest r squared at lag {', '.join(map(str, best_lags))}.",
+            "assumptions": ["if a and b are not linked, b could have come in any order (independent points, no trend, no season)",
+                            "the two series are equally spaced and line up point by point"],
+            "notes": [NOTE_WHY, NOTE_TRIED, NOTE_SPURIOUS, NOTE_SHUFFLE, stats.NOTE_P]}
