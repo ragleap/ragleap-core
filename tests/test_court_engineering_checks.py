@@ -15,6 +15,7 @@ from fractions import Fraction
 import pytest
 
 from core.court import engineering_checks as C
+from core.court import intervals
 
 # ---------------------------------------------------------------- published: FAA-H-8083-1B, Figures 5-1 and 5-3
 
@@ -148,6 +149,17 @@ def test_gap_stack_rss_brackets_the_root_and_widens_outward():
     assert Fraction(rss["low_at_least"]["exact"]) == Fraction("0.6") - Fraction(str(high))
     assert Fraction(rss["high_at_most"]["exact"]) == Fraction("0.6") + Fraction(str(high))
     assert "not a limit" in rss["note"] and any("independently" in a for a in rss["assumptions"])
+
+
+def test_worst_case_agrees_with_interval_addition():
+    out = C.tolerance_stack(GAP)
+    bands = [{"low": c["low"]["exact"], "high": c["high"]["exact"], "source": f"E1 {c['name']}"} for c in out["contributions"]]
+    total = bands[0]
+    for band in bands[1:]:
+        added = intervals.combine_intervals(total, band, "+")
+        total = {"low": added["low"], "high": added["high"], "source": "running sum"}
+    assert Fraction(total["low"]) == Fraction(out["worst_case"]["low"]["exact"])
+    assert Fraction(total["high"]) == Fraction(out["worst_case"]["high"]["exact"])
 
 
 def test_rss_of_3_and_4_is_exactly_5():
