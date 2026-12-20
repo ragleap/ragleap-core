@@ -153,3 +153,77 @@ def test_only_the_shares_of_the_standard_matter_synthetic():
     assert E.direct_standardized_rate(COMMUNITY_A, shares)["rate"] == E.direct_standardized_rate(COMMUNITY_A, TABLE_B)["rate"]
     one_band = dict(TABLE_B, bands=[dict(b, weight=1 if i == 2 else 0) for i, b in enumerate(TABLE_B["bands"])])
     assert frac(E.direct_standardized_rate(COMMUNITY_A, one_band, 1000)["rate"]) == 60
+
+
+# ---------------------------------------------------------------- the gamma interval (published)
+
+MATERNAL_AGES = ["Under 20", "20-24", "25-29", "30-34", "35-39", "40 and over"]
+# Live births and Down syndrome births by maternal age for birth orders 1 to 5+; the last column is "all birth orders" (Fay and Feuer table II).
+BIRTHS = [[230061, 329449, 114920, 39487, 14208, 3052], [72202, 326701, 208667, 83228, 28466, 5375], [15050, 175702, 207081, 117300, 45026, 8660],
+          [2293, 68800, 132424, 98301, 46075, 9834], [327, 30666, 123419, 149919, 104088, 34392]]
+CASES = [[107, 141, 60, 40, 39, 25], [25, 150, 110, 84, 82, 39], [3, 71, 114, 103, 108, 75], [1, 26, 64, 89, 137, 96], [0, 8, 63, 112, 262, 295]]
+ALL_BIRTHS = [319933, 931318, 786511, 488235, 237863, 61313]
+ALL_CASES = [136, 396, 411, 428, 628, 530]
+# Table I: age-adjusted rate per 100,000 live births and the 95 percent gamma interval, birth orders 1, 2, 3, 4 and 5+.
+TABLE_I = [("92.3", "80.4", "105.8"), ("91.2", "82.4", "100.9"), ("85.1", "77.2", "94.2"), ("92.7", "80.0", "114.7"), ("75.5", "67.7", "188.3")]
+MICHIGAN = {"name": "Michigan live births 1950-1964 by maternal age, all birth orders", "source": "Fay and Feuer 1997, table II",
+            "source_date": "1997; read 2026-12-20", "bands": [{"band": a, "weight": n} for a, n in zip(MATERNAL_AGES, ALL_BIRTHS)]}
+
+
+def birth_order(order):
+    return [{"band": a, "cases": c, "population": n} for a, c, n in zip(MATERNAL_AGES, CASES[order], BIRTHS[order])]
+
+
+def test_fay_feuer_data_add_up_to_table_two():
+    assert [sum(column) for column in zip(*BIRTHS)] == ALL_BIRTHS and [sum(column) for column in zip(*CASES)] == ALL_CASES
+
+
+def test_fay_feuer_table_one():
+    for order, (rate, low, high) in enumerate(TABLE_I):
+        r = E.direct_standardized_rate(birth_order(order), MICHIGAN, 100000, "95")
+        i = r["interval"]
+        assert round(frac(r["rate"]), 1) == Fraction(rate), order
+        assert (round(Fraction(i["low"]), 1), round(Fraction(i["high"]), 1)) == (Fraction(low), Fraction(high)), order
+        assert Fraction(i["low"]) <= frac(i["low_exact"]) < frac(r["rate"]) < frac(i["high_exact"]) <= Fraction(i["high"])
+        assert E.NOTE_GAMMA in r["notes"] and E.POISSON_BANDS in r["assumptions"] and i["method"] == E.GAMMA_METHOD
+
+
+def test_fay_feuer_largest_weight_for_birth_order_five():
+    # The paper gives the weights for birth order 5+, youngest mothers first, as 34.63, 1.07, 0.23, 0.12, 0.08 and 0.06 (per 100,000 births).
+    r = E.direct_standardized_rate(birth_order(4), MICHIGAN, 100000, "95")
+    weights = [Fraction(n, sum(ALL_BIRTHS)) / b for n, b in zip(ALL_BIRTHS, BIRTHS[4])]
+    printed = ["34.63", "1.07", "0.23", "0.12", "0.08", "0.06"]
+    assert [round(w * 100000, 2) for w in weights] == [Fraction(x) for x in printed]
+    assert frac(r["interval"]["largest_weight_per_person"]) == weights[0] == max(weights)
+
+
+# ---------------------------------------------------------------- the gamma interval (synthetic)
+
+def test_proportional_standard_gives_the_exact_poisson_interval_synthetic():
+    # The standard is proportional to the study population, so every w_i is 1 / total population and the gamma interval is the Garwood
+    # interval for the total count, divided by the total population.
+    bands = [{"band": "a", "cases": 4, "population": 300}, {"band": "b", "cases": 2, "population": 200}]
+    standard = {"name": "same as study", "source": "synthetic", "source_date": "2026", "bands": [{"band": "a", "weight": 3}, {"band": "b", "weight": 2}]}
+    for confidence, alpha in E.CONFIDENCE.items():
+        i = E.direct_standardized_rate(bands, standard, 1, confidence)["interval"]
+        low, high = E._poisson_limits(6, alpha)
+        assert (frac(i["low_exact"]), frac(i["high_exact"])) == (low / 500, high / 500), confidence
+
+
+def test_zero_cases_give_a_lower_limit_of_zero_synthetic():
+    bands = [{"band": "a", "cases": 0, "population": 10}, {"band": "b", "cases": 0, "population": 40}]
+    standard = {"name": "s", "source": "synthetic", "source_date": "2026", "bands": [{"band": "a", "weight": 1}, {"band": "b", "weight": 1}]}
+    i = E.direct_standardized_rate(bands, standard, 1, "95")["interval"]
+    # The largest weight is (1/2) / 10 = 1/20; the upper limit is 1/20 x -ln(0.025), and -ln(0.025) rounds outward to 3.6888794542.
+    assert i["low"] == "0" and frac(i["high_exact"]) == Fraction("3.6888794542") / 20
+
+
+def test_interval_refusals_synthetic():
+    assert E.direct_standardized_rate(COMMUNITY_A, TABLE_B)["interval"] is None
+    assert E.POISSON_BANDS not in E.direct_standardized_rate(COMMUNITY_A, TABLE_B)["assumptions"]
+    assert E.direct_standardized_rate(COMMUNITY_A, TABLE_B, 1000, "97")["error"] == "bad_confidence"
+    assert E.direct_standardized_rate(COMMUNITY_A, TABLE_B, 1000, "95")["ok"]   # 500 cases
+    exactly = [dict(b, cases=c) for b, c in zip(COMMUNITY_A, (334, 333, 333))]
+    assert E.direct_standardized_rate(exactly, TABLE_B, 1000, "99.8")["ok"]
+    over = [dict(b, cases=c) for b, c in zip(COMMUNITY_A, (334, 334, 333))]
+    assert E.direct_standardized_rate(over, TABLE_B, 1000, "95")["error"] == "too_big"

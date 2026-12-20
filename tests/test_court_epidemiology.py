@@ -284,10 +284,11 @@ VALID = {
     "incidence_rate": (16, 6400, 1000, "person-years", "95"),
     "standardized_mortality_ratio": (1, [GOOD_BAND, dict(GOOD_BAND, band="other")], "95"),
     "epidemic_curve": (["2024-01-03", "2024-01-01"], 2, "2024-01-01"),
-    "direct_standardized_rate": ([GOOD_STUDY, dict(GOOD_STUDY, band="other")], GOOD_STANDARD, 1000),
+    "direct_standardized_rate": ([GOOD_STUDY, dict(GOOD_STUDY, band="other")], GOOD_STANDARD, 1000, "95"),
 }
 # None is the valid way to leave `start` or `confidence` out; a label (unit) may be any non-blank text.
-ALLOWED = {("epidemic_curve", 2): (None,), ("incidence_rate", 4): (None,), ("standardized_mortality_ratio", 2): (None,)}
+ALLOWED = {("epidemic_curve", 2): (None,), ("incidence_rate", 4): (None,), ("standardized_mortality_ratio", 2): (None,),
+           ("direct_standardized_rate", 3): (None,)}
 LABELS = {("incidence_rate", 3)}
 LABEL_FIELDS = ("band", "source", "source_date")
 

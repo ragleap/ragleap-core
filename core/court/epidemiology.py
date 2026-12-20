@@ -5,9 +5,10 @@ Plain code, standard library only, no network, no files and no model. Nothing ca
 raises; a refusal is {"ok": False, "error": code}. Inputs are exact: whole numbers, fractions or decimals written as text. A float is refused
 because it is not exact.
 
-Exact and approximate: every rate, ratio, expected count and bin count here is an exact fraction or a whole number. The one result that is
-not is the optional interval for an incidence rate or an SMR: exact Poisson limits (Garwood), whose definition is exact but whose limits are
-found numerically (bisection with 60 significant digits, rounded outward); see INTERVAL_METHOD.
+Exact and approximate: every rate, ratio, expected count and bin count here is an exact fraction or a whole number. The results that are
+not are the optional intervals. For an incidence rate or an SMR they are exact Poisson limits (Garwood), whose definition is exact but whose
+limits are found numerically (bisection with 60 significant digits, rounded outward); see INTERVAL_METHOD. For a directly standardized rate it
+is the gamma interval of Fay and Feuer, which is itself an approximation, with gamma quantiles found the same way; see GAMMA_METHOD.
 
 What this does and does not do: it takes aggregate counts and dates only, never a record about a person (#1849). It computes what the counts
 give under stated assumptions (a closed population, complete case finding). It never diagnoses, never names a person, a cause or a source of an
@@ -40,6 +41,16 @@ INTERVAL_METHOD = ("exact Poisson limits (Garwood): the lower limit is the mean 
                    "the upper limit the mean that makes a count this small or smaller have probability alpha/2. The definition is exact; the limits are "
                    "found by bisection on the Poisson tail sums with 60 significant digits to within 1e-25, then rounded outward to 10 decimal places.")
 POISSON = "the count follows a Poisson distribution: cases occur independently at a constant rate"
+GAMMA_METHOD = ("gamma interval of Fay and Feuer (Statistics in Medicine 1997; 16: 791-801), an approximation: with w_i = (standard share of band i) / "
+                "(study population of band i), y = sum w_i x cases_i, v = sum w_i^2 x cases_i and wM the largest w_i, the lower limit is the alpha/2 "
+                "quantile of a gamma distribution with shape y^2/v and scale v/y (0 when y is 0) and the upper limit is the 1 - alpha/2 quantile of "
+                "a gamma distribution with shape (y + wM)^2/(v + wM^2) and scale (v + wM^2)/(y + wM). Each quantile is computed for scale 1 in 60 "
+                "significant digits: the incomplete gamma series is summed until the terms left are below 1e-60 of the sum and divided by the same "
+                "series at a point where the Chernoff bound on the upper tail is below 1e-60; bisection runs to within 1e-25 and the quantile is "
+                "rounded outward to 10 decimal places, then multiplied by the exact scale.")
+POISSON_BANDS = "the cases in each band follow a Poisson distribution and the bands are independent of each other"
+NOTE_GAMMA = ("The gamma interval is an approximation. Fay and Feuer show it is exact when the standard is proportional to the study population, "
+              "and it was conservative (too wide rather than too narrow) in their simulations.")
 BAND_FIELDS = ("band", "rate", "per", "population", "source", "source_date")
 NOTE_SIGNAL = "Under these assumptions only. This is a signal for an epidemiologist: it names no one, makes no diagnosis and does not show a cause."
 NOTE_PROPORTION = "This is a proportion of people, not a rate over time. For an interval use stats.wilson_interval."
@@ -486,12 +497,32 @@ def _direct(bands, standard):
     return study, std, None
 
 
-def direct_standardized_rate(bands, standard, per=100000) -> dict:
+def _gamma_interval(study, std, confidence, scale):
+    """(interval dict, None), (None, None) when no confidence was asked for, or (None, refusal): the gamma interval of Fay and Feuer."""
+    if confidence is None:
+        return None, None
+    if not isinstance(confidence, str) or confidence not in CONFIDENCE:
+        return None, _fail("bad_confidence")
+    if sum(b["cases"] for b in study) > MAX_INTERVAL_COUNT:
+        return None, _fail("too_big")
+    alpha = CONFIDENCE[confidence]
+    w = [std["weights"][b["band"]] / std["total"] / b["population"] for b in study]
+    y = sum((wi * b["cases"] for wi, b in zip(w, study)), Fraction(0))
+    v = sum((wi * wi * b["cases"] for wi, b in zip(w, study)), Fraction(0))
+    top = max(w)
+    low = Fraction(0) if y == 0 else _gamma_quantile(y * y / v, alpha / 2, False) * v / y
+    high = _gamma_quantile((y + top) ** 2 / (v + top * top), 1 - alpha / 2, True) * (v + top * top) / (y + top)
+    return {"confidence": confidence + "%", "low": _outward(low * scale, False), "high": _outward(high * scale, True), "low_exact": _num(low * scale),
+            "high_exact": _num(high * scale), "variance_per_person": _num(v), "largest_weight_per_person": _num(top), "method": GAMMA_METHOD}, None
+
+
+def direct_standardized_rate(bands, standard, per=100000, confidence=None) -> dict:
     """A directly standardized (age-adjusted) rate: sum of w_i x rate_i / sum of w_i, times `per`. Exact. `bands` lists the study group, each
     band a dict with the fields in STUDY_FIELDS: a label (an age band, say "45-54 years"), the cases and the population. `standard` is a dict
     with the fields in STANDARD_FIELDS: a name, a source and its date, and the bands, each a dict with the fields in STANDARD_BAND_FIELDS: the
     same label and its weight (a standard population count or a share; only the shares matter). STANDARD_MILLION_1940 is one. Every label must
-    appear in both, exactly once."""
+    appear in both, exactly once. With `confidence` (a key of CONFIDENCE) the result also gives the gamma interval of Fay and Feuer, for at most
+    MAX_INTERVAL_COUNT cases in total."""
     scale, refusal = _count(per, 1, MAX_PER, "bad_per")
     if refusal:
         return refusal
@@ -507,15 +538,19 @@ def direct_standardized_rate(bands, standard, per=100000) -> dict:
                      "weight": _num(share), "weighted_rate": _num(share * band_rate * scale)})
     cases, people = sum(b["cases"] for b in study), sum(b["population"] for b in study)
     crude = Fraction(cases, people)
+    interval, refusal = _gamma_interval(study, std, confidence, scale)
+    if refusal:
+        return refusal
     echo = {"name": std["name"], "source": std["source"], "source_date": std["source_date"],
             "bands": [{"band": label, "weight": str(weight)} for label, weight in std["weights"].items()]}
     return {"ok": True, "rate": _num(rate * scale), "per": scale, "rate_per_person": _num(rate), "crude_rate": _num(crude * scale), "cases": cases,
-            "population": people, "bands": rows, "standard": echo, "standard_total": _num(std["total"]),
+            "population": people, "bands": rows, "standard": echo, "standard_total": _num(std["total"]), "interval": interval,
             "formula": "directly standardized rate = sum of w_i x (cases_i / population_i) / sum of w_i, times per",
             "statement": f"Under these assumptions the calculation gives a directly standardized rate of {_dec(rate * scale)} per {scale} on the standard {std['name']}.",
             "assumptions": [COMPLETE, "the cases and the population of each band come from the same population and period",
-                            "the bands cover the whole study group and do not overlap", "a band label means the same age range in the study group and the standard"],
-            "notes": [NOTE_INDEX, NOTE_SMALL, NOTE_ROUNDING, NOTE_SIGNAL]}
+                            "the bands cover the whole study group and do not overlap", "a band label means the same age range in the study group and the standard"]
+            + ([POISSON_BANDS, "the populations and the standard are treated as known without error"] if interval else []),
+            "notes": [NOTE_INDEX, NOTE_SMALL, NOTE_ROUNDING] + ([NOTE_GAMMA] if interval else []) + [NOTE_SIGNAL]}
 
 
 # ---------------------------------------------------------------- epidemic curve

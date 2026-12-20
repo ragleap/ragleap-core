@@ -18,7 +18,7 @@ Not built yet: transmission models (an SIR sketch, #1977), cluster tests and che
 
 Numbers are given as whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Every rate, ratio, expected count and bin count is an exact fraction or a whole number, shown with an exact form and a decimal with 12 places.
 
-The one result that is not exact is the optional interval for an incidence rate or an SMR (see below). Its definition is exact, but its limits are found numerically, and the page says how.
+The results that are not exact are the optional intervals. For an incidence rate or an SMR (see below) the definition is exact, but the limits are found numerically, and the page says how. For a directly standardized rate the interval is the gamma interval of Fay and Feuer, which is itself an approximation; its limits are also found numerically.
 
 Every result lists its assumptions. The usual ones are a closed population (nobody joined or left during the period) and complete case finding (every case was found and counted once). Real outbreaks rarely meet both.
 
@@ -55,7 +55,7 @@ A band without a source or a date is refused. The result lists each band's expec
 
 ## direct_standardized_rate
 
-`direct_standardized_rate(bands, standard, per)` gives the directly standardized (age-adjusted) rate: the sum over the bands of w_i x rate_i, divided by the sum of the w_i, times `per`. `per` is 100000 unless given. The band rate is cases / population. The result is exact. Each study band is a dictionary with exactly these fields:
+`direct_standardized_rate(bands, standard, per, confidence)` gives the directly standardized (age-adjusted) rate: the sum over the bands of w_i x rate_i, divided by the sum of the w_i, times `per`. `per` is 100000 unless given. The band rate is cases / population. The result is exact. Each study band is a dictionary with exactly these fields:
 
 - `band`: a label such as `45-54 years`, or any other stratum.
 - `cases`: the cases or deaths in that band.
@@ -72,11 +72,21 @@ A weight is a standard population count or a share; only the shares matter, so a
 
 The result gives the rate, the rate per person, the crude rate, the total cases and population, each band's rate, its share of the standard and its weighted rate, and the standard as it was used, so a reader can see which one it was. `STANDARD_MILLION_1940` holds the US 1940 standard million in 11 age bands, from Curtin and Klein (NCHS, March 1995, appendix table II), as one ready standard. It can be passed as `standard` as it is.
 
+With `confidence` the result also gives the gamma interval (see below); with none, `interval` is `None`.
+
 A directly standardized rate is an index for comparison only. Its size depends on the standard chosen, so compare two such rates only when both use the same standard. Rates from few cases vary a lot from chance alone; Curtin and Klein give at least 25 deaths in total as a very rough guide. The function uses the exact band rates. NCHS rounds band rates to one decimal before weighting, so a published rate can differ in the last place.
 
 ## The interval for a count
 
 `incidence_rate` and `standardized_mortality_ratio` take an optional `confidence`, one of `80`, `90`, `95`, `98`, `99` and `99.8` (the levels of the published table the tests use). The limits are the exact Poisson limits of Garwood. The lower limit is the mean that makes a count this large or larger have probability alpha/2; the upper limit is the mean that makes a count this small or smaller have probability alpha/2; for a count of 0 the lower limit is 0. That definition is exact. The limits are found by bisection on the Poisson tail sums computed with 60 significant digits, to within 1e-25, then rounded outward to 10 decimal places (`count_low`, `count_high`). The rate or SMR limits are those numbers times the scale, given exactly (`low_exact`, `high_exact`) and as 12-place decimals rounded outward (`low`, `high`). The interval assumes the count follows a Poisson distribution: cases occur independently at a constant rate. It covers counts of at most 1000; a larger count gives `too_big`. The person-time or the expected count is treated as known without error. For larger counts and for proportions, `stats.wilson_interval` and `stats.risk_comparison` hold the approximate intervals.
+
+## The gamma interval for a standardized rate
+
+`direct_standardized_rate` takes an optional `confidence`, one of the same six levels. The interval is the gamma interval of Fay and Feuer (Statistics in Medicine 1997; 16: 791-801). It treats the cases in each band as independent Poisson counts and the populations and the standard as known without error. Let w_i be the standard share of band i divided by the study population of band i, y the sum of w_i x cases_i (the rate per person), v the sum of w_i^2 x cases_i and wM the largest w_i. The lower limit is the alpha/2 quantile of a gamma distribution with shape y^2/v and scale v/y, and 0 when there are no cases. The upper limit is the 1 - alpha/2 quantile of a gamma distribution with shape (y + wM)^2/(v + wM^2) and scale (v + wM^2)/(y + wM).
+
+This interval is an approximation. The paper shows it is exact when the standard is proportional to the study population, and it was conservative (too wide rather than too narrow) in the paper's simulations. When one band with few people has a large weight, the upper limit can be far above the rate.
+
+Each gamma quantile is computed for scale 1 in 60 significant digits. The incomplete gamma series is summed until the terms left are below 1e-60 of the sum. It is divided by the same series at a point far into the upper tail, where the Chernoff bound on the share left out is below 1e-60. Bisection runs to within 1e-25 and the quantile is rounded outward to 10 decimal places, then multiplied by the exact scale. The limits are given exactly (`low_exact`, `high_exact`) and as 12-place decimals rounded outward (`low`, `high`), with v (`variance_per_person`) and wM (`largest_weight_per_person`). A whole-number shape gives the same numbers as the exact Poisson limits above, which the tests check. The interval covers at most 1000 cases in total; more give `too_big`.
 
 ## epidemic_curve
 
@@ -84,11 +94,11 @@ A directly standardized rate is an index for comparison only. Its size depends o
 
 ## Published cases in the tests
 
-The tests recompute numbers printed in CDC, Principles of Epidemiology in Public Health Practice, Lesson 3 (attack rates, the secondary attack rate, person-time rates and a case fatality ratio), and the Pennsylvania Department of Health worked SMR example (male lung cancer, Scranton, 1975 to 1985: 481 observed, 430.98 expected, SMR 1.12). Direct standardization is checked against Curtin and Klein, Healthy People 2000 Statistical Notes No. 6 Revised (NCHS, March 1995): tables A and B (communities A and B, 42 and 52 per 1,000 on a three-band standard) and appendix table III (stroke in a hypothetical state on the 1940 standard million, 33.0 and 27.8 per 100,000). The text of that report gives the female rate as 27.9 once; its table and the exact computation give 27.8. The interval is checked against the table of exact Poisson limits in James Hanley's McGill course notes (counts 0 to 30, six confidence levels, 2 places) and, to 10 places, against two closed forms. The epidemic curve tests are synthetic.
+The tests recompute numbers printed in CDC, Principles of Epidemiology in Public Health Practice, Lesson 3 (attack rates, the secondary attack rate, person-time rates and a case fatality ratio), and the Pennsylvania Department of Health worked SMR example (male lung cancer, Scranton, 1975 to 1985: 481 observed, 430.98 expected, SMR 1.12). Direct standardization is checked against Curtin and Klein, Healthy People 2000 Statistical Notes No. 6 Revised (NCHS, March 1995): tables A and B (communities A and B, 42 and 52 per 1,000 on a three-band standard) and appendix table III (stroke in a hypothetical state on the 1940 standard million, 33.0 and 27.8 per 100,000). The text of that report gives the female rate as 27.9 once; its table and the exact computation give 27.8. The gamma interval is checked against table I of Fay and Feuer (Down syndrome births in Michigan, 1950 to 1964, by birth order: five rates and their 95 percent intervals to one decimal, such as 75.5 with 67.7 to 188.3 for birth order 5+). The interval is checked against the table of exact Poisson limits in James Hanley's McGill course notes (counts 0 to 30, six confidence levels, 2 places) and, to 10 places, against two closed forms. The epidemic curve tests are synthetic.
 
 ## Limits
 
-Counts and populations of at most 1000000000000, person-time of at most 1000000000000000, `per` of at most 1000000000000, labels of at most 100 characters, sources of at most 500 characters, at most 200 bands (in a study group, a standard or a reference table), at most 100000 onsets, bins of 1 to 366 days, at most 5000 bins and counts of at most 1000 for an interval. Input numbers have at most 256 bits in numerator and denominator. A count or a list over its limit gives `too_big`.
+Counts and populations of at most 1000000000000, person-time of at most 1000000000000000, `per` of at most 1000000000000, labels of at most 100 characters, sources of at most 500 characters, at most 200 bands (in a study group, a standard or a reference table), at most 100000 onsets, bins of 1 to 366 days, at most 5000 bins and counts of at most 1000 for an interval (the total over the bands for a standardized rate). Input numbers have at most 256 bits in numerator and denominator. A count or a list over its limit gives `too_big`.
 
 ## Error codes
 

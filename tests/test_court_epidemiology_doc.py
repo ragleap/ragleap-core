@@ -50,7 +50,7 @@ def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
     assert (E.MAX_POPULATION, E.MAX_PERSON_TIME, E.MAX_PER, E.MAX_LABEL, E.MAX_SOURCE, E.MAX_BANDS, E.MAX_ONSETS, E.MAX_BIN_DAYS, E.MAX_BINS,
             E.MAX_INTERVAL_COUNT, E.PRECISION, E.LIMIT_PLACES) == (10 ** 12, 10 ** 15, 10 ** 12, 100, 500, 200, 100000, 366, 5000, 1000, 60, 10)
     assert ("Counts and populations of at most 1000000000000, person-time of at most 1000000000000000, `per` of at most 1000000000000, labels of at "
-            "most 100 characters, sources of at most 500 characters, at most 200 bands (in a study group, a standard or a reference table), at most 100000 onsets, bins of 1 to 366 days, at most 5000 bins and counts of at most 1000 for an interval. "
+            "most 100 characters, sources of at most 500 characters, at most 200 bands (in a study group, a standard or a reference table), at most 100000 onsets, bins of 1 to 366 days, at most 5000 bins and counts of at most 1000 for an interval (the total over the bands for a standardized rate). "
             "Input numbers have at most 256 bits in numerator and denominator.") in DOC
     assert E.study_checks.MAX_BITS == 256
 
@@ -85,3 +85,14 @@ def test_the_page_describes_direct_standardization():
                  "NCHS rounds band rates to one decimal before weighting"):
         assert text in DOC, text
     assert E.NOTE_INDEX.startswith("A directly standardized rate is an index for comparison only") and "is an index for comparison only" in DOC
+
+
+def test_the_gamma_interval_is_described_as_the_code_computes_it():
+    assert "## The gamma interval for a standardized rate" in DOC and E.GAMMA_TAIL == E.Decimal("1e-60")
+    for text in ("Fay and Feuer (Statistics in Medicine 1997; 16: 791-801)", "This interval is an approximation.", "shape y^2/v and scale v/y",
+                 "shape (y + wM)^2/(v + wM^2) and scale (v + wM^2)/(y + wM)", "below 1e-60", "Chernoff bound", "to within 1e-25",
+                 "rounded outward to 10 decimal places", "`variance_per_person`", "`largest_weight_per_person`", "at most 1000 cases in total"):
+        assert text in DOC, text
+    for text in ("Fay and Feuer (Statistics in Medicine 1997; 16: 791-801), an approximation", "shape y^2/v and scale v/y (0 when y is 0)",
+                 "below 1e-60", "Chernoff bound", "to within 1e-25", "rounded outward to 10 decimal places"):
+        assert text in E.GAMMA_METHOD, text
