@@ -18,7 +18,7 @@ def test_no_jekyll_tags():
 
 def test_no_dashes_in_the_page_or_the_module():
     for text in (DOC, SRC):
-        assert "—" not in text and "–" not in text
+        assert "\u2014" not in text and "\u2013" not in text
 
 
 def test_every_function_has_its_own_heading():
