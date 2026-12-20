@@ -19,6 +19,9 @@ import threading
 
 import pytest
 from helpers import BASE, Clock, make, outcome, propose
+from test_mcp_server import Running, post, rpc
+from test_tools import OUTCOME, args
+
 from ragleap_physical import (
     ApprovalError,
     Bridge,
@@ -29,10 +32,8 @@ from ragleap_physical import (
     SafetyStop,
 )
 from ragleap_physical.adapters import FakeJointAdapter
-from ragleap_physical.errors import PhysicalError
+from ragleap_physical.errors import EnvelopeViolation, PhysicalError
 from ragleap_physical.mcp_server import MAX_BODY
-from test_mcp_server import Running, post, rpc
-from test_tools import OUTCOME, args
 
 PERSON = "person:alice"
 HANG_S = 5.0  # only used to detect a hang; every wait below is released by an event first
@@ -519,3 +520,120 @@ def test_a_stuck_audit_sink_does_not_delay_holding_the_device():
                     audit_sink=sink)
     bridge.stop()
     assert seen == [True]
+
+
+# ---- findings
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "finding: a stop() that lands while clear_stop() holds the lock is only logged, then clear_stop() clears the "
+    "flag, so the stop is lost and a later approved apply moves the device"))
+def test_a_stop_that_overlaps_clear_stop_is_not_lost():
+    adapter = Gate("clear_stop")
+    bridge, _, _ = make(adapter=adapter)
+    bridge.stop()
+    clearer, _ = in_thread(bridge.clear_stop)
+    try:
+        assert adapter.inside.wait(HANG_S)
+        stopper, _ = in_thread(bridge.stop)
+        assert joined(stopper)
+    finally:
+        adapter.go.set()
+    assert joined(clearer)
+    p = approved(bridge)
+    box = []
+    try:
+        box.append(("ok", bridge.apply(p)))
+    except PhysicalError as exc:
+        box.append(("err", exc))
+    assert box[0][0] == "err" and isinstance(box[0][1], SafetyStop), (
+        f"the second stop was lost: apply returned {box[0][1]!r}; audit tail {codes(bridge)[-6:]!r}")
+    assert adapter.applied == []
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "finding: a stop() that lands after a call's last stop check but before it releases the lock is logged as "
+    "stop_requested_while_busy and nothing holds the device; it stays unheld until some later call"))
+def test_a_stop_that_lands_as_an_apply_finishes_still_holds_the_device():
+    bridge, adapter, _ = make()
+    p = approved(bridge)
+    real_enforce, real_log = bridge._enforce_stop, bridge._log
+    armed, inside, go = [False], threading.Event(), threading.Event()
+
+    def log(event, **fields):
+        real_log(event, **fields)
+        if event == "verified":
+            armed[0] = True  # the next _enforce_stop is the outermost one, in apply's own wrapper
+
+    def enforce():
+        real_enforce()
+        if armed[0]:
+            armed[0] = False
+            inside.set()
+            assert go.wait(HANG_S)
+
+    bridge._log, bridge._enforce_stop = log, enforce
+    worker, box = in_thread(lambda: bridge.apply(p))
+    try:
+        assert inside.wait(HANG_S)
+        stopper, _ = in_thread(bridge.stop)
+        assert joined(stopper)
+    finally:
+        go.set()
+    assert joined(worker) and box[0][0] == "ok"
+    assert adapter.stopped, f"stop() returned but the adapter was never told (vel {adapter.vel!r}, target {adapter.target!r})"
+
+
+class PauseInRunLoop(FakeJointAdapter):
+    """Pauses in the observe() at the top of the second slice of _run_to, just after the stop flag check."""
+
+    def __init__(self):
+        super().__init__()
+        self.advances, self.reads_after = 0, 0
+        self.inside, self.go = threading.Event(), threading.Event()
+
+    def advance(self, *a, **kw):
+        self.advances += 1
+        return super().advance(*a, **kw)
+
+    def observe_raw(self):
+        raw = super().observe_raw()
+        if self.advances == 1:
+            self.reads_after += 1
+            if self.reads_after == 2:  # 1: progress check after slice 1; 2: top of slice 2, after the flag check
+                self.inside.set()
+                assert self.go.wait(HANG_S)
+        return raw
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "finding: a stop that lands during the observe() at the top of a slice is enforced by that nested call, the "
+    "stopped adapter then does not advance, and the apply ends as EnvelopeViolation no_progress instead of "
+    "SafetyStop stopped_during_apply; the device is held but the audit names the wrong cause"))
+def test_a_stop_inside_a_slice_is_recorded_as_a_stop():
+    adapter = PauseInRunLoop()
+    bridge, _, _ = make(adapter=adapter)
+    p = approved(bridge)
+    worker, box = in_thread(lambda: bridge.apply(p))
+    try:
+        assert adapter.inside.wait(HANG_S)
+        bridge.stop()
+    finally:
+        adapter.go.set()
+    assert joined(worker)
+    assert adapter.stopped
+    assert box[0][0] == "err" and isinstance(box[0][1], SafetyStop), f"apply ended with {box[0][1]!r}"
+    assert ("rejected", "stopped_during_apply") in codes(bridge), codes(bridge)[-4:]
+    assert not isinstance(box[0][1], EnvelopeViolation)
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "finding: when an adapter error ends an apply after the command was sent (here adapter.stop() raises during a "
+    "stop from another thread), the audit has no record naming the proposal, only safe_stop entries with why= the "
+    "error type; the adapter contract says stop() never raises, and the same audit gap applies to any unexpected "
+    "adapter error during apply"))
+def test_an_apply_ended_by_an_adapter_error_during_stop_is_named_in_the_audit():
+    bridge, adapter, p, _ = _stop_while_stop_raises()
+    assert len(adapter.applied) == 1, "the command reached the adapter"
+    after = bridge.audit[[e["event"] for e in bridge.audit].index("approved") + 1:]
+    named = [(e["event"], e.get("code")) for e in after if e.get("proposal_id") == p.proposal_id]
+    assert named, f"no audit record names {p.proposal_id} after its approval: {codes(bridge)!r}"
