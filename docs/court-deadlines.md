@@ -4,7 +4,7 @@ Status: **library only, nothing calls it yet** (part of issue #1988, humanities,
 
 ## What it is for
 
-Court and limitation deadlines: the last day to serve a document, the earliest day for a hearing and the working days between two dates. The legal rule always comes from the caller with its source, for example a court rule or a statute section written as text. The module does the date arithmetic under those stated rules, shows every step and echoes every convention it used. The answer reads "under these stated rules the calculation gives X".
+Court and limitation deadlines: the last day to serve a document, the earliest day for a hearing, the working days between two dates, and whether a filing date falls before or after the last day of a limitation period. The legal rule always comes from the caller with its source, for example a court rule or a statute section written as text. The module does the date arithmetic under those stated rules, shows every step and echoes every convention it used. The answer reads "under these stated rules the calculation gives X".
 
 ## Not legal advice
 
@@ -56,10 +56,16 @@ Neither source states a month-end convention, so this page attributes `month_end
 
 `working_days_between(a, b, holidays, weekend)` counts the working days from `a` to `b` (`a` not after `b`; otherwise `bad_range`), with the same `holidays` and `weekend` forms as in `rules`. It gives three counts in `working_days`, so the caller picks the one its rule uses: `both_ends_included`, `start_excluded` (`a` not counted) and `both_ends_excluded`. It also gives `calendar_days`, `weekend_days`, the listed holidays that fall on working days (`holidays_on_working_days`) and those that fall on weekend days and are not counted twice (`holidays_on_weekend_days`), the `steps` and a `summary`. The count uses whole weeks and a remainder, not a day loop, and the tests check it against a day loop.
 
+## limitation_check
+
+`limitation_check(event_date, filed_date, period, rules)` computes the last day of a limitation period with `add_period`, counted after `event_date`, and compares `filed_date` with it. `period` is a dictionary with exactly `amount` and `unit`; `rules` are the `add_period` rules, and `direction` `before` is refused. The result gives `last_day`, `filing_position` (`before`, `on` or `after` the last day), `margin_days` (the last day minus the filing date: positive before it, 0 on it, negative after it), the `steps`, and a `summary` of the form "Under these stated rules the computed last day is X and the filing date Y is before it by N days".
+
+It never says a claim can or cannot go ahead. `not_modelled` lists what can change the answer and is not modelled: tolling or suspension, a discovery rule, minority, disability or incapacity, agreements between the parties, an acknowledgment or part payment that restarts the period, fraud, concealment or mistake, court orders and extensions, and the time of day of the filing. A filing date before the event date is computed like any other and noted.
+
 ## Limits
 
 At most 36600 days, 5230 weeks, 1200 months or 100 years in a period, at most 1000 holidays, at most 36600 days from `a` to `b`, sources of at most 500 characters, holiday names of at most 200 characters, and dates in the years 1 to 9999.
 
 ## Error codes
 
-`bad_date`, `bad_amount`, `bad_unit`, `too_big`, `bad_rules`, `bad_weekend`, `bad_holidays`, `bad_holiday`, `bad_range` and `out_of_range`. `bad_date` gives the `field` (`start`, `a` or `b`). `bad_rules` gives the `field` that is missing or wrong, or `unknown` for a field that is not one of the rules fields. `bad_holiday` gives the `index` of the entry and, when known, the `field`.
+`bad_date`, `bad_amount`, `bad_unit`, `too_big`, `bad_rules`, `bad_weekend`, `bad_holidays`, `bad_holiday`, `bad_range`, `bad_period` and `out_of_range`. `bad_date` gives the `field` (`start`, `a`, `b`, `event_date` or `filed_date`). `bad_rules` gives the `field` that is missing or wrong, or `unknown` for a field that is not one of the rules fields. `bad_holiday` gives the `index` of the entry and, when known, the `field`.

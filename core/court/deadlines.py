@@ -36,6 +36,20 @@ NOTE_SOURCE = ("The rule and its source are inputs from the caller. This code do
                "it is in force or that it applies to the case.")
 NOTE_TIME = ("Only whole days are counted. The time of day a deadline ends, court office hours and days the office is closed or cannot be "
              "reached are not modelled unless the caller lists those days as holidays.")
+NOTE_LIMITATION = ("This compares two dates under the stated rules. It never says whether a claim can go ahead; a lawyer decides, and the "
+                   "items in not_modelled can change the answer.")
+NOT_MODELLED = [
+    "tolling or suspension of the period",
+    "a discovery rule: the period starting when the harm was or could have been discovered",
+    "minority: a claimant under age when the period would start",
+    "disability or incapacity of a party",
+    "agreements between the parties that extend or shorten the period",
+    "an acknowledgment or part payment that restarts the period",
+    "fraud, concealment or mistake",
+    "court orders, extensions of time and relief from sanctions",
+    "the time of day of the filing and court office hours",
+]
+PERIOD_FIELDS = ("amount", "unit")
 ASSUMPTIONS = [
     "every date is a whole day in the proleptic Gregorian calendar, years 1 to 9999",
     "a working day is a day that is not a listed weekend day and not a listed holiday; no other day is treated as a holiday",
@@ -342,3 +356,35 @@ def working_days_between(a, b, holidays, weekend) -> dict:
             "holidays_on_working_days": [dict(h["echo"]) for h in on_working],
             "holidays_on_weekend_days": [dict(h["echo"]) for h in inside if _weekday(h["day"]) in days],
             "steps": steps, "summary": summary, "assumptions": list(ASSUMPTIONS), "notes": [NOTE_ADVICE, NOTE_SOURCE]}
+
+
+def limitation_check(event_date, filed_date, period, rules) -> dict:
+    """Whether `filed_date` is before, on or after the last day of a limitation period computed by add_period from `event_date`.
+
+    `period` is {"amount": ..., "unit": ...}; `rules` are the add_period rules, counted after the event. `margin_days` is the last day minus
+    the filing date: positive before it, 0 on it, negative after it.
+    """
+    event, filed = _day(event_date), _day(filed_date)
+    if event is None:
+        return _fail("bad_date", field="event_date")
+    if filed is None:
+        return _fail("bad_date", field="filed_date")
+    if type(period) is not dict or len(period) != len(PERIOD_FIELDS) or not _plain_dict(period, PERIOD_FIELDS):
+        return _fail("bad_period")
+    if _plain_dict(rules, RULE_FIELDS) and type(rules.get("direction")) is str and rules["direction"] == "before":
+        return _fail("bad_rules", field="direction")
+    done = _checked_period(event, period["amount"], period["unit"], rules)
+    if not done["ok"]:
+        return done
+    read, last = done["rules"], done["result"]
+    margin = last - filed
+    position = "before" if margin > 0 else ("on" if margin == 0 else "after")
+    tail = {"before": f"before it by {margin} days", "on": "on that day", "after": f"after it by {-margin} days"}[position]
+    summary = f"Under these stated rules the computed last day is {_show(last)} and the filing date {_iso(filed)} is {tail}."
+    notes = [NOTE_ADVICE, NOTE_LIMITATION, NOTE_SOURCE, NOTE_TIME]
+    if filed < event:
+        notes.append("The filing date is before the event date.")
+    return {"ok": True, "kind": "court_limitation_check", "event_date": _iso(event), "filed_date": _iso(filed),
+            "period": {"amount": period["amount"], "unit": period["unit"]}, "source": read["source"], "conventions": _conventions(read),
+            "last_day": _iso(last), "filing_position": position, "margin_days": margin, "steps": list(done["steps"]), "summary": summary,
+            "not_modelled": list(NOT_MODELLED), "assumptions": list(ASSUMPTIONS), "notes": notes}

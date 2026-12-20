@@ -247,6 +247,60 @@ def test_working_days_span_limit():
     assert D.working_days_between("2000-01-01", beyond, [], []) == {"ok": False, "error": "too_big"}
 
 
+
+# ---------------------------------------------------------------- limitation_check
+
+def limit(event, filed, amount, unit, r):
+    out = D.limitation_check(event, filed, {"amount": amount, "unit": unit}, r)
+    assert out["ok"] is True, out
+    return out
+
+
+def test_limitation_on_the_frcp_30_day_example():
+    # The period end and the roll are the FRCP Rule 6(a) 2009 note example; the filing dates are the test's choice.
+    r = rules(holidays=[LABOR_DAY_2007])
+    on = limit("2007-08-02", "2007-09-04", 30, "days", r)
+    assert on["last_day"] == "2007-09-04" and on["filing_position"] == "on" and on["margin_days"] == 0
+    assert on["summary"] == ("Under these stated rules the computed last day is 2007-09-04 (Tuesday) and the filing date 2007-09-04 is on "
+                             "that day.")
+    late = limit("2007-08-02", "2007-09-05", 30, "days", r)
+    assert late["filing_position"] == "after" and late["margin_days"] == -1
+    assert late["summary"].endswith("the filing date 2007-09-05 is after it by 1 days.")
+
+
+def test_limitation_in_years_with_margin():   # synthetic
+    r = rules(source="a three-year limitation period, statute section given as text")
+    out = limit("2023-03-15", "2026-03-01", 3, "years", r)
+    assert out["last_day"] == "2026-03-16" and out["filing_position"] == "before" and out["margin_days"] == 15
+    assert out["steps"][1:] == ["the period ends on 2026-03-15 (Sunday)", "2026-03-15 (Sunday) is a weekend day",
+                                "roll next_working_day gives 2026-03-16 (Monday)"]
+    plain = limit("2023-03-15", "2026-03-16", 3, "years", rules(roll="none"))
+    assert plain["last_day"] == "2026-03-15" and plain["filing_position"] == "after" and plain["margin_days"] == -1
+
+
+def test_limitation_lists_what_it_does_not_model_and_never_rules_on_the_claim():   # synthetic
+    out = limit("2020-01-10", "2019-12-01", 2, "years", rules())
+    assert out["filing_position"] == "before" and "The filing date is before the event date." in out["notes"]
+    joined = " ".join(out["not_modelled"])
+    for word in ("tolling", "discovery rule", "minority", "disability", "agreements"):
+        assert word in joined, word
+    for name, args in VALID.items():
+        text = repr(getattr(D, name)(*args)).lower()
+        for word in ("barred", "valid", "time-bar", "statute-barred"):
+            assert word not in text, (name, word)
+
+
+def test_limitation_refuses_a_backward_period_and_bad_inputs():
+    r = rules()
+    assert D.limitation_check("2026-01-01", "2026-02-01", {"amount": 1, "unit": "months"}, rules(direction="before")) == {
+        "ok": False, "error": "bad_rules", "field": "direction"}
+    assert D.limitation_check("2026-02-30", "2026-02-01", {"amount": 1, "unit": "months"}, r) == {
+        "ok": False, "error": "bad_date", "field": "event_date"}
+    assert D.limitation_check("2026-01-01", "x", {"amount": 1, "unit": "months"}, r) == {"ok": False, "error": "bad_date", "field": "filed_date"}
+    assert D.limitation_check("2026-01-01", "2026-02-01", {"amount": 1}, r) == {"ok": False, "error": "bad_period"}
+    assert D.limitation_check("2026-01-01", "2026-02-01", {"amount": 101, "unit": "years"}, r) == {"ok": False, "error": "too_big"}
+
+
 # ---------------------------------------------------------------- never raises
 
 class _BadLen(str):
@@ -269,8 +323,8 @@ HOLIDAY = {"date": "2026-12-25", "source": "s", "name": "n"}
 VALID = {
     "add_period": ("2026-12-01", 30, "days", rules(holidays=[HOLIDAY])),
     "working_days_between": ("2026-12-01", "2026-12-31", [HOLIDAY], ["saturday", "sunday"]),
+    "limitation_check": ("2026-12-01", "2027-01-15", {"amount": 30, "unit": "days"}, rules(holidays=[HOLIDAY])),
 }
-RULES_POSITION = {"add_period": 3}
 
 
 def _valid_in_slot(slot, bad):
@@ -279,9 +333,9 @@ def _valid_in_slot(slot, bad):
         return type(bad) is str and bad.strip() != "" and len(bad) <= D.MAX_SOURCE
     if slot == "holiday.name":
         return type(bad) is str and bad.strip() != "" and len(bad) <= D.MAX_NAME
-    if slot in ("weekend", "holidays", "add_period.3"):
+    if slot in ("weekend", "holidays"):
         return type(bad) in (list, tuple) and len(bad) == 0
-    if slot == "add_period.1":
+    if slot in ("add_period.1", "period.amount"):
         return type(bad) is int and 1 <= bad <= D.MAX_AMOUNT["days"]
     return False
 
@@ -334,8 +388,20 @@ def _rule_trials():
 
 def test_every_bad_value_in_every_rules_field_is_refused():
     start, amount, unit, _ = VALID["add_period"]
+    event, filed, period, _ = VALID["limitation_check"]
     for label, trial in _rule_trials():
         assert _refused(D.add_period(start, amount, unit, trial)), label
+        assert _refused(D.limitation_check(event, filed, period, trial)), label
+
+
+def test_every_bad_value_in_every_period_field_is_refused():
+    event, filed, period, r = VALID["limitation_check"]
+    for field in (*D.PERIOD_FIELDS, "extra"):
+        for bad in BAD:
+            if not _valid_in_slot(f"period.{field}", bad):
+                assert _refused(D.limitation_check(event, filed, {**period, field: bad}, r)), (field, bad)
+        if field in period:
+            assert _refused(D.limitation_check(event, filed, {k: v for k, v in period.items() if k != field}, r)), (field, "missing")
 
 
 def test_every_bad_holiday_in_working_days_between_is_refused():
