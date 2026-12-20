@@ -152,6 +152,48 @@ def test_without_adapter_refusal_the_command_still_goes_through(case):
     assert adapter.accepted is True
 
 
+class RaisingRefusal(StopAtCall):
+    """An adapter whose ``refuse_commands()`` raises. The stop from another thread records what ``stop()`` raised."""
+
+    def __init__(self, inner) -> None:
+        super().__init__(inner)
+        self.stop_raised: list = []
+
+    def apply(self, *args):
+        if not self.fired:
+            self.fired = True
+            stopper = threading.Thread(target=self._stop)
+            stopper.start()
+            stopper.join(5)
+            assert not stopper.is_alive(), "stop() must not wait for the running apply"
+        self.inner.apply(*args)
+        self.accepted = True
+
+    def _stop(self):
+        try:
+            self.bridge.stop()
+        except Exception as exc:  # recorded, so the test sees it; a raise in the thread alone would be lost
+            self.stop_raised.append(exc)
+
+    def refuse_commands(self):
+        raise RuntimeError("adapter fault in refuse_commands")
+
+
+@pytest.mark.parametrize("case", ONE_JOINT_CONTROL[:1], ids=lambda case: case.name)
+def test_an_adapter_whose_refuse_commands_raises_does_not_make_stop_raise(case):
+    adapter = _race(case, RaisingRefusal)
+
+    assert adapter.stop_raised == [], "stop() raised because of the adapter"
+    bridge = adapter.bridge
+    assert bridge._stop_flag.is_set()
+    assert adapter.inner.stopped, "the apply must still end in the safe state"
+    events = [e["event"] for e in bridge.audit]
+    assert "refuse_commands_failed" in events and "stop_requested_while_busy" in events
+    failed = next(e for e in bridge.audit if e["event"] == "refuse_commands_failed")
+    assert failed["error"] == "RuntimeError"
+    assert "adapter fault" not in repr(failed), "the audit names the error type, not the adapter's message"
+
+
 # ---- the adapter side of the contract, for every control adapter in the package
 
 CONTROL = [c for c in CASES if c.mode == "control"]

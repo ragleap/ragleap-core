@@ -59,7 +59,7 @@ If something needed for a check is missing or unexpected, the answer is no, and 
 - `tests/test_bridge.py::test_adapter_error_goes_to_safe_state`
 
 ### S8 Stop needs no approval and never waits for a running command
-`stop()` sets its flag at once, needs no capability and no approval, and a running apply notices it between slices. An adapter refuses a command while it is stopped. A stop that finds the bridge busy calls `adapter.refuse_commands()` at once, without the bridge lock, so a command the running apply has not sent yet is refused. Enforced in `bridge.py` and in the simulated adapters.
+`stop()` sets its flag at once, needs no capability and no approval, and a running apply notices it between slices. An adapter refuses a command while it is stopped. A stop that finds the bridge busy calls `adapter.refuse_commands()` at once, without the bridge lock, so a command the running apply has not sent yet is refused. If `refuse_commands()` raises, `stop()` logs `refuse_commands_failed` with the error type and still returns. Enforced in `bridge.py` and in the simulated adapters.
 - `tests/test_bridge.py::test_stop_needs_no_approval_and_blocks_apply`
 - `tests/test_bridge_limits.py::test_stop_during_apply_returns_at_once_and_halts_after_the_current_slice`
 - `tests/test_bridge_limits.py::test_stop_does_not_depend_on_capability`
@@ -69,6 +69,7 @@ If something needed for a check is missing or unexpected, the answer is no, and 
 - `tests/test_stop_at_adapter_call.py::test_every_one_joint_control_adapter_refuses_a_command_a_stop_overtook`
 - `tests/test_stop_at_adapter_call.py::test_apply_checks_the_stop_under_the_lock_that_refuse_commands_takes`
 - `tests/test_stop_at_adapter_call.py::test_every_control_adapter_class_overrides_refuse_commands`
+- `tests/test_stop_at_adapter_call.py::test_an_adapter_whose_refuse_commands_raises_does_not_make_stop_raise`
 - `tests/test_console_threaded.py::test_a_stop_is_answered_while_an_apply_is_running`
 - `tests/test_lingering_close_review.py::test_f2_the_console_stop_is_not_held_up_by_a_client_that_never_sends_its_body`
 

@@ -473,7 +473,8 @@ class Bridge:
         holds it (an apply notices within ``chunk_s``, any other call does it when it finishes). While a call is
         running, ``adapter.refuse_commands()`` is called at once, so a command the running apply has not sent yet
         is refused by the adapter. It waits only for an adapter call that is setting a command at that moment;
-        ``refuse_commands()`` must never block on a device.
+        ``refuse_commands()`` must never block on a device. If it raises, ``stop()`` logs ``refuse_commands_failed``
+        with the error type and returns.
         """
         self._stop_flag.set()
         if self._lock.acquire(blocking=False):
@@ -486,6 +487,8 @@ class Bridge:
             try:
                 if callable(refuse):
                     refuse()  # reaches the adapter without the bridge lock, so a command not yet sent is refused (#1339)
+            except Exception as exc:  # a stop must keep working whatever the adapter does; the flag is already set
+                self._log("refuse_commands_failed", error=type(exc).__name__)
             finally:
                 self._log("stop_requested_while_busy")
 
