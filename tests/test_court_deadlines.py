@@ -19,8 +19,13 @@ Published (each page fetched on 2026-12-20):
   weekdays match the rule's text.
 Tests marked "synthetic" use invented inputs with answers worked by hand or by a brute force day loop.
 """
+import ast
+import inspect
 import random
+import sys
 from datetime import date, timedelta
+from decimal import Decimal
+from fractions import Fraction
 
 from core.court import deadlines as D
 
@@ -240,3 +245,150 @@ def test_working_days_span_limit():
     assert D.working_days_between("2000-01-01", last.isoformat(), [], [])["calendar_days"] == D.MAX_SPAN_DAYS
     beyond = (last + timedelta(days=1)).isoformat()
     assert D.working_days_between("2000-01-01", beyond, [], []) == {"ok": False, "error": "too_big"}
+
+
+# ---------------------------------------------------------------- never raises
+
+class _BadLen(str):
+    def __len__(self):
+        raise RuntimeError("boom")
+
+
+class _Odd:
+    def __eq__(self, other):
+        raise RuntimeError("boom")
+
+    __hash__ = object.__hash__
+
+
+BAD = [None, True, False, 0, 1, -1, 1.5, float("nan"), float("inf"), 10 ** 5000, -10 ** 5000, Fraction(1, 3), Decimal("NaN"), "", " ", "a b",
+       "٢٠٢٦-١٢-٢٠", "2026-02-30", "2026-13-01", "2026/12/20", "2026-12-20T10:00", "20261220", "0000-01-01", b"2026-12-20", bytearray(b"x"),
+       {}, {1: 0, "zz": 0}, [[]], [None], ["2026-12-20"], (1, 2), {1, 2}, frozenset(), object(), _Odd(), {_Odd(): 1}, "E" * 5000,
+       "9" * 5000, _BadLen("2026-12-20"), date(2026, 12, 20), [{"date": [], "source": {}}], {"amount": [], "unit": {}}]
+HOLIDAY = {"date": "2026-12-25", "source": "s", "name": "n"}
+VALID = {
+    "add_period": ("2026-12-01", 30, "days", rules(holidays=[HOLIDAY])),
+    "working_days_between": ("2026-12-01", "2026-12-31", [HOLIDAY], ["saturday", "sunday"]),
+}
+RULES_POSITION = {"add_period": 3}
+
+
+def _valid_in_slot(slot, bad):
+    """True when a junk value is a valid input in this slot, so it is skipped."""
+    if slot in ("source", "holiday.source"):
+        return type(bad) is str and bad.strip() != "" and len(bad) <= D.MAX_SOURCE
+    if slot == "holiday.name":
+        return type(bad) is str and bad.strip() != "" and len(bad) <= D.MAX_NAME
+    if slot in ("weekend", "holidays", "add_period.3"):
+        return type(bad) in (list, tuple) and len(bad) == 0
+    if slot == "add_period.1":
+        return type(bad) is int and 1 <= bad <= D.MAX_AMOUNT["days"]
+    return False
+
+
+def _refused(out):
+    return type(out) is dict and out["ok"] is False and isinstance(out["error"], str)
+
+
+def test_public_functions_are_the_ones_fuzzed():
+    public = sorted(n for n, f in inspect.getmembers(D, inspect.isfunction) if not n.startswith("_") and f.__module__ == D.__name__)
+    assert public == sorted(VALID)
+
+
+def test_every_bad_value_in_every_argument_position_is_refused():
+    for name, args in VALID.items():
+        assert getattr(D, name)(*args)["ok"] is True, name
+        for position in range(len(args)):
+            slot = {("working_days_between", 2): "holidays", ("working_days_between", 3): "weekend"}.get((name, position), f"{name}.{position}")
+            for bad in BAD:
+                if slot in ("holidays", "weekend") and _valid_in_slot(slot, bad):
+                    continue
+                if _valid_in_slot(slot, bad):
+                    continue
+                trial = list(args)
+                trial[position] = bad
+                assert _refused(getattr(D, name)(*trial)), (name, position, bad)
+
+
+def _rule_trials():
+    """(label, rules) for every bad value in every rules field, every missing field, an unknown field and every holiday entry field."""
+    base = VALID["add_period"][3]
+    for field in (*D.RULE_FIELDS, "extra"):
+        for bad in BAD:
+            if not _valid_in_slot(field, bad):
+                yield (field, bad), {**base, field: bad}
+        if field in base:
+            yield (field, "missing"), {k: v for k, v in base.items() if k != field}
+    for field in (*D.HOLIDAY_FIELDS, "extra"):
+        for bad in BAD:
+            if not _valid_in_slot(f"holiday.{field}", bad):
+                yield ("holiday", field, bad), {**base, "holidays": [{**HOLIDAY, field: bad}]}
+        if field in ("date", "source"):
+            yield ("holiday", field, "missing"), {**base, "holidays": [{k: v for k, v in HOLIDAY.items() if k != field}]}
+    for bad in BAD:
+        if type(bad) not in (list, tuple):
+            yield ("holiday entry", bad), {**base, "holidays": [HOLIDAY, bad]}
+    for weekend in (list(D.WEEKDAYS), ["saturday", "saturday"], ["Saturday"], ["sat"], [6]):
+        yield ("weekend", tuple(weekend)), {**base, "weekend": weekend}
+
+
+def test_every_bad_value_in_every_rules_field_is_refused():
+    start, amount, unit, _ = VALID["add_period"]
+    for label, trial in _rule_trials():
+        assert _refused(D.add_period(start, amount, unit, trial)), label
+
+
+def test_every_bad_holiday_in_working_days_between_is_refused():
+    a, b, _, weekend = VALID["working_days_between"]
+    for label, trial in _rule_trials():
+        if label[0] in ("holiday", "holiday entry"):
+            assert _refused(D.working_days_between(a, b, trial["holidays"], weekend)), label
+        if label[0] == "weekend" and "weekend" in trial:
+            assert _refused(D.working_days_between(a, b, [], trial["weekend"])), label
+
+
+def test_random_junk_never_raises():
+    rng = random.Random(7)
+    for name, args in VALID.items():
+        pool = BAD + list(args)
+        for _ in range(2000):
+            out = getattr(D, name)(*[rng.choice(pool) for _ in args])
+            assert type(out) is dict and isinstance(out.get("ok"), bool), name
+
+
+def test_limits_are_too_big():
+    start, _, _, r = VALID["add_period"]
+    for unit, most in D.MAX_AMOUNT.items():
+        assert D.add_period("2000-01-01", most, unit, rules(roll="none"))["ok"] is True, unit
+        assert D.add_period(start, most + 1, unit, r) == {"ok": False, "error": "too_big"}, unit
+    assert D.add_period(start, 10 ** 5000, "days", r) == {"ok": False, "error": "too_big"}
+    many = [HOLIDAY] * (D.MAX_HOLIDAYS + 1)
+    assert D.add_period(start, 1, "days", rules(holidays=many)) == {"ok": False, "error": "too_big"}
+    assert D.working_days_between("2026-01-01", "2026-01-02", many, []) == {"ok": False, "error": "too_big"}
+
+
+def test_refusals_name_the_field_and_entry():
+    start = "2026-12-01"
+    assert D.add_period("2026-02-30", 1, "days", rules()) == {"ok": False, "error": "bad_date", "field": "start"}
+    assert D.add_period(start, 1, "fortnights", rules()) == {"ok": False, "error": "bad_unit"}
+    assert D.add_period(start, 0, "days", rules()) == {"ok": False, "error": "bad_amount"}
+    assert D.add_period(start, 1, "days", rules(roll="later")) == {"ok": False, "error": "bad_rules", "field": "roll"}
+    assert D.add_period(start, 1, "days", rules(source=" ")) == {"ok": False, "error": "bad_rules", "field": "source"}
+    assert D.add_period(start, 1, "days", {**rules(), "extra": 1}) == {"ok": False, "error": "bad_rules", "field": "unknown"}
+    bad_entry = rules(holidays=[HOLIDAY, {"date": "2026-02-30", "source": "s"}])
+    assert D.add_period(start, 1, "days", bad_entry) == {"ok": False, "error": "bad_holiday", "index": 1, "field": "date"}
+    assert D.add_period(start, 1, "days", rules(weekend=list(D.WEEKDAYS))) == {"ok": False, "error": "bad_weekend"}
+    assert D.working_days_between(start, "x", [], []) == {"ok": False, "error": "bad_date", "field": "b"}
+
+
+def test_the_module_is_plain_code():
+    src = inspect.getsource(D)
+    for word in ("float(", "import math", "import random", "import re", ".isdigit(", "fromisoformat", "requests", "urllib", "socket",
+                 "subprocess", "os.environ", "getenv", "pathlib", "open(", "raise ", "today("):
+        assert word not in src, word
+    allowed = set(sys.stdlib_module_names) - {"os", "re", "math", "random", "socket", "subprocess", "urllib", "http", "pathlib", "shutil"}
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Import):
+            assert all(a.name.split(".")[0] in allowed for a in node.names)
+        if isinstance(node, ast.ImportFrom) and node.module != "core.court":
+            assert node.module.split(".")[0] in allowed, node.module
