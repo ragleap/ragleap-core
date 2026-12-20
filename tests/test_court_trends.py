@@ -5,9 +5,13 @@ Published sources:
 - Helsel and Hirsch (2002), Statistical Methods in Water Resources, USGS TWRI book 4, chapter A3. Table B8 (p. 467): one-sided p-values
   Prob[S >= x] for Kendall's S, n = 3 to 10. Section 10.1, Example 1 (pp. 267 and 273-274): Theil slope, intercept and interval.
 """
+import inspect
+from decimal import Decimal
 from fractions import Fraction
 from itertools import permutations
 from math import factorial
+
+import pytest
 
 from core.court import trends as R
 
@@ -272,3 +276,52 @@ def test_inputs_are_not_changed():
     R.mann_kendall(a)
     R.theil_sen(a)
     assert a == LEADER and b == FOLLOWER
+
+
+# ---------------------------------------------------------------- never raises
+
+BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), float("inf"), Decimal("NaN"), "x", "nan", "inf", "", b"x",
+       object(), 10 ** 5000, -10 ** 5000, -1, [[1, [2]]], {"low": [], "high": {}}, Fraction(1, 3 ** 4000), "1e999", "²", [1.5, 2, 3],
+       [Fraction(1, 3 ** 4000)] * 3, ["1", "2", {}], ("1", "2", None)]
+VALID = {
+    "mann_kendall": (["3", "1", "4", "1", "5"], "greater", 2),
+    "theil_sen": (["3", "1", "4", "1", "5"], ["0", "1", "2", "3", "4"], "0.9"),
+    "lagged_correlation": (["3", "1", "4", "1", "5", "9"], ["2", "7", "1", "8", "2", "8"], 1, 2, 49, 7),
+}
+ALLOWED = {("theil_sen", 1): (None,)}                         # times=None means "use the position in the list"
+
+
+def test_public_functions_are_the_ones_fuzzed():
+    public = sorted(n for n, f in inspect.getmembers(R, inspect.isfunction) if not n.startswith("_") and f.__module__ == R.__name__)
+    assert public == sorted(VALID)
+
+
+def test_valid_arguments_work():
+    for name, args in VALID.items():
+        assert getattr(R, name)(*args)["ok"] is True, name
+
+
+@pytest.mark.parametrize("name", sorted(VALID))
+def test_every_bad_value_in_every_position_is_a_refusal(name):
+    args = VALID[name]
+    for position in range(len(args)):
+        for bad in BAD:
+            if any(bad is ok for ok in ALLOWED.get((name, position), ())):
+                continue
+            trial = list(args)
+            trial[position] = bad
+            out = getattr(R, name)(*trial)
+            assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (name, position, bad)
+
+
+@pytest.mark.parametrize("name", sorted(VALID))
+def test_a_bad_element_inside_a_valid_list_never_raises(name):
+    args = VALID[name]
+    for position, arg in enumerate(args):
+        if not isinstance(arg, list):
+            continue
+        for bad in BAD:
+            trial = list(args)
+            trial[position] = [bad] + arg[1:]
+            out = getattr(R, name)(*trial)
+            assert type(out) is dict and isinstance(out["ok"], bool), (name, position, bad)
