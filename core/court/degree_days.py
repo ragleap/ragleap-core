@@ -1,4 +1,4 @@
-"""AI court checks for entomology and botany: accumulated degree days and a development window (part of #1984,
+"""AI court checks for entomology and botany: accumulated degree days, a development window and taxon list comparison (part of #1984,
 toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
@@ -14,9 +14,10 @@ Exact and approximate: every degree day here is an exact fraction under its meth
 curve (a flat average, or a straight rise from min to max), so the result is exact arithmetic on an approximate model.
 
 What this does and does not do: it computes what the temperatures give under stated assumptions. It never gives a time of death, it does not
-identify a species, it does not correct for the scene or for larval mass heat, and it never names a person. A qualified expert signs anything
-that names a person (#1996).
+identify a species, it does not correct for the scene or for larval mass heat, and it never names a person. A taxon list comparison is a
+signal for an expert, not evidence of where anything came from. A qualified expert signs anything that names a person or a source (#1996).
 """
+import unicodedata
 from fractions import Fraction
 
 from core.court import forensics, ledger, provenance, stats
@@ -26,6 +27,8 @@ MAX_TEMPERATURE = 200
 MAX_BITS = 64
 MAX_REQUIRED = 100000
 MAX_SOURCE = 500
+MAX_TAXA = 5000
+MAX_NAME = 200
 HOURS_PER_DAY = 24
 METHODS = ("average", "single_triangle")
 UNITS = ("C", "F")
@@ -54,6 +57,11 @@ NOTE_UNCERTAINTY = ("The uncertainty is large. Weather station temperatures can 
 NOTE_NO_TOD = "This is not a time of death and it names no one. A qualified expert signs any finding that names a person (#1996)."
 NOTE_HOURS = ("Degree hours here are 24 times the degree days of each day. They come from daily minimum and maximum temperatures, not from "
               "hourly readings.")
+NOTE_TAXA = ("A taxon list comparison is a signal for an expert. A taxon missing from the reference list does not show that the sample came "
+             "from elsewhere, and a taxon on it does not show that the sample came from that region.")
+NOTE_NAMES = ("Names are compared as text after normalization only. Synonyms, authors, misspellings and names at different ranks (a genus and "
+              "a species in it) are not linked.")
+NOTE_SIGNER = "This names no person and no source. A qualified expert signs any finding that does (#1996)."
 
 
 def _fail(code, **more):
@@ -276,7 +284,7 @@ def development_window(temperatures, unit, required_add, by_date, method="averag
                "development is complete at the end of the stated date"],
            "notes": [NOTE_INPUTS, NOTE_UNCERTAINTY, NOTE_NO_TOD]}
     if found is None:
-        return {**out, "reached": False, "earliest_start": None, "latest_start": None, "earliest_bounded": False,
+        return {**out, "reached": False, "earliest_start": None, "earliest_in_series": None, "latest_start": None, "earliest_bounded": False,
                 "statement": ("Under these assumptions the temperatures given do not reach the lower bound by the stated date. Temperatures from "
                               "earlier days are needed.")}
     earliest, latest, bounded = found
@@ -286,3 +294,54 @@ def development_window(temperatures, unit, required_add, by_date, method="averag
                  f"enough to bound the earliest start.")
     return {**out, "reached": True, "earliest_start": a if bounded else None, "earliest_in_series": a, "latest_start": b,
             "earliest_bounded": bounded, "statement": statement}
+
+
+# ---------------------------------------------------------------- taxon lists
+
+def _normalize(raw):
+    """A taxon name compared as text: Unicode NFC, spaces collapsed, case folded. None if it is not a non-blank name."""
+    if type(raw) is not str or len(raw) > MAX_NAME:
+        return None
+    name = unicodedata.normalize("NFC", " ".join(unicodedata.normalize("NFC", raw).split()).casefold())
+    return name or None
+
+
+def _names(raw, which):
+    """(unique names, sorted repeated names) or a refusal. `which` is "observed" or "reference"."""
+    if type(raw) not in (list, tuple):
+        return None, None, _fail("bad_observed") if which == "observed" else _fail("bad_reference")
+    if not raw:
+        return None, None, _fail("empty_list")
+    if len(raw) > MAX_TAXA:
+        return None, None, _fail("too_big")
+    seen, repeated = set(), set()
+    for index, item in enumerate(raw):
+        name = _normalize(item)
+        if name is None:
+            return None, None, _fail("bad_name", list=which, index=index)
+        (repeated if name in seen else seen).add(name)
+    return seen, sorted(repeated), None
+
+
+def list_compare(observed, reference, source) -> dict:
+    """Compare an observed pollen or plant taxon list with a regional reference list from `source`: taxa in both, observed only and
+    reference only, by exact set arithmetic on normalized names."""
+    seen, seen_twice, refusal = _names(observed, "observed")
+    if refusal:
+        return refusal
+    listed, listed_twice, refusal = _names(reference, "reference")
+    if refusal:
+        return refusal
+    cited = _text(source, MAX_SOURCE)
+    if cited is None:
+        return _fail("missing_source")
+    both = sorted(seen & listed)
+    return {"ok": True, "kind": "court_taxon_lists", "source": cited, "in_both": both, "observed_only": sorted(seen - listed),
+            "reference_only": sorted(listed - seen), "counts": {"observed": len(seen), "reference": len(listed), "in_both": len(both)},
+            "share_of_observed_on_reference": stats._num(Fraction(len(both), len(seen))),
+            "repeated": {"observed": seen_twice, "reference": listed_twice},
+            "normalization": "Unicode NFC, runs of spaces collapsed to one, case folded",
+            "statement": f"Under these assumptions the calculation gives {len(both)} of {len(seen)} observed taxa on the reference list.",
+            "assumptions": ["each name is identified to the rank written, by a qualified expert",
+                            "the reference list is complete for the region and period it covers", "the two lists use the same naming"],
+            "notes": [NOTE_TAXA, NOTE_NAMES, NOTE_SIGNER]}

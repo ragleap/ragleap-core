@@ -1,11 +1,11 @@
-"""Degree days and development window (#1984): plain code.
+"""Degree days, development window and taxon lists (#1984): plain code.
 
 Published known answers: Utah State University Extension, "Using Degree Days to Time Treatments for Insect Pests" (Marion Murray, March 2020,
 https://extension.usu.edu/pests/research/degree-days, fetched 2026-12-20), Example 1: a high of 72 F and a low of 44 F give 8 degree days
 above a base of 50 F by the average method. UC IPM, "Degree-days" concepts page (https://ipm.ucanr.edu/WEATHER/ddconcepts.html, fetched
 2026-12-20): 52 F for 24 hours above a lower threshold of 51 F gives one degree-day. Neither page works a single triangle example with numbers,
-so the triangle cases are synthetic and are checked against an exact integral written here. The development windows are synthetic,
-invented for the test.
+so the triangle cases are synthetic and are checked against an exact integral written here. The development windows and taxon lists are
+synthetic, invented for the test.
 """
 import inspect
 import random
@@ -199,7 +199,7 @@ def test_window_open_at_the_first_day():
 
 def test_window_not_reached():
     r = window([("15", "25")] * 3, "50", "60", "2026-06-03")
-    assert r["reached"] is False and r["latest_start"] is None and "earlier days are needed" in r["statement"]
+    assert r["reached"] is False and r["latest_start"] is None and r["earliest_in_series"] is None and "earlier days are needed" in r["statement"]
     assert not any(x["possible_start"] for x in r["rows"])
 
 
@@ -237,6 +237,38 @@ def test_window_never_gives_a_time_of_death():
     assert r == window([("15", "25")] * 10, "30", "40", "2026-06-10")
 
 
+# ---------------------------------------------------------------- taxon lists (synthetic)
+
+def test_list_compare_set_arithmetic():
+    r = D.list_compare(["Quercus robur", "Pinus  sylvestris", "BETULA", "Quercus robur"], ["quercus robur", "Betula", "Alnus glutinosa"], "synthetic list")
+    assert r["in_both"] == ["betula", "quercus robur"]
+    assert r["observed_only"] == ["pinus sylvestris"] and r["reference_only"] == ["alnus glutinosa"]
+    assert r["counts"] == {"observed": 3, "reference": 3, "in_both": 2}
+    assert r["share_of_observed_on_reference"]["exact"] == "2/3"
+    assert r["repeated"] == {"observed": ["quercus robur"], "reference": []}
+    assert r["statement"] == "Under these assumptions the calculation gives 2 of 3 observed taxa on the reference list."
+
+
+def test_list_compare_normalizes_unicode_and_never_links_ranks():
+    r = D.list_compare(["Café plant", "Quercus"], ["Café plant", "Quercus robur"], "synthetic")
+    assert r["in_both"] == ["café plant"] and r["observed_only"] == ["quercus"] and D.NOTE_NAMES in r["notes"]
+
+
+def test_list_compare_refusals():
+    assert D.list_compare([], ["a"], "s")["error"] == "empty_list"
+    assert D.list_compare(["a", " "], ["a"], "s") == {"ok": False, "error": "bad_name", "list": "observed", "index": 1}
+    assert D.list_compare(["a"], ["a", 1], "s") == {"ok": False, "error": "bad_name", "list": "reference", "index": 1}
+    assert D.list_compare(["a"], ["a"], "")["error"] == "missing_source"
+    assert D.list_compare(["a"] * (D.MAX_TAXA + 1), ["a"], "s")["error"] == "too_big"
+    assert D.list_compare(["x" * (D.MAX_NAME + 1)], ["a"], "s")["error"] == "bad_name"
+
+
+def test_list_compare_is_deterministic_and_names_no_source():
+    r = D.list_compare(["b", "a", "c"], ["c", "d"], "s")
+    assert r == D.list_compare(["b", "a", "c"], ["c", "d"], "s") and r["assumptions"]
+    assert D.NOTE_SIGNER in r["notes"] and "match" not in repr(r).lower()
+
+
 # ---------------------------------------------------------------- never raises
 
 class _BadLen(str):
@@ -258,9 +290,10 @@ DAYS = series([("15", "25")] * 4)
 VALID = {
     "accumulated_degree_days": (DAYS, "10", "single_triangle", "C", "30", "hours"),
     "development_window": (DAYS, "C", required("10", "20"), "2026-06-04", "single_triangle", "30"),
+    "list_compare": (["Quercus", "Pinus"], ["Quercus"], "synthetic list"),
 }
-# None is a valid upper threshold (none given).
-ALLOWED_TEXT = set()
+# None is a valid upper threshold (none given). Any short non-blank text is a valid source.
+ALLOWED_TEXT = {("list_compare", 2)}
 ALLOWED_NONE = {("accumulated_degree_days", 4), ("development_window", 5)}
 
 
@@ -341,6 +374,16 @@ def test_every_bad_value_in_every_required_field_is_a_refusal():
         trial = list(args)
         trial[2] = {k: v for k, v in args[2].items() if k != key}
         assert _refused(D.development_window(*trial)), key
+
+
+def test_every_bad_value_in_a_taxon_list_is_a_refusal():
+    for position in (0, 1):
+        for bad in BAD:
+            if type(bad) is str and bad.strip() and len(bad) <= D.MAX_NAME:
+                continue
+            trial = list(VALID["list_compare"])
+            trial[position] = [*trial[position], bad]
+            assert _refused(D.list_compare(*trial)), (position, bad)
 
 
 def test_random_junk_never_raises():

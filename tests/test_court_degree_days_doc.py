@@ -10,7 +10,7 @@ SRC = inspect.getsource(D)
 PUBLIC = sorted(n for n, f in inspect.getmembers(D, inspect.isfunction) if not n.startswith("_") and f.__module__ == D.__name__)
 CODES = ["bad_temperatures", "empty_series", "too_big", "bad_record", "bad_ref", "bad_date", "bad_temperature", "min_above_max", "not_consecutive",
          "bad_method", "bad_unit", "bad_base", "upper_not_used", "bad_upper", "bad_scale", "bad_required_add", "unit_mismatch", "missing_source",
-         "bad_by_date", "date_not_in_series"]
+         "bad_by_date", "date_not_in_series", "bad_observed", "bad_reference", "empty_list", "bad_name"]
 
 
 def test_no_jekyll_tags():
@@ -18,7 +18,7 @@ def test_no_jekyll_tags():
 
 
 def test_every_function_has_its_own_heading():
-    assert PUBLIC == sorted(["accumulated_degree_days", "development_window"])
+    assert PUBLIC == sorted(["accumulated_degree_days", "development_window", "list_compare"])
     headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     for name in PUBLIC:
         assert name in headings, name
@@ -41,9 +41,11 @@ def test_choices_are_the_ones_in_the_code():
 
 
 def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
-    assert (D.MAX_DAYS, D.MAX_TEMPERATURE, D.MAX_BITS, D.MAX_REQUIRED, D.MAX_SOURCE, D.HOURS_PER_DAY) == (1000, 200, 64, 100000, 500, 24)
+    assert (D.MAX_DAYS, D.MAX_TEMPERATURE, D.MAX_BITS, D.MAX_REQUIRED, D.MAX_SOURCE, D.MAX_TAXA, D.MAX_NAME, D.HOURS_PER_DAY) == (
+        1000, 200, 64, 100000, 500, 5000, 200, 24)
     assert ("At most 1000 days, temperatures, bases and thresholds of at most 200 in size, numbers of at most 64 bits in numerator and denominator, "
-            "required degree days of at most 100000 and sources of at most 500 characters.") in DOC
+            "required degree days of at most 100000, sources of at most 500 characters, and at most 5000 taxon names of at most 200 characters "
+            "each per list.") in DOC
     assert "24 times the day's degree days" in DOC
 
 
