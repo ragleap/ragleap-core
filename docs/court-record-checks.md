@@ -4,7 +4,7 @@ Status: **library only, nothing calls it yet** (part of issue #1986, the medicin
 
 ## What it is for
 
-Medical records turn up in forensic pathology, anthropology and psychiatry cases. Before anyone reads meaning into a record, the record itself can be checked. Are the times in order? Is every entry inside the stay it belongs to? Is one measurement written in two units? Is an entry copied twice, or written with two values? Does a reported value sit inside the reference range the laboratory gave? Does a reported infusion rate follow from the amount and the time? This module answers those questions with exact arithmetic and says under which assumptions.
+Medical records and skeletal measurements turn up in forensic pathology, anthropology and psychiatry cases. Before anyone reads meaning into a record, the record itself can be checked. Are the times in order? Is every entry inside the stay it belongs to? Is one measurement written in two units? Is an entry copied twice, or written with two values? Does a reported value sit inside the reference range the laboratory gave? Does a reported infusion rate follow from the amount and the time? What stature interval does a published formula give for a measured bone? This module answers those questions with exact arithmetic and says under which assumptions.
 
 ## What it does not do
 
@@ -14,7 +14,7 @@ It gives no clinical judgement. `dose_rate` does arithmetic on the numbers in th
 
 It holds no medical reference values of its own. Reference ranges, rate limits and their sources come from the caller, because ranges differ between laboratories, methods and populations.
 
-Not built yet, on purpose: cause or manner of death, identification of remains, odontology or skeletal matching, age at death, anything about mental state, drug concentrations from a dilution, drip rates in drops per minute and conversions between mass and volume.
+Not built yet, on purpose: cause or manner of death, identification of remains, odontology or skeletal matching, age at death, stature from two or more bones or from fragments, anything about mental state, drug concentrations from a dilution, drip rates in drops per minute and conversions between mass and volume.
 
 ## Privacy
 
@@ -53,11 +53,20 @@ The result gives `counts` for each list, `consistent` (true when every list is e
 
 `reported` is optional: `{"value", "unit", "source"}`, a rate written in the record, such as `{"value": "125", "unit": "mL/h", "source": "chart page 3"}`. Its unit is the amount unit, then `/` and a weight unit, a time unit or both in that order (such as `mcg/kg/min`). The amount must be the same kind as the given amount (mass or volume); mass and volume are never mixed. The computed rate is changed to the reported unit exactly and compared: `matches`, `difference` (reported minus computed) and `ratio` (reported over computed, `None` when the computed rate is 0). Reported figures are often rounded, so a small difference can be rounding. The amount is taken as the total over the whole duration, given at a constant rate.
 
+## stature_range
+
+`stature_range(bone, length_cm, formula, k)` gives a stature estimate from the length of one long bone (`femur`, `tibia`, `fibula`, `humerus`, `radius` or `ulna`) in centimetres, with a regression formula the caller supplies: `{"bone", "slope", "intercept", "standard_error", "unit", "population", "source"}` with an optional `"source_date"`. The unit must be `cm` and the formula's bone must be the bone given. The estimate is slope times length plus intercept, and the interval is the estimate plus or minus k standard errors; k is 2 unless given, a choice of this module, and the result says whether it was given. Everything is exact. The result repeats the formula, its population and its source, marked as not checked by this module.
+
+Why there is no built-in table: the caller supplies the formula. The plan was a versioned table of Trotter and Gleser coefficients. Jeong and others (Forensic Sciences Research 2023, doi:10.1093/fsr/owad008, Table 1) print the 1952 and 1958 coefficients for US White males, but that table prints no standard errors, and no fetched primary or reliable secondary source gave the standard errors next to the same coefficients. A table without its error band would break the rule that every estimate comes with its band, so the coefficients, the standard error, the population and the source all come from the caller. The tests use the Jeong coefficients with synthetic standard errors and say so.
+
+The guidance followed is the SWGANTH Stature Estimation guideline (Scientific Working Group for Forensic Anthropology, issue date 08/02/2012, revision 1, read 2026-12-20). An estimate plus or minus k standard errors is not a full prediction interval: a prediction interval is wider away from the sample's mean bone length. SWGANTH asks for an explicit prediction interval and for the word interval, not range; the function keeps the name `stature_range` from the issue, and its result says interval. No age correction is applied: regression formulas estimate a maximum living height and may overestimate height at death for older adults. For a tibia the result adds the SWGANTH warning that Trotter's tibia length apparently left out the medial malleolus. A stature interval narrows a search; it does not identify a person or remains.
+
 ## Limits
 
 
-Records of at most 2000 entries, at most 100 bounds and 100 rate limits, at most 200 findings shown in each list, ids of at most 64 characters, units of at most 32 characters, sources and labels of at most 500 characters, input numbers of at most 256 bits in numerator and denominator, durations and rate periods of at most 1000000000 seconds and weights of at most 1000 kg. A list over its limit gives `too_big`. A refusal about one entry, bound or limit also gives its `index` in the list.
+
+Records of at most 2000 entries, at most 100 bounds and 100 rate limits, at most 200 findings shown in each list, ids of at most 64 characters, units of at most 32 characters, sources and labels of at most 500 characters, input numbers of at most 256 bits in numerator and denominator, durations and rate periods of at most 1000000000 seconds and weights of at most 1000 kg. Bone lengths above 0 and at most 200 cm, slopes above 0 and at most 1000, intercepts of at most 1000 either way, standard errors above 0 and at most 50 cm and k above 0 and at most 4. A list over its limit gives `too_big`. A refusal about one entry, bound or limit also gives its `index` in the list.
 
 ## Error codes
 
-`no_entries`, `too_big`, `bad_entry`, `bad_record`, `bad_ref`, `bad_kind`, `bad_time`, `bad_value`, `bad_unit`, `duplicate_ref`, `bad_bounds`, `bad_bound`, `bad_bound_time`, `duplicate_bound`, `bad_rates`, `bad_rate`, `duplicate_rate`, `mixed_zones`, `bad_range`, `bad_range_bounds`, `bad_range_unit`, `missing_range_source`, `missing_population`, `unit_mismatch`, `bad_amount`, `bad_duration`, `bad_duration_unit`, `bad_weight`, `bad_weight_unit`, `missing_divisor`, `bad_reported`, `bad_reported_unit` and `reported_not_computable`.
+`no_entries`, `too_big`, `bad_entry`, `bad_record`, `bad_ref`, `bad_kind`, `bad_time`, `bad_value`, `bad_unit`, `duplicate_ref`, `bad_bounds`, `bad_bound`, `bad_bound_time`, `duplicate_bound`, `bad_rates`, `bad_rate`, `duplicate_rate`, `mixed_zones`, `bad_range`, `bad_range_bounds`, `bad_range_unit`, `missing_range_source`, `missing_population`, `unit_mismatch`, `bad_amount`, `bad_duration`, `bad_duration_unit`, `bad_weight`, `bad_weight_unit`, `missing_divisor`, `bad_reported`, `bad_reported_unit`, `reported_not_computable`, `bad_bone`, `bad_length`, `bad_formula`, `bone_mismatch`, `bad_formula_unit`, `bad_standard_error`, `missing_formula_source` and `bad_k`.

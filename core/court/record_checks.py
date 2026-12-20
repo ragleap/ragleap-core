@@ -39,6 +39,19 @@ AMOUNT_UNITS = {"mcg": ("mass", Fraction(1, 1000)), "mg": ("mass", Fraction(1)),
 TIME_UNITS = dict(forensics._UNITS["time"])                                           # s, min, h, day: scale to seconds
 WEIGHT_UNITS = dict(forensics._UNITS["mass"])                                         # kg, g, lb, oz: scale to kilograms
 REPORTED_KEYS = ("value", "unit", "source")
+BONES = ("femur", "tibia", "fibula", "humerus", "radius", "ulna")
+FORMULA_KEYS = ("bone", "slope", "intercept", "standard_error", "unit", "population", "source", "source_date")
+FORMULA_NEEDED = ("bone", "slope", "intercept", "standard_error", "unit", "population", "source")
+MAX_LENGTH_CM = 200
+MAX_COEFFICIENT = 1000
+MAX_STANDARD_ERROR = 50
+MAX_K = 4
+DEFAULT_K = "2"
+STATURE_GUIDANCE = {
+    "name": "SWGANTH Stature Estimation",
+    "source": "Scientific Working Group for Forensic Anthropology, Stature Estimation, https://www.nist.gov/document/swganthstatureestimationpdf",
+    "source_date": "issue date 08/02/2012, revision 1; read 2026-12-20",
+}
 FINDINGS = ("out_of_order", "before_start", "after_end", "mixed_units", "duplicates", "conflicting_values", "fast_changes")
 NOTE_NOT_DIAGNOSIS = ("This checks the record, not the patient. A finding is a fact about the entries as written. It is not a diagnosis and "
                       "says nothing about a cause, a person's identity or a person's state of mind.")
@@ -48,6 +61,15 @@ NOTE_RANGE = ("A reference range is not a diagnosis. Ranges differ between labor
               "also occurs in healthy people; a value inside a range does not show that a person is well.")
 NOTE_DOSE = ("This is arithmetic on reported numbers. It does not say whether a dose or a rate is right, safe or usual, and it gives no "
              "recommended doses.")
+NOTE_STATURE = ("An estimate plus or minus k standard errors describes the scatter of the reference sample about the formula. It is not a full "
+                "prediction interval, which is wider away from the sample's mean bone length. SWGANTH asks for an explicit prediction interval and "
+                "for the word interval, not range.")
+NOTE_AGE = ("No age correction is applied. SWGANTH notes that regression formulas estimate a maximum living height and may overestimate "
+            "height at death for older adults.")
+NOTE_TIBIA = ("SWGANTH lists Trotter's tibia formulas without proper adjustment as unacceptable: her tibia measurement apparently left out the "
+              "medial malleolus. Check how the formula's tibia length was measured.")
+NOTE_NOT_ID = ("A stature interval narrows a search; it does not identify a person or remains. Comparison with a missing person's records is "
+               "for a qualified expert.")
 NOTE_EXPERT = "A qualified expert signs anything that names a cause, a person or a match (#1996)."
 
 
@@ -438,3 +460,60 @@ def dose_rate(amount, unit, duration=None, duration_unit=None, weight=None, weig
                             "the weight is the one the record states; nothing is estimated",
                             "units are changed with exact factors only; mass and volume are never mixed"],
             "notes": [NOTE_DOSE, "Reported figures are often rounded; a small difference from the computed value can be rounding.", NOTE_PRIVATE]}
+
+
+# ---------------------------------------------------------------- stature interval
+
+def _formula(formula, bone):
+    """(slope, intercept, standard error, None) or (None, None, None, refusal)."""
+    if not _dict(formula, FORMULA_KEYS, FORMULA_NEEDED):
+        return None, None, None, _fail("bad_formula")
+    if formula["bone"] != bone:
+        return None, None, None, _fail("bone_mismatch")
+    if formula["unit"] != "cm":
+        return None, None, None, _fail("bad_formula_unit")
+    slope, intercept, se = (_exact(formula[key]) for key in ("slope", "intercept", "standard_error"))
+    if slope is None or intercept is None or not 0 < slope <= MAX_COEFFICIENT or abs(intercept) > MAX_COEFFICIENT:
+        return None, None, None, _fail("bad_formula")
+    if se is None or not 0 < se <= MAX_STANDARD_ERROR:
+        return None, None, None, _fail("bad_standard_error")
+    if not _text(formula["source"]):
+        return None, None, None, _fail("missing_formula_source")
+    if not _text(formula["population"]):
+        return None, None, None, _fail("missing_population")
+    if "source_date" in formula and not _text(formula["source_date"]):
+        return None, None, None, _fail("bad_formula")
+    return slope, intercept, se, None
+
+
+def stature_range(bone, length_cm, formula, k=None) -> dict:
+    """A stature estimate from one long-bone length with a caller-supplied regression formula {"bone", "slope", "intercept",
+    "standard_error", "unit": "cm", "population", "source", optional "source_date"}: estimate = slope * length + intercept, and the interval
+    estimate plus or minus k standard errors. k is 2 (DEFAULT_K, this module's choice) when None. The module holds no formulas of its own:
+    the caller gives the published coefficients, the standard error, the population the formula was derived from and the source."""
+    if type(bone) is not str or bone not in BONES:
+        return _fail("bad_bone")
+    length = _exact(length_cm)
+    if length is None or not 0 < length <= MAX_LENGTH_CM:
+        return _fail("bad_length")
+    slope, intercept, se, refusal = _formula(formula, bone)
+    if refusal:
+        return refusal
+    kv = _exact(DEFAULT_K if k is None else k)
+    if kv is None or not 0 < kv <= MAX_K:
+        return _fail("bad_k")
+    estimate = slope * length + intercept
+    low, high = estimate - kv * se, estimate + kv * se
+    return {"ok": True, "bone": bone, "length_cm": _num(length), "estimate_cm": _num(estimate), "interval_low_cm": _num(low),
+            "interval_high_cm": _num(high), "k": _num(kv), "k_given": k is not None,
+            "formula": {"slope": _num(slope), "intercept": _num(intercept), "standard_error": _num(se), "unit": "cm",
+                        "population": formula["population"], "source": formula["source"], "source_date": formula.get("source_date"),
+                        "checked_by_this_module": False},
+            "guidance": STATURE_GUIDANCE,
+            "statement": (f"Under these assumptions the calculation gives a stature estimate of {forensics.decimal_string(estimate, 12)} cm, with an "
+                          f"interval from {forensics.decimal_string(low, 12)} to {forensics.decimal_string(high, 12)} cm "
+                          f"(the estimate plus or minus {forensics.decimal_string(kv, 12)} standard errors)."),
+            "assumptions": ["the formula applies only to the population, sex and period it was derived from, as stated by the caller",
+                            "the bone was measured the way the formula's authors measured it",
+                            "the coefficients and the standard error are copied correctly from the source; this module does not check them"],
+            "notes": [NOTE_STATURE, NOTE_AGE] + ([NOTE_TIBIA] if bone == "tibia" else []) + [NOTE_NOT_ID, NOTE_PRIVATE, NOTE_EXPERT]}

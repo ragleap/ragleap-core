@@ -7,6 +7,10 @@ Published:
   gives 100 mL/hr) and Example 2 (100 mL over 30 minutes gives 200 mL/hr), as hosted in ACC Nursing Resources,
   https://pressbooks.ccconline.org/accnur/chapter/5-15-iv-infusion-by-pump/ (page modified 2024-01-17, read 2026-12-20). The page's
   example patients are textbook inventions; only the numbers are used here.
+- Stature coefficients: Jeong Y, Taylor RJ, Jung Y, Woo EJ. Trotter and Gleser's (1958) equations outperform Trotter and Gleser's (1952)
+  equations in stature estimation of the US White males. Forensic Sci Res 2023;8(1):16-23, doi:10.1093/fsr/owad008 (PMC10265954),
+  Table 1: femur 2.38 x Fem + 61.41 (1952) and 2.32 x Fem + 65.53 (1958), White males. That table prints no standard errors, so the
+  standard errors in these tests are synthetic and the bone lengths are invented.
 """
 from decimal import Decimal
 from fractions import Fraction
@@ -258,6 +262,56 @@ def test_dose_refusals(args, kwargs, code):
     assert R.dose_rate(*args, **kwargs)["error"] == code
 
 
+# ---------------------------------------------------------------- stature interval
+
+TG1952_FEMUR = {"bone": "femur", "slope": "2.38", "intercept": "61.41", "standard_error": "3", "unit": "cm",
+                "population": "US White males (Trotter and Gleser 1952)",
+                "source": "Jeong et al. 2023, Forensic Sci Res 8(1):16-23, Table 1; the standard error here is synthetic"}
+
+
+def test_trotter_gleser_1952_femur_coefficients_as_printed_by_jeong_2023():
+    out = R.stature_range("femur", "45", TG1952_FEMUR)
+    # 2.38 * 45 + 61.41 = 107.1 + 61.41 = 168.51; with the synthetic standard error 3 and k = 2 the interval is 162.51 to 174.51
+    assert out["ok"] is True and out["estimate_cm"]["exact"] == "16851/100"
+    assert out["interval_low_cm"]["decimal"] == "162.51" and out["interval_high_cm"]["decimal"] == "174.51"
+    assert out["k"]["exact"] == "2" and out["k_given"] is False and out["formula"]["checked_by_this_module"] is False
+    assert out["formula"]["population"] == "US White males (Trotter and Gleser 1952)"
+    assert out["statement"] == ("Under these assumptions the calculation gives a stature estimate of 168.51 cm, with an interval from 162.51 to "
+                                "174.51 cm (the estimate plus or minus 2 standard errors).")
+
+
+def test_trotter_gleser_1958_femur_coefficients_with_k_given():
+    formula = {**TG1952_FEMUR, "slope": "2.32", "intercept": "65.53", "standard_error": "4", "population": "US White males (1958)"}
+    out = R.stature_range("femur", "45.0", formula, "1")
+    # 2.32 * 45 + 65.53 = 104.4 + 65.53 = 169.93, plus or minus 1 * 4 (synthetic)
+    assert out["estimate_cm"]["decimal"] == "169.93" and out["interval_low_cm"]["decimal"] == "165.93" and out["k_given"] is True
+
+
+def test_the_stature_notes_say_interval_not_identification():
+    out = R.stature_range("femur", "45", TG1952_FEMUR)
+    assert R.NOTE_STATURE in out["notes"] and R.NOTE_AGE in out["notes"] and R.NOTE_NOT_ID in out["notes"]
+    assert R.NOTE_TIBIA not in out["notes"]
+    assert out["guidance"]["source_date"].startswith("issue date 08/02/2012")
+    tibia = R.stature_range("tibia", "38", {**TG1952_FEMUR, "bone": "tibia", "slope": "2.52", "intercept": "78.62"})
+    assert R.NOTE_TIBIA in tibia["notes"] and tibia["estimate_cm"]["decimal"] == "174.38"
+
+
+@pytest.mark.parametrize("bone, length, formula, k, code", [
+    ("skull", "45", TG1952_FEMUR, None, "bad_bone"), ("Femur", "45", TG1952_FEMUR, None, "bad_bone"),
+    ("tibia", "45", TG1952_FEMUR, None, "bone_mismatch"), ("femur", "0", TG1952_FEMUR, None, "bad_length"),
+    ("femur", "201", TG1952_FEMUR, None, "bad_length"), ("femur", 45.0, TG1952_FEMUR, None, "bad_length"),
+    ("femur", "45", {**TG1952_FEMUR, "unit": "mm"}, None, "bad_formula_unit"),
+    ("femur", "45", {**TG1952_FEMUR, "standard_error": "0"}, None, "bad_standard_error"),
+    ("femur", "45", {k: v for k, v in TG1952_FEMUR.items() if k != "standard_error"}, None, "bad_formula"),
+    ("femur", "45", {**TG1952_FEMUR, "source": " "}, None, "missing_formula_source"),
+    ("femur", "45", {**TG1952_FEMUR, "population": ""}, None, "missing_population"),
+    ("femur", "45", {**TG1952_FEMUR, "slope": "-2"}, None, "bad_formula"),
+    ("femur", "45", TG1952_FEMUR, "0", "bad_k"), ("femur", "45", TG1952_FEMUR, "5", "bad_k"),
+])
+def test_stature_refusals(bone, length, formula, k, code):
+    assert R.stature_range(bone, length, formula, k)["error"] == code
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), float("inf"), Decimal("NaN"), "x", "nan", "inf", "", b"x",
@@ -270,6 +324,7 @@ VALID = {
     "record_consistency": (GOOD_ENTRIES, GOOD_BOUNDS, GOOD_RATES),
     "reference_range": ("4.2", "mmol/L", RANGE),
     "dose_rate": ("200", "mL", "2", "h", "70", "kg", {"value": "100", "unit": "mL/h", "source": "invented"}),
+    "stature_range": ("femur", "45", {**TG1952_FEMUR, "source_date": "2023"}, "2"),
 }
 # Values in BAD that are valid in that place. Each entry is (function, path): a path is (position,) for an argument, (position, key) for a
 # field of a dict argument, (position, index) for one item of a list argument and (position, index, key) for a field of one dict in a list argument.
@@ -277,6 +332,7 @@ ALLOWED = {
     ("record_consistency", (1,)): (None,), ("record_consistency", (2,)): (None,),
     ("dose_rate", (6,)): (None,), ("dose_rate", (6, "value")): (-1,),
     ("reference_range", (0,)): (-1,), ("reference_range", (2, "low")): (-1,),
+    ("stature_range", (3,)): (None,), ("stature_range", (2, "intercept")): (-1,),
     ("record_consistency", (0, 0, "value")): (-1,), ("record_consistency", (0, 1, "value")): (-1,),
 }
 ID_FIELDS = {"record", "ref", "kind"}                       # ASCII letter or digit first, then letters, digits, - and _
