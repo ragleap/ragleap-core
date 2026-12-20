@@ -23,7 +23,7 @@ def test_nist_handbook_moving_average_of_3():
     r = F.moving_average(NIST_SUPPLIERS, 3)
     assert r["ok"] and r["outputs"] == 10 and r["first_output_sample"] == 2 and r["width"] == 3
     assert _exact(r) == ["26/3", "29/3", "10", "11", "32/3", "10", "31/3", "29/3", "11", "10"]
-    assert [f"{Fraction(e):.3f}" for e in _exact(r)] == NIST_MA3
+    assert [round(Fraction(e), 3) for e in _exact(r)] == [Fraction(v) for v in NIST_MA3]
     assert r["tap_sum"]["exact"] == "1" and r["symmetric"] and r["delay_samples"]["exact"] == "1"
     assert r["reading"] == "Under these assumptions the calculation gives 10 moving average outputs from 12 samples, the first one at sample 2."
 
@@ -97,7 +97,7 @@ def test_spectrogram_follows_a_change_of_tone_synthetic():
 
 def test_spectrogram_frame_bounds_and_silent_frames():
     r = F.spectrogram([0] * 8 + [1, 1, 0, 0, 0, 0, 0, 0], 8, 8, 8)
-    assert r["rows"][0]["peak_bins"] == [] and r["rows"][0]["error_bound"]["exact"] == "0"
+    assert r["rows"][0]["peak_bins"] == [] and r["rows"][0]["error_bound"] == {"exact": "0", "scientific": "0.000E+0"}
     assert r["rows"][1]["magnitudes"] == ["2", "1.847759065023", "1.414213562373", "0.76536686473", "0"]   # 2 |cos(pi k / 8)|
     assert r["largest_error_bound"]["scientific"] == "4.000E-60"
 
