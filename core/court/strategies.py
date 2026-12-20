@@ -11,9 +11,11 @@ network, no database, no clock and no randomness. The stuck signals and the stra
 and the caller appends them to the log, as with crossexam.py. Every function returns a dict with "ok" and never raises; a refusal is
 {"ok": False, "error": code}. Outside values are checked by exact type, and caller keys of mixed types are never sorted.
 """
+import json
 import re
+from datetime import datetime, timezone
 
-from core.court import crossexam, rods
+from core.court import crossexam, rods, tokens
 
 VERSION = 1
 MAX_RECORDS = rods.MAX_RECORDS
@@ -114,7 +116,21 @@ def _records(records):
         return None, _fail("too_big", what="records", limit=MAX_RECORDS)
     if not all(type(r) is dict for r in records):
         return None, _fail("bad_records")
-    return [{k: v for k, v in r.items() if type(k) is str and _plain(v)} for r in records], None
+    return [_clean(r) for r in records], None
+
+
+def _clean(rec):
+    """One record with only the fields the log can hold. A payload written as JSON text is read once here, as the rods read it."""
+    out = {}
+    for key, value in rec.items():
+        if type(key) is str and key == "payload" and type(value) is str:
+            try:
+                value = json.loads(value)
+            except (ValueError, RecursionError):
+                continue
+        if type(key) is str and _plain(value):
+            out[key] = value
+    return out
 
 
 def _limits(value):
@@ -255,3 +271,164 @@ def validate_registry(registry):
         found[made["strategy"]["id"]] = made["strategy"]
     return {"ok": True, "registry": {"version": VERSION, "strategies": [found[k] for k in sorted(found)]}}
 
+
+def _when(value):
+    """An aware ISO time as UTC, or None. The ladder never reads a clock: "now" is the latest time written in the log."""
+    if type(value) is not str:
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+        return moment.astimezone(timezone.utc) if moment.tzinfo is not None else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _stops(recs, lim):
+    """The rods' reasons to start nothing new: a paused or stopped case, a fuse that would pause now, no tokens left, no time left."""
+    state, out = rods.live_state(recs), []
+    if state["ok"] and state["paused"]:
+        out.append("case_paused")
+    if state["ok"] and state["case_stopped"]:
+        out.append("case_stopped")
+    times = [t for t in (_when(r.get("at")) for r in recs) if t is not None]
+    if times:
+        now = max(times)
+        fuse = rods.fuse(recs, lim, now)
+        if fuse["ok"] and fuse["state"] == "pause" and fuse["reason"] != "already_paused":
+            out.append("fuse")
+        if (now - times[0]).total_seconds() > lim["max_seconds"]:
+            out.append("out_of_time")
+    if state["ok"] and state["tokens"] >= lim["max_tokens"]:
+        out.append("over_budget")
+    return [code for code in STOPS if code in out]
+
+
+def _tried(recs, by_id):
+    """The strategies chosen so far, in log order, from the ladder's own `note` records: [{"strategy", "use", "signals"}]."""
+    out = []
+    for rec in recs:
+        pay = _payload(rec)
+        sid = pay.get("strategy")
+        if rec.get("kind") != "note" or pay.get("ladder") != "chosen" or type(sid) is not str or sid not in by_id:
+            continue
+        said = _words(pay.get("signals"), SIGNALS)
+        out.append({"strategy": sid, "use": sum(1 for t in out if t["strategy"] == sid) + 1, "signals": said or []})
+    return out
+
+
+def _possibilities(recs):
+    """The results the votes in the log name, most votes first, then in the order of tokens.VERDICTS. The first vote of each voter counts."""
+    counts, seen = {}, set()
+    for rec in recs:
+        word, who = _payload(rec).get("verdict"), rec.get("agent")
+        if rec.get("kind") != "vote" or type(word) is not str or word not in tokens.VERDICTS:
+            continue
+        if type(who) is str and who:
+            if who in seen:
+                continue
+            seen.add(who)
+        counts[word] = counts.get(word, 0) + 1
+    ranked = sorted(counts, key=lambda w: (-counts[w], tokens.VERDICTS.index(w)))
+    return [{"verdict": w, "votes": counts[w]} for w in ranked]
+
+
+def _settle(recs, blocked):
+    """What would settle the case, as the log says it: the items recorded as missing, the questions left unanswered, and the strategies that
+    wait for something to be registered."""
+    missing = []
+    for rec in recs:
+        pay = _payload(rec)
+        items = pay.get("missing")
+        if "ladder" in pay or type(items) is not list:
+            continue
+        for item in items[:MAX_SHOWN]:
+            text = item[:MAX_CUT] if type(item) is str else None
+            if text and text not in missing and len(missing) < MAX_SHOWN:
+                missing.append(text)
+    cross = crossexam.state(recs)
+    unanswered = [{"question": q["id"], "claim": q["claim"], "ask": q["ask"]} for q in cross["questions"] if q["status"] == "unanswered"] if cross["ok"] else []
+    return {"missing": missing, "unanswered": unanswered[:MAX_SHOWN], "blocked": blocked[:MAX_SHOWN]}
+
+
+def _report(recs, tried, blocked):
+    report = {"tried": tried[:MAX_TRIED], "possibilities": _possibilities(recs), "settle": _settle(recs, blocked), "says": []}
+    if not report["possibilities"]:
+        report["says"].append("No vote was recorded, so no possibility can be ranked.")
+    if not report["settle"]["missing"] and not report["settle"]["unanswered"]:
+        report["says"].append("Nothing was recorded as missing or unanswered, so the log does not say which data would settle the case.")
+    return report
+
+
+def _note(**payload):
+    return {"kind": "note", "agent": "", "payload": payload, "tokens": 0}
+
+
+def _choose(strategies, have, signals, tried):
+    """The strategies in the order of the ladder (cost class, then fit, then name, then id), and the ones skipped with the reason."""
+    uses, done, ready, skipped = {}, set(), [], []
+    for t in tried:
+        uses[t["strategy"]] = uses.get(t["strategy"], 0) + 1
+        done.add((t["strategy"], tuple(t["signals"])))
+    for s in strategies:
+        lacking, fit = _missing(s, have), sum(1 for x in s["fits"] if x in signals)
+        if lacking:
+            skipped.append({"strategy": s["id"], "why": "needs_not_registered", "needs": lacking[:MAX_SHOWN]})
+        elif not fit:
+            skipped.append({"strategy": s["id"], "why": "no_fit"})
+        elif uses.get(s["id"], 0) >= s["max_uses"]:
+            skipped.append({"strategy": s["id"], "why": "used_up"})
+        elif (s["id"], tuple(signals)) in done:
+            skipped.append({"strategy": s["id"], "why": "tried_on_these_signals"})
+        else:
+            ready.append((COSTS.index(s["cost"]), -fit, s["name"], s["id"], s, fit))
+    ready.sort(key=lambda r: r[:4])
+    return ready, skipped
+
+
+def next_strategy(records, registry, registered, limits=None):
+    """The next strategy for a stuck case, from the log and the registry: cheapest first, then the best fit (how many of the current signals
+    it fits), then name, then id. A strategy is never chosen twice on the same signals, never more than its `max_uses`, and never when one of
+    its needs is not in `registered`. When the rods say stop, nothing is chosen (`rods_stop`). When nothing is left the outcome is `exhausted`:
+    the court says "cannot decide" with what was tried, the ranked possibilities and the data that would settle it. The answer carries the one
+    `note` record for the caller to append to the log."""
+    recs, err = _records(records)
+    if err:
+        return err
+    if type(registry) is dict and registry.get("ok") is True and type(registry.get("registry")) is dict:
+        registry = registry["registry"]
+    made = validate_registry(registry)
+    if not made["ok"]:
+        return made
+    have = _registered(registered)
+    if have is None:
+        return _fail("bad_registered")
+    lim, err = _limits(limits)
+    if err:
+        return err
+    strategies = made["registry"]["strategies"]
+    tried = _tried(recs, {s["id"] for s in strategies})
+    found, _ = _signals(recs, lim)
+    signals = [s for s in SIGNALS if found[s]]
+    ready, skipped = _choose(strategies, have, signals, tried)
+    blocked = [{"strategy": k["strategy"], "needs": k["needs"]} for k in skipped if k["why"] == "needs_not_registered"]
+    stops = _stops(recs, lim)
+    if stops:
+        report = _report(recs, tried, blocked)
+        return _fail("rods_stop", stops=stops, signals=signals, report=report, entries=[_note(ladder="stopped", stops=stops, signals=signals)])
+    if not signals:
+        return {"ok": True, "outcome": "not_stuck", "signals": [], "skipped": skipped, "entries": []}
+    if not ready:
+        report = _report(recs, tried, blocked)
+        settle = report["settle"]
+        note = _note(ladder="exhausted", verdict="cannot decide", signals=signals, tried=[t["strategy"] for t in report["tried"]],
+                     possibilities=report["possibilities"], settle=settle["missing"], unanswered=[q["question"] for q in settle["unanswered"]],
+                     blocked=[b["strategy"] for b in settle["blocked"]])
+        return {"ok": True, "outcome": "exhausted", "verdict": "cannot decide", "signals": signals, "skipped": skipped, "report": report,
+                "entries": [note]}
+    _, _, _, sid, strategy, fit = ready[0]
+    use = sum(1 for t in tried if t["strategy"] == sid) + 1
+    reason = (f"stuck on {', '.join(signals)}; {sid} is the first {strategy['cost']} strategy in the ladder that fits {fit} of them "
+              f"and has not been tried on these signals (use {use} of {strategy['max_uses']})")
+    note = _note(ladder="chosen", strategy=sid, use=use, cost=strategy["cost"], fit=fit, signals=signals, reason=reason)
+    return {"ok": True, "outcome": "chosen", "strategy": strategy, "use": use, "fit": fit, "signals": signals, "reason": reason,
+            "skipped": skipped, "entries": [note]}
