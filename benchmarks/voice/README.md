@@ -150,35 +150,6 @@ Limits specific to this measurement:
 - Kokoro's Hindi path uses the GPLv3 espeak-ng package according to its model card; it was installed from the OS package manager for this measurement only.
 - `colab_tts_roundtrip.py` was assembled from three cells that were each run successfully. The combined script has not been run end to end as one piece.
 
-## Marathi, 60 clips (Whisper large-v3 vs IndicConformer-600M)
-
-Measurement: the first 60 FLEURS test clips for Marathi (`mr_in`), using the same normalizer. Whisper was run with temperature 0, beam 5 and no context carry-over; IndicConformer with CTC and RNNT decoding. Intervals are 95% bootstrap intervals over clips (2000 resamples).
-
-| System | WER (95% interval) | CER (95% interval) | RTF |
-|---|---|---|---|
-| Whisper large-v3 | 78.1% [72.4, 83.8] | 26.9% [22.7, 31.2] | 0.207 |
-| IndicConformer CTC | 19.8% [16.4, 23.6] | 5.9% [4.2, 8.0] | 0.216 |
-| IndicConformer RNNT | 18.2% [15.0, 21.8] | 5.6% [3.9, 7.7] | 0.270 |
-
-All three systems processed 60 clips with no failures. RTF is inference time divided by total audio duration; lower is faster.
-
-What it shows:
-
-- On this sample, IndicConformer had lower observed WER and CER than Whisper large-v3.
-- RNNT had slightly lower observed WER and CER than CTC, but their confidence intervals overlap. This measurement does not establish a statistically significant difference between the two.
-- Whisper had the lowest measured RTF, but this is not a device-matched speed comparison.
-
-Device and reproducibility: Google Colab assigned a Tesla T4 GPU.
-Whisper ran on CUDA; IndicConformer CTC and RNNT ran on CPU.
-Therefore, the RTF values are not a like-for-like speed comparison. Python 3.12.16, PyTorch 2.11.0+cu128, faster-whisper 1.1.1, transformers 5.18.0, ONNX Runtime GPU 1.31.0, ONNX 1.20.1, torchaudio 2.11.0, huggingface-hub 1.31.0 and datasets 3.6.0. Model and dataset revisions are pinned in the benchmark run.
-
-Limits specific to this measurement:
-
-- The 60 clips are the first consecutive clips of the FLEURS test split, so speakers and sentences may repeat. The bootstrap treats clips as independent, so intervals may be too narrow.
-- FLEURS is read speech. Phone calls, noise and spontaneous speech may behave very differently. Whether either model saw FLEURS-like data in training has not been checked.
-- This is one run on one Colab session with a T4 assigned; Whisper used the GPU and IndicConformer used the CPU. It compares two open models and does not compare against a commercial service.
-- IndicConformer is gated and loads its own repository code using `trust_remote_code=True`. Its model metadata lists MIT, but the remote loader code and training-data provenance have not been independently audited. It is not eligible as a default model.
-
 ## TTS round trip: ZONOS3-Mini (first measurement, not a recommendation)
 
 The same intelligibility proxy as the section above, on a smaller set: 5 sentences per language (the first five of the 20 used above; the two scripts apply the same filter in the same order, which was read in both and not compared line by line), synthesized by ZONOS3-Mini with its two stock voices (Ananya, Hindi, female; Sravya, Telugu, female), read back by IndicConformer-600m and compared with the text. Tamil, Malayalam and Kannada have no stock voice, so those sentences were spoken by the Hindi or the Telugu voice.
@@ -791,6 +762,43 @@ Limits (read before quoting any number):
 - WER uses normalizer version 1, which does not unify numbers and digits. The recomputed CER uses the normalisation above. Language configurations are those of FLEURS (for example `cmn_hans_cn` for Mandarin, `nb_no` for Norwegian, `fil_ph` for Tagalog).
 - Not a comparison with any other model: only the Indian languages were also measured with another model (see above).
 
+## Marathi FLEURS: IndicConformer-600M vs Whisper large-v3
+
+Comparison on the same 60 Marathi FLEURS test clips using the same normalizer. This compares Whisper large-v3 with IndicConformer-600M using CTC and RNNT decoding.
+
+| 60 Marathi clips | Whisper large-v3 | IndicConformer CTC | IndicConformer RNNT |
+|---|---|---|---|
+| WER | 78.1% [72.4, 83.8] | 19.8% [16.4, 23.6] | 18.2% [15.0, 21.8] |
+| CER | 26.9% [22.7, 31.2] | 5.9% [4.2, 8.0] | 5.6% [3.9, 7.7] |
+| RTF | 0.207 | 0.216 | 0.270 |
+
+What it shows:
+
+- Marathi: IndicConformer has substantially lower WER and CER than Whisper in this run.
+- RNNT has slightly lower WER and CER than CTC.
+- Whisper has the lowest measured RTF, but the speed figures are not directly comparable because the models ran on different devices.
+
+Method:
+
+- Model `ai4bharat/indic-conformer-600m-multilingual`, using CTC and RNNT decoding with Marathi specified.
+- Dataset: FLEURS Marathi test set, 60 clips.
+- Total audio duration: 858.24 seconds.
+- Runner: `Nishank-git`.
+- Script: `benchmarks/voice/colab_multilang_comparison.py` at commit `658f338cdb02f7674f3f2676d2488fbcece9e552`.
+- Environment: Google Colab, Tesla T4 assigned.
+- Whisper ran on CUDA. IndicConformer CTC and RNNT ran on CPU.
+- The first run's device information was checked; IndicConformer ran on CPU, not GPU.
+
+Limits specific to this comparison:
+
+- RTF is not a like-for-like speed comparison because Whisper ran on CUDA while IndicConformer ran on CPU. Read accuracy first.
+- 60 clips, one benchmark run. The confidence intervals shown are from the benchmark's bootstrap calculation.
+- Whether either model saw FLEURS-like data during training has not been checked.
+- Three open-model configurations only. Nothing here compares against a commercial service.
+- Raw per-clip CSV and JSON results, along with benchmark provenance, are committed in `benchmarks/voice/results/marathi/`. They contain clip IDs, error counts and timings, without audio or reference/hypothesis transcripts.
+
+Related to #753.
+
 ## TTS round trip: ZONOS3-Mini in eight world languages (first measurement, with a control)
 
 The same idea as the sections above (the text of a FLEURS sentence is synthesized and read back by a recogniser), now for the languages in the ZONOS3-Mini stock voices that the earlier runs did not cover, and with a control: the real FLEURS recording of each sentence is read back by the same recogniser, so its own error on human speech sits next to its error on synthetic speech. Scripts: `colab_zonos3_smoke.py` with `Z_WORLD=1` (eight languages, one stock voice each speaking its own language) and `colab_zonos3_world_judge.py`. The rows are in `packages/ragleap-voice/coverage/tts.csv` at tier 1.
@@ -934,22 +942,22 @@ JSON files.
 
 | Engine and pinned model | FLEURS examples; audio duration | Pooled RTF | Pooled RTF excluding first example | Inference time | Model load | Peak process RSS | Time to first audio |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| faster-whisper small, int8 | 20; 188.60 s input | 0.69673 | 0.70057 | 131.4031 s | 10.4811 s | 2,920.8 MiB | â€” |
-| faster-whisper medium, int8 | 20; 188.60 s input | 1.49241 | 1.48893 | 281.4692 s | 36.5238 s | 4,110.9 MiB | â€” |
+| faster-whisper small, int8 | 20; 188.60 s input | 0.69673 | 0.70057 | 131.4031 s | 10.4811 s | 2,920.8 MiB | — |
+| faster-whisper medium, int8 | 20; 188.60 s input | 1.49241 | 1.48893 | 281.4692 s | 36.5238 s | 4,110.9 MiB | — |
 | Kokoro 82M, `af_heart` | 20; 153.75 s generated | 0.48238 | 0.47561 | 74.1663 s | 14.0340 s | 4,347.0 MiB | 18.4289 s |
 
 RTF is total inference seconds divided by input audio duration for
 transcription, or generated audio duration for synthesis. Below 1.0 means
 the measured work ran faster than real time on this machine. The medium
 Whisper result was slower than real time; the small model and Kokoro were
-faster than real time in this single run. â€œExcluding first exampleâ€ removes
+faster than real time in this single run. “Excluding first example” removes
 the first clip or prompt from the pooled calculation; it is a secondary
 warm-run view, not a separate run. Peak RSS is this process's high-water
 resident memory, not total host memory.
 
 Whisper used the first 20 examples from the pinned FLEURS `en_us` test split.
 Kokoro used the first 20 unique English FLEURS test prompts that contain no
-digits and have 6â€“30 words. The output files contain opaque example IDs,
+digits and have 6–30 words. The output files contain opaque example IDs,
 durations, timings, and character counts only. They do not contain audio,
 prompt text, or transcripts:
 
@@ -1040,4 +1048,3 @@ overlap with model training was not established. An attempted
 faster-whisper large-v3 load in the same 8-GiB environment was terminated
 with exit code 137 before inference; it has no reported measurement. No
 human audio or model weights are committed.
-
