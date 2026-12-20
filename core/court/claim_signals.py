@@ -13,6 +13,7 @@ rates are not measured, because that needs labelled cases, and each result lists
 a cause or a person; a qualified human expert signs anything that does (#1996).
 """
 from core.court import finance_checks as F
+from core.court import stats
 
 MAX_ENTRIES = F.MAX_ENTRIES
 MAX_GROUPS = F.MAX_GROUPS
@@ -37,6 +38,11 @@ REPEAT_INNOCENT = ["a large household or family that shares one address, phone o
                    "a landlord, fleet or business that insures many items under one contact",
                    "a broker or claims handler whose details were entered in place of the claimant's",
                    "several genuine losses from one event, such as a storm or a flood"]
+AMOUNT_INNOCENT = ["a fixed price list, standard repair cost or agreed settlement for a common kind of claim",
+                   "a quote capped below the limit by agreement, or a claim trimmed to fit a fast-track process the insurer offers",
+                   "the same item lost or damaged by several people, such as one model of phone or one kind of window",
+                   "a deductible or excess taken off a round loss, which can leave many claims at one amount",
+                   "a limit the claimant did not know about"]
 
 
 def _id_or_none(value):
@@ -266,3 +272,51 @@ def repeated_claimants(claims, keys, min_claims, window_days, source) -> dict:
             "assumptions": ["the count and window applied to these claims, as the source says", "an id means the same thing on every claim",
                             "every claim in the period is in the list", "the window uses `filed`"],
             "notes": [NOTE_SIGNAL, NOTE_REFS, "A count that reaches the threshold is arithmetic. What links the claims is for a person to find out."]}
+
+
+# ---------------------------------------------------------------- amounts
+
+def amount_patterns(claims, limit, band, source) -> dict:
+    """Claims whose amount is at least `limit - band` and below `limit` (just under a stated authority or reporting limit), and groups of
+    claims with the same exact amount. The limit and the band come from the caller with their `source`. Claims without an amount are left
+    out and counted."""
+    rows, err = _claims(claims)
+    if err:
+        return err
+    top = F._exact(limit, 0)
+    if top is None or top == 0:
+        return F._fail("bad_limit")
+    width = F._exact(band, 0)
+    if width is None or width == 0 or width > top:
+        return F._fail("bad_band")
+    if _source(source) is None:
+        return F._fail("bad_source")
+    priced = [r for r in rows if "amount" in r]
+    unit, mixed = F._unit(priced)
+    if mixed:
+        return F._fail("mixed_units")
+    if not F._bounded([r["amount"] for r in priced] + [top, width]):
+        return F._fail("too_big")
+    cap = _Capped()
+    floor = top - width
+    under = []
+    for r in sorted(priced, key=lambda r: (r["filed"], r["index"])):
+        if floor <= r["amount"] < top:
+            cap.add(under, {"claim": r["claim"], "amount": stats._num(r["amount"]), "below_limit_by": stats._num(top - r["amount"]),
+                            "filed": r["filed"].isoformat(), "entries": [_cite(r, "claims")]})
+    by = {}
+    for r in priced:
+        by.setdefault(r["amount"], []).append(r)
+    repeated = []
+    for amount in sorted(by):
+        group = sorted(by[amount], key=lambda r: (r["filed"], r["index"]))
+        if len(group) > 1:
+            cap.add(repeated, {"amount": stats._num(amount), "count": len(group), "claims": [r["claim"] for r in group],
+                               "entries": [_cite(r, "claims") for r in group]})
+    return {"ok": True, "limit": stats._num(top), "band": stats._num(width), "band_floor": stats._num(floor), "source": source, "unit": unit,
+            "claims": len(rows), "with_amount": len(priced), "at_or_above_limit": sum(1 for r in priced if r["amount"] >= top),
+            "just_under": under, "repeated_amounts": repeated, "truncated": cap.truncated, **F._signal(AMOUNT_INNOCENT),
+            "assumptions": ["the limit and band applied to these claims and dates, as the source says",
+                            "the amounts are the amounts claimed, all in one unit", "every claim in the period is in the list"],
+            "notes": [NOTE_SIGNAL, NOTE_REFS,
+                      "An amount inside the band is arithmetic. Whether anyone aimed below the limit is for a person to judge."]}

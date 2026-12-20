@@ -49,9 +49,18 @@ These three are signals. The windows use `filed`. The result also lists facts un
 
 A window starts at a claim and holds every claim with the same id filed at most `window_days` days after it. A window with at least `min_claims` claims is listed with its key, the id, the count, the first and last filing date, `span_days`, the claim ids and the entries. Only windows that are not inside a window already listed are shown. `with_key` counts the claims that carry each key. A count that reaches the threshold is arithmetic; what links the claims is for a person to find out. A family sharing one address, or a busy repairer, gives the same pattern.
 
+## amount_patterns
+
+`amount_patterns(claims, limit, band, source)` looks at claim amounts against a stated authority or reporting limit. The caller supplies the limit, the band and their `source`; the result repeats all three. The band is above zero and not larger than the limit.
+
+- `just_under`: claims whose amount is at least `limit - band` and below `limit`, each with `below_limit_by` (the limit minus the amount). An amount equal to the limit is not under it and is counted in `at_or_above_limit`.
+- `repeated_amounts`: groups of two or more claims with the same exact amount. `9999.99` and `9999.990` are the same amount.
+
+Claims without an amount are left out; `with_amount` counts the rest. All amounts must be in one unit. An amount inside the band is arithmetic; whether anyone aimed below the limit is for a person to judge. A fixed price list or a standard repair cost gives the same pattern.
+
 ## Limits
 
-At most 2000 records per list, at most 500 items in each result list (then `truncated` is true), and windows of 0 to 3660 days. A source is printable text of 1 to 500 characters.
+At most 2000 records per list, at most 500 items in each result list (then `truncated` is true), and windows of 0 to 3660 days. Amounts whose common denominator has more than 20000 bits are refused with `too_big`, so every exact sum stays cheap. A source is printable text of 1 to 500 characters.
 
 ## Error codes
 
@@ -71,5 +80,9 @@ At most 2000 records per list, at most 500 items in each result list (then `trun
 - `bad_policy_dates`: an increase or cancel is dated before the policy started.
 - `bad_keys`: not a list of 1 to 6 distinct fields from `claimant`, `address`, `bank_account`, `phone`, `repairer` and `provider`.
 - `bad_min_claims`: `min_claims` is not a whole number from 2 to 2000.
+- `bad_limit`: not an exact number above zero.
+- `bad_band`: not an exact number above zero and at most the limit.
+- `mixed_units`: amounts in more than one unit.
+- `too_big`: the amounts' common denominator is too long.
 - `bad_window`: `window_days` is not a whole number from 0 to 3660.
 - `bad_source`: the source is not printable text of 1 to 500 characters.

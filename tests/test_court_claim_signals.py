@@ -146,6 +146,63 @@ def test_repeated_claimants_truncate_at_the_group_limit():
     assert r["truncated"] is True and len(r["groups"]) == C.MAX_GROUPS
 
 
+# ---------------------------------------------------------------- amount patterns (synthetic)
+
+LIMIT_SOURCE = "settlement authority limit in E91, version of 2024-01-01 (synthetic)"
+AMOUNTS = [_claim("A1", "P1", "E1", "2024-02-01", amount="9500"),        # on the band floor: in
+           _claim("A2", "P2", "E2", "2024-02-02", amount="9999.99"),
+           _claim("A3", "P3", "E3", "2024-02-03", amount="10000"),       # at the limit: not under it
+           _claim("A4", "P4", "E4", "2024-02-04", amount="9499.99"),     # below the band
+           _claim("A5", "P5", "E5", "2024-01-15", amount="9999.990"),    # the same amount as A2, written differently
+           _claim("A6", "P6", "E6", "2024-02-06")]                        # no amount
+
+
+def test_amount_patterns_known_answers():
+    r = C.amount_patterns(AMOUNTS, "10000", "500", LIMIT_SOURCE)
+    assert r["ok"] is True and r["source"] == LIMIT_SOURCE and r["band_floor"]["exact"] == "9500"
+    assert (r["claims"], r["with_amount"], r["at_or_above_limit"]) == (6, 5, 1)
+    assert [(x["claim"], x["below_limit_by"]["exact"]) for x in r["just_under"]] == [("A5", "1/100"), ("A1", "500"), ("A2", "1/100")]
+    assert [(g["amount"]["exact"], g["claims"]) for g in r["repeated_amounts"]] == [("999999/100", ["A5", "A2"])]
+    assert r["repeated_amounts"][0]["entries"] == [{"list": "claims", "index": 4, "ref": "E5"}, {"list": "claims", "index": 1, "ref": "E2"}]
+    assert r["false_positive_rate"] is None and "not measured" in r["false_positive_note"]
+    assert any("price list" in x for x in r["innocent_explanations"])
+
+
+def test_amount_patterns_exact_band_edges():
+    rows = [_claim("F1", "P1", "E1", "2024-01-01", amount="2999/3"), _claim("F2", "P1", "E2", "2024-01-02", amount="999.666")]
+    r = C.amount_patterns(rows, "1000", "1/3", LIMIT_SOURCE)
+    assert [x["claim"] for x in r["just_under"]] == ["F1"] and r["just_under"][0]["below_limit_by"]["exact"] == "1/3"
+    r = C.amount_patterns(rows, "1000", "1000", LIMIT_SOURCE)
+    assert [x["claim"] for x in r["just_under"]] == ["F1", "F2"] and r["repeated_amounts"] == []
+
+
+def test_amount_patterns_refusals():
+    for bad in ("0", "-1", 1.5, None, "x", 10 ** 5000):
+        assert C.amount_patterns(AMOUNTS, bad, "1", LIMIT_SOURCE)["error"] == "bad_limit", bad
+    for bad in ("0", "10001", 1.5, None, "-1"):
+        assert C.amount_patterns(AMOUNTS, "10000", bad, LIMIT_SOURCE)["error"] == "bad_band", bad
+    assert C.amount_patterns(AMOUNTS, "10000", "1", "")["error"] == "bad_source"
+    mixed = AMOUNTS + [_claim("A7", "P7", "E7", "2024-02-07", amount="1", unit="EUR")]
+    assert C.amount_patterns(mixed, "10000", "1", LIMIT_SOURCE)["error"] == "mixed_units"
+    huge = [_claim(f"H{p}", "P1", "E1", "2024-01-01", amount=f"1/{p}") for p in _primes(2000)]
+    assert C.amount_patterns(huge, "10000", "1", LIMIT_SOURCE)["error"] == "too_big"
+
+
+def test_amount_patterns_truncate_at_the_group_limit():
+    rows = [_claim(f"C{i}-{j}", "P1", "E1", "2024-01-01", amount=str(i + 1)) for i in range(C.MAX_GROUPS + 1) for j in range(2)]
+    r = C.amount_patterns(rows, "100000", "1", LIMIT_SOURCE)
+    assert r["truncated"] is True and len(r["repeated_amounts"]) == C.MAX_GROUPS
+
+
+def _primes(n):
+    out, k = [], 2
+    while len(out) < n:
+        if all(k % p for p in out if p * p <= k):
+            out.append(k)
+        k += 1
+    return out
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, 0, [], {}, set(), 1.5, "", "x", "not an id!", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {"a": []},
@@ -157,15 +214,17 @@ START = _event("P1", "E2", "start", "2024-01-10")
 VALID = {
     "claim_timing": ([FULL_CLAIM], [START], 30, SOURCE),
     "repeated_claimants": ([FULL_CLAIM, {**FULL_CLAIM, "claim": "C2"}], ["bank_account"], 2, 30, SOURCE),
+    "amount_patterns": ([FULL_CLAIM, {**FULL_CLAIM, "claim": "C2"}], "1000", "200", SOURCE),
 }
 TEXT_OK = ("x", "not an id!", "E0", "2024-02-30", "1e999", "-5", "1/0")
 ID_OK = ("x", "E0", "2024-02-30", "1e999", "-5")              # opaque ids: letters, digits and _ . : -
 ID_FIELDS = ("claim", "policy", *C.CLAIM_KEYS)
 FIELD_OK = {(k, v) for k in ID_FIELDS for v in ID_OK} | {("unit", v) for v in TEXT_OK}
-SOURCE_POSITION = {"claim_timing": 3, "repeated_claimants": 4}
+SOURCE_POSITION = {"claim_timing": 3, "repeated_claimants": 4, "amount_patterns": 3}
 WINDOW_POSITION = {"claim_timing": 2, "repeated_claimants": 3}
 MUST_HAVE = {"claims": set(C._CLAIM_REQUIRED), "policies": {"policy", "ref", "event", "date"}}
-LIST_NAME = {("claim_timing", 0): "claims", ("claim_timing", 1): "policies", ("repeated_claimants", 0): "claims"}
+LIST_NAME = {("claim_timing", 0): "claims", ("claim_timing", 1): "policies", ("repeated_claimants", 0): "claims",
+             ("amount_patterns", 0): "claims"}
 PUBLIC = sorted(n for n, f in inspect.getmembers(C, inspect.isfunction) if not n.startswith("_") and f.__module__ == C.__name__)
 
 
@@ -249,6 +308,7 @@ def test_wording_never_accuses():
     outputs = [json.dumps(getattr(C, name)(*args)) for name, args in VALID.items()]
     outputs.append(json.dumps(C.claim_timing(CLAIMS, POLICIES, 14, SOURCE)))
     outputs.append(json.dumps(C.repeated_claimants(REPEATS, ["phone", "bank_account"], 2, 9, SOURCE)))
+    outputs.append(json.dumps(C.amount_patterns(AMOUNTS, "10000", "500", LIMIT_SOURCE)))
     for text in [*outputs, inspect.getsource(C)]:
         low = text.lower()
         for word in ACCUSING:

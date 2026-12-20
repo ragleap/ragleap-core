@@ -10,7 +10,8 @@ SRC = inspect.getsource(C)
 PUBLIC = sorted(n for n, f in inspect.getmembers(C, inspect.isfunction) if not n.startswith("_") and f.__module__ == C.__name__)
 CODES = ["bad_entries", "bad_entry", "unknown_field", "missing_field", "bad_ref", "bad_claim", "bad_policy", "bad_claimant", "bad_address",
          "bad_bank_account", "bad_phone", "bad_repairer", "bad_provider", "bad_date", "bad_amount", "bad_unit", "bad_event", "duplicate_claim",
-         "duplicate_start", "duplicate_cancel", "missing_start", "bad_policy_dates", "bad_keys", "bad_min_claims", "bad_window", "bad_source"]
+         "duplicate_start", "duplicate_cancel", "missing_start", "bad_policy_dates", "bad_keys", "bad_min_claims", "bad_limit", "bad_band",
+         "mixed_units", "too_big", "bad_window", "bad_source"]
 
 
 def _codes_in_source():
@@ -22,7 +23,7 @@ def test_no_jekyll_tags():
 
 
 def test_every_function_has_its_own_heading():
-    assert PUBLIC == ["claim_timing", "repeated_claimants"]
+    assert PUBLIC == ["amount_patterns", "claim_timing", "repeated_claimants"]
     headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     for name in PUBLIC:
         assert name in headings, name
@@ -46,8 +47,9 @@ def test_fields_and_events_are_the_ones_in_the_code():
 
 
 def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
-    assert (C.MAX_ENTRIES, C.MAX_GROUPS, C.MAX_WINDOW, C.MAX_SOURCE) == (2000, 500, 3660, 500)
+    assert (C.MAX_ENTRIES, C.MAX_GROUPS, C.MAX_WINDOW, C.MAX_SOURCE, C.F.MAX_BITS) == (2000, 500, 3660, 500, 20000)
     assert ("At most 2000 records per list, at most 500 items in each result list (then `truncated` is true), and windows of 0 to 3660 days. "
+            "Amounts whose common denominator has more than 20000 bits are refused with `too_big`, so every exact sum stays cheap. "
             "A source is printable text of 1 to 500 characters.") in DOC
 
 
