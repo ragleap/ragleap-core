@@ -132,6 +132,53 @@ def test_molar_mass_refuses(args, error):
         assert out["element"] == "Tc"
 
 
+# ---------------------------------------------------------------- dilution
+
+def Q(value, unit, source="OpenStax Chemistry 2e, section 3.3"):
+    return {"value": value, "unit": unit, "source": source}
+
+
+@pytest.mark.parametrize("args,solved,exact,published,places", [
+    ((Q("5.00", "M"), Q("0.850", "L"), None, Q("1.80", "L")), "c2", Fraction(85, 36), "2.36", 2),          # Example 3.19: 2.36 M
+    ((Q("2.04", "M"), Q("25.0", "mL"), None, Q("500.0", "mL")), "c2", Fraction("0.102"), "0.102", 3),     # Check after 3.19: 0.102 M
+    ((Q("0.45", "M"), Q("0.011", "L"), Q("0.12", "M"), None), "v2", Fraction("0.04125"), "0.041", 3),     # Example 3.20: 0.041 L
+    ((Q("1.88", "M"), Q("0.250", "L"), Q("0.125", "M"), None), "v2", Fraction("3.76"), "3.76", 2),        # Check after 3.20: 3.76 L
+    ((Q("1.59", "M"), None, Q("0.100", "M"), Q("5.00", "L")), "v1", Fraction(50, 159), "0.314", 3),       # Example 3.21: 0.314 L
+    ((Q("3.00", "M"), None, Q("0.575", "M"), Q("50.00", "mL")), "v1", Fraction(115, 12), None, None),     # synthetic: 3.00 M into 50.00 mL
+])
+def test_dilution_reproduces_published_openstax_answers(args, solved, exact, published, places):
+    out = C.dilution(*args)
+    assert out["ok"] is True and out["solved_for"] == solved and Fraction(out["value"]["exact"]) == exact
+    if published is not None:
+        assert round(exact, places) == Fraction(published)
+    assert out["statement"].startswith(f"Under these assumptions the calculation gives {solved} = ")
+
+
+def test_dilution_echoes_units_sources_and_direction():
+    out = C.dilution(Q("5.00", "M"), Q("0.850", "L"), None, Q("1.80", "L"))
+    assert out["unit"] == "M" and out["direction"] == "dilution"
+    assert out["inputs"]["v2"] == {"value": {"exact": "9/5", "decimal": "1.8"}, "unit": "L", "source": "OpenStax Chemistry 2e, section 3.3"}
+    assert C.dilution(None, Q("2", "mL"), Q("1", "g/L"), Q("1", "mL"))["direction"] == "concentration"      # synthetic
+    assert C.dilution(Q("1", "g/L"), Q("2", "mL"), Q("1", "g/L"), None)["direction"] == "none"             # synthetic
+
+
+@pytest.mark.parametrize("args,error", [
+    ((Q("1", "M"), Q("1", "L"), Q("1", "M"), Q("1", "L")), "need_one_unknown"),
+    ((Q("1", "M"), None, None, Q("1", "L")), "need_one_unknown"),
+    ((Q("1", "M"), Q("1", "L"), Q("1", "mM"), None), "unit_mismatch"),
+    ((Q("1", "M"), Q("1", "L"), None, Q("1", "mL")), "unit_mismatch"),
+    ((Q("0", "M"), Q("1", "L"), None, Q("1", "L")), "bad_value"),
+    ((Q("-1", "M"), Q("1", "L"), None, Q("1", "L")), "bad_value"),
+    ((Q(1.5, "M"), Q("1", "L"), None, Q("1", "L")), "bad_value"),
+    ((Q("1", "mol per L"), Q("1", "L"), None, Q("1", "L")), "bad_unit"),
+    ((Q("1", "M", "  "), Q("1", "L"), None, Q("1", "L")), "missing_source"),
+    (({"value": "1", "unit": "M"}, Q("1", "L"), None, Q("1", "L")), "bad_quantity"),
+])
+def test_dilution_refuses(args, error):
+    out = C.dilution(*args)
+    assert out["ok"] is False and out["error"] == error, out
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), float("inf"), Decimal("NaN"), "x", "nan", "inf", "", b"x",
@@ -139,9 +186,10 @@ BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), floa
 VALID = {
     "parse_formula": ("C6H12O6",),
     "molar_mass": ("C6H12O6", "standard-atomic-weights", "1"),
+    "dilution": (Q("5.00", "M"), Q("0.850", "L"), None, Q("1.80", "L")),
 }
 # (function, position): values that are valid there and so are skipped by the fuzz test.
-ALLOWED = {}
+ALLOWED = {("dilution", 2): (None,)}
 
 
 def test_public_functions_are_the_ones_fuzzed():
@@ -166,6 +214,20 @@ def test_every_bad_value_in_every_position_is_a_refusal(name):
             trial[position] = bad
             out = getattr(C, name)(*trial)
             assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (name, position, bad)
+
+
+@pytest.mark.parametrize("name,position", [(name, p) for name, args in sorted(VALID.items()) for p, a in enumerate(args) if type(a) is dict])
+def test_every_bad_value_inside_a_quantity_is_a_refusal(name, position):
+    for key in ("value", "unit", "source"):
+        for bad in BAD:
+            if key == "source" and isinstance(bad, str) and bad.strip():
+                continue
+            if key == "unit" and name == "dilution" and position == 0 and isinstance(bad, str) and 1 <= len(bad) <= 20 and bad.isascii() and bad.isprintable() and " " not in bad:
+                continue        # c1 has no partner in this call (c2 is the unknown), so any printable label is a valid unit for it
+            trial = list(VALID[name])
+            trial[position] = {**trial[position], key: bad}
+            out = getattr(C, name)(*trial)
+            assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (name, position, key, bad)
 
 
 def test_results_are_deterministic():

@@ -37,6 +37,9 @@ _UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _LOWER = "abcdefghijklmnopqrstuvwxyz"
 _DIGITS = "0123456789"
 MAX_BITS = 256
+MAX_UNIT = 20
+MAX_SOURCE = 500
+QUANTITY_KEYS = frozenset({"value", "unit", "source"})
 TABLES = ("standard-atomic-weights",)
 FOOTNOTES = {
     "g": "geological or biological materials are known in which the element has an isotopic composition outside the limits for normal material",
@@ -236,3 +239,78 @@ def molar_mass(formula, table, version) -> dict:
                             "the bounds add every element's plus-or-minus in the same direction, the widest case",
                             "the molar mass constant is exactly 1 g/mol"],
             "notes": [NOTE_FORMULA, NOTE_MU, *_footnote_notes(found["footnotes"])]}
+
+
+def _exact(raw):
+    """An exact number, or None. Floats, bools, text that is not a number and anything with too many bits are refused."""
+    if isinstance(raw, (bool, float)) or (type(raw) is int and raw.bit_length() > MAX_BITS):
+        return None
+    value = forensics.parse_number(raw)
+    if value is None or value.numerator.bit_length() > MAX_BITS or value.denominator.bit_length() > MAX_BITS:
+        return None
+    return value
+
+
+def _quantity(raw, name, units=None):
+    """(value, unit, source, None) or (None, None, None, refusal). A quantity is {"value", "unit", "source"}: a positive exact number, a unit
+    label (from `units` when given) and the evidence locator it came from."""
+    if type(raw) is not dict or set(raw) != QUANTITY_KEYS:
+        return None, None, None, _fail("bad_quantity", argument=name)
+    value = _exact(raw["value"])
+    if value is None or value <= 0:
+        return None, None, None, _fail("bad_value", argument=name)
+    unit = raw["unit"]
+    if not isinstance(unit, str) or not 1 <= len(unit) <= MAX_UNIT or not all("!" <= char <= "~" for char in unit):
+        return None, None, None, _fail("bad_unit", argument=name)
+    if units is not None and unit not in units:
+        return None, None, None, _fail("unknown_unit", argument=name)
+    source = raw["source"]
+    if not isinstance(source, str) or not source.strip() or len(source) > MAX_SOURCE:
+        return None, None, None, _fail("missing_source", argument=name)
+    return value, unit, source.strip(), None
+
+
+def _echo(value, unit, source):
+    return {"value": _num(value), "unit": unit, "source": source}
+
+
+def dilution(c1, v1, c2=None, v2=None) -> dict:
+    """Solve C1 V1 = C2 V2 for the one quantity left as None. Each given quantity is {"value", "unit", "source"}. Units are labels the caller
+    states: both concentrations must carry the same label and both volumes the same label, and the answer is in that label. No unit is
+    converted, so the labels only need to match each other."""
+    names = ("c1", "v1", "c2", "v2")
+    raw = (c1, v1, c2, v2)
+    if sum(item is None for item in raw) != 1:
+        return _fail("need_one_unknown")
+    parsed = {}
+    for name, item in zip(names, raw):
+        if item is None:
+            continue
+        value, unit, source, refusal = _quantity(item, name)
+        if refusal:
+            return refusal
+        parsed[name] = (value, unit, source)
+    for first, second in (("c1", "c2"), ("v1", "v2")):
+        if first in parsed and second in parsed and parsed[first][1] != parsed[second][1]:
+            return _fail("unit_mismatch", arguments=[first, second])
+    unknown = next(name for name, item in zip(names, raw) if item is None)
+    known = {name: parsed[name][0] for name in parsed}
+    if unknown == "c1":
+        value = known["c2"] * known["v2"] / known["v1"]
+    elif unknown == "v1":
+        value = known["c2"] * known["v2"] / known["c1"]
+    elif unknown == "c2":
+        value = known["c1"] * known["v1"] / known["v2"]
+    else:
+        value = known["c1"] * known["v1"] / known["c2"]
+    unit = parsed[{"c1": "c2", "c2": "c1", "v1": "v2", "v2": "v1"}[unknown]][1]
+    concentrations = (known.get("c1", value), known.get("c2", value))
+    direction = "dilution" if concentrations[1] < concentrations[0] else "concentration" if concentrations[1] > concentrations[0] else "none"
+    return {"ok": True, "solved_for": unknown, "value": _num(value), "unit": unit, "direction": direction,
+            "inputs": {name: _echo(*parsed[name]) for name in names if name in parsed},
+            "statement": f"Under these assumptions the calculation gives {unknown} = {forensics.decimal_string(value)} {unit}.",
+            "assumptions": ["the amount of solute is the same before and after: none is lost, added or used up by a reaction",
+                            "both concentrations are amount or mass per volume of solution, in the same unit",
+                            "V2 is the final volume of the solution as stated or measured"],
+            "notes": ["Volumes of mixed liquids do not always add up, so V2 is not always V1 plus the volume added.",
+                      "The unit labels are the caller's and are not converted; a concentration label on a volume is not detected."]}
