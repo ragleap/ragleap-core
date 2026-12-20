@@ -5,6 +5,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- An integer too large for a float (for example 10**400) is refused with a ValueError, a ConfigError or an EnvelopeViolation instead of a raw OverflowError in the advance() of the joint, arm, machine-tool, energy and MuJoCo adapters, in the ROS 2 mock's fixture, in the Bridge's ttl_s and chunk_s, and in the envelope's check of an adapter's dry-run prediction; nothing an agent can send through the four tools reached these places.
 - Energy adapter inputs above the finite-float range now raise the documented validation errors instead of leaking `OverflowError`.
 
 ### Added

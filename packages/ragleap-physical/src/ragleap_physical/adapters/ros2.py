@@ -30,11 +30,19 @@ class MockROS2ObserveAdapter(Adapter):
 
     def ingest_fixture(self, *, position: float, sim_time_s: float, step: int) -> None:
         """Accept explicitly injected synthetic observations, never subscribe to ROS."""
-        if (isinstance(position, bool) or not isinstance(position, (int, float))
-                or not math.isfinite(position)):
+        try:
+            bad_position = (isinstance(position, bool) or not isinstance(position, (int, float))
+                            or not math.isfinite(position))
+        except OverflowError:
+            bad_position = True
+        if bad_position:
             raise ValueError("invalid fixture position")
-        if (isinstance(sim_time_s, bool) or not isinstance(sim_time_s, (int, float))
-                or not math.isfinite(sim_time_s) or sim_time_s < self._time):
+        try:
+            bad_time = (isinstance(sim_time_s, bool) or not isinstance(sim_time_s, (int, float))
+                        or not math.isfinite(sim_time_s) or sim_time_s < self._time)
+        except OverflowError:
+            bad_time = True
+        if bad_time:
             raise ValueError("invalid or regressing fixture time")
         if isinstance(step, bool) or not isinstance(step, int) or step < self._step:
             raise ValueError("invalid or regressing fixture step")

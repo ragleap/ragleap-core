@@ -30,6 +30,17 @@ def _finite_value(value) -> float:
     return float(value)
 
 
+def _checked_time_target(value: float) -> float:
+    """The target time of ``advance``: a finite, non-negative real number. An integer above the float range is refused here, not with an OverflowError."""
+    try:
+        valid = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+    except (OverflowError, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise ValueError("to_sim_time_s must be finite and not negative")
+    return float(value)
+
+
 class FakeMachineToolAdapter(Adapter):
     """One tool, ``tool_1``. Observation: the offset as an entity (um) and a few sensors."""
 
@@ -104,6 +115,7 @@ class FakeMachineToolAdapter(Adapter):
         self.applied.append((target, command, value))
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
+        to_sim_time_s = _checked_time_target(to_sim_time_s)
         n = 0
         while self.t < to_sim_time_s - 1e-9 and n < max_steps and not self.stopped:
             self._make_part()

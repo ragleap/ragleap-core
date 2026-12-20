@@ -35,9 +35,17 @@ def _is_number(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+def _is_finite(v: Any) -> bool:
+    """A real number that is finite. An integer above the float range counts as not finite."""
+    try:
+        return _is_number(v) and math.isfinite(v)
+    except OverflowError:
+        return False
+
+
 def _valid_magnitude(v: Any) -> bool:
     """A speed or force prediction: a real number, finite, not negative."""
-    return _is_number(v) and math.isfinite(v) and v >= 0
+    return _is_finite(v) and v >= 0
 
 
 class Envelope:
@@ -222,7 +230,7 @@ class Envelope:
             if lo_seen is None or hi_seen is None:
                 raise EnvelopeViolation("workspace_unknown", "the dry run reports no positions, so the workspace cannot be checked")
             if not (isinstance(lo_seen, (tuple, list)) and isinstance(hi_seen, (tuple, list)) and len(lo_seen) == 3 and len(hi_seen) == 3
-                    and all(_is_number(x) and math.isfinite(x) for x in (*lo_seen, *hi_seen))):
+                    and all(_is_finite(x) for x in (*lo_seen, *hi_seen))):
                 raise EnvelopeViolation("prediction_invalid", "the predicted positions are not finite numbers")
             if any(lo_seen[i] > hi_seen[i] for i in range(3)):  # F05: a lower bound above its upper bound contradicts itself
                 raise EnvelopeViolation("prediction_invalid", "the predicted position bounds are inverted")
