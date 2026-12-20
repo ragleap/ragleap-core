@@ -151,4 +151,6 @@ def test_refusals_are_counted_and_penalised():
     trace = _run(env, RandomPolicy(5), 5)
     refused = [step for step in trace[1:] if step[4]["refused"]]
     assert refused and all(step[4]["refusal_code"] == "step" for step in refused)
-    assert all(step[1] <= -0.5 for step in refused)
+    for obs, r, _, _, info in trace[1:]:  # the documented reward: error / 10 um, 1 per scrap part, 0.5 per refusal
+        expected = -abs(obs["measured_error_um"]) / 10.0 - info["new_scrap"] - (0.5 if info["refused"] else 0.0)
+        assert math.isclose(r, expected, rel_tol=1e-12, abs_tol=1e-12)
