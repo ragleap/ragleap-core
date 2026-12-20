@@ -1,21 +1,21 @@
-# AI court checks: weight and balance, tolerance stacks and electrical loads
+# AI court checks: weight and balance, tolerance stacks, electrical loads and parameter rates
 
 Status: **library only, nothing calls it yet** (part of issue #1985, in the mathematics and science toolkit, issue #1973, see ai-court.md). This page describes `core/court/engineering_checks.py`. It is plain code: standard library only, no network, no database, no files and no model. It is off by default because no checker, route or pack calls it. Every function returns a dictionary with `ok` and never raises. A refusal comes back as `{"ok": False, "error": code}`.
 
 ## What it is for
 
-Engineering cases often turn on simple arithmetic that someone did, or did not, do. Was the aircraft loaded inside its envelope? Do the parts fit in the worst case? Did the loads on a circuit add up to more than its fuse? This module redoes that arithmetic exactly from the numbers in the case file. It is the plain-code checker that comes first; a model, if one is ever used, comes second.
+Engineering cases often turn on simple arithmetic that someone did, or did not, do. Was the aircraft loaded inside its envelope? Do the parts fit in the worst case? Did the loads on a circuit add up to more than its fuse? Did a recorded parameter change faster than it can? This module redoes that arithmetic exactly from the numbers in the case file. It is the plain-code checker that comes first; a model, if one is ever used, comes second.
 
 ## Inputs and sources
 
 - Every number is an exact whole number, fraction or decimal written as text, or a Python whole number. A float is refused because it is not exact. A `Fraction` object is refused too: write the fraction as text. A number with more than 256 bits in its numerator or denominator is refused.
 - Every item carries `ref`: the evidence item that records it (`E1`, `E2`, ...), as the ledger writes it. Every item also has a `name`, which is short printable text such as `fuel` or `part 2`.
-- Every limit the caller supplies carries its `source`: the CG envelope, the supply voltage and the fuse or breaker rating. This module holds no reference table and knows no limit of its own.
+- Every limit the caller supplies carries its `source`: the CG envelope, the supply voltage, the fuse or breaker rating and the largest rate of change. This module holds no reference table and knows no limit of its own.
 - Unknown fields are refused, so a misspelled field cannot pass silently. A field that is present is checked even when it is `None`: `None` never means "absent".
 
 ## Exact and approximate
 
-Weight and balance, the worst-case tolerance stack and the load currents are exact fractions. Each result gives the exact form and a 12-place decimal. The root sum of squares (RSS) of a tolerance stack is a square root, which is irrational in general. It comes as the exact sum of squares and a bracket of two 12-place decimals that contains the root, and the RSS range is widened outward to the top of the bracket.
+Weight and balance, the worst-case tolerance stack, the load currents and the rates of change are exact fractions. Each result gives the exact form and a 12-place decimal. The root sum of squares (RSS) of a tolerance stack is a square root, which is irrational in general. It comes as the exact sum of squares and a bracket of two 12-place decimals that contains the root, and the RSS range is widened outward to the top of the bracket.
 
 ## Under these assumptions
 
@@ -23,7 +23,7 @@ Every result lists its assumptions and gives a reading that starts "Under these 
 
 ## What it does not do
 
-It does not repeat checks that already exist. Points against a polygon and the polygon check are `point_in_polygon` and `polygon_area` in `core/court/geometry.py` (see court-geometry.md). Sample timing, repeated and missing samples and sample-rate checks are `frame_timing` and `sampling_check` in `core/court/signals.py` (see court-signals.md). Implied speeds between position fixes are `check_track` in `core/court/tracks.py`.
+It does not repeat checks that already exist. Points against a polygon and the polygon check are `point_in_polygon` and `polygon_area` in `core/court/geometry.py` (see court-geometry.md). Sample timing, repeated and missing samples and sample-rate checks are `frame_timing` and `sampling_check` in `core/court/signals.py` (see court-signals.md). Implied speeds between position fixes are `check_track` in `core/court/tracks.py`. So `parameter_jumps` checks only the rate of change of one recorded parameter between neighbouring samples: no module had that.
 
 Not built yet (#1985): fatigue-life estimates from S-N data, hardness, composition and fracture data against reference tables, energy and performance bounds, comparing recorder timelines with other sources (#1990), load and stress arithmetic, fault-current arithmetic, and cyber log parsing, indicator matching and hash checks. Each needs its own reference tables or published cases first. Nothing here tests, probes or reaches any system (#1999).
 
@@ -57,13 +57,21 @@ Each load draws count times watts over volts, exact. The result gives each curre
 
 It assumes every load is resistive (power factor 1), steady (no start-up or inrush current), on at once at its stated power, and on the protected circuit, and that the stated voltage is the voltage at the loads. No derating rule is applied. A fuse or breaker does not open at its rating at once; its time-current curve is not modelled. The check compares currents with a rating. It does not say whether a fuse opened, whether a wire overheated or what started a fire.
 
+## parameter_jumps
+
+`parameter_jumps(samples, max_rate)` looks for neighbouring samples of one recorded parameter (an altitude, a pressure, a temperature) that change faster than a stated largest rate. A sample has `t` (seconds), `value` and `ref`, all required, in time order; each time must be later than the one before, or the call is refused with `time_not_increasing`. `max_rate` is `{"per_second": number, "unit": text, "source": text}`: `per_second` is the largest rate in the value's unit per second, above zero, and `unit` names the value's unit.
+
+For each pair the rate is the change in value over the change in time, exact. A pair is listed in `jumps` when the size of its rate is larger than the stated rate; equal is not a jump. Each row gives both samples' positions and refs, the seconds, the change and the rate. The result also gives `count`, `largest_rate_per_second` and `largest_at`. The rate between two samples is the straight line between them; the true rate in between can be larger.
+
+A rate above the stated largest is a signal and not a conclusion: a sensor fault, a dropout, a recorder sync slip, a unit change or a real event can each give it. Sample timing is `frame_timing`; comparing a recorder timeline with other sources is not built (#1990).
+
 ## Limits
 
-At most 500 items, 200 dimensions and 200 loads per list, and envelopes of 3 to 100 corners with coordinates of at most 10^12. Numbers with more than 256 bits are refused, and a list whose common denominator has more than 20000 bits is refused with `too_big`, so every exact sum stays cheap. Names hold at most 100 characters, units 20 and sources 500.
+At most 500 items, 200 dimensions, 200 loads and 5000 samples per list (2 samples at least), at most 100 jump rows (then `truncated` is true), and envelopes of 3 to 100 corners with coordinates of at most 10^12. Numbers with more than 256 bits are refused, and a list whose common denominator has more than 20000 bits is refused with `too_big`, so every exact sum stays cheap. Names hold at most 100 characters, units 20 and sources 500.
 
 ## Error codes
 
-- `bad_entries`: not a list, empty, or longer than the limit.
+- `bad_entries`: not a list, empty (or one sample only), or longer than the limit.
 - `bad_entry`: an entry is not a dictionary.
 - `unknown_field`: an entry has a field this function does not know, or a field name that is not text.
 - `missing_field`: an entry lacks a required field.
@@ -82,4 +90,7 @@ At most 500 items, 200 dimensions and 200 loads per list, and envelopes of 3 to 
 - `bad_total_weight`: the total weight is not above zero.
 - `bad_voltage`: not `{"volts": number, "source": text}` with a number above zero.
 - `bad_rating`: not `{"amps": number, "source": text}` with a number above zero.
+- `bad_time`, `bad_value`: a sample's time or value is not an exact number.
+- `time_not_increasing`: a sample's time is not later than the one before.
+- `bad_max_rate`: not `{"per_second": number, "unit": text, "source": text}` with a number above zero.
 - `too_big`: the common denominator is too long.

@@ -224,6 +224,49 @@ def test_load_refusals():
     assert C.electrical_load([_load(f"1/{10 ** 70 + k}") for k in range(200)], V120, A15)["error"] == "too_big"
 
 
+# ---------------------------------------------------------------- parameter jumps, synthetic
+
+RATE = {"per_second": "100", "unit": "ft", "source": "synthetic: stated largest climb rate"}
+
+
+def _s(t, value, ref="E1"):
+    return {"t": t, "value": value, "ref": ref}
+
+
+def test_one_jump_is_flagged_with_its_refs_and_exact_rate():
+    out = C.parameter_jumps([_s("0", "1000"), _s("1", "1050"), _s("2", "1300", "E2"), _s("3", "1350")], RATE)
+    assert out["ok"] is True and out["count"] == 1 and out["pairs"] == 3 and out["truncated"] is False
+    jump = out["jumps"][0]
+    assert jump["from"] == {"index": 1, "ref": "E1"} and jump["to"] == {"index": 2, "ref": "E2"}
+    assert jump["rate_per_second"]["exact"] == "250" and jump["change"]["exact"] == "250"
+    assert out["largest_rate_per_second"]["exact"] == "250" and out["largest_at"] == 2
+    assert out["max_rate"]["source"] == RATE["source"] and "1 of 3 sample pairs" in out["reading"]
+
+
+def test_rate_equal_to_the_limit_is_not_a_jump_and_falls_count():
+    out = C.parameter_jumps([_s("0", "0"), _s("1/2", "50"), _s("3/4", "-1")], RATE)
+    assert [j["index"] for j in out["jumps"]] == [2]
+    assert out["jumps"][0]["rate_per_second"]["exact"] == "-204"
+
+
+def test_jumps_past_the_row_cap_are_counted():
+    zigzag = [_s(str(i), "0" if i % 2 else "1000") for i in range(C.MAX_ROWS + 10)]
+    out = C.parameter_jumps(zigzag, RATE)
+    assert out["count"] == C.MAX_ROWS + 9 and len(out["jumps"]) == C.MAX_ROWS and out["truncated"] is True
+
+
+def test_jump_refusals():
+    assert C.parameter_jumps([_s("0", "1")], RATE)["error"] == "bad_entries"
+    assert C.parameter_jumps([_s("0", "1"), _s("0", "2")], RATE)["error"] == "time_not_increasing"
+    assert C.parameter_jumps([_s("1", "1"), _s("0", "2")], RATE)["index"] == 1
+    assert C.parameter_jumps([_s("0", "1"), _s("1", "2")], {**RATE, "per_second": "0"})["error"] == "bad_max_rate"
+    assert C.parameter_jumps([_s("0", "1"), _s("1", "2")], {"per_second": "1", "source": "s"})["error"] == "bad_max_rate"
+    assert C.parameter_jumps([_s(0.5, "1"), _s("1", "2")], RATE)["error"] == "bad_time"
+    assert C.parameter_jumps([_s("0", "1"), _s("1", None)], RATE)["error"] == "bad_value"
+    assert C.parameter_jumps([_s("0", "1")] * (C.MAX_SAMPLES + 1), RATE)["error"] == "bad_entries"
+    assert C.parameter_jumps([_s(str(k), f"1/{10 ** 70 + k}") for k in range(200)], RATE)["error"] == "too_big"
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, 0, [], {}, set(), (), 1.5, "", "x", " ", "a\nb", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {"a": []},
@@ -233,6 +276,7 @@ VALID = {
     "weight_and_balance": ([_item("50", "5")], SQUARE),
     "tolerance_stack": ([_dim("10", "0.1", "0.2", -1), _dim("30", "0.1", "0.1")],),
     "electrical_load": ([_load("1500", 2), _load("60")], V120, A15),
+    "parameter_jumps": ([_s("0", "10"), _s("1", "20")], RATE),
 }
 PUBLIC = sorted(n for n, f in inspect.getmembers(C, inspect.isfunction) if not n.startswith("_") and f.__module__ == C.__name__)
 
@@ -266,9 +310,11 @@ OPTIONAL = {"direction", "count"}
 
 def _ok_here(where, bad):
     """True when `bad` is a valid value at `where` (a field name), so the call may succeed."""
+    if where == "t":
+        return type(bad) in (str, int) and bad in ("-5", 0)       # still before the next sample at t = 1
     if where in ("name", "source", "weight_unit", "arm_unit", "unit"):
         return type(bad) is str and bad in TEXT_OK
-    if where in ("weight", "arm", "corner", "nominal"):
+    if where in ("weight", "arm", "corner", "nominal", "value"):
         return type(bad) in (str, int) and bad in NUMBER_OK
     if where in ("plus", "minus", "watts"):
         return type(bad) is int and bad == 0
@@ -343,6 +389,7 @@ def test_too_many_entries_and_points_are_refused():
 def test_wording_never_names_a_cause():
     outputs = [json.dumps(_run(name, args)) for name, args in VALID.items()]
     outputs.append(json.dumps(C.weight_and_balance(FAA_ITEMS, FAA_ENVELOPE)))
+    outputs.append(json.dumps(C.parameter_jumps([_s("0", "0"), _s("1", "500")], RATE)))
     for text in [*outputs, inspect.getsource(C)]:
         low = text.lower()
         for word in ("the cause was", "caused the", "guilty", "negligent", "to blame", "unsafe"):

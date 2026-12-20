@@ -1,20 +1,22 @@
-"""AI court checks for engineering: weight and balance, tolerance stacks and electrical loads (part of #1985, toolkit #1973).
+"""AI court checks for engineering: weight and balance, tolerance stacks, electrical loads and parameter rates (part of #1985, toolkit #1973).
 
 Plain code, standard library only: no network, no database, no files and no model. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Off by default: nothing calls this module yet.
 
 Every input number is an exact whole number, fraction or decimal written as text, or a Python whole number; a float is refused because it
 is not exact. Every item carries the evidence item that records it (`ref`, written E1, E2, ... as the ledger writes it), and every limit
-the caller supplies (an envelope, a supply voltage, a fuse or breaker rating) carries its `source`. This module holds no reference table and knows no limit of its own.
+the caller supplies (an envelope, a supply voltage, a fuse or breaker rating, a largest rate) carries its `source`. This module holds no reference table and knows no limit of its own.
 
 A result says what the calculation gives under the listed assumptions. It never says what caused an accident or a failure, and it never
-names a person. Plane geometry is geometry.point_in_polygon and geometry.polygon_area.
+names a person. Plane geometry is geometry.point_in_polygon and geometry.polygon_area. Sample timing (repeated, missing and off-grid
+samples) is signals.frame_timing and aliasing is signals.sampling_check; parameter_jumps checks only the rate of change between samples.
 
-Exact and approximate: weight and balance, the worst-case stack and the load currents are exact fractions. The root sum of squares (RSS) of a stack is a
+Exact and approximate: weight and balance, the worst-case stack, the load currents and the rates of change are exact fractions. The root sum of squares (RSS) of a stack is a
 square root, irrational in general: it is given as the exact sum of squares and a bracket of two 12-place decimals that contains the root
 (study_checks._root_bracket), and the RSS range is widened outward to the bracket.
 """
 import re
+from itertools import pairwise
 from math import lcm
 
 from core.court import forensics, geometry, stats, study_checks
@@ -23,6 +25,8 @@ MAX_ITEMS = 500
 MAX_DIMENSIONS = 200
 MAX_LOADS = 200
 MAX_COUNT = 10_000
+MAX_SAMPLES = 5000
+MAX_ROWS = 100
 MAX_POINTS = 100
 MAX_VALUE_BITS = 256
 MAX_BITS = stats.MAX_BITS
@@ -39,6 +43,8 @@ DIRECTIONS = (1, -1)
 LOAD_FIELDS = ("name", "watts", "ref", "count")
 LOAD_REQUIRED = ("name", "watts", "ref")
 STATUSES = ("below_rating", "at_rating", "above_rating")
+SAMPLE_FIELDS = ("t", "value", "ref")
+RATE_FIELDS = ("per_second", "unit", "source")
 BOUND_PLACES = study_checks.BOUND_PLACES
 NOTE_CAUSE = "Under these assumptions the calculation gives the numbers above. It does not say what caused anything and it names no person."
 NOTE_INPUTS = "Every number is an input from the case file or the caller's stated source; this code only does the arithmetic."
@@ -351,3 +357,64 @@ def electrical_load(loads, supply_voltage, fuse_rating) -> dict:
                       "A fuse or breaker does not open at its rating at once: how long it carries a current depends on its time-current curve, which is not modelled here.",
                       "No derating rule (for example for continuous loads) is applied; a rule that applies must come from its own source.",
                       "This compares currents with a rating. It does not say whether a fuse opened, whether a wire overheated or what started a fire."]}
+
+
+# ---------------------------------------------------------------- parameter rates
+
+_SAMPLE_CHECKS = {
+    "ref": ("bad_ref", _ref),
+    "t": ("bad_time", _exact),
+    "value": ("bad_value", _exact),
+}
+
+
+def _max_rate(raw):
+    """(rate above zero, unit, source) from {"per_second": number, "unit": text, "source": text}, or (None, None, None)."""
+    if not isinstance(raw, dict) or not _str_keys(raw) or set(raw) != set(RATE_FIELDS):
+        return None, None, None
+    if not _text(raw["unit"], MAX_UNIT) or not _text(raw["source"], MAX_SOURCE):
+        return None, None, None
+    rate = _exact(raw["per_second"], 0)
+    return (rate, raw["unit"], raw["source"]) if rate is not None and rate > 0 else (None, None, None)
+
+
+def parameter_jumps(samples, max_rate) -> dict:
+    """Pairs of neighbouring samples of one recorded parameter whose rate of change (change in value over change in time, exact) is
+    larger in size than a stated largest rate. A sample is {"t": seconds, "value": number, "ref": evidence ref}, in time order; times must
+    increase. `max_rate` is {"per_second": number, "unit": the value's unit, "source": text}. Sample timing itself is not checked here: that
+    is signals.frame_timing."""
+    rows, err = _entries(samples, MAX_SAMPLES, SAMPLE_FIELDS, SAMPLE_FIELDS, _SAMPLE_CHECKS)
+    if err:
+        return err
+    if len(rows) < 2:
+        return _fail("bad_entries")
+    limit, unit, source = _max_rate(max_rate)
+    if limit is None:
+        return _fail("bad_max_rate")
+    for a, b in pairwise(rows):
+        if b["t"] <= a["t"]:
+            return _fail("time_not_increasing", index=b["index"])
+    if not _bounded([v for r in rows for v in (r["t"], r["value"])] + [limit]):
+        return _fail("too_big")
+    jumps, count, largest, largest_at = [], 0, None, None
+    for a, b in pairwise(rows):
+        seconds, change = b["t"] - a["t"], b["value"] - a["value"]
+        rate = change / seconds
+        if largest is None or abs(rate) > largest:
+            largest, largest_at = abs(rate), b["index"]
+        if abs(rate) > limit:
+            count += 1
+            if len(jumps) < MAX_ROWS:              # rows past the cap are counted, not built
+                jumps.append({"index": b["index"], "from": {"index": a["index"], "ref": a["ref"]}, "to": {"index": b["index"], "ref": b["ref"]},
+                              "seconds": stats._num(seconds), "change": stats._num(change), "rate_per_second": stats._num(rate)})
+    return {"ok": True, "samples": len(rows), "pairs": len(rows) - 1, "unit": unit,
+            "max_rate": {"per_second": stats._num(limit), "source": source}, "jumps": jumps, "count": count, "truncated": count > MAX_ROWS,
+            "largest_rate_per_second": stats._num(largest), "largest_at": largest_at,
+            "reading": (f"Under these assumptions the calculation gives {count} of {len(rows) - 1} sample pairs changing faster than "
+                        f"{stats._num(limit)['decimal']} {unit} per second."),
+            "assumptions": ["the times are in seconds on one clock and the values in the stated unit",
+                            "the stated largest rate applies to this parameter in this phase, as the source says",
+                            "the rate between two samples is the straight line between them: the true rate in between can be larger"],
+            "notes": [NOTE_INPUTS, NOTE_CAUSE,
+                      "A rate above the stated largest is a signal and not a conclusion: a sensor fault, a dropout, a recorder sync slip, a unit change or a real event can each give it.",
+                      "Sample timing (repeated, missing and off-grid samples) is signals.frame_timing; comparing a recorder timeline with other sources is not built (#1990)."]}
