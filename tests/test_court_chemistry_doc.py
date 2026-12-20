@@ -49,6 +49,8 @@ def test_the_table_and_the_assumptions_are_on_the_page():
                  "the latest table is never substituted", "1.000 000 001 05(31) g/mol", "footnote `g` or `m`"):
         assert text in DOC, text
     assert "1.000 000 001 05(31) g/mol" in C.NOTE_MU
+    assert "https://www.ciaaw.org/atomic-weights.htm" in C.ASSUMPTION_RANGE and "this module's reading" in C.ASSUMPTION_RANGE
+    assert "The abridged page does not say how to read its plus-or-minus; reading it the same way is this module's choice" in DOC
 
 
 def test_the_page_says_what_it_does_not_do():

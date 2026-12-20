@@ -49,6 +49,8 @@ FOOTNOTES = {
     "m": "modified isotopic compositions may be found in commercially available material",
     "r": "the range in isotopic composition of normal terrestrial material prevents a more precise value",
 }
+ASSUMPTION_RANGE = ("each abridged plus-or-minus is read as the range in which normal materials are expected to lie, as CIAAW reads the full "
+                    "table on https://www.ciaaw.org/atomic-weights.htm; the abridged page does not say this, it is this module's reading")
 NOTE_MU = ("The molar mass constant M_u is taken as exactly 1 g/mol. The 2022 CODATA value is 1.000 000 001 05(31) g/mol "
            "(https://physics.nist.gov/cgi-bin/cuu/Value?mu), a relative difference of about 1e-9, far below the table's plus-or-minus.")
 NOTE_FORMULA = "The formula is read as written. Charges, isotope labels, structure and states of matter are not part of it."
@@ -240,6 +242,7 @@ def molar_mass(formula, table, version) -> dict:
             "assumptions": ["the formula is the one reported in the evidence, copied without change",
                             "each element has the atomic weight of normal material in the pinned table (CIAAW abridged value)",
                             "the bounds add every element's plus-or-minus in the same direction, the widest case",
+                            ASSUMPTION_RANGE,
                             "the molar mass constant is exactly 1 g/mol"],
             "notes": [NOTE_FORMULA, NOTE_MU, *_footnote_notes(found["footnotes"])]}
 
@@ -342,7 +345,7 @@ def _convert(quantity, formula, table, version, to_unit, from_units, to_units, t
                           f"{forensics.decimal_string(low)} and {forensics.decimal_string(high)} {to_unit} from the molar mass bounds."),
             "assumptions": ["the concentration is per volume of solution and refers to the substance with this formula only",
                             "each element has the atomic weight of normal material in the pinned table (CIAAW abridged value)",
-                            "the molar mass constant is exactly 1 g/mol"],
+                            ASSUMPTION_RANGE, "the molar mass constant is exactly 1 g/mol"],
             "notes": ["The bounds come from the molar mass bounds only; the reported concentration is taken as exact.",
                       NOTE_MU, *_footnote_notes(found["footnotes"])]}
 

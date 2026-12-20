@@ -115,7 +115,8 @@ def test_molar_mass_lists_footnotes_and_the_molar_mass_constant():
     assert out["footnotes"] == {"Ca": "g", "O": "m"}
     assert any(n.startswith("Ca (footnote g): geological or biological") for n in out["notes"])
     assert any("1.000 000 001 05(31) g/mol" in n for n in out["notes"])
-    assert "the molar mass constant is exactly 1 g/mol" in out["assumptions"]
+    assert "the molar mass constant is exactly 1 g/mol" in out["assumptions"] and C.ASSUMPTION_RANGE in out["assumptions"]
+    assert C.ASSUMPTION_RANGE in C.mass_concentration_to_molar(Q("1", "g/L"), "CaCO3", T, V)["assumptions"]
 
 
 @pytest.mark.parametrize("args,error", [

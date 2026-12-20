@@ -53,7 +53,10 @@ and was read on 2026-12-20. Values are copied as printed, trailing zeros
 kept: key `H` is `1.0080` and key `H:uncertainty` is `0.0002`. Key
 `H:footnotes` holds the CIAAW footnote letters as printed (`g`, `m`, `r`),
 and is absent for elements without footnotes. These are the abridged values,
-not the interval standard atomic weights and not conventional values. CIAAW
-reads value plus or minus U as the range in which the atomic weights of
-normal materials are expected to lie. The unit is `1`: atomic weights are
+not the interval standard atomic weights and not conventional values. On its
+[standard atomic weights page](https://www.ciaaw.org/atomic-weights.htm),
+CIAAW reads a full-table value plus or minus U as the range in which the
+atomic weights of normal materials are expected to lie. The abridged page
+does not say how to read its plus-or-minus; reading it the same way is
+`core/court/chemistry.py`'s choice. The unit is `1`: atomic weights are
 dimensionless. `core/court/chemistry.py` uses it for molar masses.

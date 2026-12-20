@@ -18,7 +18,7 @@ Never built: synthesis routes, reaction recipes, or quantities for making any su
 
 Numbers are given as whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Element counts are whole numbers. A molar mass is the exact sum of count times atomic weight. Dilution results and concentration conversions are exact fractions. Each value is shown as an exact form and a decimal with 12 places.
 
-A molar mass also comes with exact bounds, `low` and `high`. They add every element's plus-or-minus from the table in the same direction, the widest case the table allows. CIAAW states that the atomic weights of normal materials are expected to lie in the value plus or minus its uncertainty. Elements with footnote `g` or `m` can fall outside it; the result lists those footnotes for each element in the formula.
+A molar mass also comes with exact bounds, `low` and `high`. They add every element's plus-or-minus from the table in the same direction, the widest case the table allows. On its standard atomic weights page (https://www.ciaaw.org/atomic-weights.htm), CIAAW reads a value plus or minus U in the full table as the range in which the atomic weights of normal materials are expected to lie. The abridged page does not say how to read its plus-or-minus; reading it the same way is this module's choice, and it is listed as an assumption. Elements with footnote `g` or `m` can fall outside it; the result lists those footnotes for each element in the formula.
 
 The molar mass in g/mol takes the molar mass constant as exactly 1 g/mol. The 2022 CODATA value is 1.000 000 001 05(31) g/mol, a relative difference of about 1e-9, far below the table's plus-or-minus. This is listed as an assumption in every molar mass result.
 
