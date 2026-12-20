@@ -1,0 +1,243 @@
+"""Tests for core/court/human_factors.py. Every timeline, checklist and form here is synthetic, written for these tests; none is taken from a
+published accident report. Known answers are worked by hand in the comments."""
+from decimal import Decimal
+from fractions import Fraction
+
+import pytest
+
+from core.court import human_factors as H
+
+
+def alarm(id_, type_, at, ref, answered_by):
+    return {"id": id_, "type": type_, "at": at, "ref": ref, "answered_by": answered_by}
+
+
+def action(id_, type_, at, ref):
+    return {"id": id_, "type": type_, "at": at, "ref": ref}
+
+
+T = "2026-03-01T10:00:"
+ALARMS = [alarm("A1", "master-caution", T + "00+00:00", "E1", ["ack-caution"]),
+          alarm("A2", "low-pressure", T + "05+00:00", "E2", ["pump-on", "valve-close"]),
+          alarm("A3", "fire", T + "05+00:00", "E3", ["extinguish"])]
+ACTIONS = [action("X1", "ack-caution", T + "02.5+00:00", "E4"),
+           action("X2", "valve-close", T + "40+00:00", "E5"),
+           action("X3", "pump-on", T + "20+00:00", "E6")]
+
+
+# ---------------------------------------------------------------- alarm_response
+
+def test_alarm_response_known_answer():
+    r = H.alarm_response(ALARMS, ACTIONS, "30")
+    assert r["ok"] is True
+    rows = {row["id"]: row for row in r["alarms"]}
+    assert [row["id"] for row in r["alarms"]] == ["A1", "A2", "A3"]
+    # A1 at 10:00:00, X1 at 10:00:02.5: 5/2 s, inside 30 s
+    assert rows["A1"]["response_s"] == {"exact": "5/2", "decimal": "2.5"}
+    assert rows["A1"]["status"] == "response_within_window" and rows["A1"]["first_matching_action"]["ref"] == "E4"
+    # A2 at 10:00:05: X3 (pump-on, 10:00:20) is earlier than X2 (valve-close, 10:00:40) though listed later
+    assert rows["A2"]["first_matching_action"]["id"] == "X3" and rows["A2"]["response_s"]["exact"] == "15"
+    # A3 has no extinguish action at all
+    assert rows["A3"]["status"] == "no_matching_action_in_record" and rows["A3"]["response_s"] is None
+    assert r["no_recorded_response_in_window"] == ["A3"]
+    # at 10:00:05, A1 was answered at 10:00:02.5 so it is not active; A2 and A3 start together and are active together
+    assert rows["A1"]["concurrent_active"] == 0
+    assert rows["A2"]["concurrent_active_ids"] == ["A3"] and rows["A3"]["concurrent_active_ids"] == ["A2"]
+    assert r["peak_concurrent"] == {"alarm_id": "A2", "at": T + "05+00:00", "concurrent_active": 1}
+    assert r["counts"] == {"alarms": 3, "actions": 3, "no_recorded_response_in_window": 1}
+    assert r["window_s"]["exact"] == "30"
+
+
+def test_response_after_window_is_reported_as_a_fact():
+    r = H.alarm_response(ALARMS, ACTIONS, "10")
+    rows = {row["id"]: row for row in r["alarms"]}
+    assert rows["A2"]["status"] == "first_response_after_window" and rows["A2"]["response_s"]["exact"] == "15"
+    assert r["no_recorded_response_in_window"] == ["A2", "A3"]
+
+
+def test_window_boundary_and_action_before_alarm():
+    alarms = [alarm("A1", "warn", T + "10+00:00", "E1", ["ack"])]
+    early = action("X0", "ack", T + "09.999999+00:00", "E2")          # before the alarm: never an answer
+    exact = action("X1", "ack", T + "40+00:00", "E3")                 # exactly 30 s after
+    r = H.alarm_response(alarms, [early, exact], "30")
+    assert r["alarms"][0]["first_matching_action"]["id"] == "X1" and r["alarms"][0]["status"] == "response_within_window"
+    r = H.alarm_response(alarms, [early, exact], "29.999999")
+    assert r["alarms"][0]["status"] == "first_response_after_window"
+
+
+def test_same_instant_action_answers_and_alarm_answered_at_onset_is_not_active():
+    alarms = [alarm("A1", "warn", T + "00+00:00", "E1", ["ack"]), alarm("A2", "warn", T + "05+00:00", "E2", ["ack"])]
+    acts = [action("X1", "ack", T + "05+00:00", "E3")]
+    r = H.alarm_response(alarms, acts, "60")
+    rows = {row["id"]: row for row in r["alarms"]}
+    assert rows["A2"]["response_s"]["exact"] == "0"
+    assert rows["A2"]["concurrent_active"] == 0                       # A1 is answered at the instant A2 starts
+    assert r["shared_actions"] == [{"action_id": "X1", "alarm_ids": ["A1", "A2"]}]
+
+
+def test_offsets_are_put_on_one_clock_and_ties_break_by_id():
+    alarms = [alarm("A1", "warn", "2026-03-01T12:00:00+02:00", "E1", ["ack"])]     # 10:00:00 UTC
+    acts = [action("X2", "ack", T + "07Z", "E3"), action("X1", "ack", "2026-03-01T05:00:07-05:00", "E2")]
+    r = H.alarm_response(alarms, acts, "60")
+    assert r["alarms"][0]["response_s"]["exact"] == "7" and r["alarms"][0]["first_matching_action"]["id"] == "X1"
+
+
+def test_empty_actions_give_no_response_for_every_alarm():
+    r = H.alarm_response(ALARMS, [], "30")
+    assert r["ok"] and r["no_recorded_response_in_window"] == ["A1", "A2", "A3"]
+    assert r["peak_concurrent"]["concurrent_active"] == 2               # nothing answered: all three active at 10:00:05
+
+
+def without_index(value):
+    if type(value) is dict:
+        return {k: without_index(v) for k, v in value.items() if k != "index"}
+    if type(value) is list:
+        return [without_index(v) for v in value]
+    return value
+
+
+def test_result_is_the_same_for_any_input_order():
+    a = H.alarm_response(ALARMS, ACTIONS, "30")
+    b = H.alarm_response(list(reversed(ALARMS)), list(reversed(ACTIONS)), "30")
+    assert without_index(a) == without_index(b)
+
+
+@pytest.mark.parametrize("change, code", [
+    ({"id": "A1"}, "duplicate_id"), ({"ref": "X1"}, "bad_ref"), ({"at": "2026-03-01T10:00:00"}, "bad_time"),
+    ({"type": "a b"}, "bad_type"), ({"answered_by": []}, "bad_answered_by"), ({"id": ""}, "bad_id"),
+])
+def test_alarm_refusals_name_the_list_and_index(change, code):
+    alarms = [ALARMS[0], {**ALARMS[1], **change}]
+    assert H.alarm_response(alarms, ACTIONS, "30") == {"ok": False, "error": code, "where": "alarms", "index": 1}
+
+
+def test_size_limits():
+    many = [alarm(f"A{i}", "w", T + "00Z", "E1", ["a"]) for i in range(H.MAX_ALARMS + 1)]
+    assert H.alarm_response(many, [], "1") == {"ok": False, "error": "too_big", "where": "alarms"}
+    acts = [action(f"X{i}", "a", T + "00Z", "E1") for i in range(H.MAX_ACTIONS + 1)]
+    assert H.alarm_response(ALARMS, acts, "1") == {"ok": False, "error": "too_big", "where": "actions"}
+    assert H.alarm_response(ALARMS, ACTIONS, H.MAX_SECONDS + 1)["error"] == "bad_window"
+    assert H.alarm_response(ALARMS, ACTIONS, "0.0000001")["error"] == "bad_window"
+
+
+# ---------------------------------------------------------------- never raises
+
+BAD = [None, True, False, [], {}, set(), (), 0, -1, 1.5, float("nan"), float("inf"), Decimal("NaN"), Decimal(1), "x y", "", " ", b"x",
+       bytearray(b"x"), object(), 10 ** 5000, -10 ** 5000, "1e999", "1/0", "²", "\ud800", "9" * 401, [[1, [2]]], {1: 0, "zz": 0},
+       {"low": [], "high": {}, "source": None}, Fraction(1, 3 ** 4000), [{"ref": "E1"}], H.alarm_response]
+VALID = {
+    "alarm_response": (ALARMS, ACTIONS, "30"),
+}
+BAD_ID = [b for b in BAD if type(b) is not str] + ["", " ", "x y", "\ud800", "x" * 61, "\u00e9", "1/0", "a\nb"]
+ID_FIELDS = {"id", "type", "answered_by"}
+EMPTY_OK = {("alarm_response", 1)}          # an empty list of actions is a valid record: every alarm then has no response
+PUBLIC = sorted(VALID)
+REMOVE = object()
+
+
+def refused(out, where):
+    assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (where, out)
+
+
+def damaged(value, path, bad):
+    """A copy of `value` with the item at `path` replaced by `bad` (or removed when bad is REMOVE)."""
+    if not path:
+        return bad
+    head, rest = path[0], path[1:]
+    if type(value) is dict:
+        out = dict(value)
+        if rest or bad is not REMOVE:
+            out[head] = damaged(value[head], rest, bad)
+        else:
+            del out[head]
+        return out
+    out = list(value)
+    out[head] = damaged(value[head], rest, bad)
+    return out
+
+
+def leaf_paths(value, path=()):
+    if type(value) is dict:
+        for k, v in value.items():
+            yield from leaf_paths(v, (*path, k))
+    elif type(value) in (list, tuple):
+        for i, v in enumerate(value):
+            yield from leaf_paths(v, (*path, i))
+    else:
+        yield path
+
+
+def bad_values(path):
+    """The bad values for a field: a text id field accepts "x", so it gets its own list."""
+    return BAD_ID if ID_FIELDS & {p for p in path if type(p) is str} else BAD
+
+
+def test_public_functions_are_the_ones_fuzzed():
+    import inspect
+    names = sorted(n for n, f in inspect.getmembers(H, inspect.isfunction) if not n.startswith("_") and f.__module__ == H.__name__)
+    assert names == PUBLIC
+
+
+def test_valid_arguments_work():
+    for name, args in VALID.items():
+        assert getattr(H, name)(*args)["ok"] is True, name
+
+
+@pytest.mark.parametrize("name", PUBLIC)
+def test_every_bad_value_in_every_argument_position(name):
+    args = VALID[name]
+    for position in range(len(args)):
+        for bad in BAD:
+            if (name, position) in EMPTY_OK and type(bad) in (list, tuple) and not bad:
+                continue                                   # covered by its own test: an empty list there is valid
+            trial = list(args)
+            trial[position] = bad
+            refused(getattr(H, name)(*trial), (name, position, bad))
+
+
+@pytest.mark.parametrize("name", PUBLIC)
+def test_every_bad_value_in_every_record_field(name):
+    args = VALID[name]
+    for position, arg in enumerate(args):
+        for path in leaf_paths(arg):
+            for bad in bad_values(path):
+                trial = list(args)
+                trial[position] = damaged(arg, path, bad)
+                refused(getattr(H, name)(*trial), (name, position, path, bad))
+
+
+@pytest.mark.parametrize("name", PUBLIC)
+def test_missing_extra_mixed_keys_and_subclasses(name):
+    class Sneaky(dict):
+        pass
+
+    args = VALID[name]
+    for position, arg in enumerate(args):
+        dict_paths = {p[:-1] for p in leaf_paths(arg) if p}
+        for path in dict_paths:
+            target = arg
+            for step in path:
+                target = target[step]
+            if type(target) is not dict:
+                continue
+            for key in list(target):
+                trial = list(args)
+                trial[position] = damaged(arg, (*path, key), REMOVE)
+                refused(getattr(H, name)(*trial), (name, position, path, "missing", key))
+            for extra in ({"zz": 1}, {1: 0}, {("t",): 0}, {None: "x"}):
+                trial = list(args)
+                trial[position] = damaged(arg, path, {**target, **extra}) if path else {**target, **extra}
+                refused(getattr(H, name)(*trial), (name, position, path, "extra", extra))
+            trial = list(args)
+            trial[position] = damaged(arg, path, Sneaky(target)) if path else Sneaky(target)
+            refused(getattr(H, name)(*trial), (name, position, path, "subclass"))
+
+
+def test_results_never_name_a_person_or_a_cause():
+    words = ("the cause was", "caused by", "blame", "fault", "negligent", "incompetent", "guilty", "failed to", "missed", "late", "error by")
+    outs = [getattr(H, name)(*args) for name, args in VALID.items()]
+    text = repr([{k: v for k, v in out.items() if k not in ("notes", "assumptions")} for out in outs]).lower()
+    for w in words:
+        assert w not in text, w
+    for out in outs:
+        assert H.NOTE_FACTS in out["notes"]

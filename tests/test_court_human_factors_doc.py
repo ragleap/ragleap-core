@@ -1,0 +1,53 @@
+"""docs/court-human-factors.md says what core/court/human_factors.py does: functions, error codes, limits and what it does not do."""
+import inspect
+import pathlib
+import re
+
+from core.court import human_factors as H
+
+DOC = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "court-human-factors.md").read_text()
+SRC = inspect.getsource(H)
+PUBLIC = sorted(n for n, f in inspect.getmembers(H, inspect.isfunction) if not n.startswith("_") and f.__module__ == H.__name__)
+CODES = ["bad_alarms", "bad_alarm", "bad_actions", "bad_action", "bad_id", "bad_type", "bad_answered_by", "bad_ref", "bad_time",
+         "duplicate_id", "too_big", "bad_window"]
+
+
+def test_no_jekyll_tags():
+    assert "{{" not in DOC and "{%" not in DOC
+
+
+def test_no_dashes_that_read_as_generated():
+    for path in (DOC, SRC):
+        assert "\u2013" not in path and "\u2014" not in path
+
+
+def test_every_function_has_its_own_heading():
+    assert PUBLIC == sorted(["alarm_response"])
+    headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
+    for name in PUBLIC:
+        assert name in headings, name
+
+
+def test_error_codes_match_in_both_directions():
+    in_source = set(re.findall(r'_fail\("([a-z0-9_]+)"', SRC))
+    assert in_source == set(CODES)
+    section = DOC.split("## Error codes", 1)[1].split("\n## ", 1)[0]
+    assert set(re.findall(r"`([a-z0-9_]+)`", section)) == in_source
+
+
+def test_statuses_are_the_ones_in_the_code():
+    for word in H.STATUSES:
+        assert f"`{word}`" in DOC, word
+
+
+def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
+    assert (H.MAX_ALARMS, H.MAX_ACTIONS, H.MAX_ANSWERS, H.MAX_SECONDS) == (500, 2000, 50, 1000000)
+    assert "At most 500 alarms, 2000 actions and 50 action types in one `answered_by` list. Windows of at most 1000000 seconds" in DOC
+
+
+def test_the_page_says_what_it_does_not_do():
+    assert "library only, nothing calls it yet" in DOC and "It is off by default" in DOC
+    for text in ("never judges a person's competence, never assigns blame and never names a cause", "A gap in the record is not proof",
+                 "matching a bullet or a cartridge case to a weapon", "handwriting and signature opinion", "anything about making or using weapons",
+                 "a float is refused because it is not exact", "none is taken from a published accident report"):
+        assert text in DOC, text
