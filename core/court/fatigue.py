@@ -21,6 +21,7 @@ through Decimal ln and exp, widened by a relative slack and rounded outward, so 
 rounded outward to PLACES decimal places before they are added up.
 """
 import re
+from decimal import Decimal, DecimalException, localcontext
 from fractions import Fraction
 from math import ceil, floor
 
@@ -225,3 +226,184 @@ def safety_factor(stress, strength) -> dict:
                             "the stress is the largest at the point that matters, with any stress concentration already in it"],
             "notes": [NOTE_INPUTS, NOTE_CAUSE, NOTE_UNITS,
                       "A factor above 1 does not show that a part is safe or fit for use: a required factor comes from a code or standard with its own source."]}
+
+
+# ---------------------------------------------------------------- S-N curves
+
+def _curve(raw, form):
+    """(coefficient, exponent) of one curve, or None. basquin: S = coefficient * N^exponent with exponent below 0 and |1/exponent| at most
+    MAX_EXPONENT. power: N = coefficient * S^(-exponent) with 0 < exponent <= MAX_EXPONENT. The coefficient is above zero."""
+    if not isinstance(raw, dict) or not _str_keys(raw) or set(raw) != set(CURVE_FIELDS):
+        return None
+    k, e = _positive(raw["coefficient"]), _exact(raw["exponent"])
+    if k is None or e is None:
+        return None
+    if form == "basquin" and (e >= 0 or 1 / -e > MAX_EXPONENT):
+        return None
+    if form == "power" and not 0 < e <= MAX_EXPONENT:
+        return None
+    return k, e
+
+
+def _band(raw, form):
+    """("factor", F, None) or ("curves", [lower, upper], None) or (None, None, failure code)."""
+    if not isinstance(raw, dict) or not _str_keys(raw):
+        return None, None, "bad_band"
+    if set(raw) == {"life_factor"}:
+        f = _exact(raw["life_factor"], 1)
+        return ("factor", f, None) if f is not None and f <= MAX_LIFE_FACTOR else (None, None, "bad_life_factor")
+    if set(raw) == {"lower", "upper"}:
+        curves = [_curve(raw["lower"], form), _curve(raw["upper"], form)]
+        return ("curves", curves, None) if None not in curves else (None, None, "bad_curve")
+    return None, None, "bad_band"
+
+
+def _valid_cycles(raw):
+    if not isinstance(raw, (list, tuple)) or len(raw) != 2:
+        return None
+    low, high = _positive(raw[0]), _positive(raw[1])
+    return (low, high) if low is not None and high is not None and low < high else None
+
+
+def _sn(raw):
+    """The parsed S-N curve as a dict, or (None, failure code)."""
+    if not isinstance(raw, dict) or not _str_keys(raw) or not set(SN_REQUIRED) <= set(raw) or not set(raw) <= set(SN_FIELDS):
+        return None, "bad_sn"
+    form = raw["form"]
+    if type(form) is not str or form not in FORMS:
+        return None, "bad_form"
+    if type(raw["unit"]) is not str or raw["unit"] not in UNITS["stress"]:
+        return None, "bad_unit"
+    if not _text(raw["source"], MAX_SOURCE):
+        return None, "bad_sn"
+    curve = _curve(raw["curve"], form)
+    if curve is None:
+        return None, "bad_curve"
+    kind, band, code = _band(raw["band"], form)
+    if code:
+        return None, code
+    valid = _valid_cycles(raw["valid_cycles"]) if "valid_cycles" in raw else ()
+    if valid is None:
+        return None, "bad_valid_cycles"
+    system, scale = UNITS["stress"][raw["unit"]]
+    return {"form": form, "unit": raw["unit"], "system": system, "scale": scale, "source": raw["source"], "curve": curve, "kind": kind,
+            "band": band, "valid": valid or None}, None
+
+
+def _ln(value):
+    return (Decimal(value.numerator) / Decimal(value.denominator)).ln()
+
+
+def _life(stress, curve, form):
+    """(low, high, exact) bounds on the cycles to failure at `stress` (in the curve's unit) on one curve, or None when the life is outside
+    10^-MAX_LOG10_CYCLES to 10^MAX_LOG10_CYCLES or the arithmetic cannot be done."""
+    k, e = curve
+    power = 1 / e if form == "basquin" else -e
+    if power.denominator == 1:                     # a whole power: the life is an exact fraction
+        life = (stress / k) ** int(power) if form == "basquin" else k * stress ** int(power)
+        inside = Fraction(1, 10 ** MAX_LOG10_CYCLES) <= life <= 10 ** MAX_LOG10_CYCLES
+        return (life, life, True) if inside else None
+    try:
+        with localcontext() as ctx:
+            ctx.prec = PRECISION
+            terms = (_ln(stress), _ln(k))
+            p = Decimal(power.numerator) / Decimal(power.denominator)
+            x = (terms[0] - terms[1]) * p if form == "basquin" else terms[1] + terms[0] * p
+            if abs(x) > Decimal(MAX_LOG10_CYCLES) * Decimal(10).ln():
+                return None
+            value = Fraction(x.exp())
+            size = Fraction(abs(x)) + (Fraction(abs(terms[0])) + Fraction(abs(terms[1]))) * (abs(power) + 1) + 1
+    except (DecimalException, ValueError, OverflowError):
+        return None
+    slack = 2 * size / 10 ** (PRECISION - SLACK_DIGITS)
+    return value * (1 - slack), value * (1 + slack), False
+
+
+def _band_life(stress, sn):
+    """(low, high, exact, curve low, curve high) for the whole band at `stress`, or None."""
+    middle = _life(stress, sn["curve"], sn["form"])
+    if middle is None:
+        return None
+    if sn["kind"] == "factor":
+        f = sn["band"]
+        return middle[0] / f, middle[1] * f, middle[2], middle[0], middle[1]
+    lives = [middle] + [_life(stress, c, sn["form"]) for c in sn["band"]]
+    if None in lives:
+        return None
+    return min(v[0] for v in lives), max(v[1] for v in lives), all(v[2] for v in lives), middle[0], middle[1]
+
+
+def _cycles(low, high):
+    """Whole cycles rounded outward, and the same bounds as decimals rounded outward to BOUND_PLACES places."""
+    return {"low": floor(low), "high": ceil(high), "low_decimal": _down(low), "high_decimal": _up(high)}
+
+
+def _formula(form):
+    return "N = (S / A)^(1 / b), from S = A * N^b" if form == "basquin" else "N = C * S^(-m)"
+
+
+def _sn_shown(sn):
+    out = {"form": sn["form"], "formula": _formula(sn["form"]), "unit": sn["unit"], "source": sn["source"],
+           "curve": {"coefficient": stats._num(sn["curve"][0]), "exponent": stats._num(sn["curve"][1])}}
+    if sn["kind"] == "factor":
+        out["band"] = {"life_factor": stats._num(sn["band"])}
+    else:
+        out["band"] = {side: {"coefficient": stats._num(c[0]), "exponent": stats._num(c[1])} for side, c in zip(("lower", "upper"), sn["band"])}
+    out["valid_cycles"] = None if sn["valid"] is None else [stats._num(v) for v in sn["valid"]]
+    return out
+
+
+def _in_curve_unit(value, unit, sn):
+    """The stress in the curve's unit, or None when the unit is not a stress unit of the curve's system."""
+    if type(unit) is not str or unit not in UNITS["stress"]:
+        return None
+    system, scale = UNITS["stress"][unit]
+    return value * scale / sn["scale"] if system == sn["system"] else None
+
+
+SN_ASSUMPTIONS = ["the S-N curve and its band are for this material, surface, size, environment and mean stress, as the source says",
+                  "the stress is the amplitude of fully reversed constant-amplitude cycles, in the curve's own measure (amplitude or range, as the source says)",
+                  "the curve's stated form holds at this stress"]
+NOTE_SCATTER = ("Fatigue lives scatter widely even for like parts tested alike; the band is the caller's stated scatter, and a life outside it is "
+                "still possible. A life on an S-N curve is a statistical estimate for test pieces, not a prediction for one part.")
+NOTE_DECIMAL = (f"A life with a fractional power is computed with {PRECISION} significant digits through Decimal ln and exp, widened by a relative "
+                f"slack and rounded outward to whole cycles, so the range contains the exact life on each curve.")
+
+
+def basquin_life(stress_amplitude, sn) -> dict:
+    """Cycles to failure on an S-N curve the caller supplies with its source, as a range over the curve's scatter band.
+    `stress_amplitude` is {"value", "unit", "source"} above zero. `sn` is {"form", "unit", "source", "curve", "band"} and may hold
+    "valid_cycles": [low, high]. "form" is "basquin" (S = A * N^b, curve {"coefficient": A, "exponent": b}, b below 0) or "power"
+    (N = C * S^(-m), curve {"coefficient": C, "exponent": m}, m above 0). "band" is {"life_factor": F} (lives from N / F to N * F, F at
+    least 1) or {"lower": curve, "upper": curve} (the range spans all three curves)."""
+    s = _quantity(stress_amplitude, "stress", "source")
+    if s[-1]:
+        return _fail(s[-1])
+    if s[0] <= 0:
+        return _fail("bad_stress")
+    sn_parsed, code = _sn(sn)
+    if code:
+        return _fail(code)
+    stress = _in_curve_unit(s[0], s[1], sn_parsed)
+    if stress is None:
+        return _fail("mixed_unit_systems")
+    found = _band_life(stress, sn_parsed)
+    if found is None:
+        return _fail("life_out_of_range")
+    low, high, exact, mid_low, mid_high = found
+    valid = sn_parsed["valid"]
+    within = None if valid is None else valid[0] <= low and high <= valid[1]
+    out = {"ok": True, "formula": _formula(sn_parsed["form"]), "stress_amplitude": _shown(s[:-1], "source"),
+           "stress_in_curve_unit": stats._num(stress), "sn": _sn_shown(sn_parsed),
+           "curve_cycles": _cycles(mid_low, mid_high), "cycles": _cycles(low, high),
+           "exact": exact, "within_valid_cycles": within,
+           "reading": (f"Under these assumptions the calculation gives between {floor(low)} and {ceil(high)} cycles to failure on the stated "
+                       f"S-N band at a stress amplitude of {stats._num(s[0])['decimal']} {s[1]}."),
+           "assumptions": SN_ASSUMPTIONS,
+           "notes": [NOTE_INPUTS, NOTE_CAUSE, NOTE_SCATTER, NOTE_DECIMAL,
+                     "Outside its valid_cycles the curve is extrapolated; within_valid_cycles is None when the caller gives no range."]}
+    if exact and mid_low == mid_high:
+        out["curve_cycles_exact"] = stats._num(mid_low)
+    if sn_parsed["kind"] == "factor" and sn_parsed["band"] == 1:
+        out["notes"].append("The life factor is 1: the range holds only the rounding, not the scatter of real parts.")
+    return out

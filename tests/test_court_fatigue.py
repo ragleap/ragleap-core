@@ -12,7 +12,9 @@ and check the printed lives fall in the computed range; one test shows the 0.02 
 curve and no scatter band, so those tests use a life factor of 1. The Goodman step that gives the equivalent stresses is not built here;
 the tests start from the handout's equivalent stresses. The evidence refs are synthetic. Every other test here is synthetic.
 """
+from fractions import Fraction
 
+import pytest
 
 from core.court import fatigue as C
 
@@ -99,3 +101,104 @@ def test_safety_factor_refusals():
     assert C.safety_factor(_amp("1", "MPa"), _amp("0", "MPa"))["error"] == "bad_strength"
     assert C.safety_factor(_amp("1", "MPa"), {"value": "1", "unit": "MPa", "source": " "})["error"] == "bad_strength"
     assert C.safety_factor(_amp("1", "kN"), _amp("1", "MPa"))["error"] == "bad_unit"
+
+
+# ---------------------------------------------------------------- published: NJIT MET 301, Examples 2-5 and 2-6
+
+@pytest.mark.parametrize("stress", sorted(NJIT_LIVES))
+def test_njit_printed_lives_fall_in_the_computed_range(stress):
+    out = C.basquin_life(_amp(stress, "psi"), NJIT_SN)
+    assert out["ok"] and out["exact"] is False
+    assert out["cycles"]["low"] <= NJIT_LIVES[stress] <= out["cycles"]["high"]
+    assert out["cycles"]["high"] - out["cycles"]["low"] <= 1
+    assert Fraction(out["cycles"]["high_decimal"]) - Fraction(out["cycles"]["low_decimal"]) < Fraction(1, 10 ** 6)
+
+
+def test_njit_printed_b_gives_lives_about_two_hundredths_of_a_percent_longer():
+    sn = {**NJIT_SN, "curve": {"coefficient": "164025", "exponent": "-0.10214"}}
+    out = C.basquin_life(_amp("45000", "psi"), sn)
+    low = out["cycles"]["low"]
+    assert 315_711 <= low <= 315_712 and Fraction(low - 315_646, 315_646) < Fraction(3, 10000)
+
+
+# ---------------------------------------------------------------- basquin_life (synthetic)
+
+def test_whole_power_gives_an_exact_life():
+    out = C.basquin_life(_amp("100"), _power(band={"life_factor": "1"}))
+    assert out["exact"] is True and out["curve_cycles_exact"]["exact"] == "1000000"
+    assert out["cycles"]["low"] == out["cycles"]["high"] == 1_000_000
+    third = C.basquin_life(_amp("1/2"), _basquin("2", "-1/3"))
+    assert third["exact"] is True and third["curve_cycles_exact"]["exact"] == "64"
+
+
+def test_life_factor_widens_the_range_both_ways():
+    out = C.basquin_life(_amp("100"), _power(band={"life_factor": "3"}))
+    assert out["cycles"]["low"] == 333_333 and out["cycles"]["high"] == 3_000_000
+    assert out["curve_cycles"]["low"] == out["curve_cycles"]["high"] == 1_000_000
+
+
+def test_lower_and_upper_curves_span_the_range_in_either_order():
+    band = {"lower": {"coefficient": "500000000000", "exponent": "3"}, "upper": {"coefficient": "2000000000000", "exponent": "3"}}
+    out = C.basquin_life(_amp("100"), _power(band=band))
+    swapped = C.basquin_life(_amp("100"), _power(band={"lower": band["upper"], "upper": band["lower"]}))
+    assert out["cycles"] == swapped["cycles"] and out["cycles"]["low"] == 500_000 and out["cycles"]["high"] == 2_000_000
+
+
+def test_decimal_path_brackets_known_exact_values():
+    sixteen = C.basquin_life(_amp("1"), _basquin("4", "-0.5"))
+    assert sixteen["cycles"]["low"] == sixteen["cycles"]["high"] == 16 and sixteen["exact"] is True
+    eight = C.basquin_life(_amp("1/4"), _basquin("1", "-2/3"))           # (1/4)^(-3/2) = 8, power not whole
+    assert eight["exact"] is False
+    assert Fraction(eight["cycles"]["low_decimal"]) < 8 < Fraction(eight["cycles"]["high_decimal"])
+    assert Fraction(eight["cycles"]["high_decimal"]) - Fraction(eight["cycles"]["low_decimal"]) <= Fraction(2, 10 ** 12)
+    root = C.basquin_life(_amp("2"), _power("1", "1/2", band={"life_factor": "1"}))   # 2^(-1/2) = 0.70710678118654752...
+    assert Fraction(root["cycles"]["low_decimal"]) <= Fraction("0.7071067811865475") <= Fraction(root["cycles"]["high_decimal"])
+    assert root["cycles"]["low_decimal"] == "0.707106781186" and root["cycles"]["high_decimal"] == "0.707106781187"
+
+
+def test_units_of_the_amplitude_are_scaled_to_the_curve():
+    a = C.basquin_life(_amp("0.1", "GPa"), _power(band={"life_factor": "1"}))
+    b = C.basquin_life(_amp("100000000", "Pa"), _power(band={"life_factor": "1"}))
+    assert a["cycles"] == b["cycles"] and a["cycles"]["low"] == 1_000_000
+    assert C.basquin_life(_amp("100", "psi"), _power())["error"] == "mixed_unit_systems"
+
+
+def test_valid_cycles_flags_extrapolation():
+    inside = C.basquin_life(_amp("100"), _power(band={"life_factor": "1"}, valid_cycles=["1000", "10000000"]))
+    outside = C.basquin_life(_amp("10"), _power(band={"life_factor": "1"}, valid_cycles=["1000", "10000000"]))
+    none = C.basquin_life(_amp("100"), _power())
+    assert inside["within_valid_cycles"] is True and outside["within_valid_cycles"] is False and none["within_valid_cycles"] is None
+
+
+def test_life_factor_of_one_says_it_holds_no_scatter():
+    out = C.basquin_life(_amp("100"), _power(band={"life_factor": "1"}))
+    assert any("holds only the rounding" in n for n in out["notes"])
+
+
+def test_basquin_refusals():
+    good = _power()
+    assert C.basquin_life(_amp("0"), good)["error"] == "bad_stress"
+    assert C.basquin_life(_amp("100"), {**good, "form": "loglog"})["error"] == "bad_form"
+    assert C.basquin_life(_amp("100"), {**good, "unit": "bar"})["error"] == "bad_unit"
+    assert C.basquin_life(_amp("100"), {**good, "curve": {"coefficient": "1", "exponent": "0"}})["error"] == "bad_curve"
+    assert C.basquin_life(_amp("100"), {**good, "curve": {"coefficient": "1", "exponent": "101"}})["error"] == "bad_curve"
+    assert C.basquin_life(_amp("100"), _basquin("1000", "0.1"))["error"] == "bad_curve"
+    assert C.basquin_life(_amp("100"), _basquin("1000", "-1/101"))["error"] == "bad_curve"
+    assert C.basquin_life(_amp("100"), {**good, "band": {"life_factor": "0.5"}})["error"] == "bad_life_factor"
+    assert C.basquin_life(_amp("100"), {**good, "band": {"life_factor": "1001"}})["error"] == "bad_life_factor"
+    assert C.basquin_life(_amp("100"), {**good, "band": {"lower": {"coefficient": "1", "exponent": "3"}}})["error"] == "bad_band"
+    assert C.basquin_life(_amp("100"), {**good, "band": {"lower": {"coefficient": "1", "exponent": "3"}, "upper": {}}})["error"] == "bad_curve"
+    assert C.basquin_life(_amp("100"), {**good, "valid_cycles": ["10", "1"]})["error"] == "bad_valid_cycles"
+    assert C.basquin_life(_amp("100"), {k: v for k, v in good.items() if k != "band"})["error"] == "bad_sn"
+    assert C.basquin_life(_amp("100"), {**good, "source": ""})["error"] == "bad_sn"
+    assert C.basquin_life(_amp("100"), {**good, "extra": 1})["error"] == "bad_sn"
+
+
+def test_lives_outside_the_cycle_limit_are_refused_and_never_hang():
+    assert C.basquin_life(_amp("1"), _power("1", "100", band={"life_factor": "1"}))["ok"] is True
+    huge = C.basquin_life(_amp("1/1000"), _power("1", "100", band={"life_factor": "1"}))
+    assert huge["error"] == "life_out_of_range"
+    tiny = C.basquin_life(_amp("1000"), _power("1", "99.5", band={"life_factor": "1"}))
+    assert tiny["error"] == "life_out_of_range"
+    big = C.basquin_life(_amp(str(2 ** 255)), _basquin("1", "-2/199"))
+    assert big["error"] == "life_out_of_range"
