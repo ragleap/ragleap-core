@@ -12,6 +12,7 @@ and check the printed lives fall in the computed range; one test shows the 0.02 
 curve and no scatter band, so those tests use a life factor of 1. The Goodman step that gives the equivalent stresses is not built here;
 the tests start from the handout's equivalent stresses. The evidence refs are synthetic. Every other test here is synthetic.
 """
+import json
 from fractions import Fraction
 
 import pytest
@@ -121,6 +122,17 @@ def test_njit_printed_b_gives_lives_about_two_hundredths_of_a_percent_longer():
     assert 315_711 <= low <= 315_712 and Fraction(low - 315_646, 315_646) < Fraction(3, 10000)
 
 
+def test_njit_miner_sum_matches_the_printed_terms_and_remaining_life():
+    blocks = [_block("40923", 320000, ref="E1", name="b1"), _block("51023", 18600, ref="E2", name="b2")]
+    out = C.miner_damage(blocks, NJIT_SN)
+    low, high = Fraction(out["damage"]["low"]), Fraction(out["damage"]["high"])
+    assert low <= high and high - low < Fraction(1, 10 ** 9)
+    assert abs(low - Fraction("0.6015")) < Fraction(2, 10000)           # printed as 0.4 + 0.2015
+    assert out["against_one"] == "below_one"
+    n3 = C.basquin_life(_amp("48214", "psi"), NJIT_SN)["cycles"]["low"]
+    assert abs((1 - low) * n3 - 64000) < 100                             # "n3 = 160,648 x .3984 = 64,000"
+
+
 # ---------------------------------------------------------------- basquin_life (synthetic)
 
 def test_whole_power_gives_an_exact_life():
@@ -202,3 +214,48 @@ def test_lives_outside_the_cycle_limit_are_refused_and_never_hang():
     assert tiny["error"] == "life_out_of_range"
     big = C.basquin_life(_amp(str(2 ** 255)), _basquin("1", "-2/199"))
     assert big["error"] == "life_out_of_range"
+
+
+# ---------------------------------------------------------------- miner_damage (synthetic)
+
+def test_miner_damage_is_exact_for_whole_powers_and_range_turns_over():
+    blocks = [_block("100", 250000, "MPa", "E1", "b1"), _block("200", 62500, "MPa", "E2", "b2")]
+    out = C.miner_damage(blocks, _power(band={"life_factor": "2"}))
+    # N(100) = 10^6 and N(200) = 125000; the middle sum is 0.25 + 0.5 = 0.75
+    assert out["damage"] == {"low": "0.375", "high": "1.5"} and out["against_one"] == "spans_one"
+    assert out["blocks"][0]["damage"] == {"low": "0.125", "high": "0.5"}
+    assert out["blocks"][1]["life_cycles"] == {"low": 62500, "high": 250000}
+
+
+def test_miner_damage_below_and_above_one():
+    sn = _power(band={"life_factor": "1"})
+    assert C.miner_damage([_block("100", 10, "MPa")], sn)["against_one"] == "below_one"
+    assert C.miner_damage([_block("100", 2_000_000, "MPa")], sn)["against_one"] == "above_one"
+    assert C.miner_damage([_block("100", 0, "MPa")], sn)["damage"] == {"low": "0", "high": "0"}
+
+
+def test_miner_damage_does_not_depend_on_block_order():
+    sn = _basquin("900", "-0.09", band={"life_factor": "3"})
+    blocks = [_block("400", 1000, "MPa", "E1", "a"), _block("300", "1000.5", "MPa", "E2", "b"), _block("350", 7, "MPa", "E3", "c")]
+    assert C.miner_damage(blocks, sn)["damage"] == C.miner_damage(blocks[::-1], sn)["damage"]
+
+
+def test_miner_wording_states_the_caveats_and_no_failure_finding():
+    out = C.miner_damage([_block("100", 2_000_000, "MPa")], _power())
+    text = json.dumps(out)
+    assert "Hectors and De Waele (2021)" in text and "load sequence" in text
+    assert "does not show that a part cracked or failed" in text
+
+
+def test_miner_refusals():
+    sn = _power()
+    assert C.miner_damage([], sn)["error"] == "bad_entries"
+    assert C.miner_damage([_block("100", 1, "MPa")] * (C.MAX_BLOCKS + 1), sn)["error"] == "bad_entries"
+    assert C.miner_damage([_block("100", -1, "MPa")], sn) == {"ok": False, "error": "bad_cycles", "index": 0}
+    assert C.miner_damage([_block("100", 1, "psi")], sn)["error"] == "mixed_unit_systems"
+    assert C.miner_damage([_block("100", 1, "MPa", ref="E0")], sn)["error"] == "bad_ref"
+    assert C.miner_damage([_block("100", 1, "MPa", name="John Smith")], sn)["error"] == "bad_name"
+    assert C.miner_damage([{**_block("100", 1, "MPa"), "extra": 1}], sn)["error"] == "unknown_field"
+    assert C.miner_damage([{1: "x", **_block("100", 1, "MPa")}], sn)["error"] == "unknown_field"
+    assert C.miner_damage([_block("100", 1, "MPa")], {**sn, "form": None})["error"] == "bad_form"
+    assert C.miner_damage([_block("1/1000", 1, "MPa")], _power("1", "100"))["error"] == "life_out_of_range"

@@ -407,3 +407,76 @@ def basquin_life(stress_amplitude, sn) -> dict:
     if sn_parsed["kind"] == "factor" and sn_parsed["band"] == 1:
         out["notes"].append("The life factor is 1: the range holds only the rounding, not the scatter of real parts.")
     return out
+
+
+# ---------------------------------------------------------------- Miner damage
+
+def _block(raw, index, sn):
+    """(row, None) or (None, failure) for one load block {"name", "stress", "unit", "cycles", "ref"}."""
+    if not isinstance(raw, dict):
+        return None, _fail("bad_entry", index=index)
+    if not _str_keys(raw):
+        return None, _fail("unknown_field", index=index, field=None)
+    unknown = sorted(k for k in raw if k not in BLOCK_FIELDS)
+    if unknown:
+        return None, _fail("unknown_field", index=index, field=unknown[0])
+    missing = [k for k in BLOCK_FIELDS if k not in raw]
+    if missing:
+        return None, _fail("missing_field", index=index, field=missing[0])
+    name, ref, stress, cycles = _name(raw["name"]), _ref(raw["ref"]), _positive(raw["stress"]), _exact(raw["cycles"], 0)
+    for value, code in ((name, "bad_name"), (ref, "bad_ref"), (stress, "bad_stress"), (cycles, "bad_cycles")):
+        if value is None:
+            return None, _fail(code, index=index)
+    if type(raw["unit"]) is not str or raw["unit"] not in UNITS["stress"]:
+        return None, _fail("bad_unit", index=index)
+    in_curve = _in_curve_unit(stress, raw["unit"], sn)
+    if in_curve is None:
+        return None, _fail("mixed_unit_systems", index=index)
+    return {"index": index, "name": name, "ref": ref, "stress": stress, "unit": raw["unit"], "cycles": cycles, "in_curve": in_curve}, None
+
+
+def _damage_rows(blocks, sn):
+    rows, total_low, total_high = [], Fraction(0), Fraction(0)
+    scale = 10 ** PLACES
+    for i, raw in enumerate(blocks):
+        row, err = _block(raw, i, sn)
+        if err:
+            return None, None, None, err
+        found = _band_life(row["in_curve"], sn)
+        if found is None:
+            return None, None, None, _fail("life_out_of_range", index=i)
+        low, high = found[0], found[1]
+        d_low = Fraction(floor(row["cycles"] / high * scale), scale)          # the longest life gives the smallest damage
+        d_high = Fraction(ceil(row["cycles"] / low * scale), scale)
+        total_low, total_high = total_low + d_low, total_high + d_high
+        rows.append({"index": i, "name": row["name"], "ref": row["ref"], "stress": stats._num(row["stress"]), "unit": row["unit"],
+                     "cycles": stats._num(row["cycles"]), "life_cycles": {"low": floor(low), "high": ceil(high)},
+                     "damage": {"low": _down(d_low), "high": _up(d_high)}})
+    return rows, total_low, total_high, None
+
+
+def miner_damage(blocks, sn) -> dict:
+    """Palmgren-Miner cumulative damage D = sum(n_i / N_i) over load blocks, as a range over the S-N band. A block is {"name", "stress"
+    (amplitude above zero), "unit", "cycles" (n_i, at or above zero), "ref"}; `sn` is as for basquin_life. Each block's damage runs from
+    n_i over its longest life on the band to n_i over its shortest. The sum is compared with 1 only as the rule's conventional value."""
+    sn_parsed, code = _sn(sn)
+    if code:
+        return _fail(code)
+    if not isinstance(blocks, (list, tuple)) or not 1 <= len(blocks) <= MAX_BLOCKS:
+        return _fail("bad_entries")
+    rows, low, high, err = _damage_rows(blocks, sn_parsed)
+    if err:
+        return err
+    position = "below_one" if high < 1 else "above_one" if low > 1 else "spans_one"
+    return {"ok": True, "formula": "D = sum(n_i / N_i)", "sn": _sn_shown(sn_parsed), "blocks": rows,
+            "damage": {"low": _down(low), "high": _up(high)}, "against_one": position,
+            "reading": (f"Under these assumptions the calculation gives a Palmgren-Miner damage sum between {_down(low)} and {_up(high)} "
+                        f"for the listed blocks on the stated S-N band."),
+            "assumptions": [*SN_ASSUMPTIONS, "the blocks list every cycle that counts, with each cycle's amplitude",
+                            "damage adds linearly and does not depend on the order of the blocks (the rule's own assumption)"],
+            "notes": [NOTE_INPUTS, NOTE_CAUSE, NOTE_SCATTER, NOTE_DECIMAL,
+                      f"Each block's damage bounds are rounded outward to {PLACES} decimal places before they are added up.",
+                      ("D = 1 is the rule's conventional value for the end of life, not a measured threshold. Hectors and De Waele (2021) review "
+                       "tests where lives differed from Miner's rule by large factors, and note that the rule ignores load sequence and "
+                       "interaction effects although the order of high and low loads changes the life in tests."),
+                      "A damage sum near or above 1 does not show that a part cracked or failed, and one below 1 does not show that it did not."]}
