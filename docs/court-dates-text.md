@@ -53,7 +53,7 @@ Every change in `changes` gives its `op` (`inserted`, `deleted` or `changed`), `
 
 The `ratio` is 2 times the matched tokens over the tokens in both texts, the measure difflib's `ratio()` uses, given as an exact fraction in `exact` and a 12-place `decimal`. Two texts with no tokens give 1. difflib finds the longest matching run first and repeats on the pieces either side. That is not always the smallest set of changes, and swapping the two texts can change the matched tokens and the ratio. (The tests show `a b c c b` against `b c a a b` giving 2/5 one way and 3/5 the other.)
 
-Source: the Python difflib documentation (https://docs.python.org/3/library/difflib.html, fetched on 2026-12-20), which defines ratio as 2.0*M / T. The tests reproduce its `get_opcodes()` example (`qabxcd` against `abycdf`, written as words) and its `Differ` example (four lines of the Zen of Python against four edited lines, line by line: the first line kept, the other three changed, ratio 1/4).
+Source: the Python difflib documentation (https://docs.python.org/3/library/difflib.html, fetched on 2026-12-20), which defines ratio as 2.0*M / T. The tests reproduce its `get_opcodes()` example (`qabxcd` against `abycdf`, written as words). They also use the inputs of its `Differ` example (four lines of the Zen of Python against four edited lines) line by line; that answer (the first line kept, the other three changed, ratio 1/4) is derived by the test, not published, because `Differ` shows its output differently.
 
 ## number_consistency
 
@@ -65,7 +65,7 @@ The result gives the `marks` echoed, `a_numbers` and `b_numbers` (numbers read),
 
 ## Limits
 
-Date texts of at most 64 characters, sources of at most 500 characters, a pivot from 1 to 9900 and dates in the years 1 to 9999. Texts of at most 200000 characters and at most 20000 tokens each. Before difflib runs, the pairs of equal tokens times the shorter token count plus 1 may not exceed 50000000, because difflib's search can take time that grows with the cube of the tokens when few distinct tokens repeat. About 1800 words of ordinary prose on each side fit; equal token lists skip difflib. A number longer than 100 characters is listed as unreadable.
+Date texts of at most 64 characters, sources of at most 500 characters, a pivot from 1 to 9900 and dates in the years 1 to 9999. Texts of at most 200000 characters and at most 20000 tokens each. Before difflib runs, the work bound (3 times the tokens of a plus the pairs of equal tokens) times (the smallest of the tokens of a, the tokens of b and the pairs, plus 1) may not exceed 50000000, because difflib's search can take time that grows with the cube of the tokens when few distinct tokens repeat. A step through a token of a costs about three times a pair in timing runs, so it counts 3. At the limit the slowest inputs found took about 1 second. In timing runs on this repository's court pages, about 1700 words or 1200 lines on each side fit; equal token lists skip difflib. A number longer than 100 characters is listed as unreadable.
 
 ## Error codes
 

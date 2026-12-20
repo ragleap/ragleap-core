@@ -274,10 +274,11 @@ def _tokens(text, unit):
 
 
 def _work(a_words, b_words) -> int:
-    """A bound on difflib's work: one level of its search walks at most the pairs of equal tokens, and it goes at most min + 1 levels deep."""
+    """A bound on difflib's work. One level of its search steps through the tokens of a and the pairs of equal tokens, and it goes at most
+    min(tokens in a, tokens in b, pairs) + 1 levels deep. A step through a costs about three times a pair in timing runs, so it counts 3."""
     counts = Counter(b_words)
     pairs = sum(n * counts[w] for w, n in Counter(a_words).items())
-    return pairs * (min(len(a_words), len(b_words)) + 1)
+    return (3 * len(a_words) + pairs) * (min(len(a_words), len(b_words), pairs) + 1)
 
 
 def _span(tokens, first, last, length):

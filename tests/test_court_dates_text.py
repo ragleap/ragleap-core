@@ -182,7 +182,7 @@ def test_python_docs_opcode_example_word_by_word():
     assert out["counts"] == {"inserted": 1, "deleted": 1, "changed": 1}
 
 
-def test_python_docs_differ_example_line_by_line():
+def test_python_docs_differ_inputs_line_by_line():   # derived from published inputs
     out = T.compare_texts(ZEN_A, ZEN_B, "lines")
     assert (out["a_tokens"], out["b_tokens"], out["matched_tokens"]) == (4, 4, 1)
     assert [(c["op"], c["a_tokens"], c["b_tokens"]) for c in out["changes"]] == [("changed", [1, 4], [1, 4])]
@@ -251,11 +251,22 @@ def test_compare_limits():   # synthetic
 
 
 def test_work_limit_just_under_and_just_over():   # synthetic
-    # a is n copies of x, b is n copies of "x y": pairs n * n, depth n + 1, so work n * n * (n + 1)
-    under, over = 368, 369
-    assert under * under * (under + 1) <= T.MAX_WORK < over * over * (over + 1)
+    # a is n copies of x, b is n copies of "x y": 3n steps through a plus n * n pairs, n + 1 levels
+    under, over = 367, 368
+    assert (3 * under + under * under) * (under + 1) <= T.MAX_WORK < (3 * over + over * over) * (over + 1)
     assert T.compare_texts("x " * under, "x y " * under, "words")["ok"] is True
-    assert T.compare_texts("x " * over, "x y " * over, "words") == {"ok": False, "error": "too_big", "work": over * over * (over + 1)}
+    assert T.compare_texts("x " * over, "x y " * over, "words") == {"ok": False, "error": "too_big",
+                                                                     "work": (3 * over + over * over) * (over + 1)}
+
+
+def test_work_limit_counts_the_steps_through_a():   # synthetic
+    # k tokens of a match once each, the other 20000 - k never match: k pairs, k + 1 levels, each stepping through all of a
+    def texts(k):
+        return (" ".join([f"m{i}" for i in range(k)] + [f"u{i}" for i in range(T.MAX_TOKENS - k)]), " ".join(f"m{i} x" for i in range(k)))
+    under, over = 821, 822
+    assert (3 * T.MAX_TOKENS + under) * (under + 1) <= T.MAX_WORK < (3 * T.MAX_TOKENS + over) * (over + 1)
+    assert T.compare_texts(*texts(under), "words")["ok"] is True
+    assert T.compare_texts(*texts(over), "words") == {"ok": False, "error": "too_big", "work": (3 * T.MAX_TOKENS + over) * (over + 1)}
     assert T.compare_texts("x", "y", "sentences") == {"ok": False, "error": "bad_unit"}
 
 
