@@ -32,7 +32,9 @@ It does not decide that anything was wrong, and it never names a person.
 
 It does not repeat checks that already exist. Benford's first-digit test is `benford_first_digit` in `core/court/stats.py` (see court-stats.md). Links between accounts and companies, ownership chains and loops are `paths`, `cycles`, `components` and `flow_balance` in `core/court/graph.py` (see court-graph.md).
 
-Not built yet (#1993): a round-number test (the toolkit has none yet), insurance-claim pattern checks, and the written list of typologies as signals. Each needs its own published cases first.
+Insurance-claim pattern checks are `claim_timing`, `repeated_claimants` and `amount_patterns` in `core/court/claim_signals.py` (see court-claim-signals.md).
+
+Not built yet (#1993): a round-number test (the toolkit has none yet) and the written list of typologies as signals. Each needs its own published cases first.
 
 ## Functions
 
