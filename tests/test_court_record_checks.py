@@ -8,6 +8,7 @@ Published:
   https://pressbooks.ccconline.org/accnur/chapter/5-15-iv-infusion-by-pump/ (page modified 2024-01-17, read 2026-12-20). The page's
   example patients are textbook inventions; only the numbers are used here.
 """
+from decimal import Decimal
 from fractions import Fraction
 
 import pytest
@@ -255,3 +256,113 @@ def test_dose_notes_give_no_clinical_judgement():
 ])
 def test_dose_refusals(args, kwargs, code):
     assert R.dose_rate(*args, **kwargs)["error"] == code
+
+
+# ---------------------------------------------------------------- never raises
+
+BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), float("inf"), Decimal("NaN"), "x", "nan", "inf", "", b"x",
+       object(), 10 ** 5000, -10 ** 5000, -1, [[1, [2]]], {"low": [], "high": {}}, Fraction(1, 3 ** 4000), "1e999", "\u00b2", "a\nb",
+       "1" * 5000, {"record": "rec-a"}, [{"record": object()}]]
+GOOD_ENTRIES = [entry("e1", "2026-01-05T08:00", "temp", "37", "Cel"), entry("e2", "2026-01-05T09:00", "temp", "38", "Cel")]
+GOOD_BOUNDS = [{"record": "rec-a", "start": "2026-01-05T07:00", "end": "2026-01-06T07:00", "label": "stay", "source": "invented"}]
+GOOD_RATES = [{"kind": "temp", "unit": "Cel", "max_change": "1", "per_seconds": "3600", "source": "invented"}]
+VALID = {
+    "record_consistency": (GOOD_ENTRIES, GOOD_BOUNDS, GOOD_RATES),
+    "reference_range": ("4.2", "mmol/L", RANGE),
+    "dose_rate": ("200", "mL", "2", "h", "70", "kg", {"value": "100", "unit": "mL/h", "source": "invented"}),
+}
+# Values in BAD that are valid in that place. Each entry is (function, path): a path is (position,) for an argument, (position, key) for a
+# field of a dict argument, (position, index) for one item of a list argument and (position, index, key) for a field of one dict in a list argument.
+ALLOWED = {
+    ("record_consistency", (1,)): (None,), ("record_consistency", (2,)): (None,),
+    ("dose_rate", (6,)): (None,), ("dose_rate", (6, "value")): (-1,),
+    ("reference_range", (0,)): (-1,), ("reference_range", (2, "low")): (-1,),
+    ("record_consistency", (0, 0, "value")): (-1,), ("record_consistency", (0, 1, "value")): (-1,),
+}
+ID_FIELDS = {"record", "ref", "kind"}                       # ASCII letter or digit first, then letters, digits, - and _
+TEXT_FIELDS = {"label", "source", "population", "source_date"}  # any printable text that is not blank
+VALID_IDS = ("x", "nan", "inf", "1e999")
+VALID_TEXTS = ("x", "nan", "inf", "1e999", "\u00b2")
+
+
+def _paths(args):
+    for position, arg in enumerate(args):
+        yield (position,)
+        if type(arg) is dict:
+            yield from ((position, key) for key in arg)
+        if type(arg) is list:
+            yield from ((position, index) for index in range(len(arg)))
+            yield from ((position, index, key) for index, item in enumerate(arg) for key in item)
+
+
+def _with(args, path, bad):
+    trial = list(args)
+    if len(path) == 1:
+        trial[path[0]] = bad
+    elif len(path) == 2 and type(path[1]) is int:
+        trial[path[0]] = [bad if i == path[1] else item for i, item in enumerate(args[path[0]])]
+    elif len(path) == 2:
+        trial[path[0]] = {**args[path[0]], path[1]: bad}
+    else:
+        items = [dict(item) for item in args[path[0]]]
+        items[path[1]][path[2]] = bad
+        trial[path[0]] = items
+    return trial
+
+
+def _expected_ok(name, path, bad):
+    if any(bad is ok for ok in ALLOWED.get((name, path), ())):
+        return True
+    if name == "record_consistency" and path in ((1,), (2,)) and type(bad) is list and not bad:
+        return True                                             # an empty list of bounds or limits is the same as none
+    field = path[-1] if len(path) > 1 and type(path[-1]) is str else None
+    if field in ID_FIELDS:
+        return bad in VALID_IDS
+    if field in TEXT_FIELDS:
+        return bad in VALID_TEXTS
+    if field == "unit" and name == "record_consistency":       # a unit as written; in the other functions a new unit is unit_mismatch
+        return bad in VALID_TEXTS
+    return False
+
+
+def test_public_functions_are_the_ones_fuzzed():
+    import inspect
+    public = sorted(n for n, f in inspect.getmembers(R, inspect.isfunction) if not n.startswith("_") and f.__module__ == R.__name__)
+    assert public == sorted(VALID)
+
+
+def test_valid_arguments_work():
+    for name, args in VALID.items():
+        assert getattr(R, name)(*args)["ok"] is True, name
+
+
+@pytest.mark.parametrize("name", sorted(VALID))
+def test_every_bad_value_in_every_position_and_field_is_a_refusal(name):
+    args = VALID[name]
+    for path in _paths(args):
+        for bad in BAD:
+            out = getattr(R, name)(*_with(args, path, bad))
+            assert type(out) is dict, (name, path, bad)
+            if _expected_ok(name, path, bad):
+                assert out["ok"] is True, (name, path, bad)
+            else:
+                assert out["ok"] is False and isinstance(out["error"], str), (name, path, bad)
+
+
+@pytest.mark.parametrize("name", sorted(VALID))
+def test_a_missing_field_is_a_refusal(name):
+    args = VALID[name]
+    optional = {"source_date"}                                       # the only optional field among the valid inputs above
+    for path in _paths(args):
+        if len(path) == 1 or type(path[-1]) is not str or path[-1] in optional:
+            continue
+        trial = list(args)
+        if len(path) == 2:
+            trial[path[0]] = {k: v for k, v in args[path[0]].items() if k != path[1]}
+        else:
+            trial[path[0]] = [{k: v for k, v in item.items() if not (i == path[1] and k == path[2])} for i, item in enumerate(args[path[0]])]
+        out = getattr(R, name)(*trial)
+        if path[:1] == (1,) and name == "record_consistency" and path[-1] in ("start", "end"):
+            assert out["ok"] is True, path                           # a bound needs a start or an end, not both
+        else:
+            assert out["ok"] is False, (name, path)
