@@ -48,7 +48,7 @@ Line numbers are for `src/ragleap_physical/bridge.py` at upstream main `f1ea15b7
 | `stop_seen_after_dry_run`, `dry_run_ok` | 398-402, 413-417 | A stop that landed during the dry run ends in `stopped`; otherwise `dry_run_ok`. |
 | `command_sent`, `adapter_refused_command` | 404-406, 424-427 | The adapter call. There is no stop check between 398 and 404. |
 | `stop_seen_while_running`, `outcome_*`, `refused_after_command`, `error_after_command` | 407-423, 429-444 | The run in slices notices a stop (433); else `verified` or `failed` on the outcome, or `rejected` or `failed` with a safe stop. A stop that lands after the last check of 433 does not change the outcome, so these stay possible with the flag set. |
-| `stop` | `stop`, 463-476 | Sets the flag at once. If no call holds the lock it holds the adapter (470-474); otherwise the running call does it on exit. |
+| `stop` | `stop`, 463-476 | Sets the flag at once. If no call holds the lock it holds the adapter (470-474); otherwise the running call does it. In the code that can happen before `apply` returns: `observe` is a locked call, so the next nested `observe()` inside the apply holds the adapter on its exit (168-176). The model holds it when the apply ends, which is later; this does not change any invariant above. |
 | `clear_stop` | `clear_stop`, 478-494 | Clears the flag and the hold. Only if a stop was set, every `approved` record goes back to `validated` with no approval (489-493). |
 | `pending_proposals` | 331-335 | The operator's list also runs lazy expiry. |
 | `evict` | `_evict`, 296-301 | A record that is not live (33) may be dropped. |
@@ -80,7 +80,7 @@ I1 to I4 are the four invariants of the issue. I5 to I8 come from S2 and S8 in `
 propose, approve, apply, dry_run_ok, stop, command_sent
 ```
 
-A stop that lands from another thread after the check at line 398 does not prevent the call at line 404. This is the open gap named in S8, and the subject of PR #2133, which is not merged. The model shows the Bridge side only. Whether the adapter then refuses the command is outside the model. If #2133 lands, the model needs an adapter-refusal step before K1 can become an invariant.
+A stop that lands from another thread after the check at line 398 does not prevent the call at line 404. This is the open gap named in S8, and the subject of PR #2133, which is not merged. The trace is a result of the model. On the code it is reproduced by the test that #2133 adds, which that PR reports as failing on main; that test was not re-run for this note. The model shows the Bridge side only. Whether the adapter then refuses the command is outside the model. If #2133 lands, the model needs an adapter-refusal step before K1 can become an invariant.
 
 ## 4. Deliberate breaks
 
@@ -100,10 +100,10 @@ For each guard, the checker runs with that one guard removed from the model and 
 
 Each counterexample trace is then run on the real Bridge. The Bridge refuses its last step (or, for I8, holds the adapter), and the unmutated model agrees with the Bridge on the whole trace.
 
-Two findings from building these breaks:
+Two findings from building these breaks. Both were also run on the code: the line was removed in a copy of `src/` outside the repository (Python 3.12.13, `FakeJointAdapter`), and the repository was not changed.
 
-- Removing line 373 alone does not break I1. A record with no approval then fails at line 378, where `rec["approval"]["digest"]` raises `TypeError` outside the `try`, so nothing is consumed. What breaks is single use: a `verified` record still holds its approval and can be applied again.
-- Removing line 385 alone does not show in a model of sequential calls. Every exit from `apply` through a value or an `Exception` that it catches writes an end state before the lock is released, so line 385 matters only while the lock is held.
+- Removing line 373 alone does not break I1. A record with no approval then fails at line 378, where `rec["approval"]["digest"]` raises `TypeError` outside the `try`, so nothing is consumed (run: `TypeError`, state still `validated`, no command). What breaks is single use: a `verified` record still holds its approval and is consumed again (run: the second apply got past the approval checks and was stopped only by the envelope's outcome-time check, with `EnvelopeViolation`; no second command reached the adapter in that run).
+- Removing line 385 alone does not show in a model of sequential calls. Every exit from `apply` through a value or an `Exception` that it catches writes an end state before the lock is released, so line 385 matters only while the lock is held (run: an apply without an approval and a second apply were both refused with `ApprovalError`, as on upstream main).
 
 ## 5. Relation to the code: the replay
 
@@ -118,7 +118,8 @@ The replay covers propose, a propose refused by the envelope, approve (four appr
 ## 6. What the model does not cover
 
 - **Threads and timing.** Only `stop()` runs beside an apply. Two locked calls never overlap, and that is true of the code because of its lock. Real time, slice length, the race windows in the console and the MCP server are not modelled.
-- **The adapter and the envelope.** The dry run, the limits, the rate limit, the outcome check and the adapter's own refusal while stopped are nondeterministic choices, not models. S13 (the simulated flag) is folded into "error before the command".
+- **The adapter and the envelope.** The dry run, the limits, the rate limit, the outcome check and the adapter's own refusal while stopped are nondeterministic choices, not models.
+- **S13, the simulated flag.** The check at line 400 is folded into "error before the command". The check at line 368 is not modelled at all: it refuses before the approval is used and puts the bridge in the safe state while the record stays `approved`.
 - **Capability levels and the four tools.** The model starts at the control level and has no tool surface (S1, S10).
 - **The console and token table.** Who counts as a person is decided there, not in the model.
 - **Audit records.** The hash chain and sink are not modelled (S11).
