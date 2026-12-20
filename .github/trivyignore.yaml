@@ -46,8 +46,3 @@ vulnerabilities:
       - "usr/local/bin/gosu"
     statement: "gosu, the privilege-dropping helper in the official Postgres images, is built with Go 1.24.6, which carries the crypto/tls CVE-2025-68121 (fixed in Go 1.24.13). Present in postgres:16, postgres:16-alpine and pgvector/pgvector:pg16 on 2026-11-13. Reachability from these images was not assessed. Needs an upstream rebuild; re-check before the expiry, then remove this entry."
     expired_at: 2027-01-12
-  - id: CVE-2026-145924
-    purls:
-      - "pkg:deb/debian/linux-libc-dev@6.12.121-1"
-    statement: "linux-libc-dev holds the Linux kernel's userspace header files. A container runs the host's kernel, so the Xen PCI backend code this CVE describes is not executed from this package. Found in neo4j:5-community on 2026-12-17, fixed in Debian 6.12.122-1; needs an upstream image rebuild. Exposure through the host kernel was not assessed. Re-check before the expiry, then remove this entry."
-    expired_at: 2026-12-31
