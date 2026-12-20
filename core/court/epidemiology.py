@@ -15,8 +15,10 @@ from fractions import Fraction
 
 from core.court import forensics, stats, study_checks
 
-MAX_COUNT = 10 ** 9
 MAX_POPULATION = 10 ** 12
+MAX_PERSON_TIME = 10 ** 15
+MAX_PER = 10 ** 12
+MAX_LABEL = 100
 NOTE_SIGNAL = "Under these assumptions only. This is a signal for an epidemiologist: it names no one, makes no diagnosis and does not show a cause."
 NOTE_PROPORTION = "This is a proportion of people, not a rate over time. For an interval use stats.wilson_interval."
 CLOSED = "the population is closed: nobody joined or left during the period"
@@ -86,3 +88,69 @@ def secondary_attack_rate(secondary_cases, contacts, primary_cases) -> dict:
             "assumptions": [CLOSED, COMPLETE, "the caller sorted primary and secondary cases (for example, secondary cases began within one incubation period after a primary case)",
                             "every contact who was not a primary case was susceptible"],
             "notes": ["A secondary case shows when it began, not who passed the infection to whom: a shared exposure can look the same.", NOTE_PROPORTION, NOTE_SIGNAL]}
+
+
+# ---------------------------------------------------------------- case fatality
+
+def case_fatality_ratio(deaths, cases, still_ill=0) -> dict:
+    """Case fatality ratio: deaths among cases / cases. Exact. `still_ill` counts cases whose outcome is not known yet; with any, the ratio is
+    also given as bounds: none of them die (deaths / cases) or all of them die ((deaths + still_ill) / cases)."""
+    n, refusal = _count(cases, 1, MAX_POPULATION, "bad_cases")
+    if refusal:
+        return refusal
+    dead, refusal = _count(deaths, 0, MAX_POPULATION, "bad_deaths")
+    if refusal:
+        return refusal
+    open_cases, refusal = _count(still_ill, 0, MAX_POPULATION, "bad_still_ill")
+    if refusal:
+        return refusal
+    if dead > n:
+        return _fail("deaths_above_cases")
+    if dead + open_cases > n:
+        return _fail("still_ill_above_survivors")
+    ratio = Fraction(dead, n)
+    bounds = None
+    if open_cases:
+        bounds = {"low": _num(ratio), "high": _num(Fraction(dead + open_cases, n))}
+    return {"ok": True, "deaths": dead, "cases": n, "still_ill": open_cases, "case_fatality_ratio": _num(ratio), "percent": _num(ratio * 100),
+            "bounds_if_still_ill_resolve": bounds, "formula": "case fatality ratio = deaths among cases / cases",
+            "statement": f"Under these assumptions the calculation gives a case fatality ratio of {_dec(ratio)} ({_dec(ratio * 100)} percent).",
+            "assumptions": [COMPLETE, "each death counted was a death of one of the cases", "outcomes are known for every case except those counted as still ill"],
+            "notes": [("Cases still ill can still die, so a ratio counted during an outbreak can be too low (right censoring). Mild cases that were never "
+                       "found make it too high."), "The ratio is a proportion of cases, not a rate over time, and it is not the death rate of the population.",
+                      NOTE_SIGNAL]}
+
+
+# ---------------------------------------------------------------- incidence rate (person-time)
+
+def _label(raw, limit):
+    return raw.strip() if isinstance(raw, str) and raw.strip() and len(raw) <= limit else None
+
+
+def incidence_rate(cases, person_time, per=1, unit="person-years") -> dict:
+    """Incidence rate: new cases / person-time at risk, times `per` (1000 gives cases per 1000 person-years). Exact. `unit` names the
+    person-time unit and is only a label: the caller makes sure `person_time` is counted in it."""
+    k, refusal = _count(cases, 0, MAX_POPULATION, "bad_cases")
+    if refusal:
+        return refusal
+    if type(person_time) is int and person_time > MAX_PERSON_TIME:
+        return _fail("too_big")
+    time = study_checks._exact(person_time)
+    if time is None or time <= 0:
+        return _fail("bad_person_time")
+    if time > MAX_PERSON_TIME:
+        return _fail("too_big")
+    scale, refusal = _count(per, 1, MAX_PER, "bad_per")
+    if refusal:
+        return refusal
+    name = _label(unit, MAX_LABEL)
+    if name is None:
+        return _fail("bad_unit")
+    rate = Fraction(k) / time
+    scaled = rate * scale
+    return {"ok": True, "cases": k, "person_time": _num(time), "unit": name, "per": scale, "rate_per_unit": _num(rate), "rate": _num(scaled),
+            "rate_text": f"{_dec(scaled)} cases per {scale} {name}", "formula": "incidence rate = new cases / person-time at risk",
+            "statement": f"Under these assumptions the calculation gives {_dec(scaled)} new cases per {scale} {name}.",
+            "assumptions": [COMPLETE, "person-time counts only time at risk: it stops at a person's first case, death or end of follow-up",
+                            "the rate is the same over the period (one rate summarises the whole period)"],
+            "notes": ["The rate depends on how the person-time was counted; check it against the evidence ledger.", NOTE_SIGNAL]}
