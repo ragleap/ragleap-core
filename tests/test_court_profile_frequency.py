@@ -136,6 +136,9 @@ def test_genotype_refusals():
     assert F.genotype_frequency("L", "1", "2", many, 0)["error"] == "too_big"
     loci = _table({str(i): {"a": "1/2"} for i in range(F.MAX_LOCI + 1)})
     assert F.genotype_frequency("1", "a", "a", loci, 0)["error"] == "too_big"
+    big_minimum = _table({"L": {"a": "1/100", "b": "1/100"}}, minimum_frequency={"value": "9/10", "rule": "synthetic", "source": "synthetic"})
+    assert F.genotype_frequency("L", "a", "b", big_minimum, 0)["error"] == "genotype_frequency_above_one"
+    assert F.genotype_frequency("L", "a", "a", big_minimum, 0)["ok"] is True
     with_zero_and_rule = _table({"L": {"a": "1/10", "z": "0"}}, minimum_frequency={"value": "1/100", "rule": "synthetic", "source": "synthetic"})
     assert F.genotype_frequency("L", "z", "a", with_zero_and_rule, 0)["frequencies_used"][0]["raised_to_minimum"] is True
 

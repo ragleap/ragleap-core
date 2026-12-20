@@ -10,7 +10,7 @@ SRC = inspect.getsource(F)
 PUBLIC = sorted(n for n, f in inspect.getmembers(F, inspect.isfunction) if not n.startswith("_") and f.__module__ == F.__name__)
 CODES = ["bad_table", "bad_table_label", "missing_source", "missing_source_date", "bad_minimum_frequency", "bad_loci", "bad_locus_table", "bad_frequency",
          "frequencies_sum_above_one", "too_big", "bad_theta", "missing_theta_source", "bad_locus", "locus_not_in_table", "bad_allele", "allele_not_in_table",
-         "zero_frequency", "bad_profile", "bad_profile_id", "bad_profile_loci", "bad_alleles", "mixture_refused", "single_allele_at_locus"]
+         "zero_frequency", "genotype_frequency_above_one", "bad_profile", "bad_profile_id", "bad_profile_loci", "bad_alleles", "mixture_refused", "single_allele_at_locus"]
 
 
 def test_no_jekyll_tags_and_ascii_only():

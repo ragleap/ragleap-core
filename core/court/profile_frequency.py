@@ -188,6 +188,8 @@ def _genotype(table, locus, allele_a, allele_b, theta):
         return None, refusal
     same = allele_a == allele_b
     value = _product_rule(p, q, same) if theta == 0 else _balding_nichols(p, q, same, theta)
+    if value > 1:
+        return None, _fail("genotype_frequency_above_one", locus=locus)
     used = [{"allele": allele_a, "frequency": _num(p), "raised_to_minimum": raised_a}]
     if not same:
         used.append({"allele": allele_b, "frequency": _num(q), "raised_to_minimum": raised_b})

@@ -24,7 +24,7 @@ Both functions take the same table, a dictionary with these fields:
 - `loci`: a dictionary from locus name to a dictionary from allele name to frequency, for example `{"D3S1358": {"16": "0.2533", "17": "0.2152"}}`. Locus and allele names are text.
 - `minimum_frequency` (optional): `{"value", "rule", "source"}`, a minimum allele frequency such as the 5/2N rule of NRC II. An allele whose frequency is below the value is raised to it, and the result says so. The rule is applied only when the caller supplies it with its source; this module never picks one.
 
-The caller supplies the table from the evidence ledger or a published source. This module holds no allele frequencies of its own. A table whose frequencies at one locus add up to more than 1 plus 1/100 is refused; the 1/100 allows for the rounding in published tables and is this module's own choice. An allele with frequency 0 is refused unless the table has a minimum rule.
+The caller supplies the table from the evidence ledger or a published source. This module holds no allele frequencies of its own. A table whose frequencies at one locus add up to more than 1 plus 1/100 is refused; the 1/100 allows for the rounding in published tables and is this module's own choice. An allele with frequency 0 is refused unless the table has a minimum rule. A genotype frequency above 1 (possible only when a large minimum raises both alleles) is refused.
 
 ## Theta
 
@@ -70,4 +70,4 @@ At most 100 loci in a table or a profile, at most 200 alleles at a locus, labels
 
 ## Error codes
 
-`bad_table`, `bad_table_label`, `missing_source`, `missing_source_date`, `bad_minimum_frequency`, `bad_loci`, `bad_locus_table`, `bad_frequency`, `frequencies_sum_above_one`, `too_big`, `bad_theta`, `missing_theta_source`, `bad_locus`, `locus_not_in_table`, `bad_allele`, `allele_not_in_table`, `zero_frequency`, `bad_profile`, `bad_profile_id`, `bad_profile_loci`, `bad_alleles`, `mixture_refused` and `single_allele_at_locus`.
+`bad_table`, `bad_table_label`, `missing_source`, `missing_source_date`, `bad_minimum_frequency`, `bad_loci`, `bad_locus_table`, `bad_frequency`, `frequencies_sum_above_one`, `too_big`, `bad_theta`, `missing_theta_source`, `bad_locus`, `locus_not_in_table`, `bad_allele`, `allele_not_in_table`, `zero_frequency`, `genotype_frequency_above_one`, `bad_profile`, `bad_profile_id`, `bad_profile_loci`, `bad_alleles`, `mixture_refused` and `single_allele_at_locus`.
