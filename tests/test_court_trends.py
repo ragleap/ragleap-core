@@ -129,3 +129,70 @@ def test_mann_kendall_refusals():
     assert R.mann_kendall(["1", "2"])["error"] == "bad_values"
     assert R.mann_kendall(["1", "2", "3"], alternative="up")["error"] == "bad_alternative"
     assert R.mann_kendall(["1", "2", "3"], tests_tried=0)["error"] == "bad_tests_tried"
+
+
+# ---------------------------------------------------------------- published: Theil-Sen, Helsel and Hirsch Example 1
+
+EXAMPLE_1_Y = ["1", "2", "3", "4", "5", "16", "7"]
+EXAMPLE_1_X = [1, 2, 3, 4, 5, 6, 7]
+
+
+def test_theil_sen_matches_helsel_hirsch_example_1():
+    r = R.theil_sen(EXAMPLE_1_Y, EXAMPLE_1_X)
+    assert r["ok"] is True and r["pairs_used"] == 21 and r["pairs_skipped"] == 0
+    assert frac(r["slope"]) == 1                              # p. 267: the 11th of 21 sorted slopes
+    assert frac(r["intercept"]) == 0                          # p. 267: b0 = Ymed - b1 * Xmed = 4 - 1 * 4
+
+
+def test_theil_sen_interval_matches_helsel_hirsch_example_1():
+    iv = R.theil_sen(EXAMPLE_1_Y, EXAMPLE_1_X)["interval"]
+    assert iv["critical_s"] == 15                             # p. 273: Xu = 15 (p = 0.015)
+    assert (iv["rank_low"], iv["rank_high"]) == (4, 18)       # p. 273: Rl = 4, Ru = 18
+    assert (frac(iv["low"]), frac(iv["high"])) == (1, Fraction(7, 2))   # p. 274: +1 <= b1 <= +3.5
+    assert frac(iv["confidence"]) == 1 - 2 * Fraction(76, 5040)         # p. 274: alpha = 2 * 0.015 = 0.03
+    assert frac(iv["confidence"]) >= frac(iv["confidence_asked"])
+
+
+# ---------------------------------------------------------------- synthetic: Theil-Sen
+
+def test_synthetic_times_default_to_the_position_in_the_list():
+    r = R.theil_sen(EXAMPLE_1_Y)
+    assert frac(r["slope"]) == 1 and frac(r["intercept"]) == 1    # times 0..6: the median time is 3, so 4 - 1 * 3
+    assert r["times"].startswith("0, 1, 2")
+
+
+def test_synthetic_uneven_and_fractional_times_give_an_exact_slope():
+    r = R.theil_sen(["1/3", "2/3", "4/3", "2"], times=["0", "1/2", "3/2", "5/2"])
+    assert frac(r["slope"]) == Fraction(2, 3)
+
+
+def test_synthetic_pairs_with_equal_times_are_skipped_and_the_interval_is_withheld():
+    r = R.theil_sen(["1", "2", "5", "6"], times=["0", "0", "1", "1"])
+    assert r["pairs_used"] == 4 and r["pairs_skipped"] == 2
+    assert r["interval"] is None and "times are equal" in r["interval_reason"]
+    assert frac(r["slope"]) == 4                              # slopes 3, 4, 4, 5
+
+
+def test_synthetic_too_few_points_for_the_confidence_gives_no_interval():
+    r = R.theil_sen(["1", "2", "3"], confidence="0.95")    # the smallest two-sided level with 3 points is 2 / 6
+    assert r["interval"] is None and r["interval_reason"] == "too few points to reach this confidence"
+    assert R.theil_sen(["1", "2", "3"], confidence="0.5")["interval"] is not None
+
+
+def test_synthetic_many_points_give_the_slope_without_an_interval():
+    r = R.theil_sen([str(i % 7) for i in range(300)])
+    assert r["ok"] is True and r["interval"] is None and "too many points" in r["interval_reason"]
+
+
+def test_synthetic_tied_values_add_a_note_to_the_interval():
+    r = R.theil_sen(["1", "1", "2", "3", "5", "5", "8", "9"])
+    assert r["interval"] is not None and any("tied" in note for note in r["notes"])
+
+
+def test_theil_sen_refusals():
+    assert R.theil_sen(["1", "2", "3"], times=["1", "2"])["error"] == "bad_times"
+    assert R.theil_sen(["1", "2", "3"], times=["4", "4", "4"])["error"] == "no_spread"
+    assert R.theil_sen(["1", "2", "3"], confidence="1")["error"] == "bad_confidence"
+    assert R.theil_sen(["1", "2", "3"], confidence="0")["error"] == "bad_confidence"
+    assert R.theil_sen([str(i) for i in range(1000)])["error"] == "too_big"
+    assert R.theil_sen([1.0, 2, 3])["error"] == "bad_values"
