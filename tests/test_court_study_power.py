@@ -237,6 +237,58 @@ def test_power_bounds_are_tight_synthetic():
     assert 0 <= Fraction(r["power_high"]) - Fraction(r["power_low"]) <= Fraction(1, 10 ** 18)
 
 
+# ---------------------------------------------------------------- sample size (published)
+
+def test_stata_example_10_gives_3461_per_group():
+    r = P.sample_size_two_proportions("0.0171", "0.0094", confidence="95", power_z="0.8416",
+                                      power_z_source="Phi(0.8416) = 0.8000 to four places by normal_cdf")
+    assert r["ok"] is True and r["sample_size_per_group"] == 3461 and r["sample_size_total"] == 6922
+    assert Fraction(r["n_low"]) <= Fraction(r["n_high"]) < 3461 and Fraction(r["n_low"]) > 3460
+    assert r["z_alpha"]["table"] == "nist-sematech-normal-critical-values" and r["z_power"]["source"].startswith("Phi(0.8416)")
+
+
+def test_stata_example_1_gives_635_but_is_refused_by_the_rule_of_five():
+    r = P.sample_size_two_proportions("0.015", "0.001", confidence="95", power_z="0.8416", power_z_source="normal_cdf")
+    assert r["ok"] is False and r["error"] == "approximation_poor" and r["sample_size"] == 635
+
+
+def test_closed_form_n_reaches_the_power_it_was_asked_for():
+    # at the returned n the first tail alone gives Phi(zb), so the full formula gives at least that
+    r = P.sample_size_two_proportions("0.0171", "0.0094", confidence="95", power="90")
+    n = r["sample_size_per_group"]
+    power = P.power_two_proportions("0.0171", "0.0094", n, n, confidence="95")
+    assert Fraction(power["power_low"]) >= bounds(P.normal_cdf("1.282"))[0]
+    assert r["z_power"]["table"] == "nist-sematech-normal-power-values" and r["z_power"]["power"] == "90%"
+
+
+# ---------------------------------------------------------------- sample size (synthetic)
+
+def test_an_exact_whole_n_is_not_rounded_up_past_itself_synthetic():
+    # synthetic: p1 = 1/10, p2 = 9/10, za = zb = 5: 2 p (1 - p) = 1/2, p1 q1 + p2 q2 = 9/50, sqrt of their product = 3/10, so
+    # n = 25 (1/2 + 9/50 + 2 * 3/10) / (4/5)^2 = 25 * 1.28 / 0.64 = 50 exactly
+    r = P.sample_size_two_proportions("1/10", "9/10", alpha_z="5", alpha_z_source="synthetic", power_z="5", power_z_source="synthetic")
+    assert r["ok"] is True and r["sample_size_per_group"] == 50 and r["n_low"] == r["n_high"] == "50"
+
+
+def test_an_exact_whole_n_that_fails_the_rule_synthetic():
+    # synthetic: the same with za = zb = 2 gives n = 8 exactly; 8 * 1/10 = 0.8 expected successes is below 5
+    r = P.sample_size_two_proportions("1/10", "9/10", alpha_z="2", alpha_z_source="synthetic", power_z="2", power_z_source="synthetic")
+    assert r["error"] == "approximation_poor" and r["sample_size"] == 8
+
+
+def test_order_of_p1_and_p2_does_not_matter_synthetic():
+    a = P.sample_size_two_proportions("0.3", "0.15", confidence="95", power="90")
+    b = P.sample_size_two_proportions("0.15", "0.3", confidence="95", power="90")
+    assert a["sample_size_per_group"] == b["sample_size_per_group"]
+
+
+def test_power_table_values_and_source():
+    assert P.POWER_Z_TABLE["values"] == {"90": "1.282", "95": "1.645", "99": "2.326"} and P.POWER_Z_TABLE["places"] == 3
+    assert "1.3.6.7.1" in P.POWER_Z_TABLE["source"] and "2026-04-22" in P.POWER_Z_TABLE["source_date"]
+    for source in (P.SERIES_SOURCE, P.FORMULA_SOURCE, P.RULE_SOURCE):
+        assert source["source"] and "read 2026-12-20" in source["source_date"]
+
+
 # ---------------------------------------------------------------- refusals
 
 @pytest.mark.parametrize("args, kwargs, code", [
@@ -252,18 +304,32 @@ def test_power_refusals(args, kwargs, code):
     assert P.power_two_proportions(*args, **kwargs)["error"] == code
 
 
+@pytest.mark.parametrize("kwargs, code", [
+    ({"p1": "0.3", "p2": "0.3"}, "equal_proportions"), ({"p1": "1.5"}, "bad_p1"), ({"p2": 0.3}, "bad_p2"),
+    ({"power": None}, "missing_power_z"), ({"power": "80"}, "bad_power"), ({"power": "90", "power_z": "1.282", "power_z_source": "s"}, "power_z_and_power"),
+    ({"power": None, "power_z": "1.282"}, "missing_power_z_source"), ({"power": None, "power_z": "-1", "power_z_source": "s"}, "bad_power_z"),
+    ({"p1": "0.5", "p2": "0.5000000001"}, "too_big"), ({"confidence": None}, "missing_z"),
+])
+def test_sample_size_refusals(kwargs, code):
+    args = {"p1": "0.3", "p2": "0.15", "confidence": "95", "power": "90", **kwargs}
+    assert P.sample_size_two_proportions(**args)["error"] == code
+
+
 def test_results_carry_assumptions_and_never_say_proves():
-    results = [P.power_two_proportions("0.3", "0.15", 200, 200, confidence="95")]
+    results = [P.power_two_proportions("0.3", "0.15", 200, 200, confidence="95"),
+               P.sample_size_two_proportions("0.3", "0.15", confidence="95", power="90")]
     for r in results:
         assert "the two samples are independent of each other" in r["assumptions"]
         assert "the samples are large enough for the normal approximation" in r["assumptions"]
         assert P.NOTE_PROVES in r["notes"] and P.NOTE_POWER in r["notes"] and P.NOTE_RULE in r["notes"]
         assert "proves" not in r["statement"] and r["statement"].startswith("Under these assumptions the calculation gives")
+    assert P.NOTE_CLOSED_FORM in results[1]["notes"]
 
 
 def test_results_are_deterministic():
     assert P.normal_cdf("1/3") == P.normal_cdf("1/3")
     assert P.power_two_proportions("0.3", "0.15", 120, 130, confidence="95") == P.power_two_proportions("0.3", "0.15", 120, 130, confidence="95")
+    assert P.sample_size_two_proportions("0.3", "0.15", confidence="95", power="90") == P.sample_size_two_proportions("0.3", "0.15", confidence="95", power="90")
 
 
 # ---------------------------------------------------------------- never raises
@@ -273,15 +339,18 @@ BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), floa
 VALID = {
     "normal_cdf": ("1.5",),
     "power_two_proportions": ("0.3", "0.15", 200, 200, None, "1.96", "synthetic"),
+    "sample_size_two_proportions": ("0.3", "0.15", None, "1.96", "synthetic", None, "1.282", "synthetic"),
 }
 TABLE_ROUTE = {
     "power_two_proportions": ("0.3", "0.15", 200, 200, "95"),
+    "sample_size_two_proportions": ("0.3", "0.15", "95", None, None, "90"),
 }
-# normal_cdf takes any exact number, so -1 is valid there. None is the valid way to say "use alpha_z instead" for confidence (position 4).
-# Any non-blank text is a valid source. In the table route the z and its source are not used (study_checks._z reads them only when no
-# confidence is given), so the source position is not fuzzed there.
-ALLOWED = {("normal_cdf", 0): (-1,), ("power_two_proportions", 4): (None,)}
-SOURCE_POSITIONS = {"power_two_proportions": (6,)}
+# normal_cdf takes any exact number, so -1 is valid there. None is the valid way to say "use the other route" for confidence (position 4
+# of power, 2 of sample size) and for power (position 5 of sample size). Any non-blank text is a valid source. In the table route the z and
+# its source are not used (study_checks._z reads them only when no confidence is given), so the source positions are not fuzzed there.
+ALLOWED = {("normal_cdf", 0): (-1,), ("power_two_proportions", 4): (None,), ("sample_size_two_proportions", 2): (None,),
+           ("sample_size_two_proportions", 5): (None,)}
+SOURCE_POSITIONS = {"power_two_proportions": (6,), "sample_size_two_proportions": (4, 7)}
 
 
 def test_public_functions_are_the_ones_fuzzed():

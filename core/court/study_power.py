@@ -1,4 +1,4 @@
-"""AI court checks for studies: the normal distribution function, and power for comparing two proportions (part of #1987,
+"""AI court checks for studies: the normal distribution function, and power and sample size for comparing two proportions (part of #1987,
 toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
@@ -7,7 +7,7 @@ It reuses the helpers and the NIST/SEMATECH z table of study_checks.py.
 
 normal_cdf gives an interval that contains the true value of the standard normal distribution function. It sums the series of Marsaglia
 (2004) with Decimal arithmetic rounded down for the low end and up for the high end, and adds a bound on the part of the series it leaves
-out. Power uses the usual normal approximation (pooled variance under the null hypothesis, separate variances under the
+out. Power and sample size use the usual normal approximation (pooled variance under the null hypothesis, separate variances under the
 alternative). The bounds are exact bounds on that formula; the formula itself is an approximation to the power of the test.
 
 It never says a study proves anything and it never names a person.
@@ -16,9 +16,13 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Context, Decimal
 from fractions import Fraction
 from math import isqrt
 
+from core.court import forensics
 from core.court.study_checks import (
     MAX_COUNT,
+    MAX_SAMPLE,
+    MAX_Z,
     NOTE_PROVES,
+    Z_TABLE,
     _count,
     _exact,
     _fail,
@@ -50,6 +54,16 @@ RULE_SOURCE = {
                "five, for each of the samples; https://openstax.org/books/introductory-statistics-2e/pages/10-3-comparing-two-independent-population-proportions"),
     "source_date": "publication date 2023-12-13; read 2026-12-20",
 }
+POWER_Z_TABLE = {
+    "name": "nist-sematech-normal-power-values",
+    "version": "1",
+    "source": Z_TABLE["source"],
+    "source_date": Z_TABLE["source_date"],
+    "places": 3,
+    # The same NIST page lists Zp for p = 0.900, 0.950 and 0.990 as 1.282, 1.645 and 2.326. Power P uses p = P (one tail); that mapping is
+    # this module's, the page does not state it. The page has no value for p = 0.800.
+    "values": {"90": "1.282", "95": "1.645", "99": "2.326"},
+}
 METHOD = ("Phi(z) = 1/2 + phi(z) (z + z^3/3 + z^5/(3*5) + ...) for z >= 0 and Phi(z) = 1 - Phi(-z) for z < 0, with phi(z) = exp(-z^2/2) / sqrt(2 pi). "
           "Every term is positive. The sum is cut once the ratio of terms z^2/(2k+3) is at most 1/2, so the rest is at most the last term, which "
           "is added to the high end. exp is its own Taylor series bounded the same way, and pi comes from Machin's formula "
@@ -65,6 +79,9 @@ NOTE_PLANNING = ("Power is a planning number: it says how often the test would r
                  "whether they are.")
 NOTE_RULE = ("The rule of at least 5 is OpenStax's rule for observed successes and failures; applying it to the expected counts n p and n (1 - p) "
              "is this module's choice.")
+NOTE_CLOSED_FORM = ("Stata finds the two-sided n by solving equation (1) step by step. This is the closed form, equation (2) with alpha/2, which "
+                    "leaves out the far tail of the power. The far tail only adds power, so this n is never smaller than the n of the full formula "
+                    "and can be larger.")
 POWER_ASSUMPTIONS = ["the two samples are independent of each other", "each sample is a simple random sample and its units are independent",
                      "the samples are large enough for the normal approximation", "p1 and p2 are the true proportions, given before the study"]
 
@@ -247,3 +264,91 @@ def power_two_proportions(p1, p2, n1, n2, confidence=None, alpha_z=None, alpha_z
             "rule_source": RULE_SOURCE["source"], "rule_source_date": RULE_SOURCE["source_date"],
             "statement": f"Under these assumptions the calculation gives a power between {low_text} and {high_text}.",
             "assumptions": POWER_ASSUMPTIONS, "notes": [NOTE_POWER, NOTE_PLANNING, NOTE_RULE, NOTE_PROVES]}
+
+
+# ---------------------------------------------------------------- sample size for two proportions
+
+def _power_z(power, power_z, power_z_source):
+    """(z, description, None) or (None, None, refusal), like study_checks._z but for z of the power, one tail."""
+    if power is not None and power_z is not None:
+        return None, None, _fail("power_z_and_power")
+    if power is None and power_z is None:
+        return None, None, _fail("missing_power_z")
+    if power is not None:
+        if not isinstance(power, str) or power not in POWER_Z_TABLE["values"]:
+            return None, None, _fail("bad_power")
+        value = Fraction(POWER_Z_TABLE["values"][power])
+        return value, {"value": _num(value), "power": power + "%", "table": POWER_Z_TABLE["name"], "version": POWER_Z_TABLE["version"],
+                       "source": POWER_Z_TABLE["source"], "source_date": POWER_Z_TABLE["source_date"]}, None
+    value = _exact(power_z)
+    if value is None or not 0 < value <= MAX_Z:
+        return None, None, _fail("bad_power_z")
+    if not isinstance(power_z_source, str) or not power_z_source.strip() or len(power_z_source) > 500:
+        return None, None, _fail("missing_power_z_source")
+    return value, {"value": _num(value), "power": None, "source": power_z_source.strip()}, None
+
+
+def _at_most(m, x, y, d):
+    """Whether (x + sqrt(y)) / d <= m, decided exactly: sqrt(y) <= m d - x."""
+    gap = m * d - x
+    return gap >= 0 and y <= gap * gap
+
+
+def _smallest_whole(x, y, d):
+    """The smallest whole number m >= 1 with (x + sqrt(y)) / d <= m, or None if it is above MAX_SAMPLE."""
+    if not _at_most(MAX_SAMPLE, x, y, d):
+        return None
+    low, high = 1, MAX_SAMPLE
+    while low < high:
+        mid = (low + high) // 2
+        if _at_most(mid, x, y, d):
+            high = mid
+        else:
+            low = mid + 1
+    return low
+
+
+def sample_size_two_proportions(p1, p2, confidence=None, alpha_z=None, alpha_z_source=None, power=None, power_z=None, power_z_source=None) -> dict:
+    """The sample size per group for a two-sided two-sample test of proportions with equal groups:
+    n = (za sqrt(2 p (1 - p)) + zb sqrt(p1 (1 - p1) + p2 (1 - p2)))^2 / (p1 - p2)^2, p = (p1 + p2) / 2, rounded up exactly. za is z for
+    1 - alpha/2 and zb is z for the power; each comes from a NIST table or is given with its source."""
+    q1, refusal = _proportion(p1, "bad_p1")
+    if refusal:
+        return refusal
+    q2, refusal = _proportion(p2, "bad_p2")
+    if refusal:
+        return refusal
+    if q1 == q2:
+        return _fail("equal_proportions")
+    za, za_info, refusal = _z(confidence, alpha_z, alpha_z_source)
+    if refusal:
+        return refusal
+    zb, zb_info, refusal = _power_z(power, power_z, power_z_source)
+    if refusal:
+        return refusal
+    pooled = (q1 + q2) / 2
+    a_part, b_part = 2 * pooled * (1 - pooled), q1 * (1 - q1) + q2 * (1 - q2)
+    x = za * za * a_part + zb * zb * b_part
+    y = 4 * za * za * zb * zb * a_part * b_part
+    d = (q1 - q2) ** 2
+    n = _smallest_whole(x, y, d)
+    if n is None:
+        return _fail("too_big")
+    counts, large = _expected_counts([(q1, n), (q2, n)])
+    if not large:
+        return _fail("approximation_poor", sample_size=n, expected_counts=[_num(c) for c in counts], minimum=MIN_EXPECTED)
+    root_low, root_high = _root_bounds(y, ROOT_PLACES)
+    low_scaled, high_scaled = (x + root_low) / d * 10 ** 12, (x + root_high) / d * 10 ** 12
+    n_low = forensics.decimal_string(Fraction(low_scaled.numerator // low_scaled.denominator, 10 ** 12), 12)
+    n_high = forensics.decimal_string(Fraction(-(-high_scaled.numerator // high_scaled.denominator), 10 ** 12), 12)
+    return {"ok": True, "p1": _num(q1), "p2": _num(q2), "z_alpha": za_info, "z_power": zb_info, "pooled_p": _num(pooled),
+            "n_exact": {"form": "(x + sqrt(y)) / d", "x": _num(x), "y": _num(y), "d": _num(d)}, "n_low": n_low, "n_high": n_high,
+            "sample_size_per_group": n, "sample_size_total": 2 * n, "approximate": True,
+            "expected_counts": [_num(c) for c in counts], "minimum_expected": MIN_EXPECTED,
+            "formula": "n = (za sqrt(2 p (1 - p)) + zb sqrt(p1 (1 - p1) + p2 (1 - p2)))^2 / (p1 - p2)^2, p = (p1 + p2) / 2; rounded up",
+            "source": FORMULA_SOURCE["source"], "source_date": FORMULA_SOURCE["source_date"],
+            "rule_source": RULE_SOURCE["source"], "rule_source_date": RULE_SOURCE["source_date"],
+            "statement": f"Under these assumptions the calculation gives a sample size of {n} per group.",
+            "assumptions": POWER_ASSUMPTIONS + ["each outcome is recorded without error"],
+            "notes": [NOTE_POWER, NOTE_CLOSED_FORM, NOTE_PLANNING, NOTE_RULE,
+                      "Plan for nonresponse separately: units that do not answer shrink the sample and can bias it.", NOTE_PROVES]}
