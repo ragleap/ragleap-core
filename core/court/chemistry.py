@@ -13,7 +13,9 @@ What this does and does not do: it does arithmetic on figures that are already r
 It does not compare spectra or peak lists, it does no toxicology, and it gives no synthesis routes or quantities for making any substance
 (#1999).
 """
-from core.court import stats
+from fractions import Fraction
+
+from core.court import forensics, reference_tables, stats
 
 MAX_FORMULA = 200
 MAX_DEPTH = 4
@@ -34,6 +36,15 @@ _SYMBOLS = frozenset(ELEMENTS)
 _UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _LOWER = "abcdefghijklmnopqrstuvwxyz"
 _DIGITS = "0123456789"
+MAX_BITS = 256
+TABLES = ("standard-atomic-weights",)
+FOOTNOTES = {
+    "g": "geological or biological materials are known in which the element has an isotopic composition outside the limits for normal material",
+    "m": "modified isotopic compositions may be found in commercially available material",
+    "r": "the range in isotopic composition of normal terrestrial material prevents a more precise value",
+}
+NOTE_MU = ("The molar mass constant M_u is taken as exactly 1 g/mol. The 2022 CODATA value is 1.000 000 001 05(31) g/mol "
+           "(https://physics.nist.gov/cgi-bin/cuu/Value?mu), a relative difference of about 1e-9, far below the table's plus-or-minus.")
 NOTE_FORMULA = "The formula is read as written. Charges, isotope labels, structure and states of matter are not part of it."
 
 
@@ -154,3 +165,74 @@ def parse_formula(text) -> dict:
     return {"ok": True, "formula": text, "counts": counts, "hill": "".join(k + (str(n) if n > 1 else "") for k, n in counts.items()),
             "atoms": sum(counts.values()), "parts": parts,
             "assumptions": ["the formula is the one reported in the evidence, copied without change"], "notes": [NOTE_FORMULA]}
+
+
+def _table_value(table, version, key):
+    """(exact value, None) or (None, refusal) for one key of the atomic weights table."""
+    found = reference_tables.lookup(table, version, key)
+    if not found["ok"]:
+        if found["error"] == "unknown_reference_key":
+            return None, _fail("no_atomic_weight")
+        if found["error"] == "unknown_table_version":
+            return None, _fail("unknown_table_version")
+        return None, _fail("bad_table")
+    value = forensics.parse_number(found["exact"])
+    if value is None or value < 0:
+        return None, _fail("bad_table")
+    return value, None
+
+
+def _molar(formula, table, version):
+    """The molar mass of a formula from the table: (details, None) or (None, refusal)."""
+    if not isinstance(table, str) or table not in TABLES:
+        return None, _fail("bad_table")
+    if not isinstance(version, str) or not 1 <= len(version) <= 80:
+        return None, _fail("unknown_table_version")
+    counts, _, refusal = _parse(formula)
+    if refusal:
+        return None, refusal
+    rows, total, spread, footnotes = [], Fraction(0), Fraction(0), {}
+    for symbol, n in counts.items():
+        weight, refusal = _table_value(table, version, symbol)
+        if refusal and refusal["error"] == "no_atomic_weight":
+            return None, _fail("no_atomic_weight", element=symbol)
+        if refusal:
+            return None, refusal
+        plus_minus, refusal = _table_value(table, version, symbol + ":uncertainty")
+        if refusal:
+            return None, _fail("bad_table")
+        found = reference_tables.lookup(table, version, symbol + ":footnotes")
+        if found["ok"]:
+            footnotes[symbol] = found["exact"]
+        total += n * weight
+        spread += n * plus_minus
+        rows.append({"element": symbol, "count": n, "atomic_weight": _num(weight), "plus_minus": _num(plus_minus),
+                     "subtotal": _num(n * weight)})
+    if total - spread <= 0:
+        return None, _fail("bad_table")
+    metadata = reference_tables.lookup(table, version, rows[0]["element"])["table"]
+    return {"counts": counts, "value": total, "low": total - spread, "high": total + spread, "rows": rows, "footnotes": footnotes,
+            "table": metadata}, None
+
+
+def _footnote_notes(footnotes):
+    return [f"{symbol} (footnote {letters}): " + "; ".join(FOOTNOTES[x] for x in letters.split() if x in FOOTNOTES) + "."
+            for symbol, letters in footnotes.items()]
+
+
+def molar_mass(formula, table, version) -> dict:
+    """Molar mass of a formula in g/mol: the exact sum of count times atomic weight from a pinned table, with exact bounds that take each
+    element's plus-or-minus in full and in the same direction (the widest the table allows). The table and version are echoed."""
+    found, refusal = _molar(formula, table, version)
+    if refusal:
+        return refusal
+    value, low, high = found["value"], found["low"], found["high"]
+    return {"ok": True, "formula": formula, "counts": found["counts"], "unit": "g/mol", "molar_mass": _num(value), "low": _num(low),
+            "high": _num(high), "contributions": found["rows"], "table": found["table"], "footnotes": found["footnotes"],
+            "statement": (f"Under these assumptions the calculation gives a molar mass of {forensics.decimal_string(value)} g/mol, between "
+                          f"{forensics.decimal_string(low)} and {forensics.decimal_string(high)} g/mol."),
+            "assumptions": ["the formula is the one reported in the evidence, copied without change",
+                            "each element has the atomic weight of normal material in the pinned table (CIAAW abridged value)",
+                            "the bounds add every element's plus-or-minus in the same direction, the widest case",
+                            "the molar mass constant is exactly 1 g/mol"],
+            "notes": [NOTE_FORMULA, NOTE_MU, *_footnote_notes(found["footnotes"])]}

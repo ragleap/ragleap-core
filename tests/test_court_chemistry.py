@@ -73,12 +73,72 @@ def test_parse_formula_gives_the_position_of_a_bad_character():
     assert C.parse_formula("NaQ") == {"ok": False, "error": "unknown_element", "element": "Q", "position": 2}
 
 
+# ---------------------------------------------------------------- molar_mass
+
+T, V = "standard-atomic-weights", "1"
+
+
+def test_molar_mass_is_the_exact_sum_from_the_table():
+    out = C.molar_mass("C6H12O6", T, V)       # synthetic check by hand: 6 x 12.011 + 12 x 1.0080 + 6 x 15.999 = 180.156
+    assert out["ok"] is True and out["unit"] == "g/mol"
+    assert Fraction(out["molar_mass"]["exact"]) == 6 * Fraction("12.011") + 12 * Fraction("1.0080") + 6 * Fraction("15.999") == Fraction("180.156")
+    assert Fraction(out["low"]["exact"]) == Fraction("180.156") - (6 * Fraction("0.002") + 12 * Fraction("0.0002") + 6 * Fraction("0.001"))
+    assert Fraction(out["high"]["exact"]) == Fraction("180.1764")
+    assert out["table"]["name"] == T and out["table"]["version"] == V and "ciaaw.org" in out["table"]["source"]
+    assert [r["element"] for r in out["contributions"]] == ["C", "H", "O"]
+    assert out["statement"].startswith("Under these assumptions the calculation gives a molar mass of 180.156 g/mol")
+
+
+@pytest.mark.parametrize("formula,published,exact", [
+    ("NaCl", "58.44", "58.44"),             # OpenStax 3.1: "computed as 58.44 amu"; 3.3 Example 3.17 uses 58.44 g/mol
+    ("CH3CO2H", "60.052", "60.052"),        # OpenStax 3.3 Example 3.16: 60.052 g CH3CO2H per mol
+    ("CaCl2", "110.98", "110.978"),         # OpenStax 3.3 Check Your Learning after 3.17: CaCl2 (110.98 g/mol)
+    ("C2H5O2N", "75.07", "75.067"),         # OpenStax 3.1 Example 3.6: glycine 75.07 g
+    ("Ca3(PO4)2", "310.18", "310.174"),     # OpenStax 3.1 Check Your Learning after 3.2: 310.18 amu
+    ("C8H9NO2", "151.16", "151.165"),       # OpenStax 3.1 Check Your Learning after 3.1: acetaminophen 151.16 amu
+])
+def test_molar_mass_agrees_with_published_openstax_values(formula, published, exact):
+    out = C.molar_mass(formula, T, V)
+    assert Fraction(out["molar_mass"]["exact"]) == Fraction(exact)
+    assert Fraction(out["low"]["exact"]) <= Fraction(published) <= Fraction(out["high"]["exact"])
+
+
+def test_molar_mass_of_a_hydrate_counts_the_water():
+    with_water = C.molar_mass("CuSO4·5H2O", T, V)
+    assert Fraction(with_water["molar_mass"]["exact"]) == Fraction(C.molar_mass("CuSO4", T, V)["molar_mass"]["exact"]) + 5 * Fraction(
+        C.molar_mass("H2O", T, V)["molar_mass"]["exact"])
+    assert with_water["molar_mass"]["decimal"] == "249.677"   # synthetic, by hand from the table
+
+
+def test_molar_mass_lists_footnotes_and_the_molar_mass_constant():
+    out = C.molar_mass("CaCO3", T, V)
+    assert out["footnotes"] == {"Ca": "g", "O": "m"}
+    assert any(n.startswith("Ca (footnote g): geological or biological") for n in out["notes"])
+    assert any("1.000 000 001 05(31) g/mol" in n for n in out["notes"])
+    assert "the molar mass constant is exactly 1 g/mol" in out["assumptions"]
+
+
+@pytest.mark.parametrize("args,error", [
+    (("TcO2", T, V), "no_atomic_weight"),
+    (("NaCl", T, "2"), "unknown_table_version"),
+    (("NaCl", "si-prefix-scale", "1"), "bad_table"),
+    (("NaCl", "standard-atomic-weights ", V), "bad_table"),
+    (("Na Cl", T, V), "bad_character"),
+])
+def test_molar_mass_refuses(args, error):
+    out = C.molar_mass(*args)
+    assert out["ok"] is False and out["error"] == error
+    if error == "no_atomic_weight":
+        assert out["element"] == "Tc"
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), float("inf"), Decimal("NaN"), "x", "nan", "inf", "", b"x",
        object(), 10 ** 5000, -10 ** 5000, -1, 0, [[1, [2]]], {"low": [], "high": {}}, Fraction(1, 3 ** 4000), "1e999", "²", "·"]
 VALID = {
     "parse_formula": ("C6H12O6",),
+    "molar_mass": ("C6H12O6", "standard-atomic-weights", "1"),
 }
 # (function, position): values that are valid there and so are skipped by the fuzz test.
 ALLOWED = {}
