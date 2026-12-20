@@ -58,7 +58,7 @@ POWER_Z_TABLE = {
     "name": "nist-sematech-normal-power-values",
     "version": "1",
     "source": Z_TABLE["source"],
-    "source_date": Z_TABLE["source_date"],
+    "source_date": "page Last-Modified 2026-04-22 (HTTP header); read 2026-12-20",
     "places": 3,
     # The same NIST page lists Zp for p = 0.900, 0.950 and 0.990 as 1.282, 1.645 and 2.326. Power P uses p = P (one tail); that mapping is
     # this module's, the page does not state it. The page has no value for p = 0.800.
