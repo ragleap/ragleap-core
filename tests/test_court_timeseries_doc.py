@@ -47,4 +47,4 @@ def test_the_page_says_what_it_does_not_do():
     assert "a float is refused because it is not exact" in DOC
     assert "Nothing here decides anything about a person." in DOC
     assert "the same input always gives the same answer" in DOC
-    assert "Not built yet: trend and seasonality, and cross-correlation with lags" in DOC
+    assert "are in `core/court/trends.py` (see court-trends.md). Not built yet: seasonality (#1982)." in DOC
