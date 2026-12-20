@@ -10,6 +10,11 @@ Published (each number below was recomputed here from the printed inputs):
   read 2026-12-20: case fatality 3/555 = 0.5% (hepatitis A).
 - Pennsylvania Department of Health, Standardized Mortality Ratio (page undated, read 2026-12-20): male lung cancer, Scranton city, 1975 to
   1985, 18 age bands, expected 430.98, observed 481, SMR 1.12, excess 50.02. Every band's expected count matches the page to 2 places.
+- Hanley JA, exact confidence limits for the mean of a Poisson variable, course notes (McGill, PDF dated 2007-01-04, page 20),
+  https://jhanley.biostat.mcgill.ca/c634/rates/ExactPoissonCI.pdf, read 2026-12-20: limits to 2 places for counts 0 to 30 at 99.8, 99, 98, 95,
+  90 and 80 percent; the worked example is a count of 6 with 95 percent limits 2.20 and 13.06. The tests use the whole 95 percent column and
+  every level for counts 0, 1, 6, 10 and 30. Two closed forms check more places: for a count of 0 the upper limit is ln(1 / tail), and for a count
+  of 1 the lower limit is -ln(1 - tail).
 Tests marked "synthetic" use hand-made inputs with closed-form answers.
 """
 from decimal import Decimal
@@ -192,6 +197,66 @@ def test_epidemic_curve_at_the_end_of_the_calendar_synthetic():
     assert r["ok"] and r["bins"] == [{"start": "9999-12-30", "end": "9999-12-31", "count": 1}]
 
 
+# ---------------------------------------------------------------- exact Poisson limits (published)
+
+HANLEY_95 = [("0.00", "3.69"), ("0.03", "5.57"), ("0.24", "7.22"), ("0.62", "8.77"), ("1.09", "10.24"), ("1.62", "11.67"), ("2.20", "13.06"),
+             ("2.81", "14.42"), ("3.45", "15.76"), ("4.12", "17.08"), ("4.80", "18.39"), ("5.49", "19.68"), ("6.20", "20.96"), ("6.92", "22.23"),
+             ("7.65", "23.49"), ("8.40", "24.74"), ("9.15", "25.98"), ("9.90", "27.22"), ("10.67", "28.45"), ("11.44", "29.67"), ("12.22", "30.89"),
+             ("13.00", "32.10"), ("13.79", "33.31"), ("14.58", "34.51"), ("15.38", "35.71"), ("16.18", "36.90"), ("16.98", "38.10"),
+             ("17.79", "39.28"), ("18.61", "40.47"), ("19.42", "41.65"), ("20.24", "42.83")]
+HANLEY_LEVELS = {
+    "99.8": {0: ("0.00", "6.91"), 1: ("0.00", "9.23"), 6: ("1.11", "18.06"), 10: ("2.96", "24.13"), 30: ("15.87", "51.08")},
+    "99": {0: ("0.00", "5.30"), 1: ("0.01", "7.43"), 6: ("1.54", "15.66"), 10: ("3.72", "21.40"), 30: ("17.77", "47.21")},
+    "98": {0: ("0.00", "4.61"), 1: ("0.01", "6.64"), 6: ("1.79", "14.57"), 10: ("4.13", "20.14"), 30: ("18.74", "45.40")},
+    "90": {0: ("0.00", "3.00"), 1: ("0.05", "4.74"), 6: ("2.61", "11.84"), 10: ("5.43", "16.96"), 30: ("21.59", "40.69")},
+    "80": {0: ("0.00", "2.30"), 1: ("0.11", "3.89"), 6: ("3.15", "10.53"), 10: ("6.22", "15.41"), 30: ("23.23", "38.32")},
+}
+
+
+def limits(count, confidence):
+    r = E.incidence_rate(count, 1, 1, "person-years", confidence)["interval"]
+    return round(Fraction(r["count_low"]), 2), round(Fraction(r["count_high"]), 2)
+
+
+def test_hanley_95_percent_column():
+    for count, (low, high) in enumerate(HANLEY_95):
+        assert limits(count, "95") == (Fraction(low), Fraction(high)), count
+
+
+def test_hanley_other_levels():
+    for confidence, rows in HANLEY_LEVELS.items():
+        for count, (low, high) in rows.items():
+            assert limits(count, confidence) == (Fraction(low), Fraction(high)), (confidence, count)
+
+
+def test_closed_forms_to_ten_places_synthetic():
+    # ln 40 = 3.68887945411393..., -ln 0.975 = 0.02531780798428...; the limits are rounded outward at 10 places.
+    assert E.incidence_rate(0, 1, 1, "person-years", "95")["interval"]["count_high"] == "3.6888794542"
+    assert E.incidence_rate(1, 1, 1, "person-years", "95")["interval"]["count_low"] == "0.0253178079"
+    assert E.incidence_rate(0, 1, 1, "person-years", "95")["interval"]["count_low"] == "0"
+
+
+def test_rate_interval_scales_the_count_limits_synthetic():
+    r = E.incidence_rate(6, 2000, 1000, "person-years", "95")
+    i = r["interval"]
+    assert Fraction(i["low_exact"]["exact"]) == Fraction(i["count_low"]) / 2 and Fraction(i["high_exact"]["exact"]) == Fraction(i["count_high"]) / 2
+    assert Fraction(i["low"]) <= Fraction(i["low_exact"]["exact"]) and Fraction(i["high"]) >= Fraction(i["high_exact"]["exact"])
+    assert E.POISSON in r["assumptions"] and i["method"] == E.INTERVAL_METHOD and i["confidence"] == "95%"
+    assert E.incidence_rate(6, 2000, 1000)["interval"] is None and E.POISSON not in E.incidence_rate(6, 2000, 1000)["assumptions"]
+    assert E.incidence_rate(6, 2000, 1000, "person-years", "97")["error"] == "bad_confidence"
+    assert E.incidence_rate(1001, 2000, 1000, "person-years", "95")["error"] == "count_too_big_for_interval"
+    assert E.incidence_rate(1000, 2000, 1000, "person-years", "99.8")["ok"]
+
+
+def test_smr_interval_divides_the_count_limits_by_expected():
+    r = E.standardized_mortality_ratio(481, pa_bands(), "95")
+    i, expected = r["interval"], frac(r["expected"])
+    assert Fraction(i["low_exact"]["exact"]) == Fraction(i["count_low"]) / expected
+    assert Fraction(i["low"]) < frac(r["smr"]) < Fraction(i["high"])
+    assert "the expected count is treated as known without error" in r["assumptions"]
+    assert E.standardized_mortality_ratio(481, pa_bands(), "x")["error"] == "bad_confidence"
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, False, [], {}, set(), {1: 2, "a": 3}, 1.5, float("nan"), float("inf"), Decimal("NaN"), "x", "nan", "inf", "", b"x",
@@ -201,12 +266,12 @@ VALID = {
     "attack_rate": (18, 1000),
     "secondary_attack_rate": (17, 86, 18),
     "case_fatality_ratio": (3, 555, 2),
-    "incidence_rate": (16, 6400, 1000, "person-years"),
-    "standardized_mortality_ratio": (1, [GOOD_BAND, dict(GOOD_BAND, band="other")]),
+    "incidence_rate": (16, 6400, 1000, "person-years", "95"),
+    "standardized_mortality_ratio": (1, [GOOD_BAND, dict(GOOD_BAND, band="other")], "95"),
     "epidemic_curve": (["2024-01-03", "2024-01-01"], 2, "2024-01-01"),
 }
-# None is the valid way to leave `start` out; a label (unit) may be any non-blank text.
-ALLOWED = {("epidemic_curve", 2): (None,)}
+# None is the valid way to leave `start` or `confidence` out; a label (unit) may be any non-blank text.
+ALLOWED = {("epidemic_curve", 2): (None,), ("incidence_rate", 4): (None,), ("standardized_mortality_ratio", 2): (None,)}
 LABELS = {("incidence_rate", 3)}
 LABEL_FIELDS = ("band", "source", "source_date")
 

@@ -18,6 +18,8 @@ Not built yet: direct standardization, transmission models (an SIR sketch, #1977
 
 Numbers are given as whole numbers, fractions or decimals written as text; a float is refused because it is not exact. Every rate, ratio, expected count and bin count is an exact fraction or a whole number, shown with an exact form and a decimal with 12 places.
 
+The one result that is not exact is the optional interval for an incidence rate or an SMR (see below). Its definition is exact, but its limits are found numerically, and the page says how.
+
 Every result lists its assumptions. The usual ones are a closed population (nobody joined or left during the period) and complete case finding (every case was found and counted once). Real outbreaks rarely meet both.
 
 ## Functions
@@ -36,11 +38,11 @@ Every result lists its assumptions. The usual ones are a closed population (nobo
 
 ## incidence_rate
 
-`incidence_rate(cases, person_time, per, unit)` gives new cases / person-time at risk, times `per`. `per` is 1 unless given; 1000 gives cases per 1000 person-years. `unit` is `person-years` unless given and is only a label: the caller makes sure the person-time is counted in it. Person-time counts only time at risk, so it stops at a person's first case, death or end of follow-up.
+`incidence_rate(cases, person_time, per, unit, confidence)` gives new cases / person-time at risk, times `per`. `per` is 1 unless given; 1000 gives cases per 1000 person-years. `unit` is `person-years` unless given and is only a label: the caller makes sure the person-time is counted in it. Person-time counts only time at risk, so it stops at a person's first case, death or end of follow-up. With `confidence` the result also gives exact Poisson limits for the rate (see the interval below); with none, `interval` is `None`.
 
 ## standardized_mortality_ratio
 
-`standardized_mortality_ratio(observed, bands)` gives the SMR by indirect standardization: observed deaths / expected deaths. The expected count is the sum over the bands of rate / per x population. Each band is a dictionary with exactly these fields:
+`standardized_mortality_ratio(observed, bands, confidence)` gives the SMR by indirect standardization: observed deaths / expected deaths. The expected count is the sum over the bands of rate / per x population. Each band is a dictionary with exactly these fields:
 
 - `band`: a label such as `45-49`.
 - `rate`: the reference rate for that band.
@@ -49,7 +51,11 @@ Every result lists its assumptions. The usual ones are a closed population (nobo
 - `source`: where the reference rate comes from.
 - `source_date`: the date of that source, or when it was read.
 
-A band without a source or a date is refused. The result lists each band's expected count, the total expected, the SMR, the SMR times 100, the excess (observed - expected) and the sources used. The rates must cover the same length of time as the observed deaths: an 11-year rate goes with 11 years of deaths. An SMR compares one population with the reference rates only, so two SMRs with different age structures are not comparable with each other.
+A band without a source or a date is refused. The result lists each band's expected count, the total expected, the SMR, the SMR times 100, the excess (observed - expected) and the sources used. The rates must cover the same length of time as the observed deaths: an 11-year rate goes with 11 years of deaths. An SMR compares one population with the reference rates only, so two SMRs with different age structures are not comparable with each other. With `confidence` the result also gives limits for the SMR: the Poisson limits for the observed count divided by the expected count, which is treated as known without error.
+
+## The interval for a count
+
+`incidence_rate` and `standardized_mortality_ratio` take an optional `confidence`, one of `80`, `90`, `95`, `98`, `99` and `99.8` (the levels of the published table the tests use). The limits are the exact Poisson limits of Garwood. The lower limit is the mean that makes a count this large or larger have probability alpha/2; the upper limit is the mean that makes a count this small or smaller have probability alpha/2; for a count of 0 the lower limit is 0. That definition is exact. The limits are found by bisection on the Poisson tail sums computed with 60 significant digits, to within 1e-25, then rounded outward to 10 decimal places (`count_low`, `count_high`). The rate or SMR limits are those numbers times the scale, given exactly (`low_exact`, `high_exact`) and as 12-place decimals rounded outward (`low`, `high`). The interval assumes the count follows a Poisson distribution: cases occur independently at a constant rate. It covers counts of at most 1000; a larger count gives `count_too_big_for_interval`. For larger counts and for proportions, `stats.wilson_interval` and `stats.risk_comparison` hold the approximate intervals.
 
 ## epidemic_curve
 
@@ -57,12 +63,12 @@ A band without a source or a date is refused. The result lists each band's expec
 
 ## Published cases in the tests
 
-The tests recompute numbers printed in CDC, Principles of Epidemiology in Public Health Practice, Lesson 3 (attack rates, the secondary attack rate, person-time rates and a case fatality ratio), and the Pennsylvania Department of Health worked SMR example (male lung cancer, Scranton, 1975 to 1985: 481 observed, 430.98 expected, SMR 1.12). The epidemic curve tests are synthetic.
+The tests recompute numbers printed in CDC, Principles of Epidemiology in Public Health Practice, Lesson 3 (attack rates, the secondary attack rate, person-time rates and a case fatality ratio), and the Pennsylvania Department of Health worked SMR example (male lung cancer, Scranton, 1975 to 1985: 481 observed, 430.98 expected, SMR 1.12). The interval is checked against the table of exact Poisson limits in James Hanley's McGill course notes (counts 0 to 30, six confidence levels, 2 places) and, to 10 places, against two closed forms. The epidemic curve tests are synthetic.
 
 ## Limits
 
-Counts and populations of at most 1000000000000, person-time of at most 1000000000000000, `per` of at most 1000000000000, labels of at most 100 characters, sources of at most 500 characters, at most 200 bands, at most 100000 onsets, bins of 1 to 366 days and at most 5000 bins. Input numbers have at most 256 bits in numerator and denominator. A count or a list over its limit gives `too_big`.
+Counts and populations of at most 1000000000000, person-time of at most 1000000000000000, `per` of at most 1000000000000, labels of at most 100 characters, sources of at most 500 characters, at most 200 bands, at most 100000 onsets, bins of 1 to 366 days, at most 5000 bins and counts of at most 1000 for an interval. Input numbers have at most 256 bits in numerator and denominator. A count or a list over its limit gives `too_big`.
 
 ## Error codes
 
-`bad_cases`, `bad_population`, `cases_above_population`, `bad_contacts`, `bad_primary_cases`, `bad_secondary_cases`, `no_one_at_risk`, `bad_deaths`, `bad_still_ill`, `deaths_above_cases`, `still_ill_above_survivors`, `bad_person_time`, `bad_per`, `bad_unit`, `bad_observed`, `bad_bands`, `bad_band_entry`, `bad_band`, `bad_rate`, `missing_source`, `missing_source_date`, `duplicate_band`, `zero_expected`, `bad_onsets`, `no_onsets`, `bad_onset`, `bad_bin_days`, `bad_start`, `start_after_first_onset` and `too_big`.
+`bad_cases`, `bad_population`, `cases_above_population`, `bad_contacts`, `bad_primary_cases`, `bad_secondary_cases`, `no_one_at_risk`, `bad_deaths`, `bad_still_ill`, `deaths_above_cases`, `still_ill_above_survivors`, `bad_person_time`, `bad_per`, `bad_unit`, `bad_observed`, `bad_bands`, `bad_band_entry`, `bad_band`, `bad_rate`, `missing_source`, `missing_source_date`, `duplicate_band`, `zero_expected`, `bad_confidence`, `count_too_big_for_interval`, `bad_onsets`, `no_onsets`, `bad_onset`, `bad_bin_days`, `bad_start`, `start_after_first_onset` and `too_big`.
