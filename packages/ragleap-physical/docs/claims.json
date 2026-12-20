@@ -1145,6 +1145,39 @@
     }
    ],
    "note": "Found by an outside reviewer's probe on Python 3.10.12. Fail-closed before the change too (the bridge stops on any exception), but with the wrong error class. Nothing an agent can send through the four tools reaches these places."
+  },
+  {
+   "id": "C69",
+   "claim": "Each invariant has a deliberate break (one guard removed, the checker finds a trace)",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_every_invariant_holds_at_the_default_bounds"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_removing_one_guard_breaks_the_named_invariant"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_every_short_sequence_gives_the_same_answers_on_the_model_and_the_bridge"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_the_bridge_refuses_the_last_step_of_each_counterexample"
+    }
+   ],
+   "note": "A hand-written abstract model, not a proof about the code."
+  },
+  {
+   "id": "C70",
+   "claim": "The lifecycle model is bounded (two proposals, a clock of three values, four approver ids), runs only `stop()` beside an apply, treats the adapter and the envelope checks as free choices",
+   "where": "CHANGELOG.md",
+   "status": "limitation",
+   "evidence": [],
+   "note": ""
   }
  ]
 }
