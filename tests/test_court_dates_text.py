@@ -1,0 +1,150 @@
+"""Known-answer tests for core/court/dates_text.py.
+
+Published (each page fetched on 2026-12-20):
+- W3C Internationalization, "Date formats" (https://www.w3.org/International/questions/qa-date-format, latest edit 2016-01-22): "The format
+  MM/DD/YY is unique to the United States ... Most of Europe uses DD/MM/YY. Japan uses YY/MM/DD. The separators may be slashes, dashes or
+  periods." It asks how a reader should take the date 03/04/02 and says "ISO 8601 specifies a format of YYYY-MM-DD. 2003-04-02 is clearer
+  than 03/04/02." The page states only the year-first reading 2003-04-02; the other two readings (2002-04-03 and 2002-03-04) and the pivot
+  that turns 02 and 03 into 2002 and 2003 are the test's own work.
+- RFC 3339, section 5.7 (https://www.rfc-editor.org/rfc/rfc3339.txt): the maximum day number for each month, 28 for February in a normal
+  year and 29 in a leap year; Appendix C: a leap year is one where year % 4 == 0 && (year % 100 != 0 || year % 400 == 0).
+Tests marked "synthetic" use invented inputs with answers worked by hand.
+"""
+from core.court import dates_text as T
+
+DASH = "–"     # an en dash, which is not a separator
+
+
+def conv(orders=("dmy", "mdy", "ymd"), source="no order stated in the document", pivot=None):
+    return {"orders": list(orders), "source": source, "pivot": pivot}
+
+
+# ---------------------------------------------------------------- normalize_date: published
+
+def test_w3c_example_has_three_readings_with_a_pivot():
+    out = T.normalize_date("03/04/02", conv(source="W3C qa-date-format: US MM/DD/YY, Europe DD/MM/YY, Japan YY/MM/DD", pivot=1950))
+    assert out["ok"] is True and out["form"] == "numeric"
+    assert out["readings"] == [{"order": "ymd", "date": "2003-04-02"}, {"order": "dmy", "date": "2002-04-03"},
+                               {"order": "mdy", "date": "2002-03-04"}]
+    assert out["count"] == 3 and out["ambiguous"] is True
+    assert {"code": "ambiguous_date", "count": 3} in out["signals"] and {"code": "two_digit_year", "pivot": 1950} in out["signals"]
+    assert "2003-04-02" in out["dates"]
+
+
+def test_w3c_example_without_a_pivot_has_no_reading():
+    out = T.normalize_date("03/04/02", conv())
+    assert out["ok"] is False and out["error"] == "no_valid_reading"
+    assert [d["reason"] for d in out["dropped"]] == ["two_digit_year_needs_pivot"] * 3
+
+
+def test_w3c_example_with_the_japanese_order_stated_has_one_reading():
+    out = T.normalize_date("03/04/02", conv(orders=["ymd"], source="document from Japan, W3C: Japan uses YY/MM/DD", pivot=1950))
+    assert out["dates"] == ["2003-04-02"] and out["ambiguous"] is False and out["orders_not_tried"] == ["dmy", "mdy"]
+
+
+def test_w3c_separators_slash_dash_and_period_read_the_same():
+    for sep in ("/", "-", "."):
+        out = T.normalize_date(f"03{sep}04{sep}02", conv(pivot=1950))
+        assert out["dates"] == ["2003-04-02", "2002-04-03", "2002-03-04"], sep
+
+
+def test_w3c_iso_form_is_read_as_year_month_day_whatever_the_orders():
+    out = T.normalize_date("2003-04-02", conv(orders=["mdy"]))
+    assert out["form"] == "iso_8601" and out["readings"] == [{"order": "ymd", "date": "2003-04-02"}] and out["orders_not_tried"] == []
+
+
+def test_rfc3339_month_lengths_and_leap_years():
+    assert T.normalize_date("2000-02-29", conv())["dates"] == ["2000-02-29"]       # divisible by 400
+    assert T.normalize_date("2004-02-29", conv())["dates"] == ["2004-02-29"]       # divisible by 4
+    for text in ("1900-02-29", "2100-02-29", "2003-02-29"):                         # by 100 not 400, and a normal year
+        out = T.normalize_date(text, conv())
+        assert out["error"] == "no_valid_reading" and out["dropped"][0]["reason"] == "day_out_of_range", text
+        assert out["dropped"][0]["days_in_month"] == 28
+    lengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    for month, last in enumerate(lengths, start=1):
+        assert T.normalize_date(f"2003-{month:02d}-{last:02d}", conv())["ok"] is True, month
+        assert T.normalize_date(f"2003-{month:02d}-{last + 1:02d}", conv())["ok"] is False, month
+
+
+# ---------------------------------------------------------------- normalize_date: synthetic
+
+def test_both_day_first_and_month_first_readings_unless_the_order_is_stated():   # synthetic
+    out = T.normalize_date("03/04/2020", conv(orders=["dmy", "mdy"]))
+    assert out["readings"] == [{"order": "dmy", "date": "2020-04-03"}, {"order": "mdy", "date": "2020-03-04"}] and out["count"] == 2
+    assert out["summary"] == "Under these stated conventions the text gives 2 readings: 2020-04-03 (dmy), 2020-03-04 (mdy)."
+    one = T.normalize_date("03/04/2020", conv(orders=["dmy"], source="document dated in the UK"))
+    assert one["dates"] == ["2020-04-03"] and one["signals"] == [] and one["conventions"]["source"] == "document dated in the UK"
+
+
+def test_impossible_readings_are_dropped_with_a_reason():   # synthetic
+    out = T.normalize_date("13/04/2020", conv(orders=["dmy", "mdy"]))
+    assert out["dates"] == ["2020-04-13"] and out["ambiguous"] is False
+    assert out["dropped"] == [{"order": "mdy", "reason": "month_out_of_range", "month": "13"}]
+    feb = T.normalize_date("02/30/2021", conv(orders=["dmy", "mdy"]))
+    assert feb["error"] == "no_valid_reading"
+    assert feb["dropped"] == [{"order": "dmy", "reason": "month_out_of_range", "month": "30"},
+                              {"order": "mdy", "reason": "day_out_of_range", "day": "30", "days_in_month": 28, "year": 2021, "month": 2}]
+
+
+def test_the_same_day_in_two_orders_is_one_reading():   # synthetic
+    out = T.normalize_date("04/04/2020", conv(orders=["dmy", "mdy"]))
+    assert out["count"] == 1 and out["ambiguous"] is False and len(out["readings"]) == 2 and out["signals"] == []
+    assert out["summary"] == "Under these stated conventions the text gives 1 reading: 2020-04-04 (dmy), 2020-04-04 (mdy)."
+
+
+def test_two_digit_years_use_the_pivot_window():   # synthetic
+    assert T.normalize_date("1/2/49", conv(orders=["dmy"], pivot=1950))["dates"] == ["2049-02-01"]
+    assert T.normalize_date("1/2/50", conv(orders=["dmy"], pivot=1950))["dates"] == ["1950-02-01"]
+    assert T.normalize_date("1/2/99", conv(orders=["dmy"], pivot=1900))["dates"] == ["1999-02-01"]
+    assert T.normalize_date("1/2/00", conv(orders=["dmy"], pivot=9900))["dates"] == ["9900-02-01"]
+
+
+def test_year_part_rules():   # synthetic
+    assert T.normalize_date("1/2/3", conv(orders=["dmy"]))["dropped"] == [{"order": "dmy", "reason": "year_digits", "year": "3"}]
+    assert T.normalize_date("1/2/0000", conv(orders=["dmy"]))["dropped"][0]["reason"] == "year_out_of_range"
+    assert T.normalize_date("0001-01-01", conv())["dates"] == ["0001-01-01"]
+    assert T.normalize_date("9999-12-31", conv())["dates"] == ["9999-12-31"]
+    out = T.normalize_date("2020/04/03", conv())
+    assert out["dates"] == ["2020-04-03"] and [d["reason"] for d in out["dropped"]] == ["two_digit_year_needs_pivot"] * 2
+
+
+def test_month_names_with_and_without_ordinals():   # synthetic
+    for text in ("3 April 2020", "3rd April 2020", "April 3, 2020", "April 3rd, 2020", "apr 3 2020", "3 APR. 2020", "3-Apr-2020",
+                 "  3 April 2020  "):
+        out = T.normalize_date(text, conv(orders=["mdy"]))
+        assert out["form"] == "month_name" and out["dates"] == ["2020-04-03"] and out["ambiguous"] is False, text
+    assert T.normalize_date("Sept 1 2020", conv())["dates"] == ["2020-09-01"]
+    for text, iso in (("1st May 2020", "2020-05-01"), ("2nd May 2020", "2020-05-02"), ("11th May 2020", "2020-05-11"),
+                      ("12th May 2020", "2020-05-12"), ("13th May 2020", "2020-05-13"), ("21st May 2020", "2020-05-21"),
+                      ("22nd May 2020", "2020-05-22"), ("23rd May 2020", "2020-05-23"), ("31st May 2020", "2020-05-31")):
+        assert T.normalize_date(text, conv())["dates"] == [iso], text
+
+
+def test_month_name_errors():   # synthetic
+    out = T.normalize_date("3th April 2020", conv())
+    assert out["error"] == "no_valid_reading" and out["dropped"] == [{"order": "dmy", "reason": "ordinal_suffix_mismatch", "day": "3th"}]
+    assert T.normalize_date("31 April 2020", conv())["dropped"][0]["reason"] == "day_out_of_range"
+    assert T.normalize_date("3 April 20", conv())["dropped"][0]["reason"] == "two_digit_year_needs_pivot"
+    assert T.normalize_date("3 April 20", conv(pivot=1950))["dates"] == ["2020-04-03"]
+    assert T.normalize_date("123rd April 2020", conv())["dropped"][0]["reason"] == "day_digits"
+
+
+def test_forms_that_are_not_read_are_refused():   # synthetic
+    for text in ("2020", "2020-04", "20200403", "3 Avril 2020", "3 April", "April 2020", "Friday 3 April 2020", "3. April 2020",
+                 "03/04-2020", "03 04 2020", "03/04/20201", f"2020{DASH}04{DASH}03", "٣/٤/٢٠٢٠",
+                 "０３/04/2020", "3 ſept 2020", "3rdx April 2020", "3 April 2020 AD", "03//2020", "1/2/3/4"):
+        assert T.normalize_date(text, conv(pivot=1950)) == {"ok": False, "error": "unknown_form"}, text
+
+
+def test_conventions_are_echoed_and_checked():   # synthetic
+    out = T.normalize_date("03/04/2020", conv(orders=("mdy",), source="US document"))
+    assert out["conventions"] == {"orders": ["mdy"], "source": "US document", "pivot": None}
+    base = conv()
+    assert T.normalize_date("x", base) == {"ok": False, "error": "unknown_form"}
+    assert T.normalize_date("1/2/2020", {**base, "orders": []}) == {"ok": False, "error": "bad_conventions", "field": "orders"}
+    assert T.normalize_date("1/2/2020", {**base, "orders": ["dmy", "dmy"]})["field"] == "orders"
+    assert T.normalize_date("1/2/2020", {**base, "pivot": 0})["field"] == "pivot"
+    assert T.normalize_date("1/2/2020", {**base, "pivot": 9901})["field"] == "pivot"
+    assert T.normalize_date("1/2/2020", {**base, "pivot": True})["field"] == "pivot"
+    assert T.normalize_date("1/2/2020", {**base, "extra": 1})["field"] == "unknown"
+    assert T.normalize_date("1/2/2020", {k: v for k, v in base.items() if k != "pivot"})["field"] == "pivot"
