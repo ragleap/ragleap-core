@@ -13,7 +13,7 @@ and the caller appends them to the log, as with crossexam.py. Every function ret
 """
 import re
 
-from core.court import rods
+from core.court import crossexam, rods
 
 VERSION = 1
 MAX_RECORDS = rods.MAX_RECORDS
@@ -25,6 +25,7 @@ MAX_NAME = 80
 MAX_TEXT = 400
 MAX_SHOWN = 20                  # items of one list in an answer or a note
 MAX_TRIED = 50
+MAX_CHECKED = 200               # live agents and packages whose progress is checked through the rods
 MAX_CUT = 300                   # characters of one recorded text that an answer repeats
 REPEATED = 2                    # "cannot decide" verdicts that make the signal repeated_cannot_decide
 COSTS = ("cheap", "medium", "expensive")
@@ -82,6 +83,81 @@ def _registered(value):
             return None
         out[kind] = set(ids)
     return out
+
+
+def _records(records):
+    if type(records) not in (list, tuple):
+        return None, _fail("bad_records")
+    if len(records) > MAX_RECORDS:
+        return None, _fail("too_big", what="records", limit=MAX_RECORDS)
+    if not all(type(r) is dict for r in records):
+        return None, _fail("bad_records")
+    return list(records), None
+
+
+def _limits(value):
+    """The rods limits, in the forms rods.py takes: None (the defaults), a plain dict, or the whole answer of rods.limits(). Only read here."""
+    if value is None:
+        return rods.limits()["limits"], None
+    if type(value) is dict and value.get("ok") is True and type(value.get("limits")) is dict:
+        value = value["limits"]
+    if type(value) is not dict or not all(type(k) is str for k in value):
+        return None, _fail("bad_limits")
+    made = rods.limits(**value)
+    return (made["limits"], None) if made["ok"] else (None, made)
+
+
+def _payload(rec):
+    pay = rec.get("payload")
+    return pay if type(pay) is dict else {}
+
+
+def _signals(recs, lim):
+    """signal -> what shows it (agent names, package names, question ids or a count), read from the records only."""
+    found = {s: [] for s in SIGNALS}
+    state = rods.live_state(recs)
+    agents = state["agents"] if state["ok"] else {}
+    live = [n for n, a in agents.items() if a["status"] == "live"]
+    unchecked = max(0, len(live) - MAX_CHECKED)
+    for name in live[:MAX_CHECKED]:
+        said = rods.check_progress(recs, name, lim)
+        if said["ok"] and said["action"] == "stop" and said["reason"] in ("no_gain", "failed_checks"):
+            found[said["reason"]].append(name)
+    for rec in recs:
+        pay = _payload(rec)
+        who, why = pay.get("stop"), pay.get("reason")
+        good = rec.get("kind") == "note" and type(who) is str and who in agents and type(why) is str and why in ("no_gain", "failed_checks")
+        if good and who not in found[why]:
+            found[why].append(who)
+    packages = list(state["packages"]) if state["ok"] else []
+    unchecked += max(0, len(packages) - MAX_CHECKED)
+    for package in packages[:MAX_CHECKED]:
+        said = rods.package_gain(recs, package, lim)
+        if said["ok"] and said["action"] == "stop_splitting":
+            found["stop_splitting"].append(package)
+    cross = crossexam.state(recs)
+    if cross["ok"] and cross["reason"] == "round_limit":
+        found["unanswered_at_limit"] = [q["id"] for q in cross["questions"] if q["status"] == "unanswered"]
+    undecided = sum(1 for r in recs if r.get("kind") == "verdict" and type(_payload(r).get("verdict")) is str and _payload(r)["verdict"] == "cannot decide")
+    if undecided >= REPEATED:
+        found["repeated_cannot_decide"] = [undecided]
+    return found, unchecked
+
+
+def stuck_signals(records, limits=None):
+    """The stuck signals of a case, from its proof log records and nothing else: `no_gain` and `failed_checks` (the rods' progress rule for
+    a live agent, or a `note` that stopped an agent for that reason), `stop_splitting` (the rods' package rule), `unanswered_at_limit` (a
+    question of the cross-examination still unanswered when it closed at its round limit) and `repeated_cannot_decide` (at least two
+    `verdict` records that say "cannot decide"). `limits` are the rods limits; they are only read."""
+    recs, err = _records(records)
+    if err:
+        return err
+    lim, err = _limits(limits)
+    if err:
+        return err
+    found, unchecked = _signals(recs, lim)
+    named = [s for s in SIGNALS if found[s]]
+    return {"ok": True, "signals": named, "shown_by": {s: found[s][:MAX_SHOWN] for s in named}, "unchecked": unchecked}
 
 
 def _missing(strategy, registered):
