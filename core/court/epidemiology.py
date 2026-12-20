@@ -32,6 +32,7 @@ MAX_INTERVAL_COUNT = 1000
 PRECISION = 60
 LIMIT_PLACES = 10
 BISECTION_WIDTH = Decimal("1e-25")
+GAMMA_TAIL = Decimal("1e-60")
 # Two-sided confidence levels: the share left out, split equally between the two tails. These are the levels of the published table the tests use.
 CONFIDENCE = {"80": Fraction(1, 5), "90": Fraction(1, 10), "95": Fraction(1, 20), "98": Fraction(1, 50), "99": Fraction(1, 100), "99.8": Fraction(1, 500)}
 INTERVAL_METHOD = ("exact Poisson limits (Garwood): the lower limit is the mean that makes a count this large or larger have probability alpha/2, "
@@ -121,6 +122,63 @@ def _interval(k, confidence, scale):
     return {"confidence": confidence + "%", "count_low": forensics.decimal_string(low, LIMIT_PLACES), "count_high": forensics.decimal_string(high, LIMIT_PLACES),
             "low": _outward(low * scale, False), "high": _outward(high * scale, True), "low_exact": _num(low * scale), "high_exact": _num(high * scale),
             "method": INTERVAL_METHOD}, None
+
+
+# ---------------------------------------------------------------- gamma quantiles for a shape that need not be whole
+
+def _decimal(value):
+    """A positive Fraction as a Decimal with PRECISION + 20 places, in the current context."""
+    places = PRECISION + 20
+    return Decimal(value.numerator * 10 ** places // value.denominator).scaleb(-places)
+
+
+def _gamma_series(a, x):
+    """x^a e^-x times the sum over n >= 0 of x^n / ((a+1)...(a+n)). Divided by a, this is the lower incomplete gamma function of a at x. Every
+    term is positive. The sum stops once the next terms shrink by a ratio r < 1 and the bound term x r / (1 - r) on what is left is below
+    GAMMA_TAIL of the sum."""
+    term = total = Decimal(1)
+    n = 0
+    while True:
+        n += 1
+        term = term * x / (a + n)
+        total += term
+        ratio = x / (a + n + 1)
+        if ratio < 1 and term * ratio / (1 - ratio) < total * GAMMA_TAIL:
+            break
+    return (a * x.ln() - x).exp() * total
+
+
+def _gamma_far(a):
+    """A point far into the upper tail of a gamma(a, 1) distribution: the Chernoff bound (t e^(1 - t))^a on the share above t x a is below
+    GAMMA_TAIL there."""
+    far = a + 100
+    while True:
+        t = far / a
+        if a * (t - 1 - t.ln()) > -GAMMA_TAIL.ln():
+            return far
+        far *= 2
+
+
+def _gamma_quantile(shape, p, up):
+    """The p quantile of a gamma distribution with this shape (a Fraction of at least 1) and scale 1, as a Fraction rounded outward to
+    LIMIT_PLACES places (down for a lower limit, up for an upper one). The distribution function is the series at the point over the same series
+    at a far point (_gamma_far), which leaves out an upper tail below GAMMA_TAIL; the quantile is found by bisection to within BISECTION_WIDTH."""
+    step = Decimal(1).scaleb(-LIMIT_PLACES)
+    with localcontext() as ctx:
+        ctx.prec = PRECISION
+        a = _decimal(shape)
+        target = Decimal(p.numerator) / Decimal(p.denominator)
+        far = _gamma_far(a)
+        whole = _gamma_series(a, far)
+        lo, hi = Decimal(0), far
+        while hi - lo > BISECTION_WIDTH:
+            mid = (lo + hi) / 2
+            if _gamma_series(a, mid) < target * whole:
+                lo = mid
+            else:
+                hi = mid
+        value = hi.quantize(step, rounding=ROUND_CEILING) if up else lo.quantize(step, rounding=ROUND_FLOOR)
+    return Fraction(value)
 
 
 # ---------------------------------------------------------------- attack rates
