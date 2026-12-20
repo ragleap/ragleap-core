@@ -166,15 +166,17 @@ What it shows:
 
 - On this sample, IndicConformer had lower observed WER and CER than Whisper large-v3.
 - RNNT had slightly lower observed WER and CER than CTC, but their confidence intervals overlap. This measurement does not establish a statistically significant difference between the two.
-- Whisper had the lowest RTF in this run.
+- Whisper had the lowest measured RTF, but this is not a device-matched speed comparison.
 
-Device and reproducibility: all systems ran on a Tesla T4 GPU in Google Colab. Python 3.12.16, PyTorch 2.11.0+cu128, faster-whisper 1.1.1, transformers 5.18.0, ONNX Runtime GPU 1.31.0, ONNX 1.20.1, torchaudio 2.11.0, huggingface-hub 1.31.0 and datasets 3.6.0. Model and dataset revisions are pinned in the benchmark run.
+Device and reproducibility: Google Colab assigned a Tesla T4 GPU.
+Whisper ran on CUDA; IndicConformer CTC and RNNT ran on CPU.
+Therefore, the RTF values are not a like-for-like speed comparison. Python 3.12.16, PyTorch 2.11.0+cu128, faster-whisper 1.1.1, transformers 5.18.0, ONNX Runtime GPU 1.31.0, ONNX 1.20.1, torchaudio 2.11.0, huggingface-hub 1.31.0 and datasets 3.6.0. Model and dataset revisions are pinned in the benchmark run.
 
 Limits specific to this measurement:
 
 - The 60 clips are the first consecutive clips of the FLEURS test split, so speakers and sentences may repeat. The bootstrap treats clips as independent, so intervals may be too narrow.
 - FLEURS is read speech. Phone calls, noise and spontaneous speech may behave very differently. Whether either model saw FLEURS-like data in training has not been checked.
-- This is one run on one GPU, comparing two open models. It does not compare against a commercial service.
+- This is one run on one Colab session with a T4 assigned; Whisper used the GPU and IndicConformer used the CPU., comparing two open models. It does not compare against a commercial service.
 - IndicConformer is gated and loads its own repository code using `trust_remote_code=True`. Its model metadata lists MIT, but the remote loader code and training-data provenance have not been independently audited. It is not eligible as a default model.
 
 ## TTS round trip: ZONOS3-Mini (first measurement, not a recommendation)

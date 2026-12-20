@@ -1,4 +1,4 @@
-"""Whisper large-v3 vs IndicConformer-600M on five Indian languages (60 FLEURS clips each).
+"""Whisper large-v3 vs IndicConformer-600M on six Indian languages (60 FLEURS clips each).
 
 Run in Google Colab (T4 GPU runtime), pasted into one cell. Needs network, about 25 minutes.
 Prerequisite: a Hugging Face account that has accepted the conditions on
