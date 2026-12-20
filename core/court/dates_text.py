@@ -1,4 +1,4 @@
-"""AI court language checks: readings of a written date and exact text comparison (part of #1988, toolkit #1973).
+"""AI court language checks: date readings, exact text comparison and numbers in a translation (part of #1988, toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Dates are whole days in the proleptic Gregorian calendar, written "YYYY-MM-DD".
@@ -7,7 +7,8 @@ A written date such as "03/04/2020" can be read in more than one way. This code 
 locale: it gives every valid reading under the orders and two-digit year pivot the caller states with a source, drops impossible readings with
 a reason, and flags more than one reading as a signal for a person to resolve.
 
-Two texts are compared token by token (lines or words) with difflib, and the similarity ratio is given as an exact fraction.
+Two texts are compared token by token (lines or words) with difflib, and the similarity ratio is given as an exact fraction. For a
+translation, the numbers written in two texts are read under the decimal mark the caller states for each and compared as exact values.
 """
 import calendar
 import difflib
@@ -34,6 +35,9 @@ MAX_TEXT = 200_000
 MAX_TOKENS = 20_000
 MAX_WORK = 50_000_000
 UNITS = ("lines", "words")
+MAX_NUMBER_TEXT = 100
+DECIMAL_MARKS = ("point", "comma")
+MARK_FIELDS = ("decimal", "source")
 
 NOTE_READINGS = ("Every reading listed is a valid calendar date under the stated conventions. This code does not say which one the writer "
                  "meant; a person decides from the document and its context.")
@@ -53,6 +57,15 @@ _ALLOWED = frozenset(_DIGITS + _LETTERS + " ,./-")
 _WORD_SPLIT = " ,-/"
 COMPARE_NOTE = ("difflib finds the longest matching run first and repeats on the pieces either side. That is not always the smallest set of "
                 "changes, and swapping the two texts can change the matched tokens and the ratio.")
+NUMBER_NOTE = ("A difference is a signal for a translator, not a finding of an error: a translation may write a number in words, convert a "
+               "unit, round, or repeat or drop a figure on purpose.")
+NUMBER_ASSUMPTIONS = [
+    "numbers are read by forensics.numbers_in: digits of any script, a minus sign is ignored and values are compared without their sign",
+    "with the decimal mark point, a comma between groups of three digits is a thousands separator; with comma, the point is",
+    "a space, an apostrophe or any other thousands separator is not read, so 1 234 is two numbers",
+    "digits right after a letter or an underscore, such as S12, are part of a name and not a number",
+    "a number written in words is not read",
+]
 COMPARE_ASSUMPTIONS = [
     "tokens are compared exactly, character by character; letter case, white space inside a line and Unicode forms all count",
     "lines are split at the line feed character only, so a carriage return before it stays part of the line",
@@ -327,3 +340,68 @@ def compare_texts(a, b, unit) -> dict:
             "matched_tokens": matched, "ratio": {"exact": str(ratio), "decimal": forensics.decimal_string(ratio, 12)},
             "identical": a == b, "identical_after_nfc": _nfc_equal(a, b), "changes": changes, "counts": counts, "summary": summary,
             "assumptions": list(COMPARE_ASSUMPTIONS), "notes": [COMPARE_NOTE]}
+
+
+# ---------------------------------------------------------------- numbers in a translation
+
+def _read_marks(raw, field):
+    if type(raw) is not dict or not all(type(k) is str for k in raw) or set(raw) != set(MARK_FIELDS):
+        return _fail("bad_marks", field=field)
+    if type(raw["decimal"]) is not str or raw["decimal"] not in DECIMAL_MARKS or not _text(raw["source"], MAX_SOURCE):
+        return _fail("bad_marks", field=field)
+    return {"ok": True, "decimal": raw["decimal"], "source": raw["source"]}
+
+
+def _exact_decimal(value) -> str:
+    """The exact decimal text of a value whose denominator divides a power of ten no longer than MAX_NUMBER_TEXT digits."""
+    places = 0
+    while (10 ** places) % value.denominator:
+        places += 1
+    digits = str(abs(value.numerator) * (10 ** places // value.denominator)).rjust(places + 1, "0")
+    whole, frac = (digits[:-places], digits[-places:].rstrip("0")) if places else (digits, "")
+    return whole + ("." + frac if frac else "")
+
+
+def _numbers(text, decimal):
+    """(values with their positions in first-seen order, unreadable numbers) under the stated decimal mark."""
+    read = text.translate({ord(","): ".", ord("."): ","}) if decimal == "comma" else text
+    found, unreadable = {}, []
+    for value, start, end in forensics.numbers_in(read):
+        if value is None or end - start > MAX_NUMBER_TEXT:
+            unreadable.append({"text": text[start:start + 40], "position": start})
+            continue
+        found.setdefault(abs(value), []).append(start)
+    return found, unreadable
+
+
+def number_consistency(a, b, a_marks, b_marks) -> dict:
+    """The numbers that appear a different number of times in two texts, such as a source and its translation.
+
+    `a_marks` and `b_marks` each have exactly the fields decimal ("point" or "comma") and source (text); none has a default.
+    """
+    for field, raw in (("a", a), ("b", b)):
+        if type(raw) is not str:
+            return _fail("bad_text", field=field)
+        if len(raw) > MAX_TEXT:
+            return _fail("too_big", field=field)
+    marks = [_read_marks(a_marks, "a_marks"), _read_marks(b_marks, "b_marks")]
+    for read in marks:
+        if not read["ok"]:
+            return read
+    (in_a, bad_a), (in_b, bad_b) = _numbers(a, marks[0]["decimal"]), _numbers(b, marks[1]["decimal"])
+    values = list(in_a) + [v for v in in_b if v not in in_a]
+    differences = [{"value": _exact_decimal(v), "a_count": len(in_a.get(v, [])), "b_count": len(in_b.get(v, [])),
+                    "a_positions": list(in_a.get(v, [])), "b_positions": list(in_b.get(v, []))}
+                   for v in values if len(in_a.get(v, [])) != len(in_b.get(v, []))]
+    signals = [{"code": "number_mismatch", "count": len(differences)}] if differences else []
+    if bad_a or bad_b:
+        signals.append({"code": "unreadable_number", "count": len(bad_a) + len(bad_b)})
+    summary = (f"Under these stated decimal marks, {len(differences)} of {len(values)} distinct numbers appear a different number of times "
+               f"in the two texts.")
+    return {"ok": True, "kind": "court_number_consistency",
+            "marks": {"a": {"decimal": marks[0]["decimal"], "source": marks[0]["source"]},
+                      "b": {"decimal": marks[1]["decimal"], "source": marks[1]["source"]}},
+            "a_numbers": sum(len(p) for p in in_a.values()), "b_numbers": sum(len(p) for p in in_b.values()),
+            "distinct_values": len(values), "matched_values": len(values) - len(differences), "differences": differences,
+            "unreadable": {"a": bad_a, "b": bad_b}, "signals": signals, "summary": summary, "assumptions": list(NUMBER_ASSUMPTIONS),
+            "notes": [NUMBER_NOTE]}

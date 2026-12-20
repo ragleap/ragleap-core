@@ -25,7 +25,7 @@ from fractions import Fraction
 
 from core.court import dates_text as T
 
-DASH = "–"     # an en dash, which is not a separator
+DASH = "\u2013"     # an en dash, which is not a separator
 
 
 def conv(orders=("dmy", "mdy", "ymd"), source="no order stated in the document", pivot=None):
@@ -259,6 +259,56 @@ def test_work_limit_just_under_and_just_over():   # synthetic
     assert T.compare_texts("x", "y", "sentences") == {"ok": False, "error": "bad_unit"}
 
 
+# ---------------------------------------------------------------- number_consistency: synthetic
+
+EN = {"decimal": "point", "source": "English source text"}
+DE = {"decimal": "comma", "source": "German translation"}
+
+
+def test_numbers_match_across_decimal_marks():   # synthetic
+    out = T.number_consistency("Revenue 1,234.5 EUR, up 12% from 1,100 in 2019.",
+                               "Umsatz 1.234,5 EUR, plus 12 % gegen\u00fcber 1.000 im Jahr 2019.", EN, DE)
+    assert (out["a_numbers"], out["b_numbers"], out["distinct_values"], out["matched_values"]) == (4, 4, 5, 3)
+    assert out["differences"] == [{"value": "1100", "a_count": 1, "b_count": 0, "a_positions": [33], "b_positions": []},
+                                  {"value": "1000", "a_count": 0, "b_count": 1, "a_positions": [], "b_positions": [40]}]
+    assert out["signals"] == [{"code": "number_mismatch", "count": 2}]
+    assert out["summary"] == "Under these stated decimal marks, 2 of 5 distinct numbers appear a different number of times in the two texts."
+    assert out["marks"] == {"a": EN, "b": DE}
+
+
+def test_the_wrong_mark_reads_different_numbers():   # synthetic
+    out = T.number_consistency("1,234.5", "1,234.5", EN, DE)
+    assert [d["value"] for d in out["differences"]] == ["1234.5", "1.234", "5"]
+
+
+def test_counts_matter_and_signs_do_not():   # synthetic
+    out = T.number_consistency("7 and 7 and -3", "7 und 3", EN, DE)
+    assert out["differences"] == [{"value": "7", "a_count": 2, "b_count": 1, "a_positions": [0, 6], "b_positions": [0]}]
+    assert T.number_consistency("same 0.50", "same 0,5", EN, DE)["differences"] == []
+
+
+def test_names_spaces_and_other_scripts():   # synthetic
+    assert T.number_consistency("exhibit S12", "Anlage S13", EN, DE)["distinct_values"] == 0
+    assert [d["value"] for d in T.number_consistency("1 234", "1234", EN, EN)["differences"]] == ["1", "234", "1234"]
+    assert T.number_consistency("\u0661\u0662", "12", EN, EN)["differences"] == []
+
+
+def test_long_numbers_are_listed_as_unreadable():   # synthetic
+    out = T.number_consistency("9" * (T.MAX_NUMBER_TEXT + 1), "9" * T.MAX_NUMBER_TEXT, EN, EN)
+    assert out["unreadable"] == {"a": [{"text": "9" * 40, "position": 0}], "b": []}
+    assert out["differences"] == [{"value": "9" * 100, "a_count": 0, "b_count": 1, "a_positions": [], "b_positions": [0]}]
+    assert {"code": "unreadable_number", "count": 1} in out["signals"]
+    tiny = T.number_consistency("0." + "0" * 90 + "1", "", EN, EN)
+    assert tiny["differences"][0]["value"] == "0." + "0" * 90 + "1"
+
+
+def test_number_refusals():   # synthetic
+    assert T.number_consistency(1, "", EN, EN) == {"ok": False, "error": "bad_text", "field": "a"}
+    assert T.number_consistency("", "x" * (T.MAX_TEXT + 1), EN, EN) == {"ok": False, "error": "too_big", "field": "b"}
+    assert T.number_consistency("", "", EN, {"decimal": "comma"}) == {"ok": False, "error": "bad_marks", "field": "b_marks"}
+    assert T.number_consistency("", "", {**EN, "decimal": "dot"}, EN) == {"ok": False, "error": "bad_marks", "field": "a_marks"}
+
+
 # ---------------------------------------------------------------- never raises
 
 class _BadLen(str):
@@ -282,14 +332,15 @@ DATE_CONV = {"orders": ["dmy", "mdy"], "source": "s", "pivot": None}
 VALID = {
     "normalize_date": ("03/04/2020", DATE_CONV),
     "compare_texts": ("a b c", "a c d", "words"),
+    "number_consistency": ("1,234.5 and 7", "1.234,5 und 8", {"decimal": "point", "source": "en"}, {"decimal": "comma", "source": "de"}),
 }
 
 
 def _valid_in_slot(slot, bad):
     """True when a junk value is a valid input in this slot, so it is skipped."""
-    if slot in ("compare_texts.0", "compare_texts.1"):
+    if slot in ("compare_texts.0", "compare_texts.1", "number_consistency.0", "number_consistency.1"):
         return type(bad) is str and len(bad) <= T.MAX_TEXT
-    if slot == "conventions.source":
+    if slot in ("conventions.source", "marks.source"):
         return type(bad) is str and bad.strip() != "" and len(bad) <= T.MAX_SOURCE
     if slot == "conventions.pivot":
         return bad is None or (type(bad) is int and T.MIN_PIVOT <= bad <= T.MAX_PIVOT)
@@ -329,6 +380,19 @@ def test_every_bad_value_in_every_conventions_field_is_refused():
             assert _refused(T.normalize_date(text, {k: v for k, v in base.items() if k != field})), (field, "missing")
     for orders in (["dmy", "dmy"], ["DMY"], ["dym"], [1], ["dmy", "mdy", "ymd", "dmy"], "dmy", ("dmy", None)):
         assert _refused(T.normalize_date(text, {**base, "orders": orders})), orders
+
+
+def test_every_bad_value_in_every_marks_field_is_refused():
+    a, b, a_marks, b_marks = VALID["number_consistency"]
+    for field in (*T.MARK_FIELDS, "extra"):
+        for bad in BAD:
+            if not _valid_in_slot(f"marks.{field}", bad):
+                assert _refused(T.number_consistency(a, b, {**a_marks, field: bad}, b_marks)), (field, bad)
+                assert _refused(T.number_consistency(a, b, a_marks, {**b_marks, field: bad})), (field, bad)
+        if field in a_marks:
+            assert _refused(T.number_consistency(a, b, {k: v for k, v in a_marks.items() if k != field}, b_marks)), (field, "missing")
+    for decimal in ("Point", "dot", ".", ","):
+        assert _refused(T.number_consistency(a, b, {**a_marks, "decimal": decimal}, b_marks)), decimal
 
 
 def test_random_junk_never_raises():
