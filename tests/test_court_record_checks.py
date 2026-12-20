@@ -141,3 +141,43 @@ def test_record_results_carry_assumptions_and_the_privacy_note():
     assert out["assumptions"] and R.NOTE_NOT_DIAGNOSIS in out["notes"] and R.NOTE_PRIVATE in out["notes"] and R.NOTE_EXPERT in out["notes"]
     assert out == R.record_consistency([entry("e1", "2026-01-05T08:00")])
 
+
+
+# ---------------------------------------------------------------- reference range (synthetic)
+
+RANGE = {"low": "3.5", "high": "5.1", "unit": "mmol/L", "source": "invented laboratory sheet, version 2", "population": "invented adult group",
+         "source_date": "2026-01-01"}
+
+
+@pytest.mark.parametrize("value, position, gap", [
+    ("3.4", "below", "1/10"), ("3.5", "at_low", "0"), ("4.2", "inside", "0"), ("5.1", "at_high", "0"), ("5.10", "at_high", "0"),
+    ("6", "above", "9/10"), (7, "above", "19/10"),
+])
+def test_reference_range_positions_synthetic(value, position, gap):
+    out = R.reference_range(value, "mmol/L", RANGE)
+    assert out["ok"] is True and out["position"] == position and out["outside_by"]["exact"] == gap
+    assert out["range"]["source"] == RANGE["source"] and out["range"]["population"] == RANGE["population"]
+
+
+def test_a_range_of_one_value_synthetic():
+    rng = {**RANGE, "low": "4", "high": "4"}
+    assert R.reference_range("4", "mmol/L", rng)["position"] == "at_low"
+
+
+def test_the_range_note_says_it_is_not_a_diagnosis():
+    out = R.reference_range("6", "mmol/L", RANGE)
+    assert R.NOTE_RANGE in out["notes"] and "not a diagnosis" in R.NOTE_RANGE
+    assert out["statement"] == "Under these assumptions the calculation gives a value above the reference range."
+
+
+@pytest.mark.parametrize("value, unit, rng, code", [
+    ("4", "mg/dL", RANGE, "unit_mismatch"), ("4", "mmol/l", RANGE, "unit_mismatch"),
+    ("4", "mmol/L", {**RANGE, "low": "6"}, "bad_range_bounds"),
+    ("4", "mmol/L", {k: v for k, v in RANGE.items() if k != "population"}, "bad_range"),
+    ("4", "mmol/L", {**RANGE, "population": " "}, "missing_population"),
+    ("4", "mmol/L", {**RANGE, "source": ""}, "missing_range_source"),
+    ("4", "mmol/L", {**RANGE, "unit": "mmol L"}, "bad_range_unit"),
+    (4.0, "mmol/L", RANGE, "bad_value"), ("4", "", RANGE, "bad_unit"),
+])
+def test_reference_range_refusals(value, unit, rng, code):
+    assert R.reference_range(value, unit, rng)["error"] == code

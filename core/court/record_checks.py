@@ -30,11 +30,16 @@ US = timelines.US
 ENTRY_KEYS = ("record", "ref", "at", "kind", "value", "unit")
 BOUND_KEYS = ("record", "start", "end", "label", "source")
 RATE_KEYS = ("kind", "unit", "max_change", "per_seconds", "source")
+RANGE_KEYS = ("low", "high", "unit", "source", "population", "source_date")
+RANGE_NEEDED = ("low", "high", "unit", "source", "population")
+POSITIONS = ("below", "at_low", "inside", "at_high", "above")
 FINDINGS = ("out_of_order", "before_start", "after_end", "mixed_units", "duplicates", "conflicting_values", "fast_changes")
 NOTE_NOT_DIAGNOSIS = ("This checks the record, not the patient. A finding is a fact about the entries as written. It is not a diagnosis and "
                       "says nothing about a cause, a person's identity or a person's state of mind.")
 NOTE_PRIVATE = ("Health data is sensitive and private by default (#1849). The result carries only the opaque ids, refs, times and numbers the "
                 "caller gave.")
+NOTE_RANGE = ("A reference range is not a diagnosis. Ranges differ between laboratories, methods and populations, and a value outside a range "
+              "also occurs in healthy people; a value inside a range does not show that a person is well.")
 NOTE_EXPERT = "A qualified expert signs anything that names a cause, a person or a match (#1996)."
 
 
@@ -291,3 +296,44 @@ def record_consistency(entries, bounds=None, max_rates=None) -> dict:
                             "a rate limit applies only to its own kind and unit, and only the caller's limits are used"],
             "notes": ["A duplicate or a conflict can be a copying error, a correction or two real measurements; the record alone does not say which.",
                       NOTE_NOT_DIAGNOSIS, NOTE_PRIVATE, NOTE_EXPERT]}
+
+
+# ---------------------------------------------------------------- reference range
+
+def reference_range(value, unit, range) -> dict:
+    """Where a reported value lies against a caller-supplied reference range {"low", "high", "unit", "source", "population", optional
+    "source_date"}: below, at_low, inside, at_high or above. The range is closed. The units must be written the same; nothing is converted."""
+    v = _exact(value)
+    if v is None:
+        return _fail("bad_value")
+    if not _unit(unit):
+        return _fail("bad_unit")
+    if not _dict(range, RANGE_KEYS, RANGE_NEEDED):
+        return _fail("bad_range")
+    low, high = _exact(range["low"]), _exact(range["high"])
+    if low is None or high is None or low > high:
+        return _fail("bad_range_bounds")
+    if not _unit(range["unit"]):
+        return _fail("bad_range_unit")
+    if not _text(range["source"]):
+        return _fail("missing_range_source")
+    if not _text(range["population"]):
+        return _fail("missing_population")
+    if "source_date" in range and not _text(range["source_date"]):
+        return _fail("bad_range")
+    if range["unit"] != unit:
+        return _fail("unit_mismatch")
+    if v < low:
+        position, gap = "below", low - v
+    elif v > high:
+        position, gap = "above", v - high
+    else:
+        position, gap = ("at_low" if v == low else "at_high" if v == high else "inside"), Fraction(0)
+    return {"ok": True, "value": _num(v), "unit": unit, "position": position, "outside_by": _num(gap),
+            "range": {"low": _num(low), "high": _num(high), "unit": range["unit"], "source": range["source"], "population": range["population"],
+                      "source_date": range.get("source_date")},
+            "statement": f"Under these assumptions the calculation gives a value {position.replace('_', ' ')} the reference range.",
+            "assumptions": ["the range is closed: a value equal to a limit is at that limit, not outside",
+                            "the range, its source and its population are the caller's; this module holds no ranges of its own",
+                            "the value and the range use the same unit, written the same way; nothing is converted"],
+            "notes": [NOTE_RANGE, NOTE_PRIVATE, NOTE_EXPERT]}
