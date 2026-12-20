@@ -46,7 +46,8 @@ TTL_S = 300.0  # one model tick is one ttl of the real Bridge
 # The tests' bounds and the counts they give; all quoted in docs/design/approval-model.md.
 STATES_AT_DEFAULT_BOUNDS = 1410  # m.Bounds(); the benchmark bounds give 183054
 SHORT_MAX_ACTIONS = 4
-SHORT_SEQUENCES, SHORT_STEPS = 4550, 16301  # one proposal, up to SHORT_MAX_ACTIONS actions
+# one proposal, up to SHORT_MAX_ACTIONS actions: (sequences, compared steps); 5 is the longer run in the note
+SHORT_SEQUENCES, SHORT_STEPS = {4: (4550, 16301), 5: (53696, 237462)}[SHORT_MAX_ACTIONS]
 SEEDED_RUNS = 300  # sequences of 12 actions with two proposals
 PENDING_BOUNDS = m.Bounds(proposals=2, max_pending=1, ttl=0, max_time=1)  # the limit is reached, and expiry frees it
 
