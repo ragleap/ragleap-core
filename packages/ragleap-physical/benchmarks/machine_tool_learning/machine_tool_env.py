@@ -18,11 +18,19 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any
 
-from ragleap_physical import (Bridge, Capability, Envelope, EnvelopeViolation, ExpectedOutcome, Observation,
-                              SafetyStop)
+from ragleap_physical import (
+    Bridge,
+    Capability,
+    Envelope,
+    EnvelopeViolation,
+    ExpectedOutcome,
+    Observation,
+    SafetyStop,
+)
 from ragleap_physical.adapters import FakeMachineToolAdapter
 
 APPROVER_ID = "experiment:auto"  # automated, simulation only; never a person
@@ -133,13 +141,13 @@ class MachineToolEnv:
         self.horizon = horizon
         self._factory = adapter_factory
         self.adapter, self.bridge = _build(adapter_factory, 0)  # refuses a non-simulated adapter now
-        self._seed: Optional[int] = None
+        self._seed: int | None = None
         self._steps = 0
         self._done = True
         self._stopped = False
         self._last: dict = {}
 
-    def reset(self, seed: Optional[int] = None) -> tuple[dict, dict]:
+    def reset(self, seed: int | None = None) -> tuple[dict, dict]:
         if self._stopped:
             raise SafetyStop("an operator stop ended this experiment; build a new environment")
         if seed is None:

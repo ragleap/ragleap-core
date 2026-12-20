@@ -2,11 +2,17 @@
 import math
 
 import pytest
-
-from learning_policies import ProportionalPolicy, RandomPolicy
-from machine_tool_env import (ACTION_SPACE, APPROVER_ID, OBSERVATION_SPACE, REQUESTER_ID, MachineToolEnv)
 from ragleap_physical import CapabilityError, SafetyStop, verify_audit
 from ragleap_physical.adapters import FakeJointAdapter, FakeMachineToolAdapter
+
+from learning_policies import ProportionalPolicy, RandomPolicy
+from machine_tool_env import (
+    ACTION_SPACE,
+    APPROVER_ID,
+    OBSERVATION_SPACE,
+    REQUESTER_ID,
+    MachineToolEnv,
+)
 
 
 class _NotSimulated(FakeMachineToolAdapter):

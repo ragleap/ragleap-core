@@ -13,6 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 import ragleap_physical
+
 from learning_policies import POLICIES
 from machine_tool_env import APPROVER_ID, DEFAULT_HORIZON, PERIOD_PARTS, MachineToolEnv
 
@@ -81,9 +82,8 @@ def main(argv: list) -> int:
     report = {"environment": environment(), **experiment()}
     print("policy | episodes | return mean | return stdev | refused | applied | scrap")
     for p in report["policies"]:
-        print("%s | %d | %.3f | %.3f | %d | %d | %d" % (p["policy"], p["episodes"], p["return_mean"],
-                                                         p["return_stdev"], p["refused_total"],
-                                                         p["applied_total"], p["scrap_total"]))
+        print(f"{p['policy']} | {p['episodes']} | {p['return_mean']:.3f} | {p['return_stdev']:.3f} | "
+              f"{p['refused_total']} | {p['applied_total']} | {p['scrap_total']}")
     if args.output:
         args.output.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     return 0

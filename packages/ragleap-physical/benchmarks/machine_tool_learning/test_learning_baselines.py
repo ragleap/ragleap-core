@@ -39,7 +39,7 @@ def _same(a, b, path="$"):
     elif isinstance(a, list):
         assert len(a) == len(b), path
         for i, (x, y) in enumerate(zip(a, b)):
-            _same(x, y, "%s[%d]" % (path, i))
+            _same(x, y, f"{path}[{i}]")
     else:
         assert a == b, path
 
@@ -81,7 +81,7 @@ def test_the_table_in_the_report_matches_the_results(fresh):
             rows[cells[0]] = cells
     assert set(rows) == set(PINNED)
     for name, p in _by_name(fresh).items():
-        expected = ["%d" % p["episodes"], "%.1f" % p["return_mean"], "%.1f" % p["return_stdev"],
-                    "%.1f" % p["return_min"], "%.1f" % p["return_max"], "%d" % p["refused_total"],
-                    "%d" % p["applied_total"], "%d" % p["scrap_total"]]
+        expected = [str(p["episodes"])] + [f"{p[k]:.1f}" for k in ("return_mean", "return_stdev", "return_min",
+                                                                     "return_max")]
+        expected += [str(p[k]) for k in ("refused_total", "applied_total", "scrap_total")]
         assert rows[name][1:] == expected, name

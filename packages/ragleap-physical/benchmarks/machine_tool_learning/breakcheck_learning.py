@@ -54,10 +54,10 @@ def run_row(name: str, filename: str, old: str, new: str, test_file: str, test_n
         shutil.copytree(HERE, root, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
         source = (root / filename).read_text(encoding="utf-8")
         if source.count(old) != 1:
-            raise SystemExit("%s: the line to change was not found exactly once" % name)
+            raise SystemExit(f"{name}: the line to change was not found exactly once")
         (root / filename).write_text(source.replace(old, new), encoding="utf-8")
         proc = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rfE", test_file],
-                              cwd=root, capture_output=True, text=True, timeout=300)
+                              cwd=root, capture_output=True, text=True, timeout=300, check=False)
         failed = [line for line in proc.stdout.splitlines()
                   if line.startswith(("FAILED", "ERROR")) and "::" + test_name in line]
         return bool(failed), test_file + "::" + test_name
@@ -69,8 +69,8 @@ def main() -> int:
         name = row[0]
         ok, evidence = run_row(*row)
         caught += ok
-        print("%-28s %-7s %s" % (name, "caught" if ok else "MISSED", evidence))
-    print("%d of %d rows caught" % (caught, len(MUTATIONS)))
+        print(f"{name:<28} {'caught' if ok else 'MISSED':<7} {evidence}")
+    print(f"{caught} of {len(MUTATIONS)} rows caught")
     return 0 if caught == len(MUTATIONS) else 1
 
 
