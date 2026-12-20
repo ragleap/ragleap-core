@@ -1108,6 +1108,43 @@
    "status": "limitation",
    "evidence": [],
    "note": "REAL, 2026-12-14, Linux, server Python 3.10.12, Node v24.22.1, observe level (the propose tool is not listed), loopback, a fresh server for each scenario, 60 s limit per scenario, no timeout and no server traceback in either run. Before the change (release package tree 13d25fe184d2): stable 7 of 32, alpha 17 of 65 scenarios with exit code 0, 103 failing alpha and stable checks in all. After the change: stable 7 of 32, alpha 18 of 65, 96 failing checks in all. The alpha is an informative run: it was published after the specification date and may differ from the final suite."
+  },
+  {
+   "id": "C68",
+   "claim": "An integer too large for a float (for example 10**400) is refused with a ValueError, a ConfigError or an EnvelopeViolation instead of a raw OverflowError in the advance() of the joint, arm, machine-tool, energy and MuJoCo adapters, in the ROS 2 mock's fixture, in the Bridge's ttl_s and chunk_s, and in the envelope's check of an adapter's dry-run prediction; nothing an agent can send through the four tools reached these places",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_huge_integers.py::test_advance_refuses_huge_numbers_and_keeps_the_state"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_huge_integers.py::test_mujoco_servo_advance_refuses_huge_numbers_and_keeps_the_state"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_huge_integers.py::test_bridge_refuses_huge_ttl_and_chunk"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_huge_integers.py::test_ros2_fixture_refuses_huge_integers_and_keeps_the_state"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_huge_integers.py::test_dry_run_speed_above_the_float_range_is_a_prediction_error"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_huge_integers.py::test_dry_run_site_bounds_above_the_float_range_are_a_prediction_error"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_energy_huge_integers.py::test_advance_rejects_integer_above_float_range_without_mutating_state"
+    }
+   ],
+   "note": "Found by an outside reviewer's probe on Python 3.10.12. Fail-closed before the change too (the bridge stops on any exception), but with the wrong error class. Nothing an agent can send through the four tools reaches these places."
   }
  ]
 }
