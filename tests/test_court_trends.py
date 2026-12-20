@@ -325,3 +325,30 @@ def test_a_bad_element_inside_a_valid_list_never_raises(name):
             trial[position] = [bad] + arg[1:]
             out = getattr(R, name)(*trial)
             assert type(out) is dict and isinstance(out["ok"], bool), (name, position, bad)
+
+
+# ---------------------------------------------------------------- long numbers
+
+LONG = [f"1/{10_000_000 + i}" for i in range(800)]           # a common denominator of about 18000 bits
+LONG_B = [f"1/{20_000_000 + i}" for i in range(800)]
+
+
+def test_long_numbers_count_as_more_work_and_are_refused_not_slow():
+    r = R.lagged_correlation(LONG, LONG_B, 0, shuffles=100)
+    assert r["error"] == "too_big" and r["work"] > R.MAX_WORK
+    wide = [f"1/{10_000_000 + i}" for i in range(1500)]       # a common denominator of more than 20000 bits
+    assert R.lagged_correlation(wide, wide[::-1], 0, shuffles=1)["error"] == "too_big"
+    assert R.theil_sen([f"1/{10 ** 18 + i}" for i in range(600)])["error"] == "too_big"
+
+
+def test_a_value_too_long_to_print_is_shown_as_too_large_and_never_raises():
+    r = R.lagged_correlation(LONG, LONG_B, 0, shuffles=2)
+    assert r["ok"] is True and r["best_r_squared"]["exact"] == "too large to show"
+    assert R.theil_sen(LONG[:300])["ok"] is True
+
+
+def test_a_single_number_too_long_is_refused():
+    huge = Fraction(1, 3 ** 4000)
+    assert R.mann_kendall([huge, 1, 2])["error"] == "bad_values"
+    assert R.theil_sen([1, 2, 3], times=[huge, 1, 2])["error"] == "bad_times"
+    assert R.lagged_correlation([1, 2, 3], [huge, 1, 2], 0)["error"] == "bad_values"
