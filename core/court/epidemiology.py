@@ -116,7 +116,7 @@ def _interval(k, confidence, scale):
     if not isinstance(confidence, str) or confidence not in CONFIDENCE:
         return None, _fail("bad_confidence")
     if k > MAX_INTERVAL_COUNT:
-        return None, _fail("count_too_big_for_interval")
+        return None, _fail("too_big")
     low, high = _poisson_limits(k, CONFIDENCE[confidence])
     return {"confidence": confidence + "%", "count_low": forensics.decimal_string(low, LIMIT_PLACES), "count_high": forensics.decimal_string(high, LIMIT_PLACES),
             "low": _outward(low * scale, False), "high": _outward(high * scale, True), "low_exact": _num(low * scale), "high_exact": _num(high * scale),
@@ -236,7 +236,8 @@ def incidence_rate(cases, person_time, per=1, unit="person-years", confidence=No
             "rate_text": f"{_dec(scaled)} cases per {scale} {name}", "formula": "incidence rate = new cases / person-time at risk",
             "statement": f"Under these assumptions the calculation gives {_dec(scaled)} new cases per {scale} {name}.",
             "assumptions": [COMPLETE, "person-time counts only time at risk: it stops at a person's first case, death or end of follow-up",
-                            "the rate is the same over the period (one rate summarises the whole period)"] + ([POISSON] if interval else []),
+                            "the rate is the same over the period (one rate summarises the whole period)"]
+            + ([POISSON, "the person-time is treated as known without error"] if interval else []),
             "notes": ["The rate depends on how the person-time was counted; check it against the evidence ledger.", NOTE_SIGNAL]}
 
 
@@ -373,7 +374,7 @@ def epidemic_curve(onsets, bin_days=1, start=None) -> dict:
             run = None
     return {"ok": True, "cases": len(days), "first_onset": first.isoformat(), "last_onset": last.isoformat(), "span_days": (last - first).days + 1,
             "bin_days": width, "anchor": anchor.isoformat(), "bins": bins, "gaps": gaps,
-            "statement": f"Under these assumptions the counts give {len(days)} onsets from {first.isoformat()} to {last.isoformat()} in {size} bins of {width} days.",
+            "statement": f"Under these assumptions the calculation gives {len(days)} onsets from {first.isoformat()} to {last.isoformat()} in {size} bins of {width} days.",
             "assumptions": [COMPLETE, "each date is the onset date of one case as recorded", "the bins start at the anchor date and do not overlap"],
             "notes": ["The shape of a curve does not identify the source of an outbreak or how it spread; that needs an epidemiologist and more evidence.",
                       "Recent bins are often incomplete because cases are reported late, and a gap can be a gap in reporting.",

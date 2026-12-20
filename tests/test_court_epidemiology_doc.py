@@ -12,7 +12,7 @@ CODES = ["bad_cases", "bad_population", "cases_above_population", "bad_contacts"
          "bad_deaths", "bad_still_ill", "deaths_above_cases", "still_ill_above_survivors", "bad_person_time", "bad_per", "bad_unit", "bad_observed",
          "bad_bands", "bad_band_entry", "bad_band", "bad_rate", "missing_source", "missing_source_date", "duplicate_band", "zero_expected",
          "bad_onsets", "no_onsets", "bad_onset", "bad_bin_days", "bad_start", "start_after_first_onset", "bad_confidence",
-         "count_too_big_for_interval", "too_big"]
+         "too_big"]
 
 
 def test_no_jekyll_tags():

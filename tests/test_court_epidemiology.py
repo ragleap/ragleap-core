@@ -244,7 +244,7 @@ def test_rate_interval_scales_the_count_limits_synthetic():
     assert E.POISSON in r["assumptions"] and i["method"] == E.INTERVAL_METHOD and i["confidence"] == "95%"
     assert E.incidence_rate(6, 2000, 1000)["interval"] is None and E.POISSON not in E.incidence_rate(6, 2000, 1000)["assumptions"]
     assert E.incidence_rate(6, 2000, 1000, "person-years", "97")["error"] == "bad_confidence"
-    assert E.incidence_rate(1001, 2000, 1000, "person-years", "95")["error"] == "count_too_big_for_interval"
+    assert E.incidence_rate(1001, 2000, 1000, "person-years", "95")["error"] == "too_big"
     assert E.incidence_rate(1000, 2000, 1000, "person-years", "99.8")["ok"]
 
 
@@ -255,6 +255,18 @@ def test_smr_interval_divides_the_count_limits_by_expected():
     assert Fraction(i["low"]) < frac(r["smr"]) < Fraction(i["high"])
     assert "the expected count is treated as known without error" in r["assumptions"]
     assert E.standardized_mortality_ratio(481, pa_bands(), "x")["error"] == "bad_confidence"
+
+
+def test_results_carry_assumptions_and_never_say_proves():
+    results = [E.attack_rate(18, 1000), E.secondary_attack_rate(17, 86, 18), E.case_fatality_ratio(3, 555, 2),
+               E.incidence_rate(16, 6400, 1000, "person-years", "95"), E.standardized_mortality_ratio(481, pa_bands(), "95"),
+               E.epidemic_curve(["2024-01-03", "2024-01-01"])]
+    for r in results:
+        assert r["ok"] and r["assumptions"] and E.NOTE_SIGNAL in r["notes"]
+        assert r["statement"].startswith("Under these assumptions the calculation gives") and "prove" not in r["statement"]
+        assert "cause" not in r["statement"] and "diagnos" not in r["statement"]
+    assert "the person-time is treated as known without error" in results[3]["assumptions"]
+    assert E.attack_rate(18, 1000) == E.attack_rate(18, 1000) and E.incidence_rate(6, 1, 1, "x", "95") == E.incidence_rate(6, 1, 1, "x", "95")
 
 
 # ---------------------------------------------------------------- never raises
