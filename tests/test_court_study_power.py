@@ -387,3 +387,16 @@ def test_every_bad_value_in_every_position_is_a_refusal(name):
 @pytest.mark.parametrize("name", sorted(TABLE_ROUTE))
 def test_every_bad_value_in_the_table_route_is_a_refusal(name):
     _fuzz(name, TABLE_ROUTE[name], True)
+
+
+def test_a_strict_ambient_decimal_context_does_not_make_it_raise():
+    # every Decimal step uses its own context, so a caller with traps on and a low precision gets the same answers
+    from decimal import Inexact, Rounded, localcontext
+    expected = [P.normal_cdf("1.5"), P.power_two_proportions("0.3", "0.15", 200, 200, confidence="95"),
+                P.sample_size_two_proportions("0.3", "0.15", confidence="95", power="90")]
+    with localcontext() as ctx:
+        ctx.prec = 3
+        ctx.traps[Inexact] = ctx.traps[Rounded] = True
+        got = [P.normal_cdf("1.5"), P.power_two_proportions("0.3", "0.15", 200, 200, confidence="95"),
+               P.sample_size_two_proportions("0.3", "0.15", confidence="95", power="90")]
+    assert got == expected

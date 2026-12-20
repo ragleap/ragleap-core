@@ -142,7 +142,7 @@ def _exp_bound(x, up):
         k += 1
         term = c.divide(c.multiply(term, x), k)
         total = c.add(total, term)
-        if 2 * x <= k + 1 and term <= c.multiply(total, _STOP):     # the next ratio x/(k+1) is at most 1/2
+        if c.multiply(x, 2) <= k + 1 and term <= c.multiply(total, _STOP):     # the next ratio x/(k+1) is at most 1/2
             return c.add(total, term) if up else total
 
 
@@ -156,7 +156,7 @@ def _series_bound(w, up):
         k += 1
         term = c.divide(c.multiply(term, square), 2 * k + 1)
         total = c.add(total, term)
-        if 2 * square <= 2 * k + 3 and term <= c.multiply(total, _STOP):   # the next ratio w^2/(2k+3) is at most 1/2
+        if c.multiply(square, 2) <= 2 * k + 3 and term <= c.multiply(total, _STOP):   # the next ratio w^2/(2k+3) is at most 1/2
             return c.add(total, term) if up else total
 
 
