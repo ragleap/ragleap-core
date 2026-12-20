@@ -33,6 +33,7 @@ from ragleap_physical.adapters.mujoco import MujocoAdapter, MujocoServoAdapter, 
 from ragleap_physical.adapters.geared_joint import FakeGearedJointAdapter
 from ragleap_physical.adapters.backlash_compliance import FakeBacklashComplianceAxisAdapter
 from ragleap_physical.adapters.gripper import FakeGripperAdapter
+from ragleap_physical.adapters.sim_recording import Channel, RecordingSpec, SimRecordingReplayAdapter
 
 
 def _mtconnect():
@@ -44,6 +45,15 @@ def _mtconnect():
         '</ComponentStream></DeviceStream></Streams></MTConnectStreams>'
     )
     return FakeMTConnectAdapter([document], {"Xpos": Item("m")})
+
+
+def _sim_recording():
+    recording = (
+        '{"channels": {"joint_1.position": "rad"}}\n'
+        '{"t": 0.0, "values": {"joint_1.position": 0.25}}\n'
+        '{"t": 0.1, "values": {"joint_1.position": 0.5}}\n'
+    )
+    return SimRecordingReplayAdapter(recording, RecordingSpec([Channel("joint_1.position", "rad", -3.2, 3.2)]))
 
 
 def _mujoco_arm3():
@@ -76,6 +86,7 @@ CASES = (
     AdapterCase("ros2_mock", MockROS2ObserveAdapter, "observe_only", targets=()),
     AdapterCase("energy_mock", FakeEnergySiteAdapter, "observe_only", targets=()),
     AdapterCase("mtconnect_mock", _mtconnect, "observe_only", targets=()),
+    AdapterCase("sim_recording_replay", _sim_recording, "observe_only", targets=()),
     AdapterCase("mujoco_observe_only_pendulum", MujocoAdapter, "observe_only", targets=None),
     AdapterCase("mujoco_servo_one_joint", MujocoServoAdapter, "control", "joint_1",
                 "set_position_target", targets=("joint_1",)),

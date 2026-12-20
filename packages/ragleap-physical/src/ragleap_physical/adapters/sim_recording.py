@@ -32,15 +32,18 @@ the first row. An observation shows the latest row at or before the replay time.
 """
 from __future__ import annotations
 
+import bisect
+import hashlib
 import json
 import math
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from ..observation import ident
+from .base import Adapter, DryRun
 from .csv_replay import (
     _BAD_TEXT_RE,
     _LONE_CR_RE,
@@ -237,14 +240,15 @@ def _row(line: str, n: int, spec: RecordingSpec) -> tuple:
     if set(obj) != ROW_KEYS or not isinstance(obj["values"], dict):
         raise RecordingError(f"line {n}: a row must be an object with exactly the keys t and values, values an object")
     t, given = obj["t"], obj["values"]
-    if isinstance(t, bool) or not isinstance(t, float) or not math.isfinite(t) or abs(t) > MAX_ABS_TIME_S:
+    # the parse hooks turn every JSON number into a float, so a boolean, null or text is not a float and is refused here
+    if not isinstance(t, float) or not math.isfinite(t) or abs(t) > MAX_ABS_TIME_S:
         raise RecordingError(f"line {n}: t is not a usable number of seconds")
     if len(given) != len(spec.channels) or not set(given) <= {c.name for c in spec.channels}:
         raise RecordingError(f"line {n}: values must hold every declared channel and nothing else")
     out = []
     for c in spec.channels:
         raw = given[c.name]
-        if isinstance(raw, bool) or not isinstance(raw, float) or not math.isfinite(raw):
+        if not isinstance(raw, float) or not math.isfinite(raw):
             raise RecordingError(f"line {n}, {c.name}: not a finite number")
         v = raw * c.scale
         if not math.isfinite(v) or not c.minimum <= v <= c.maximum:
@@ -302,3 +306,72 @@ def read_recording(directory: str | os.PathLike[str], name: str, max_bytes: int 
         return read_csv_file(os.path.join(base, name), max_bytes)
     except CsvError as err:
         raise RecordingError(str(err)) from None
+
+
+class SimRecordingReplayAdapter(Adapter):
+    """Replays the rows of one recorded simulator run. Observe only: no entity, sensors only, no command.
+
+    ``advance(t)`` moves the replay clock to ``t`` seconds after the first row. The observation shows the latest row at or before
+    the clock, how old it is, whether the recording has ended, and whether the row is older than ``stale_after_s``.
+    """
+
+    def __init__(self, data: bytes | bytearray | str, spec: RecordingSpec, *, seed: int = 0,
+                 max_bytes: int = MAX_BYTES, max_rows: int = MAX_ROWS) -> None:
+        if isinstance(seed, bool) or not isinstance(seed, int):
+            raise ValueError("seed must be an integer")  # noqa: TRY004 (the other replay adapters raise ValueError here)
+        parsed = parse_recording(data, spec, max_bytes=max_bytes, max_rows=max_rows)
+        self._spec, self._times, self._rows, self.seed = spec, parsed.times, parsed.rows, seed
+        self.idx, self.t, self.stopped = 0, 0.0, False
+        raw = bytes(data) if isinstance(data, (bytes, bytearray)) else data.encode("utf-8")
+        model = {"spec": spec.fingerprint(), "data": hashlib.sha256(raw).hexdigest()}
+        self._model_sha = hashlib.sha256(json.dumps(model, sort_keys=True).encode()).hexdigest()
+
+    @property
+    def simulated(self) -> bool:
+        return True
+
+    def targets(self) -> list | None:
+        return []  # nothing here can move
+
+    def ended(self) -> bool:
+        """True once the replay clock is past the last row."""
+        return self.t > self._times[-1] + _EPS
+
+    def observe_raw(self) -> Mapping[str, Any]:
+        age = self.t - self._times[self.idx]
+        sensors = [{"id": c.name, "kind": "sample", "value": v, "unit": c.unit}
+                   for c, v in zip(self._spec.channels, self._rows[self.idx])]
+        sensors.append({"id": AGE_ID, "kind": "timer", "value": age, "unit": "s"})
+        sensors.append({"id": ENDED_ID, "kind": "flag", "value": 1.0 if self.ended() else 0.0, "unit": "1"})
+        sensors.append({"id": STALE_ID, "kind": "flag", "value": 1.0 if age > self._spec.stale_after_s else 0.0, "unit": "1"})
+        return {
+            "source": {"adapter": "sim_recording_replay", "adapter_version": "0.0.1", "engine_version": "none",
+                       "model_id": "sim_recording", "model_sha256": self._model_sha},
+            "sim_time_s": self.t, "step": self.idx, "seed": self.seed, "entities": [], "sensors": sensors,
+        }
+
+    def dry_run(self, target: str, command: str, value: float, until_sim_time_s: float, max_steps: int) -> DryRun:
+        raise PermissionError("this adapter is observe-only: it replays a recording and has no command")
+
+    def apply(self, target: str, command: str, value: float) -> None:
+        raise PermissionError("this adapter is observe-only: it replays a recording and has no command")
+
+    def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
+        to = _rec_number(to_sim_time_s, "to_sim_time_s")
+        if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 0:
+            raise ValueError("max_steps must be a non-negative integer")
+        if self.stopped:
+            return self.t >= to - _EPS
+        due = bisect.bisect_right(self._times, to + _EPS) - 1  # the latest row at or before ``to``
+        if due > self.idx:
+            self.idx = min(due, self.idx + max_steps)
+            self.t = max(self.t, self._times[self.idx])
+        if self.idx >= due:
+            self.t = max(self.t, to)  # caught up: the last values hold until the next row
+        return self.t >= to - _EPS
+
+    def stop(self) -> None:
+        self.stopped = True
+
+    def clear_stop(self) -> None:
+        self.stopped = False
