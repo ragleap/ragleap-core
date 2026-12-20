@@ -8,7 +8,7 @@ Evidence tags: **[verified]** read in this repository (file named); **[measured]
 
 This note follows one change from a model's request to a checked result in simulation. It says who can take each step, where each check lives, and which files and tests show it. It is for people who review the bridge, and for anyone who proposes a different way to approve.
 
-It is not a safety certification. A passing test is an example, not a proof, and the approval model in `benchmarks/approval_model.py` is a hand-written abstract model, not a proof about the code. Nothing here controls real hardware: the bridge accepts only an adapter whose `simulated` flag is exactly `True`, and checks it again before every command [verified: `bridge.py`, `_says_simulated`; `docs/safety-invariants.md`, S13].
+It is not a safety certification. A passing test is an example, not a proof, and the approval model in `benchmarks/approval_model.py` is a hand-written abstract model, not a proof about the code. The same holds for the checked model of the proposal lifecycle in `docs/design/approval-model.md`. Nothing here controls real hardware: the bridge accepts only an adapter whose `simulated` flag is exactly `True`, and checks it again before every command [verified: `bridge.py`, `_says_simulated`; `docs/safety-invariants.md`, S13].
 
 Out of scope, always: life-safety systems, medical devices, vehicles on public roads, weapons, and anything that could hurt people without an independent hardware safety stop. This library is never a safety function.
 
