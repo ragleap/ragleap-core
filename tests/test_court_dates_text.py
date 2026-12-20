@@ -17,6 +17,10 @@ Published (each page fetched on 2026-12-20):
 Tests marked "synthetic" use invented inputs with answers worked by hand.
 """
 import difflib
+import inspect
+import random
+from datetime import date
+from decimal import Decimal
 from fractions import Fraction
 
 from core.court import dates_text as T
@@ -253,3 +257,95 @@ def test_work_limit_just_under_and_just_over():   # synthetic
     assert T.compare_texts("x " * under, "x y " * under, "words")["ok"] is True
     assert T.compare_texts("x " * over, "x y " * over, "words") == {"ok": False, "error": "too_big", "work": over * over * (over + 1)}
     assert T.compare_texts("x", "y", "sentences") == {"ok": False, "error": "bad_unit"}
+
+
+# ---------------------------------------------------------------- never raises
+
+class _BadLen(str):
+    def __len__(self):
+        raise RuntimeError("boom")
+
+
+class _Odd:
+    def __eq__(self, other):
+        raise RuntimeError("boom")
+
+    __hash__ = object.__hash__
+
+
+BAD = [None, True, False, 0, 1, -1, 1.5, float("nan"), float("inf"), 10 ** 5000, -10 ** 5000, Fraction(1, 3), Decimal("NaN"), "", " ",
+       "a b", "\u0662\u0660\u0662\u0666-\u0661\u0662-\u0662\u0660", "2026-02-30", "2026/12/20", "2026-12-20T10:00", "20261220",
+       "0000-01-01", "\ud800", "\u017f", "\0" * 3, b"2026-12-20", bytearray(b"x"), {}, {1: 0, "zz": 0}, [[]], [None], ["dmy"], (1, 2),
+       {1, 2}, frozenset(), object(), _Odd(), {_Odd(): 1}, "E" * 5000, "9" * 5000, _BadLen("2026-12-20"), date(2026, 12, 20),
+       {"orders": [], "source": {}, "pivot": []}, [{"x": 1}]]
+DATE_CONV = {"orders": ["dmy", "mdy"], "source": "s", "pivot": None}
+VALID = {
+    "normalize_date": ("03/04/2020", DATE_CONV),
+    "compare_texts": ("a b c", "a c d", "words"),
+}
+
+
+def _valid_in_slot(slot, bad):
+    """True when a junk value is a valid input in this slot, so it is skipped."""
+    if slot in ("compare_texts.0", "compare_texts.1"):
+        return type(bad) is str and len(bad) <= T.MAX_TEXT
+    if slot == "conventions.source":
+        return type(bad) is str and bad.strip() != "" and len(bad) <= T.MAX_SOURCE
+    if slot == "conventions.pivot":
+        return bad is None or (type(bad) is int and T.MIN_PIVOT <= bad <= T.MAX_PIVOT)
+    if slot == "conventions.orders":
+        return type(bad) is list and len(bad) == 1 and type(bad[0]) is str and bad[0] == "dmy"
+    return False
+
+
+def _refused(out):
+    return type(out) is dict and out["ok"] is False and isinstance(out["error"], str)
+
+
+def test_public_functions_are_the_ones_fuzzed():
+    public = sorted(n for n, f in inspect.getmembers(T, inspect.isfunction) if not n.startswith("_") and f.__module__ == T.__name__)
+    assert public == sorted(VALID)
+
+
+def test_every_bad_value_in_every_argument_position_is_refused():
+    for name, args in VALID.items():
+        assert getattr(T, name)(*args)["ok"] is True, name
+        for position in range(len(args)):
+            for bad in BAD:
+                if _valid_in_slot(f"{name}.{position}", bad):
+                    continue
+                trial = list(args)
+                trial[position] = bad
+                assert _refused(getattr(T, name)(*trial)), (name, position, bad)
+
+
+def test_every_bad_value_in_every_conventions_field_is_refused():
+    text, base = VALID["normalize_date"]
+    for field in (*T.DATE_FIELDS, "extra"):
+        for bad in BAD:
+            if not _valid_in_slot(f"conventions.{field}", bad):
+                assert _refused(T.normalize_date(text, {**base, field: bad})), (field, bad)
+        if field in base:
+            assert _refused(T.normalize_date(text, {k: v for k, v in base.items() if k != field})), (field, "missing")
+    for orders in (["dmy", "dmy"], ["DMY"], ["dym"], [1], ["dmy", "mdy", "ymd", "dmy"], "dmy", ("dmy", None)):
+        assert _refused(T.normalize_date(text, {**base, "orders": orders})), orders
+
+
+def test_random_junk_never_raises():
+    rng = random.Random(7)
+    for name, args in VALID.items():
+        pool = BAD + list(args)
+        for _ in range(2000):
+            out = getattr(T, name)(*[rng.choice(pool) for _ in args])
+            assert type(out) is dict and isinstance(out.get("ok"), bool), name
+
+
+def test_random_date_texts_never_raise():
+    rng = random.Random(11)
+    alphabet = "0123456789/-.,  stndrhAprilMayjan\u0663\uff10\u017f\ud800"
+    for _ in range(5000):
+        text = "".join(rng.choice(alphabet) for _ in range(rng.randint(1, 20)))
+        out = T.normalize_date(text, {**DATE_CONV, "orders": ["dmy", "mdy", "ymd"], "pivot": rng.choice([None, 1, 1950, 9900])})
+        assert type(out) is dict and isinstance(out.get("ok"), bool), text
+        if out["ok"]:
+            assert out["count"] == len(out["dates"]) >= 1
