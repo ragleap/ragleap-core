@@ -661,3 +661,16 @@ def test_every_public_function_is_covered_here():
     public = sorted(n for n, f in inspect.getmembers(rods, inspect.isfunction) if not n.startswith("_") and f.__module__ == rods.__name__)
     assert public == sorted(["admit_spawn", "check_progress", "counters", "fuse", "limits", "live_state", "near_duplicate_flags", "package_gain",
                              "refusal_payload", "spawn_payload"])
+
+
+class _RaisesOnCompare:
+    def __eq__(self, other):
+        raise RuntimeError("compare")
+
+    __hash__ = object.__hash__
+
+
+def test_progress_ignores_a_record_whose_agent_cannot_be_compared():
+    log = agent_log(("check", {"ok": True}))
+    log.records.append({**log.records[-1], "agent": _RaisesOnCompare()})
+    assert rods.check_progress(log.records, "a", None)["ok"] is True
