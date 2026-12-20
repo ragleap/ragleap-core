@@ -42,6 +42,8 @@ MUTATIONS = (
     ("no_truncation", ENV, "truncated = not terminated and self._steps >= self.horizon", "truncated = False",
      T_ENV, "test_the_horizon_truncates_and_a_finished_episode_needs_reset"),
     ("wall_clock", ENV, "clock=_SimClock(adapter))", ")", T_PIN, "test_a_fresh_run_reproduces_the_committed_results"),
+    ("check_always_passes", "learning_baselines.py", "return 0 if ok else 1", "return 0",
+     T_PIN, "test_the_check_fails_when_a_stored_number_differs"),
     ("unseeded_random_policy", POL, "self._rng = random.Random(seed)", "self._rng = random.Random()",
      T_PIN, "test_a_fresh_run_reproduces_the_committed_results"),
 )

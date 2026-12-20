@@ -61,5 +61,6 @@ From `packages/ragleap-physical`, with the package installed:
 
 ```sh
 python benchmarks/machine_tool_learning/learning_baselines.py
+python benchmarks/machine_tool_learning/learning_baselines.py --check
 python -m pytest benchmarks/machine_tool_learning -q
 ```

@@ -4,9 +4,8 @@ import math
 import re
 from pathlib import Path
 
-import pytest
-
 import learning_baselines as lb
+import pytest
 
 HERE = Path(__file__).resolve().parent
 REPORT = HERE / "BASELINES.md"
@@ -85,3 +84,20 @@ def test_the_table_in_the_report_matches_the_results(fresh):
                                                                      "return_max")]
         expected += [str(p[k]) for k in ("refused_total", "applied_total", "scrap_total")]
         assert rows[name][1:] == expected, name
+
+
+def test_the_check_passes_on_the_committed_results():
+    assert lb.main(["--check"]) == 0
+
+
+def test_the_check_fails_when_a_stored_number_differs(tmp_path, monkeypatch, stored):
+    changed = json.loads(json.dumps(stored))
+    changed["policies"][2]["scrap_total"] += 1
+    path = tmp_path / "baselines.json"
+    path.write_text(json.dumps(changed), encoding="utf-8")
+    monkeypatch.setattr(lb, "RESULTS", path)
+    assert lb.main(["--check"]) == 1
+    changed["policies"][2]["scrap_total"] -= 1
+    changed["policies"][0]["return_mean"] *= 1.001
+    path.write_text(json.dumps(changed), encoding="utf-8")
+    assert lb.main(["--check"]) == 1
