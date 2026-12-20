@@ -10,6 +10,7 @@ calls genotypes from raw data (no peaks, no electropherograms), it does not hand
 names a person. A random match probability is not the chance that someone else is the source, and it does not show a match or a source; a
 qualified expert signs anything that names a person or a match (#1996).
 """
+from decimal import Decimal, localcontext
 from fractions import Fraction
 
 from core.court import stats, study_checks
@@ -226,6 +227,7 @@ def genotype_frequency(locus, allele_a, allele_b, frequencies, theta, theta_sour
 
 MAX_ONE_IN_BITS = 3000
 SHORT_DIGITS = 3
+SCIENTIFIC_DIGITS = 4
 PROFILE_FIELDS = ("profile_id", "loci")
 ASSUMPTION_LOCI = "the loci are independent of each other (linkage equilibrium), so the genotype frequencies multiply"
 ROUNDING_RULE = (f"N is 1 divided by the random match probability, rounded down to a whole number; the short form keeps {SHORT_DIGITS} significant "
@@ -278,6 +280,14 @@ def _one_in(rmp):
     return n, f"1 in {digits[0]}.{digits[1:SHORT_DIGITS]} x 10^{len(digits) - 1}"
 
 
+def _scientific(value):
+    """The value to SCIENTIFIC_DIGITS significant digits (rounded half to even), written as "d.ddd x 10^e". Display only; the exact form is kept."""
+    with localcontext() as ctx:
+        ctx.prec = SCIENTIFIC_DIGITS
+        mantissa, exponent = format(Decimal(value.numerator) / Decimal(value.denominator), "e").split("e")
+    return f"{mantissa} x 10^{int(exponent)}"
+
+
 def profile_rmp(profile, frequencies, theta, theta_source=None) -> dict:
     """The random match probability of a single-source profile: the product of the genotype frequencies over its loci (see
     genotype_frequency), with "1 in N" rounded down. `profile` is {"profile_id": opaque text, "loci": {locus: [allele, allele]}}."""
@@ -304,9 +314,9 @@ def profile_rmp(profile, frequencies, theta, theta_source=None) -> dict:
     typed_loci = {locus for locus, _, _ in typed}
     missing = [locus for locus in table["loci"] if locus not in typed_loci]
     return {"ok": True, "profile_id": profile_id, "loci": rows, "loci_used": len(rows), "partial": bool(missing), "loci_not_typed": missing,
-            "random_match_probability": _num(rmp), "one_in": n, "one_in_short": short, "rounding_rule": ROUNDING_RULE,
+            "random_match_probability": _num(rmp), "random_match_probability_scientific": _scientific(rmp), "one_in": n, "one_in_short": short, "rounding_rule": ROUNDING_RULE,
             "theta": _num(value), "theta_source": source, "table": _table_info(table),
-            "statement": (f"Under these assumptions the calculation gives a random match probability of {_num(rmp)['decimal']} ({short}) for "
+            "statement": (f"Under these assumptions the calculation gives a random match probability of about {_scientific(rmp)} ({short}) for "
                           f"profile {profile_id} at {len(rows)} {'locus' if len(rows) == 1 else 'loci'}."),
             "assumptions": _assumptions(value) + [ASSUMPTION_LOCI],
             "notes": [NOTE_GIVEN, NOTE_TABLE, NOTE_FALLACY, NOTE_POPULATION] + ([NOTE_PARTIAL] if missing else [])
