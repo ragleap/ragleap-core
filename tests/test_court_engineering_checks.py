@@ -174,6 +174,56 @@ def test_tolerance_refusals():
     assert C.tolerance_stack([_dim(f"1/{10 ** 70 + k}", "0", "0") for k in range(200)])["error"] == "too_big"
 
 
+# ---------------------------------------------------------------- electrical load, synthetic
+
+V120 = {"volts": "120", "source": "synthetic: nameplate supply"}
+A15 = {"amps": "15", "source": "synthetic: breaker label"}
+
+
+def _load(watts, count=None, ref="E1", name="x"):
+    out = {"name": name, "watts": watts, "ref": ref}
+    return out if count is None else {**out, "count": count}
+
+
+def test_heater_and_lamps_below_rating_with_exact_margin():
+    out = C.electrical_load([_load("1500", name="heater"), _load("60", 2, name="lamps")], V120, A15)
+    assert out["ok"] is True and out["status"] == "below_rating"
+    assert [x["amps"]["exact"] for x in out["loads"]] == ["25/2", "1"]
+    assert out["total_amps"]["exact"] == "27/2" and out["margin_amps"]["exact"] == "3/2" and out["share_of_rating"]["exact"] == "9/10"
+    assert out["total_watts"]["exact"] == "1620"
+    assert out["rating"]["source"] == A15["source"] and out["supply_voltage"]["source"] == V120["source"]
+
+
+def test_at_and_above_rating():
+    assert C.electrical_load([_load("1800")], V120, A15)["status"] == "at_rating"
+    above = C.electrical_load([_load("1500"), _load("600")], V120, A15)
+    assert above["status"] == "above_rating" and above["margin_amps"]["exact"] == "-5/2"
+
+
+def test_currents_stay_exact_fractions():
+    out = C.electrical_load([_load("100")], {"volts": "230", "source": "synthetic"}, {"amps": "1/2", "source": "synthetic"})
+    assert out["total_amps"]["exact"] == "10/23" and out["margin_amps"]["exact"] == "3/46"
+
+
+def test_load_wording_makes_no_fire_claim():
+    out = C.electrical_load([_load("1500")], V120, A15)
+    assert any("power factor 1" in a for a in out["assumptions"]) and any("steady state" in a for a in out["assumptions"])
+    assert any("does not say whether a fuse opened" in n for n in out["notes"])
+
+
+def test_load_refusals():
+    assert C.electrical_load([_load("-1")], V120, A15)["error"] == "bad_watts"
+    assert C.electrical_load([_load("1", 0)], V120, A15)["error"] == "bad_count"
+    assert C.electrical_load([_load("1", "1.5")], V120, A15)["error"] == "bad_count"
+    assert C.electrical_load([_load("1", C.MAX_COUNT + 1)], V120, A15)["error"] == "bad_count"
+    assert C.electrical_load([_load("1")], {"volts": "0", "source": "s"}, A15)["error"] == "bad_voltage"
+    assert C.electrical_load([_load("1")], {"volts": "120"}, A15)["error"] == "bad_voltage"
+    assert C.electrical_load([_load("1")], V120, {"amps": "15", "source": "s", "x": 1})["error"] == "bad_rating"
+    assert C.electrical_load([_load("1")], V120, {"amps": 15.0, "source": "s"})["error"] == "bad_rating"
+    assert C.electrical_load([_load("1")] * (C.MAX_LOADS + 1), V120, A15)["error"] == "bad_entries"
+    assert C.electrical_load([_load(f"1/{10 ** 70 + k}") for k in range(200)], V120, A15)["error"] == "too_big"
+
+
 # ---------------------------------------------------------------- never raises
 
 BAD = [None, True, 0, [], {}, set(), (), 1.5, "", "x", " ", "a\nb", b"x", object(), 10 ** 5000, -10 ** 5000, [[1, [2]]], {"a": []},
@@ -182,6 +232,7 @@ BAD = [None, True, 0, [], {}, set(), (), 1.5, "", "x", " ", "a\nb", b"x", object
 VALID = {
     "weight_and_balance": ([_item("50", "5")], SQUARE),
     "tolerance_stack": ([_dim("10", "0.1", "0.2", -1), _dim("30", "0.1", "0.1")],),
+    "electrical_load": ([_load("1500", 2), _load("60")], V120, A15),
 }
 PUBLIC = sorted(n for n, f in inspect.getmembers(C, inspect.isfunction) if not n.startswith("_") and f.__module__ == C.__name__)
 
@@ -210,7 +261,7 @@ def test_valid_arguments_work():
 # A value from BAD that is valid in one place: (function, where, value). Text fields accept any printable text.
 TEXT_OK = {"x", "E0", "1e999", "-5", "1/0", "nan", "inf", str(10 ** 399)}
 NUMBER_OK = {0, "-5"}
-OPTIONAL = {"direction"}
+OPTIONAL = {"direction", "count"}
 
 
 def _ok_here(where, bad):
@@ -219,7 +270,7 @@ def _ok_here(where, bad):
         return type(bad) is str and bad in TEXT_OK
     if where in ("weight", "arm", "corner", "nominal"):
         return type(bad) in (str, int) and bad in NUMBER_OK
-    if where in ("plus", "minus"):
+    if where in ("plus", "minus", "watts"):
         return type(bad) is int and bad == 0
     return False
 

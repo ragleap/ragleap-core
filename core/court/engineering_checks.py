@@ -1,16 +1,16 @@
-"""AI court checks for engineering: weight and balance and tolerance stacks (part of #1985, toolkit #1973).
+"""AI court checks for engineering: weight and balance, tolerance stacks and electrical loads (part of #1985, toolkit #1973).
 
 Plain code, standard library only: no network, no database, no files and no model. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Off by default: nothing calls this module yet.
 
 Every input number is an exact whole number, fraction or decimal written as text, or a Python whole number; a float is refused because it
 is not exact. Every item carries the evidence item that records it (`ref`, written E1, E2, ... as the ledger writes it), and every limit
-the caller supplies (an envelope) carries its `source`. This module holds no reference table and knows no limit of its own.
+the caller supplies (an envelope, a supply voltage, a fuse or breaker rating) carries its `source`. This module holds no reference table and knows no limit of its own.
 
 A result says what the calculation gives under the listed assumptions. It never says what caused an accident or a failure, and it never
 names a person. Plane geometry is geometry.point_in_polygon and geometry.polygon_area.
 
-Exact and approximate: weight and balance and the worst-case stack are exact fractions. The root sum of squares (RSS) of a stack is a
+Exact and approximate: weight and balance, the worst-case stack and the load currents are exact fractions. The root sum of squares (RSS) of a stack is a
 square root, irrational in general: it is given as the exact sum of squares and a bracket of two 12-place decimals that contains the root
 (study_checks._root_bracket), and the RSS range is widened outward to the bracket.
 """
@@ -21,6 +21,8 @@ from core.court import forensics, geometry, stats, study_checks
 
 MAX_ITEMS = 500
 MAX_DIMENSIONS = 200
+MAX_LOADS = 200
+MAX_COUNT = 10_000
 MAX_POINTS = 100
 MAX_VALUE_BITS = 256
 MAX_BITS = stats.MAX_BITS
@@ -34,6 +36,9 @@ POSITIONS = ("inside", "boundary", "outside")
 DIMENSION_FIELDS = ("name", "nominal", "plus", "minus", "unit", "ref", "direction")
 DIMENSION_REQUIRED = ("name", "nominal", "plus", "minus", "unit", "ref")
 DIRECTIONS = (1, -1)
+LOAD_FIELDS = ("name", "watts", "ref", "count")
+LOAD_REQUIRED = ("name", "watts", "ref")
+STATUSES = ("below_rating", "at_rating", "above_rating")
 BOUND_PLACES = study_checks.BOUND_PLACES
 NOTE_CAUSE = "Under these assumptions the calculation gives the numbers above. It does not say what caused anything and it names no person."
 NOTE_INPUTS = "Every number is an input from the case file or the caller's stated source; this code only does the arithmetic."
@@ -285,3 +290,64 @@ def tolerance_stack(dimensions) -> dict:
                             "the list holds every dimension in the chain"],
             "notes": [NOTE_INPUTS, NOTE_CAUSE,
                       f"The RSS half width lies within the bracket of two {BOUND_PLACES}-place decimals; low_at_least and high_at_most use its upper end, so they are rounded outward."]}
+
+
+# ---------------------------------------------------------------- electrical load
+
+def _count(value):
+    v = _exact(value, 1)
+    return int(v) if v is not None and v.denominator == 1 and v <= MAX_COUNT else None
+
+
+_LOAD_CHECKS = {
+    "name": ("bad_name", _name),
+    "ref": ("bad_ref", _ref),
+    "watts": ("bad_watts", lambda v: _exact(v, 0)),
+    "count": ("bad_count", _count),
+}
+
+
+def _stated(raw, key):
+    """(value above zero, source) from a dict {key: number, "source": text}, or (None, None)."""
+    if not isinstance(raw, dict) or not _str_keys(raw) or set(raw) != {key, "source"} or not _text(raw["source"], MAX_SOURCE):
+        return None, None
+    value = _exact(raw[key], 0)
+    return (value, raw["source"]) if value is not None and value > 0 else (None, None)
+
+
+def electrical_load(loads, supply_voltage, fuse_rating) -> dict:
+    """The current each load draws (I = count x P / V, exact) and their sum, compared with a fuse or breaker rating. The supply voltage is
+    {"volts": number, "source": text} and the rating {"amps": number, "source": text}. The loads are taken as resistive (power factor 1),
+    steady and all on at once. The margin is the rating minus the total current."""
+    rows, err = _entries(loads, MAX_LOADS, LOAD_FIELDS, LOAD_REQUIRED, _LOAD_CHECKS)
+    if err:
+        return err
+    volts, volts_source = _stated(supply_voltage, "volts")
+    if volts is None:
+        return _fail("bad_voltage")
+    amps, amps_source = _stated(fuse_rating, "amps")
+    if amps is None:
+        return _fail("bad_rating")
+    if not _bounded([r["watts"] for r in rows] + [volts, amps]):
+        return _fail("too_big")
+    currents = [r.get("count", 1) * r["watts"] / volts for r in rows]
+    total = sum(currents)
+    power = sum(r.get("count", 1) * r["watts"] for r in rows)
+    margin = amps - total
+    status = "below_rating" if margin > 0 else "at_rating" if margin == 0 else "above_rating"
+    return {"ok": True, "supply_voltage": {"volts": stats._num(volts), "source": volts_source},
+            "rating": {"amps": stats._num(amps), "source": amps_source},
+            "loads": [{**_cite(r), "count": r.get("count", 1), "watts": stats._num(r["watts"]), "amps": stats._num(i)} for r, i in zip(rows, currents)],
+            "total_watts": stats._num(power), "total_amps": stats._num(total), "margin_amps": stats._num(margin),
+            "share_of_rating": stats._num(total / amps), "status": status,
+            "reading": (f"Under these assumptions the calculation gives a total current of {stats._num(total)['decimal']} A against a stated "
+                        f"rating of {stats._num(amps)['decimal']} A, a margin of {stats._num(margin)['decimal']} A."),
+            "assumptions": ["every load is resistive: power factor 1, so the current is the power over the voltage",
+                            "steady state: no start-up or inrush current",
+                            "every listed load runs at its stated power at the same time",
+                            "the stated voltage is the voltage at the loads (DC, or single-phase AC RMS)",
+                            "every load is on the circuit that the rated fuse or breaker protects"],
+            "notes": [NOTE_INPUTS, NOTE_CAUSE,
+                      "A fuse or breaker does not open at its rating at once: how long it carries a current depends on its time-current curve, which is not modelled here.",
+                      "No derating rule (for example for continuous loads) is applied; a rule that applies must come from its own source.",
+                      "This compares currents with a rating. It does not say whether a fuse opened, whether a wire overheated or what started a fire."]}
