@@ -114,3 +114,52 @@ def test_spectrogram_refusals_and_limits():
     assert F.spectrogram([1] * 20000, 8, 1024, 1024)["error"] == "too_big"    # 19 frames of 1024 samples is too much work
     assert F.spectrogram([f"1/{2 ** 250 + k}" for k in range(30)], 8, 4, 4)["error"] == "too_big"
     assert F.spectrogram([str(k % 7) for k in range(6000)], 48000, 64, 64)["ok"]
+
+
+# ---------------------------------------------------------------- fuzz: odd input never raises
+
+BAD = [None, [], {}, set(), (), 1.5, float("nan"), float("inf"), True, False, "x", "", b"x", object(), 10 ** 400, 10 ** 5000, -(10 ** 5000),
+       Fraction(10 ** 5000), Fraction(1, 10 ** 5000), [[1]], [[1, 2], [3]], [1.5, 2.5], ["1", 1.5], ["1", None], ["1", ["2"]],
+       ["1", 10 ** 5000], ["1", {}], ["1", "x"], ["1", float("nan")], {"ok": True}, {1: [2]}, {1: 2, "a": 3, (1,): 4}, "1" * 5000, "1/0",
+       "1e99999", [{"kind": "speech", "start": "0", "end": 10 ** 5000}], [{"kind": ["speech"], "start": "0", "end": "1"}],
+       [{1: 2, "kind": "speech"}], [{"kind": "pause", "start": "1", "end": "1"}], [{"kind": "speech", "start": "-1", "end": "1"}],
+       [{"kind": "speech", "start": 0.0, "end": "1"}], {"count": 10 ** 5000, "unit": "words", "source": "x"},
+       {"count": 1, "unit": ["words"], "source": "x"}, {"count": 1, "unit": "words", "source": " "}, {"count": True, "unit": "words", "source": "x"}]
+VALID = {
+    F.moving_average: (NIST_SUPPLIERS, 3),
+    F.fir_filter: ([0, 0, 1, 0, 0], ["1/4", "1/2", "1/4"]),
+    F.spectrogram: (["0", "1", "0", "-1"] * 4, "16", 8, 4),
+}
+
+
+def test_every_public_function_is_in_the_fuzz_table():
+    import inspect
+    public = {f for n, f in inspect.getmembers(F, inspect.isfunction) if not n.startswith("_") and f.__module__ == F.__name__}
+    assert public == set(VALID)
+
+
+def test_valid_arguments_pass_so_the_fuzz_checks_one_argument_at_a_time():
+    for function, args in VALID.items():
+        assert function(*args)["ok"] is True, function.__name__
+
+
+def test_every_argument_position_refuses_every_bad_value_without_raising():
+    for function, args in VALID.items():
+        for position in range(len(args)):
+            for bad in BAD:
+                call = list(args)
+                call[position] = bad
+                out = function(*call)
+                assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (function.__name__, position, repr(bad)[:40])
+        for bad in BAD:
+            out = function(*[bad] * len(args))
+            assert type(out) is dict and out["ok"] is False, (function.__name__, repr(bad)[:40])
+
+
+def test_results_carry_assumptions_and_no_cause_or_match_words():
+    for function, args in VALID.items():
+        out = function(*args)
+        assert out["assumptions"] and F.NOTE_WHY in out["notes"] and out["reading"].startswith("Under these assumptions the calculation gives")
+        text = str(out).lower()
+        for phrase in ("the cause was", "this is a match", "the speaker is", "is lying", "deceptive", "nervous"):
+            assert phrase not in text, (function.__name__, phrase)
