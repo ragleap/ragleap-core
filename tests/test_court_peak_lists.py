@@ -10,6 +10,7 @@ Published:
 Tests marked "synthetic" use hand-made peak lists with answers worked out by hand.
 """
 import copy
+from decimal import Decimal
 from fractions import Fraction
 
 from core.court import peak_lists as P
@@ -248,3 +249,74 @@ def test_refusals_synthetic():
     assert P.compare_peaks({**ok_rep, "extra": 1}, ok_ref, tol("1"))["error"] == "bad_peak_list"
     assert P.compare_peaks({**ok_rep, "peaks": [{"position": "10", "width": "1"}]}, ok_ref, tol("1"))["error"] == "bad_peak"
     assert P.compare_peaks({**ok_rep, "peaks": "10"}, ok_ref, tol("1"))["error"] == "bad_peaks"
+
+
+# ---------------------------------------------------------------- never raises
+
+BAD = [None, True, False, [], {}, set(), (), {1: 2, "a": 3}, {(1, 2): [], frozenset(): {}}, 1.5, float("nan"), float("inf"),
+       Decimal("NaN"), "x", "nan", "inf", "", "   ", b"x", object(), 10 ** 5000, -10 ** 5000, -1, 0, [[1, [2]]], {"low": [], "high": {}},
+       Fraction(1, 3 ** 4000), "1e999", "²", "1/0", "x" * 10_000, [{"position": []}], [None], ["10"]]
+TEXT_FIELDS = ("source", "id", "version", "source_date")
+
+
+def valid_compare():
+    rep = {"unit": "m/z", "source": "ledger item 1", "peaks": [{"position": "17", "intensity": "50"}, {"position": "18", "intensity": "100"}]}
+    ref = {"id": "ref-A", "version": "1", "source": "synthetic list", "source_date": "2026-12-20", "unit": "m/z",
+           "peaks": [{"position": "17", "intensity": "20"}, {"position": "19", "intensity": "100"}]}
+    return [rep, ref, {"kind": "absolute", "value": "1/2", "source": "synthetic"}, {"max_ratio": "2", "source": "synthetic"}]
+
+
+def _valid_text(field, bad):
+    """A non-blank string short enough is a valid source, id, version or date, so it is not a bad value there."""
+    return field in TEXT_FIELDS and type(bad) is str and bad.strip() and len(bad) <= P.MAX_LABEL
+
+
+def _refused(name, args, label):
+    out = getattr(P, name)(*args)
+    assert type(out) is dict and out["ok"] is False and isinstance(out["error"], str), (name, label)
+
+
+def test_public_functions_are_the_ones_fuzzed():
+    import inspect
+    public = sorted(n for n, f in inspect.getmembers(P, inspect.isfunction) if not n.startswith("_") and f.__module__ == P.__name__)
+    assert public == ["compare_peaks"]
+
+
+def test_valid_arguments_work():
+    assert P.compare_peaks(*valid_compare())["ok"] is True
+
+
+def test_every_bad_value_in_every_argument_position_is_a_refusal():
+    for position in range(4):
+        for k, bad in enumerate(BAD):
+            if position == 3 and bad is None:
+                continue   # no intensity check is valid
+            args = valid_compare()
+            args[position] = bad
+            _refused("compare_peaks", args, (position, k))
+
+
+def test_every_bad_value_in_every_list_and_tolerance_field_is_a_refusal():
+    for position in range(4):
+        for field in valid_compare()[position]:
+            for k, bad in enumerate(BAD):
+                if _valid_text(field, bad):
+                    continue
+                args = valid_compare()
+                args[position] = {**args[position], field: bad}
+                _refused("compare_peaks", args, (position, field, k))
+
+
+def test_every_bad_value_in_every_peak_field_and_peak_is_a_refusal():
+    for position in (0, 1):
+        for index in (0, 1):
+            for field in ("position", "intensity", None):
+                for k, bad in enumerate(BAD):
+                    args = valid_compare()
+                    peak_list = copy.deepcopy(args[position])
+                    if field is None:
+                        peak_list["peaks"][index] = bad
+                    else:
+                        peak_list["peaks"][index][field] = bad
+                    args[position] = peak_list
+                    _refused("compare_peaks", args, (position, index, field, k))
