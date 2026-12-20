@@ -491,3 +491,21 @@ def test_the_guide_example_runs_and_the_guide_says_what_it_must(tmp_path, monkey
     for phrase in ("observe-only", "simulation only", "[unverified]", "does not read ROS 2 bags", "Gazebo logs", "TF",
                    "real-time pacing", "AI-assisted", "5,000,000 bytes", "100,000 rows", "64 channels", "8,192 characters"):
         assert phrase in squashed, phrase
+
+
+# ---- guards in the JSON line reader that other checks do not mask
+
+
+@pytest.mark.parametrize("bare", ["5", "null", "\"text\"", "[1, 2]"])
+def test_a_line_that_is_json_but_not_an_object_is_refused(bare):
+    # without the isinstance check in _object the header or row check would fail with a raw TypeError
+    assert "not a JSON object" in refuse(jl(HEADER) + bare + "\n")
+    assert "not a JSON object" in refuse(bare + "\n" + jl(r(0.0)))
+
+
+def test_deep_nesting_inside_the_line_cap_is_refused_not_a_crash():
+    # 4000 nested brackets fit under the line cap; some Python versions raise RecursionError in json, which must be refused
+    deep = "[" * 4000 + "]" * 4000
+    assert len(deep) <= LINE
+    message = refuse(jl(HEADER) + deep + "\n")
+    assert "not a valid JSON object" in message or "not a JSON object" in message
