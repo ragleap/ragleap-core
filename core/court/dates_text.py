@@ -1,4 +1,4 @@
-"""AI court language checks: readings of a written date (part of #1988, toolkit #1973).
+"""AI court language checks: readings of a written date and exact text comparison (part of #1988, toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Dates are whole days in the proleptic Gregorian calendar, written "YYYY-MM-DD".
@@ -6,10 +6,18 @@ raises; a refusal is {"ok": False, "error": code}. Dates are whole days in the p
 A written date such as "03/04/2020" can be read in more than one way. This code never guesses which one the writer meant and never guesses a
 locale: it gives every valid reading under the orders and two-digit year pivot the caller states with a source, drops impossible readings with
 a reason, and flags more than one reading as a signal for a person to resolve.
+
+Two texts are compared token by token (lines or words) with difflib, and the similarity ratio is given as an exact fraction.
 """
 import calendar
+import difflib
 import string
+import unicodedata
+from collections import Counter
 from datetime import date
+from fractions import Fraction
+
+from core.court import forensics
 
 MAX_DATE_TEXT = 64
 MAX_SOURCE = 500
@@ -22,6 +30,10 @@ SEPARATORS = ("/", "-", ".")
 DATE_FIELDS = ("orders", "source", "pivot")
 MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
 ORDINAL_SUFFIXES = ("st", "nd", "rd", "th")
+MAX_TEXT = 200_000
+MAX_TOKENS = 20_000
+MAX_WORK = 50_000_000
+UNITS = ("lines", "words")
 
 NOTE_READINGS = ("Every reading listed is a valid calendar date under the stated conventions. This code does not say which one the writer "
                  "meant; a person decides from the document and its context.")
@@ -39,6 +51,14 @@ _DIGITS = "0123456789"
 _LETTERS = string.ascii_letters
 _ALLOWED = frozenset(_DIGITS + _LETTERS + " ,./-")
 _WORD_SPLIT = " ,-/"
+COMPARE_NOTE = ("difflib finds the longest matching run first and repeats on the pieces either side. That is not always the smallest set of "
+                "changes, and swapping the two texts can change the matched tokens and the ratio.")
+COMPARE_ASSUMPTIONS = [
+    "tokens are compared exactly, character by character; letter case, white space inside a line and Unicode forms all count",
+    "lines are split at the line feed character only, so a carriage return before it stays part of the line",
+    "words are runs of characters that are not white space, as Python's str.isspace defines it",
+    "the ratio is 2 times the matched tokens over the tokens in both texts, the measure difflib's SequenceMatcher.ratio uses, kept exact",
+]
 
 
 def _fail(code, **more):
@@ -212,3 +232,98 @@ def normalize_date(text, conventions) -> dict:
             "readings": kept, "dates": dates, "count": len(dates), "ambiguous": len(dates) > 1, "dropped": dropped,
             "orders_not_tried": not_tried, "signals": signals, "summary": _summary(kept), "assumptions": list(DATE_ASSUMPTIONS),
             "notes": [NOTE_READINGS, NOTE_SOURCE]}
+
+
+# ---------------------------------------------------------------- text comparison
+
+def _tokens(text, unit):
+    """(token, start, end) for every line or word of the text, with character positions."""
+    out = []
+    if unit == "lines":
+        start = 0
+        while start < len(text):
+            end = text.find("\n", start)
+            end = len(text) if end < 0 else end
+            out.append((text[start:end], start, end))
+            start = end + 1
+        return out
+    start = None
+    for i, ch in enumerate(text):
+        if ch.isspace():
+            if start is not None:
+                out.append((text[start:i], start, i))
+                start = None
+        elif start is None:
+            start = i
+    if start is not None:
+        out.append((text[start:], start, len(text)))
+    return out
+
+
+def _work(a_words, b_words) -> int:
+    """A bound on difflib's work: one level of its search walks at most the pairs of equal tokens, and it goes at most min + 1 levels deep."""
+    counts = Counter(b_words)
+    pairs = sum(n * counts[w] for w, n in Counter(a_words).items())
+    return pairs * (min(len(a_words), len(b_words)) + 1)
+
+
+def _span(tokens, first, last, length):
+    """Character positions of tokens first to last (exclusive); an empty range gives the point where the change goes."""
+    if first < last:
+        return [tokens[first][1], tokens[last - 1][2]]
+    at = tokens[first][1] if first < len(tokens) else length
+    return [at, at]
+
+
+def _changes(sm, ta, tb, a, b):
+    names = {"replace": "changed", "delete": "deleted", "insert": "inserted"}
+    out = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            continue
+        a_chars, b_chars = _span(ta, i1, i2, len(a)), _span(tb, j1, j2, len(b))
+        out.append({"op": names[tag], "a_tokens": [i1, i2], "b_tokens": [j1, j2], "a_chars": a_chars, "b_chars": b_chars,
+                    "a_text": a[a_chars[0]:a_chars[1]], "b_text": b[b_chars[0]:b_chars[1]]})
+    return out
+
+
+def _nfc_equal(a, b) -> bool:
+    try:
+        return unicodedata.normalize("NFC", a) == unicodedata.normalize("NFC", b)
+    except (ValueError, UnicodeError):
+        return False
+
+
+def compare_texts(a, b, unit) -> dict:
+    """The inserted, deleted and changed spans between two texts, line by line or word by word, and the exact similarity ratio.
+
+    `unit` is "lines" or "words". Every change gives its token range and character range in each text and the text of both sides.
+    """
+    for field, raw in (("a", a), ("b", b)):
+        if type(raw) is not str:
+            return _fail("bad_text", field=field)
+        if len(raw) > MAX_TEXT:
+            return _fail("too_big", field=field)
+    if type(unit) is not str or unit not in UNITS:
+        return _fail("bad_unit")
+    ta, tb = _tokens(a, unit), _tokens(b, unit)
+    if len(ta) > MAX_TOKENS or len(tb) > MAX_TOKENS:
+        return _fail("too_big", field="a" if len(ta) > MAX_TOKENS else "b")
+    a_words, b_words = [t[0] for t in ta], [t[0] for t in tb]
+    if a_words == b_words:
+        matched, changes = len(a_words), []
+    else:
+        work = _work(a_words, b_words)
+        if work > MAX_WORK:
+            return _fail("too_big", work=work)
+        sm = difflib.SequenceMatcher(None, a_words, b_words, autojunk=False)
+        matched, changes = sum(block.size for block in sm.get_matching_blocks()), _changes(sm, ta, tb, a, b)
+    total = len(a_words) + len(b_words)
+    ratio = Fraction(2 * matched, total) if total else Fraction(1)
+    counts = {name: sum(1 for c in changes if c["op"] == name) for name in ("inserted", "deleted", "changed")}
+    summary = (f"Compared by {unit}, {matched} of {len(a_words)} tokens in a and {len(b_words)} in b match; the ratio 2 x {matched} / {total} "
+               f"is {ratio}.") if total else f"Compared by {unit}, both texts have no tokens; the ratio is 1."
+    return {"ok": True, "kind": "court_text_comparison", "unit": unit, "a_tokens": len(a_words), "b_tokens": len(b_words),
+            "matched_tokens": matched, "ratio": {"exact": str(ratio), "decimal": forensics.decimal_string(ratio, 12)},
+            "identical": a == b, "identical_after_nfc": _nfc_equal(a, b), "changes": changes, "counts": counts, "summary": summary,
+            "assumptions": list(COMPARE_ASSUMPTIONS), "notes": [COMPARE_NOTE]}

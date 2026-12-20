@@ -8,8 +8,17 @@ Published (each page fetched on 2026-12-20):
   that turns 02 and 03 into 2002 and 2003 are the test's own work.
 - RFC 3339, section 5.7 (https://www.rfc-editor.org/rfc/rfc3339.txt): the maximum day number for each month, 28 for February in a normal
   year and 29 in a leap year; Appendix C: a leap year is one where year % 4 == 0 && (year % 100 != 0 || year % 400 == 0).
+- Python documentation, difflib (https://docs.python.org/3/library/difflib.html): ratio() is "2.0*M / T" where T is the total number of
+  elements in both sequences and M the number of matches; the get_opcodes() example for a = "qabxcd" and b = "abycdf" gives delete
+  a[0:1], equal a[1:3], replace a[3:4] with b[2:3], equal a[4:6] and insert b[5:6]; the Differ example compares four lines of the Zen of
+  Python with four edited lines and marks the first line kept and the other three removed and replaced. The tests here run the same
+  letters as words separated by spaces, and the Differ lines line by line; the exact fractions and character positions are the test's own
+  work.
 Tests marked "synthetic" use invented inputs with answers worked by hand.
 """
+import difflib
+from fractions import Fraction
+
 from core.court import dates_text as T
 
 DASH = "–"     # an en dash, which is not a separator
@@ -148,3 +157,99 @@ def test_conventions_are_echoed_and_checked():   # synthetic
     assert T.normalize_date("1/2/2020", {**base, "pivot": True})["field"] == "pivot"
     assert T.normalize_date("1/2/2020", {**base, "extra": 1})["field"] == "unknown"
     assert T.normalize_date("1/2/2020", {k: v for k, v in base.items() if k != "pivot"})["field"] == "pivot"
+
+
+# ---------------------------------------------------------------- compare_texts: published
+
+ZEN_A = ("  1. Beautiful is better than ugly.\n  2. Explicit is better than implicit.\n  3. Simple is better than complex.\n"
+         "  4. Complex is better than complicated.\n")
+ZEN_B = ("  1. Beautiful is better than ugly.\n  3.   Simple is better than complex.\n  4. Complicated is better than complex.\n"
+         "  5. Flat is better than nested.\n")
+
+
+def test_python_docs_opcode_example_word_by_word():
+    out = T.compare_texts("q a b x c d", "a b y c d f", "words")
+    assert [(c["op"], c["a_tokens"], c["b_tokens"]) for c in out["changes"]] == [
+        ("deleted", [0, 1], [0, 0]), ("changed", [3, 4], [2, 3]), ("inserted", [6, 6], [5, 6])]
+    assert [(c["a_text"], c["b_text"]) for c in out["changes"]] == [("q", ""), ("x", "y"), ("", "f")]
+    assert out["changes"][0]["a_chars"] == [0, 1] and out["changes"][0]["b_chars"] == [0, 0]
+    assert out["changes"][2]["a_chars"] == [11, 11] and out["changes"][2]["b_chars"] == [10, 11]
+    assert out["matched_tokens"] == 4 and out["ratio"] == {"exact": "2/3", "decimal": "0.666666666667"}
+    assert out["counts"] == {"inserted": 1, "deleted": 1, "changed": 1}
+
+
+def test_python_docs_differ_example_line_by_line():
+    out = T.compare_texts(ZEN_A, ZEN_B, "lines")
+    assert (out["a_tokens"], out["b_tokens"], out["matched_tokens"]) == (4, 4, 1)
+    assert [(c["op"], c["a_tokens"], c["b_tokens"]) for c in out["changes"]] == [("changed", [1, 4], [1, 4])]
+    change = out["changes"][0]
+    assert change["a_text"] == "  2. Explicit is better than implicit.\n  3. Simple is better than complex.\n  4. Complex is better than complicated."
+    assert change["b_text"].endswith("  5. Flat is better than nested.")
+    assert out["ratio"]["exact"] == "1/4"
+    assert out["summary"] == "Compared by lines, 1 of 4 tokens in a and 4 in b match; the ratio 2 x 1 / 8 is 1/4."
+
+
+def test_ratio_is_difflibs_ratio_kept_exact():
+    cases = [("q a b x c d", "a b y c d f", "words"), (ZEN_A, ZEN_B, "lines"), ("a b c", "", "words"), ("one two two", "two one", "words")]
+    for a, b, unit in cases:
+        out = T.compare_texts(a, b, unit)
+        words = (lambda t: t.split()) if unit == "words" else (lambda t: t.split("\n")[:-1] if t.endswith("\n") else t.split("\n"))
+        expected = difflib.SequenceMatcher(None, words(a), words(b), autojunk=False).ratio()
+        assert float(Fraction(out["ratio"]["exact"])) == expected, (a, b)
+
+
+# ---------------------------------------------------------------- compare_texts: synthetic
+
+def test_identical_and_empty_texts():   # synthetic
+    same = T.compare_texts("a b\nc", "a b\nc", "lines")
+    assert same["identical"] is True and same["changes"] == [] and same["ratio"]["exact"] == "1"
+    empty = T.compare_texts("", "", "words")
+    assert empty["ratio"]["exact"] == "1" and empty["summary"] == "Compared by words, both texts have no tokens; the ratio is 1."
+    one = T.compare_texts("", "x", "words")
+    assert one["ratio"]["exact"] == "0" and one["changes"] == [{"op": "inserted", "a_tokens": [0, 0], "b_tokens": [0, 1],
+                                                                 "a_chars": [0, 0], "b_chars": [0, 1], "a_text": "", "b_text": "x"}]
+
+
+def test_white_space_between_words_does_not_count_but_is_not_identical():   # synthetic
+    out = T.compare_texts("a  b\tc", "a b c", "words")
+    assert out["ratio"]["exact"] == "1" and out["changes"] == [] and out["identical"] is False
+
+
+def test_lines_keep_carriage_returns_and_ignore_a_final_line_feed():   # synthetic
+    assert T.compare_texts("a\nb\n", "a\nb", "lines")["ratio"]["exact"] == "1"
+    out = T.compare_texts("a\r\nb", "a\nb", "lines")
+    assert out["ratio"]["exact"] == "1/2" and out["changes"][0]["a_text"] == "a\r"
+    assert T.compare_texts("a\u2028b", "a\nb", "lines")["a_tokens"] == 1
+    assert T.compare_texts("\n\n", "", "lines")["a_tokens"] == 2
+
+
+def test_unicode_forms_count_but_are_flagged():   # synthetic
+    out = T.compare_texts("caf\u00e9", "cafe\u0301", "words")
+    assert out["ratio"]["exact"] == "0" and out["identical"] is False and out["identical_after_nfc"] is True
+    assert T.compare_texts("\ud800 x", "\ud800 y", "words")["ratio"]["exact"] == "1/2"
+
+
+def test_ratio_can_change_when_the_texts_are_swapped():   # synthetic, documented in the notes
+    a, b = "a b c c b", "b c a a b"
+    assert T.compare_texts(a, b, "words")["ratio"]["exact"] == "2/5"
+    assert T.compare_texts(b, a, "words")["ratio"]["exact"] == "3/5"
+    assert "swapping the two texts" in T.compare_texts(a, b, "words")["notes"][0]
+
+
+def test_compare_limits():   # synthetic
+    assert T.compare_texts("x" * T.MAX_TEXT, "", "lines")["ok"] is True
+    assert T.compare_texts("x" * (T.MAX_TEXT + 1), "", "lines") == {"ok": False, "error": "too_big", "field": "a"}
+    assert T.compare_texts("", "x" * (T.MAX_TEXT + 1), "lines") == {"ok": False, "error": "too_big", "field": "b"}
+    many = "x " * (T.MAX_TOKENS + 1)
+    assert T.compare_texts("y", many, "words") == {"ok": False, "error": "too_big", "field": "b"}
+    assert T.compare_texts(many, many, "words") == {"ok": False, "error": "too_big", "field": "a"}
+    assert T.compare_texts("x " * T.MAX_TOKENS, "x " * T.MAX_TOKENS, "words")["ratio"]["exact"] == "1"   # equal lists skip difflib
+
+
+def test_work_limit_just_under_and_just_over():   # synthetic
+    # a is n copies of x, b is n copies of "x y": pairs n * n, depth n + 1, so work n * n * (n + 1)
+    under, over = 368, 369
+    assert under * under * (under + 1) <= T.MAX_WORK < over * over * (over + 1)
+    assert T.compare_texts("x " * under, "x y " * under, "words")["ok"] is True
+    assert T.compare_texts("x " * over, "x y " * over, "words") == {"ok": False, "error": "too_big", "work": over * over * (over + 1)}
+    assert T.compare_texts("x", "y", "sentences") == {"ok": False, "error": "bad_unit"}
