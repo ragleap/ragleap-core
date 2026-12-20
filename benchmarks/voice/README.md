@@ -1,4 +1,4 @@
-# Voice benchmarks
+﻿# Voice benchmarks
 
 Measurements for ragleap-voice and the script that produced them. Nothing here is a marketing claim.
 
@@ -156,9 +156,9 @@ Measurement: the first 60 FLEURS test clips for Marathi (`mr_in`), using the sam
 
 | System | WER (95% interval) | CER (95% interval) | RTF |
 |---|---|---|---|
-| Whisper large-v3 | 78.1% [72.4, 83.8] | 26.9% [22.7, 31.2] | 0.199 |
-| IndicConformer CTC | 19.8% [16.4, 23.6] | 5.9% [4.2, 8.0] | 0.259 |
-| IndicConformer RNNT | 18.2% [15.0, 21.8] | 5.6% [3.9, 7.7] | 0.274 |
+| Whisper large-v3 | 78.1% [72.4, 83.8] | 26.9% [22.7, 31.2] | 0.207 |
+| IndicConformer CTC | 19.8% [16.4, 23.6] | 5.9% [4.2, 8.0] | 0.216 |
+| IndicConformer RNNT | 18.2% [15.0, 21.8] | 5.6% [3.9, 7.7] | 0.270 |
 
 All three systems processed 60 clips with no failures. RTF is inference time divided by total audio duration; lower is faster.
 
@@ -176,7 +176,7 @@ Limits specific to this measurement:
 
 - The 60 clips are the first consecutive clips of the FLEURS test split, so speakers and sentences may repeat. The bootstrap treats clips as independent, so intervals may be too narrow.
 - FLEURS is read speech. Phone calls, noise and spontaneous speech may behave very differently. Whether either model saw FLEURS-like data in training has not been checked.
-- This is one run on one Colab session with a T4 assigned; Whisper used the GPU and IndicConformer used the CPU., comparing two open models. It does not compare against a commercial service.
+- This is one run on one Colab session with a T4 assigned; Whisper used the GPU and IndicConformer used the CPU. It compares two open models and does not compare against a commercial service.
 - IndicConformer is gated and loads its own repository code using `trust_remote_code=True`. Its model metadata lists MIT, but the remote loader code and training-data provenance have not been independently audited. It is not eligible as a default model.
 
 ## TTS round trip: ZONOS3-Mini (first measurement, not a recommendation)
@@ -934,22 +934,22 @@ JSON files.
 
 | Engine and pinned model | FLEURS examples; audio duration | Pooled RTF | Pooled RTF excluding first example | Inference time | Model load | Peak process RSS | Time to first audio |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| faster-whisper small, int8 | 20; 188.60 s input | 0.69673 | 0.70057 | 131.4031 s | 10.4811 s | 2,920.8 MiB | — |
-| faster-whisper medium, int8 | 20; 188.60 s input | 1.49241 | 1.48893 | 281.4692 s | 36.5238 s | 4,110.9 MiB | — |
+| faster-whisper small, int8 | 20; 188.60 s input | 0.69673 | 0.70057 | 131.4031 s | 10.4811 s | 2,920.8 MiB | â€” |
+| faster-whisper medium, int8 | 20; 188.60 s input | 1.49241 | 1.48893 | 281.4692 s | 36.5238 s | 4,110.9 MiB | â€” |
 | Kokoro 82M, `af_heart` | 20; 153.75 s generated | 0.48238 | 0.47561 | 74.1663 s | 14.0340 s | 4,347.0 MiB | 18.4289 s |
 
 RTF is total inference seconds divided by input audio duration for
 transcription, or generated audio duration for synthesis. Below 1.0 means
 the measured work ran faster than real time on this machine. The medium
 Whisper result was slower than real time; the small model and Kokoro were
-faster than real time in this single run. “Excluding first example” removes
+faster than real time in this single run. â€œExcluding first exampleâ€ removes
 the first clip or prompt from the pooled calculation; it is a secondary
 warm-run view, not a separate run. Peak RSS is this process's high-water
 resident memory, not total host memory.
 
 Whisper used the first 20 examples from the pinned FLEURS `en_us` test split.
 Kokoro used the first 20 unique English FLEURS test prompts that contain no
-digits and have 6–30 words. The output files contain opaque example IDs,
+digits and have 6â€“30 words. The output files contain opaque example IDs,
 durations, timings, and character counts only. They do not contain audio,
 prompt text, or transcripts:
 
@@ -1040,3 +1040,4 @@ overlap with model training was not established. An attempted
 faster-whisper large-v3 load in the same 8-GiB environment was terminated
 with exit code 137 before inference; it has no reported measurement. No
 human audio or model weights are committed.
+
