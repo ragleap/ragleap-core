@@ -40,23 +40,30 @@ checks that a named test fails. Changing the wrapper to call `adapter.apply` dir
 
 ## 3. The approval caveat
 
-The bridge needs an approval for every command. A person cannot approve 800 commands per experiment, so the wrapper
-approves every proposal the bridge has validated, under the fixed id `experiment:auto`. The requester is
-`agent:policy`.
+The bridge needs an approval for every command. A person cannot approve 800 commands one by one, so the wrapper
+takes the approver as a required argument with no default, for example `MachineToolEnv(approver="person:alice")`.
+It refuses any id that is not a `person:` id, with `ConfigError`, before it builds anything. It uses that id for
+every proposal of the run. The requester is `agent:policy`.
 
-This is a rubber stamp. It removes the human gate that `docs/safety-invariants.md` (S2) and
-`docs/design/approval-gateway.md` describe: an approval there names a person, and approval by a model is never
-planned. Here the approver is a fixed rule in code, not a person and not a model. In this wrapper, the envelope and
-the stop are the only things that refuse.
+The approval is a named person's standing approval for the run. That person approves the whole experiment, given
+once at the start, and every proposal the bridge validates during the run is approved in their name. Each
+`approved` audit record names them. An automated id such as `experiment:auto` is not accepted: an approval must
+name a person (S2 in `docs/safety-invariants.md`), and an automated id would make an approval that no one gave look
+normal.
+
+What this does not do:
+
+- It is not a per-command approval. Within the run, only the envelope and the stop refuse.
+- The wrapper checks only the form of the id, with the same rule the operator console applies to its people. It cannot know that the named person agreed. Whoever starts the run is responsible for naming the person who did.
+- The Bridge has no standing approval. Whether it should have one is an open decision. This form stays in `benchmarks/` and must not become a pattern for anything outside simulation.
 
 It is acceptable only in simulation, for these reasons:
 
 - The bridge refuses any adapter whose `simulated` flag is not exactly `True`, when it is built and again before every command (S13).
 - The wrapper builds a bridge when it is constructed, so a non-simulated adapter is refused before any episode starts.
-- The approver id starts with `experiment:` and appears in every `approved` audit record, so a reader of the audit can tell it from a person.
 
-Do not copy this approver into any code that is not simulation. A trained policy is trusted no more than a language
-model: outside this wrapper, its outputs are proposals for a named person to approve.
+A trained policy is trusted no more than a language model: outside this wrapper, its outputs are proposals for a
+named person to approve one by one.
 
 ## 4. Task and reward
 

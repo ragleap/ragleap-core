@@ -1169,7 +1169,7 @@
      "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_table_in_the_report_matches_the_results"
     }
    ],
-   "note": "REAL, CPython 3.12.13 and 3.10.20, macOS 26.6.2 arm64, ragleap-physical 0.0.7 (this branch): both runs gave identical results apart from the environment block; test_learning_baselines.py reruns the experiment and compares it with baselines.json (integers exact, floats to a relative 1e-9); breakcheck_learning.py caught 14 of 14 one-line breaks. Scope: the invented FakeMachineToolAdapter with default parameters, one envelope, seeds 0 to 19, 20 episodes of 40 steps per policy; fixed policies, nothing learned; the approver is the automated id experiment:auto; no claim about real machines. Not yet run on Linux or Windows outside CI."
+   "note": "REAL, CPython 3.12.13 and 3.10.20, macOS 26.6.2 arm64, ragleap-physical 0.0.7 (this branch): both runs gave identical results apart from the environment block; test_learning_baselines.py reruns the experiment and compares it with baselines.json (integers exact, floats to a relative 1e-9); breakcheck_learning.py caught 14 of 14 one-line breaks. Scope: the invented FakeMachineToolAdapter with default parameters, one envelope, seeds 0 to 19, 20 episodes of 40 steps per policy; fixed policies, nothing learned; the approver is a named person's standing approval for the run, given with --approver and not stored in the results; no claim about real machines. Not yet run on Linux or Windows outside CI."
   },
   {
    "id": "C70",
@@ -1194,11 +1194,11 @@
      "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_table_in_the_report_matches_the_results"
     }
    ],
-   "note": "REAL, same runs as C69. The tool wears past what the 60 um offset range can correct; changing the tool is a human action the wrapper does not offer; the policy is copied from benchmarks/thermal_drift_study.py and not tuned. Scope: the invented FakeMachineToolAdapter with default parameters, one envelope, seeds 0 to 19, 20 episodes of 40 steps per policy; fixed policies, nothing learned; the approver is the automated id experiment:auto; no claim about real machines. "
+   "note": "REAL, same runs as C69. The tool wears past what the 60 um offset range can correct; changing the tool is a human action the wrapper does not offer; the policy is copied from benchmarks/thermal_drift_study.py and not tuned. Scope: the invented FakeMachineToolAdapter with default parameters, one envelope, seeds 0 to 19, 20 episodes of 40 steps per policy; fixed policies, nothing learned; the approver is a named person's standing approval for the run, given with --approver and not stored in the results; no claim about real machines. "
   },
   {
    "id": "C71",
-   "claim": "This is a rubber stamp. It removes the human gate",
+   "claim": "The approval is a named person's standing approval for the run.",
    "where": "docs/design/learning-wrapper.md",
    "status": "limitation",
    "evidence": [
@@ -1211,7 +1211,7 @@
      "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_the_wrapper_refuses_a_non_simulated_adapter_when_it_is_built"
     }
    ],
-   "note": "The learning wrapper approves every validated proposal under the fixed id experiment:auto, so only the envelope and the stop refuse. It is acceptable only because the Bridge refuses any adapter whose simulated flag is not exactly True (S13); the tests show the approver id in the audit and the refusal of a non-simulated adapter when the wrapper is built. Not a pattern for anything that is not simulation."
+   "note": "The learning wrapper takes a required person: approver with no default and approves every validated proposal of the run in that person's name, given once at the start, so within the run only the envelope and the stop refuse. The wrapper checks only the form of the id; it cannot know that the person agreed. The Bridge has no standing approval (an open decision). It is acceptable only because the Bridge refuses any adapter whose simulated flag is not exactly True (S13); the tests show the given approver in the audit for every applied command and the refusal of a non-simulated adapter when the wrapper is built. It stays in benchmarks/ and is not a pattern for anything that is not simulation."
   }
  ]
 }
