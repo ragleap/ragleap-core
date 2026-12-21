@@ -1,0 +1,313 @@
+"""Work packages for the AI court (issue #1924, docs/court-packages.md): what a package is, the budget sum and merged duplicates.
+
+A package is one question with its inputs, a token budget, a depth, a deadline and an owner. It never changes: the first record that defines an
+id counts. The limits are the ones of the control rods (rods.py) and the two package counts of orchestrator.py; this module adds records.
+
+Nothing here writes: a function returns "entries", and the caller puts them in the proof log (#1882) in order. What happened is always worked
+out again from the records of the log. Those are untrusted, so for each one the entry this module would have written is built from its checked
+values, and the record counts only if it is exactly that entry.
+
+Plain code: no database, no network, no files, no model, no clock. Public functions return dicts with "ok" and never raise. Outside values are
+compared by exact type (type(x) is str), because a subclass can bring its own comparison that raises.
+"""
+import hashlib
+import json
+from collections import Counter
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+from core.court import ledger, messages, orchestrator, prooflog, rods, specialist_cards, strategies, tokens
+from core.court.crossexam import _dict, _hash_ok, _same, _text, _whole
+
+KEYS = ("id", "question", "field", "inputs", "budget", "max_depth", "deadline", "must_cite", "allowed_tools")
+MAX_PACKAGES = orchestrator.MAX_PACKAGES        # the packages of a case, and apart from them the merged ids
+MAX_CHILDREN = orchestrator.MAX_CHILDREN        # the packages of one owner
+MAX_DEADLINE = 40                               # characters
+MAX_ROWS = 5000                                 # evidence rows in one call
+MAX_PROBLEMS = 64
+DEFINE = "define"                               # the subject of a refused definition, so no package has this id
+DIFFERS = ("field", "budget", "max_depth", "deadline", "allowed_tools")         # what a duplicate can have that the kept package has not
+REFUSALS = ("package_exists", "duplicate_id", "unknown_field", "unknown_tool", "unknown_evidence", "depth_over_limit", "deadline_passed", "too_big",
+            "too_many_packages", "too_many_merged", "too_many_children", "over_budget")
+
+
+def _fail(code, **more):
+    out = {"ok": False, "error": code}
+    out.update(more)
+    return out
+
+
+# ---------------------------------------------------------------- checks of outside values
+
+def _name(value) -> bool:
+    return type(value) is str and rods._ID.fullmatch(value) is not None
+
+
+def _id(value) -> bool:
+    return _name(value) and value != DEFINE
+
+
+def _refs_ok(refs, letter, high) -> bool:
+    """A list of at most `high` distinct refs of the ledger: E1, or C1."""
+    return type(refs) is list and len(refs) <= high and all(messages._ref_ok(_text(r), letter) for r in refs) and len(set(refs)) == len(refs)
+
+
+def _moment(value):
+    """The time in UTC, or None. The code of a time zone the caller wrote could raise, so only those of the standard library are read."""
+    if type(value) is str or type(value) is datetime and type(value.tzinfo) in (timezone, ZoneInfo):
+        return rods._when(value)
+    return None
+
+
+def _limits(value):
+    """The limits as the rods read them, after a check that every value inside has an exact type: (limits, None) or (None, the refusal)."""
+    if value is not None and not (_dict(value) and strategies._plain(value)):
+        return None, _fail("bad_limits")
+    return rods._lim(value)
+
+
+def _catalogue(value):
+    """The identifiers the deployment has registered, as a set, or None."""
+    if type(value) not in (list, tuple, set, frozenset) or not all(specialist_cards._identifier(v) for v in value):
+        return None
+    return set(value)
+
+
+def _evidence(rows):
+    """The refs of the ledger's evidence rows, or None."""
+    if type(rows) is not list or len(rows) > MAX_ROWS or not all(_dict(r) and messages._ref_ok(_text(r.get("ref")), "E") for r in rows):
+        return None
+    return {r["ref"] for r in rows}
+
+
+def _checked(package):
+    """(the package with its values as they are stored, None), or (None, the first key whose value has the wrong form). The rules that need
+    the catalogues, the evidence or the limits come later."""
+    question, budget, depth, deadline, tools = (package[k] for k in ("question", "budget", "max_depth", "deadline", "allowed_tools"))
+    end = _moment(deadline) if type(deadline) is str and len(deadline) <= MAX_DEADLINE else None
+    good = {"id": _id(package["id"]),
+            "question": type(question) is str and bool(question.strip()) and len(question) <= rods.MAX_TEXT and question.isprintable(),
+            "field": specialist_cards._identifier(package["field"]),
+            "inputs": _refs_ok(package["inputs"], "E", rods.MAX_INPUTS),
+            "budget": type(budget) is int and budget >= 1,
+            "max_depth": type(depth) is int and depth >= 1,
+            "deadline": end is not None,
+            "must_cite": package["must_cite"] is True,
+            "allowed_tools": specialist_cards._references(tools, tools)}         # the form only: each tool is in the list itself
+    for name in KEYS:
+        if not good[name]:
+            return None, name
+    return dict(package, inputs=sorted(package["inputs"], key=lambda ref: int(ref[1:])), deadline=end.isoformat(), allowed_tools=sorted(tools)), None
+
+
+def _key(package) -> str:
+    """Two packages with the same key are the same package: the question in the normal form of the rods, and the inputs."""
+    form = json.dumps({"i": package["inputs"], "q": rods._normal(package["question"])}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(form.encode("ascii")).hexdigest()
+
+
+# ---------------------------------------------------------------- the entries, for new ones and for checking recorded ones
+
+def _entry(kind, payload, agent="", used=0) -> dict:
+    return {"kind": kind, "agent": agent, "payload": payload, "tokens": used}
+
+
+def _defined_entry(package, owner) -> dict:
+    return _entry("note", {"packages": "defined", "package": package["id"], "owner": owner, "key": _key(package),
+                           **{k: package[k] for k in KEYS[1:]}})
+
+
+def _merged_entry(pid, owner, into, key, differs) -> dict:
+    return _entry("note", {"packages": "merged", "package": pid, "owner": owner, "into": into, "key": key, "differs": differs})
+
+
+def _refusal_entry(subject, codes, **agent) -> dict:
+    return _entry("refusal", {"gate": "packages", "subject": subject, "codes": codes, **agent})
+
+
+def _is_entry(record, entry) -> bool:
+    return all(_same(record.get(k), entry[k]) for k in entry)
+
+
+def _fits(entry) -> bool:
+    return len(prooflog.canonical(entry["payload"])) <= prooflog.MAX_PAYLOAD
+
+
+def _refused(subject, problems) -> dict:
+    """The answer to a call that a rule stops, with the record of the stop. `problems` is a set of (package id, code)."""
+    codes = sorted({code for _, code in problems}, key=REFUSALS.index)
+    problems = [{"code": code, "package": pid} for pid, code in sorted(problems)[:MAX_PROBLEMS]]
+    return {"ok": False, "error": "refused", "codes": codes, "problems": problems, "entries": [_refusal_entry(subject, codes)]}
+
+
+# ---------------------------------------------------------------- what the records say
+
+class _Log:
+    """The packages so far. Each take_* method applies one record, or returns the name of the counter it belongs to."""
+
+    def __init__(self, records, case_tokens):
+        self.case_tokens = case_tokens
+        self.packages, self.merged = {}, {}                      # id: the package as state() shows it; merged id: the id it went into
+        self.first = {}                                          # key: the id of the package with this key
+        self.skipped = self.ignored = 0
+        take = {"defined": self.take_defined, "merged": self.take_merged}
+        for record in records:
+            payload = record.get("payload")
+            if not _dict(payload):
+                continue
+            if "packages" in payload:                            # any other record of the log is passed over
+                apply = take.get(_text(payload["packages"]))
+                outcome = apply(record, payload) if apply else "skipped"
+                self.skipped += outcome == "skipped"
+                self.ignored += outcome == "ignored"
+
+    def known(self, pid) -> bool:
+        return pid in self.packages or pid in self.merged
+
+    def place(self, package, owner, max_packages=MAX_PACKAGES, max_children=MAX_CHILDREN) -> list:
+        """Add a checked package with a new id, or merge it into the one with its key. The answer is the codes of the rules that forbid it,
+        and then nothing is added."""
+        key, held = _key(package), self.packages.values()
+        into = self.first.get(key)
+        if into:
+            rules = {"too_many_merged": len(self.merged) >= MAX_PACKAGES, "over_budget": package["budget"] > self.case_tokens}
+        else:
+            rules = {"too_many_packages": len(held) >= max_packages, "too_many_children": sum(p["owner"] == owner for p in held) >= max_children,
+                     "over_budget": sum(p["budget"] for p in held) + package["budget"] > self.case_tokens}
+        codes = [code for code, broken in rules.items() if broken]
+        if not codes and into:
+            self.merged[package["id"]] = into
+        elif not codes:
+            self.first[key] = package["id"]
+            self.packages[package["id"]] = {
+                **{k: package[k] for k in KEYS[1:]}, "owner": owner, "key": key,
+            }
+        return codes
+
+    def take_defined(self, record, payload):
+        package = _checked({"id": payload.get("package"), **{k: payload.get(k) for k in KEYS[1:]}})[0]
+        owner = payload.get("owner")
+        if (package is None or not _name(owner) or package["max_depth"] > rods.HIGHEST["max_depth"]
+                or not _is_entry(record, _defined_entry(package, owner))):
+            return "skipped"
+        if self.known(package["id"]):
+            return "ignored"
+        if self.place(package, owner):
+            return "skipped"
+
+    def take_merged(self, record, payload):
+        pid, owner, into, differs = (payload.get(k) for k in ("package", "owner", "into", "differs"))
+        kept = self.packages.get(_text(into))
+        if kept is None or not _id(pid) or not _name(owner) or type(differs) is not list:
+            return "skipped"
+        if not _is_entry(record, _merged_entry(pid, owner, into, kept["key"], [k for k in DIFFERS if k in differs])):
+            return "skipped"
+        if self.known(pid):
+            return "ignored"
+        if len(self.merged) >= MAX_PACKAGES:
+            return "skipped"
+        self.merged[pid] = into
+
+
+def _read(records, chain, case_tokens):
+    """The log, when `records` are all the records of the chain that the caller verified: (the log, None) or (None, the refusal)."""
+    if type(records) is not list:
+        return None, _fail("bad_records")
+    if len(records) > rods.MAX_RECORDS:
+        return None, _fail("too_many_records")
+    if not all(type(r) is dict for r in records):
+        return None, _fail("bad_records")
+    if not _dict(chain):
+        return None, _fail("bad_chain")
+    if chain.get("ok") is not True:
+        return None, _fail("chain_not_verified")
+    length, head = chain.get("length"), chain.get("head")
+    if type(length) is not int or length < 0 or not _hash_ok(head):
+        return None, _fail("bad_chain")
+    records = [strategies._clean(r) for r in records]            # only plain values, so that no other module meets anything else
+    last = records[-1].get("digest") if records else prooflog.GENESIS
+    if len(records) != length or not _same(last, head) or not all(_same(r.get("seq"), n) for n, r in enumerate(records, 1)):
+        return None, _fail("log_not_whole")
+    if not _whole(case_tokens, 1, ledger.MAX_BUDGET):
+        return None, _fail("bad_budget")
+    return _Log(records, case_tokens), None
+
+
+# ---------------------------------------------------------------- the public functions
+
+def share(case_tokens, weights) -> dict:
+    """Budgets for packages by whole-number weights, {package id: weight}. They add up to exactly `case_tokens`."""
+    if not _whole(case_tokens, 1, ledger.MAX_BUDGET):
+        return _fail("bad_budget")
+    if not _dict(weights) or not weights or not all(_id(pid) and type(w) is int and w >= 1 for pid, w in weights.items()):
+        return _fail("bad_weights")
+    budgets = tokens.allocate(case_tokens, weights)
+    if not all(budgets.values()):                                # more packages than tokens: no package can have a budget of 0
+        return _fail("bad_weights")
+    return {"ok": True, "budgets": budgets}
+
+
+def define(records, chain, evidence, packages, owners, *, case_tokens, fields, tools, now, limits=None, max_packages=MAX_PACKAGES,
+           max_children=MAX_CHILDREN) -> dict:
+    """Define packages, all of them or none. One with the question and the inputs of another is merged into it: into the one the log holds, else
+    into the one with the smallest id."""
+    log, err = _read(records, chain, case_tokens)
+    if err:
+        return err
+    moment, refs, fields, tools = _moment(now), _evidence(evidence), _catalogue(fields), _catalogue(tools)
+    if moment is None:
+        return _fail("bad_now")
+    limits, err = _limits(limits)
+    if err:
+        return err
+    if not _whole(max_packages, 1, MAX_PACKAGES) or not _whole(max_children, 1, MAX_CHILDREN):
+        return _fail("bad_count")
+    if refs is None:
+        return _fail("bad_evidence")
+    if fields is None or tools is None:
+        return _fail("bad_catalogue")
+    if type(packages) is not list or not packages:
+        return _fail("bad_packages")
+    new = []
+    for package in packages:
+        if not _dict(package) or not package.keys() <= set(KEYS):
+            return _fail("bad_package")
+        where = next((k for k in KEYS if k not in package), None)
+        if where is None:
+            package, where = _checked(package)
+        if where:
+            return _fail("bad_package", where=where)
+        new.append(package)
+    counts = Counter(package["id"] for package in new)
+    if not _dict(owners) or owners.keys() != counts.keys() or not all(map(_name, owners.values())):
+        return _fail("bad_owners")
+    taken, problems, entries = {pid for pid in counts if log.known(pid)}, set(), []
+    for package in sorted(new, key=lambda p: p["id"]):
+        pid, owner = package["id"], owners[package["id"]]
+        rules = {"package_exists": pid in taken, "duplicate_id": counts[pid] > 1, "unknown_field": package["field"] not in fields,
+                 "unknown_tool": not tools.issuperset(package["allowed_tools"]), "unknown_evidence": not refs.issuperset(package["inputs"]),
+                 "depth_over_limit": package["max_depth"] > limits["max_depth"], "deadline_passed": rods._when(package["deadline"]) <= moment}
+        codes = [code for code, broken in rules.items() if broken]
+        if pid not in taken and counts[pid] == 1:
+            codes += log.place(package, owner, max_packages, max_children)
+        entry = _defined_entry(package, owner)
+        if pid in log.merged:
+            kept = log.packages[log.merged[pid]]
+            entry = _merged_entry(pid, owner, log.merged[pid], kept["key"], [k for k in DIFFERS if package[k] != kept[k]])
+        if not codes and not _fits(entry):                       # last, because a number that is far too large cannot be written down at all
+            codes.append("too_big")
+        problems.update((pid, code) for code in codes)
+        entries.append(entry)
+    if problems:
+        return _refused(DEFINE, problems)
+    return {"ok": True, "defined": [pid for pid in sorted(counts) if pid in log.packages],
+            "merged": {pid: log.merged[pid] for pid in sorted(counts) if pid in log.merged}, "entries": entries}
+
+
+def state(records, chain, *, case_tokens) -> dict:
+    """The packages of the case, from the records of its log. "merged" holds the ids of duplicates with the id each went into, "skipped" counts
+    records of this module that are malformed or break a rule, and "ignored" valid ones for an id that was known already."""
+    log, err = _read(records, chain, case_tokens)
+    if err:
+        return err
+    return {"ok": True, "packages": log.packages, "merged": log.merged, "skipped": log.skipped, "ignored": log.ignored}
