@@ -89,7 +89,7 @@ These are proposals from issue #2198, written here as design for review. None of
 
 ## check_output
 
-`check_output(profile, output_kind, text, signoffs)` checks one result before it leaves the court. `signoffs` is a list of the roles that have signed off. It refuses, in this order: an output kind that is not allowed (`output_not_allowed`), text that holds a forbidden phrase (`forbidden_word`, with the phrase), and an output whose sign-off roles are not all present (`missing_signoff`, with the missing roles). A role in `signoffs` that the profile does not know is refused with `unknown_role`. An ok answer is `{"ok": True, "kind", "signed", "screen"}`, where `screen` says in plain words that the word check is a screen, not a guarantee.
+`check_output(profile, output_kind, text, signoffs)` checks one result before it leaves the court. `signoffs` is a list of the roles that have signed off. The profile and the arguments are checked first: a role in `signoffs` that the profile does not know is refused with `unknown_role`. Then it refuses, in this order: an output kind that is not allowed (`output_not_allowed`), text that holds a forbidden phrase (`forbidden_word`, with the phrase), and an output whose sign-off roles are not all present (`missing_signoff`, with the missing roles). A forbidden phrase is refused even when every role has signed off. An ok answer is `{"ok": True, "kind", "signed", "screen"}`, where `screen` says in plain words that the word check is a screen, not a guarantee.
 
 `check_output` gets no ceilings, so it checks the profile's format and the rules between fields, not the hard limits. Load a profile once with `validate_profile` and the ceilings; `check_output` and `effective_limits` also take the answer of `validate_profile`.
 
