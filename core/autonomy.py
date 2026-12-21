@@ -149,11 +149,11 @@ _FAILED_SEND_RE = re.compile(r": failed$")
 
 
 def result_failed(result) -> Optional[str]:
-    """One reason code when the result of an action does not count as done, else None. An ActionResult (code and shell runs)
+    """One reason code when the result of an action does not count as done, else None. An ActionResult (code and shell runs, office files)
     says so itself, and its text is never read: it can hold program output. For any other result the text is read, and only the
     failure forms that are known and fixed are recognised: the ': failed' ending of the notification, CRM and calendar senders,
     the generic send error, an unsupported channel, a notification with no owner target, and the 'ERROR' prefix. NOT covered:
-    the free-text refusals of the other tool modules (MCP, page fetch, files, office files); those stay reported as before until
+    the free-text refusals of the other tool modules (MCP, page fetch, files); those stay reported as before until
     they return a typed result (CS-004 in the 2026-11-29 package). A result outside these forms is not proof that it worked."""
     if isinstance(result, ActionResult):
         return result.failure

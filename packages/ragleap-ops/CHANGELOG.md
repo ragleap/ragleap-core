@@ -3,6 +3,12 @@
 All notable changes to `ragleap-ops` are documented here. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- RUNBOOK appendix A: the Velero drill is documented as passing on k3s v1.35.12, v1.36.8, v1.37.3 and v1.37.4 in all three combinations (runs 50654369381, 50654406254, 50654482938, 50654445597). The earlier "one k3s version" limit is replaced by "other k3s releases".
+
 ## [0.6.4] - 2026-12-17
 
 ### Fixed

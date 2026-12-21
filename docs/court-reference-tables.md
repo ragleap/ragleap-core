@@ -42,3 +42,28 @@ whole numbers. The unit is `frames per second`. The values were checked
 against the Draft International Standard (ISO/IEC JTC1/SC29/WG11 N0702,
 25 March 1994). `core/court/signals.py` accepts a lookup result from this
 table as the stated frame rate.
+
+Table `carbon-14-half-life`, version `1`, holds the half-life of carbon-14 as
+listed by [NNDC NuDat 3](https://www.nndc.bnl.gov/nudat3/decaysearchdirect.jsp?nuc=14C&unc=NDS):
+`half_life` is `5700` y and `uncertainty` is `30` y, from the ENSDF evaluation
+by F. Ajzenberg-Selove, Nuclear Physics A523, 1 (1991). The page was read on
+2026-12-19. The uncertainty is a standard uncertainty, not a hard bound.
+`core/court/motion_models.py` can use it for a decay elapsed-time range.
+
+Table `standard-atomic-weights`, version `1`, holds the abridged standard
+atomic weight and its plus-or-minus for each of the 84 elements that have
+one in the
+[CIAAW Abridged Standard Atomic Weights 2024](https://www.ciaaw.org/abridged-atomic-weights.htm)
+table (Atomic Weights 2021 with the 2024 revisions for gadolinium, lutetium
+and zirconium). The page was last modified on 2024-10-23 (its HTTP header)
+and was read on 2026-12-20. Values are copied as printed, trailing zeros
+kept: key `H` is `1.0080` and key `H:uncertainty` is `0.0002`. Key
+`H:footnotes` holds the CIAAW footnote letters as printed (`g`, `m`, `r`),
+and is absent for elements without footnotes. These are the abridged values,
+not the interval standard atomic weights and not conventional values. On its
+[standard atomic weights page](https://www.ciaaw.org/atomic-weights.htm),
+CIAAW reads a full-table value plus or minus U as the range in which the
+atomic weights of normal materials are expected to lie. The abridged page
+does not say how to read its plus-or-minus; reading it the same way is
+`core/court/chemistry.py`'s choice. The unit is `1`: atomic weights are
+dimensionless. `core/court/chemistry.py` uses it for molar masses.

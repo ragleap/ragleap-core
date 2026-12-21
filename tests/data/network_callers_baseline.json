@@ -21,13 +21,12 @@
  },
  "callers": {
   "core/action_senders.py": {
-   "refs": 4,
+   "refs": 2,
    "modules": [
-    "requests",
     "smtplib"
    ],
    "class": "outbound-executor",
-   "plan": "D3: the webhook, Slack and CRM update senders are on core/http_client.py; move the calendar sender (it names its trust level and adds its row to the callers table); the SMTP sender has no shared-client seam: the design waits for the reviewer's written read."
+   "plan": "D3 is done for HTTP: the webhook, Slack, CRM update and calendar senders are on core/http_client.py; only the SMTP sender (smtplib) is left, it has no shared-client seam: the design waits for the reviewer's written read."
   },
   "core/code_exec.py": {
    "refs": 1,

@@ -3,6 +3,7 @@
 # files as the PyPI wheel built from the same source (same paths, same content). Never deploys anything.
 # Meant for a GitHub runner. It refuses to run elsewhere unless FORCE=1 (the shared VPS has too little disk).
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/mvn-retry.sh"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
@@ -22,7 +23,7 @@ echo "python package version: $PYV; java pom version: $JV"
 [ -n "$PYV" ] && [ "$PYV" = "$JV" ] || stop "the Python and Java versions differ or could not be read"
 
 echo "== mvn verify (compile, unit tests, jar, sources jar, javadoc jar)"
-( cd "$J" && mvn -B verify )
+( cd "$J" && mvn_retry -B verify )
 JAR=$J/target/ragleap-terraform-$JV.jar
 for f in "$JAR" "$J/target/ragleap-terraform-$JV-sources.jar" "$J/target/ragleap-terraform-$JV-javadoc.jar"; do
   [ -f "$f" ] || stop "missing build output: $f"

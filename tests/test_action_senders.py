@@ -1,6 +1,7 @@
 """Tests for core/action_senders.py: no network, DNS/HTTP/SMTP mocked."""
 import os
 import pytest
+import requests
 import sys
 from unittest.mock import patch, MagicMock, PropertyMock
 
@@ -298,11 +299,7 @@ def _send_crm(target, content, env="default", status=200):
     http = _FakeHubSpotHTTP(patch_status=status)
     environment = CRM_ENV if env == "default" else env
     with patch.dict(os.environ, environment, clear=True), \
-         patch.object(a.http_client, "request", _crm_client(http)), \
-         patch.object(a.requests, "post", http.forbidden["post"]), \
-         patch.object(a.requests, "put", http.forbidden["put"]), \
-         patch.object(a.requests, "delete", http.forbidden["delete"]), \
-         patch.object(a.requests, "request", http.forbidden["request"]):
+         patch.object(a.http_client, "request", _crm_client(http)):   # the adapter asserts PATCH: any other verb fails the test
         return sender(target, content), http
 
 
@@ -528,7 +525,7 @@ def _leak_text(sentinel):
 def _request_with_token():
     """The PreparedRequest a real requests client error carries: the request
     that was attempted, its headers holding the configured bearer token."""
-    request = a.requests.models.PreparedRequest()
+    request = requests.models.PreparedRequest()
     request.url = _FakeHubSpotHTTP.PATCH_URL
     request.headers = {"Authorization": f"Bearer {CRM_ENV['HUBSPOT_ACCESS_TOKEN']}"}
     return request
@@ -536,7 +533,7 @@ def _request_with_token():
 
 def _raise_chained(url, json=None, timeout=None, allow_redirects=None, headers=None):
     cause = ValueError(_leak_text("chained"))
-    raise a.requests.exceptions.RequestException(_leak_text("chained")) from cause
+    raise requests.exceptions.RequestException(_leak_text("chained")) from cause
 
 
 def _raise_preparedrequest(url, json=None, timeout=None, allow_redirects=None,
@@ -544,7 +541,7 @@ def _raise_preparedrequest(url, json=None, timeout=None, allow_redirects=None,
     # A genuine requests exception without network: requests raising
     # InvalidHeader on the sender's OWN headers when the configured token
     # holds an internal CR/LF (one .strip() cannot remove).
-    prepared = a.requests.models.PreparedRequest()
+    prepared = requests.models.PreparedRequest()
     prepared.prepare_headers(headers)
 
 
@@ -573,28 +570,28 @@ _CRM_CLIENT_ERROR_ROWS = [
     # before requests.patch would pass on broken code and prove nothing.
     pytest.param(
         "connection",
-        lambda: a.requests.exceptions.ConnectionError(
+        lambda: requests.exceptions.ConnectionError(
             _leak_text("connection"), request=_request_with_token()),
         CRM_ENV,
         id="connection",
     ),
     pytest.param(
         "timeout",
-        lambda: a.requests.exceptions.Timeout(
+        lambda: requests.exceptions.Timeout(
             _leak_text("timeout"), request=_request_with_token()),
         CRM_ENV,
         id="timeout",
     ),
     pytest.param(
         "invalidheader",
-        lambda: a.requests.exceptions.InvalidHeader(
+        lambda: requests.exceptions.InvalidHeader(
             _leak_text("invalidheader"), request=_request_with_token()),
         CRM_ENV,
         id="invalidheader",
     ),
     pytest.param(
         "requestexception",
-        lambda: a.requests.exceptions.RequestException(
+        lambda: requests.exceptions.RequestException(
             _leak_text("requestexception"), request=_request_with_token()),
         CRM_ENV,
         id="requestexception",
@@ -867,11 +864,39 @@ class _FakeGoogleHTTP:
         raise AssertionError(f"unmodeled request: {url}")
 
 
+def _cal_client(fake):
+    """The calendar sender goes through core.http_client; the strict Google fake keeps its requests-style contract (url, json, data as a dict,
+    timeout, allow_redirects, headers) through this adapter, which also asserts the contract of each client call."""
+    from urllib.parse import parse_qsl
+
+    class _AsResponse:
+        def __init__(self, r):
+            self._r = r
+
+        @property
+        def status(self):
+            return self._r.status_code
+
+        def json(self):
+            return self._r.json()
+
+    def request(method, url, *, json=None, data=None, headers=None, timeout=None, max_redirects=0, **kw):
+        assert method == "POST" and kw.get("trust") == "owner" and kw.get("enforce") is True and kw.get("allow_http") is False, (method, kw)
+        if url == _FakeGoogleHTTP.TOKEN_URL:
+            assert kw.get("purpose") == "calendar:token" and not kw.get("truncate") and kw.get("max_bytes") == a.GOOGLE_TOKEN_MAX_RESPONSE, kw
+            assert isinstance(data, str) and (headers or {}).get("Content-Type") == "application/x-www-form-urlencoded", (data, headers)
+            data = dict(parse_qsl(data, keep_blank_values=True))
+        else:
+            assert kw.get("purpose") == "calendar:insert" and kw.get("truncate") is True, kw
+        return _AsResponse(fake(url, json=json, data=data, timeout=timeout, allow_redirects=(False if max_redirects == 0 else True), headers=headers))
+    return request
+
+
 def _send_calendar(target, content, env=None, http=None):
     """One calendar send through the sender, with the HTTP layer replaced.
     Env defaults to the full calendar configuration; pass {} for none."""
     with patch.dict(os.environ, CAL_ENV if env is None else env), \
-         patch.object(a.requests, "post", http or _FakeGoogleHTTP()):
+         patch.object(a.http_client, "request", _cal_client(http or _FakeGoogleHTTP())):
         return a.send_calendar_event(target, content)
 
 
@@ -894,7 +919,7 @@ def test_calendar_unconfigured_refuses_without_request():
     # clear=True so an ambient GOOGLE_CALENDAR_* cannot leak into the case
     # (patch.dict(os.environ, {}) alone clears nothing).
     http = MagicMock()
-    with patch.dict(os.environ, {}, clear=True), patch.object(a.requests, "post", http):
+    with patch.dict(os.environ, {}, clear=True), patch.object(a.http_client, "request", http):
         ok = a.send_calendar_event(CAL_MODEL_TARGET, CAL_CONTENT)
     assert ok is False
     http.assert_not_called()  # no write of any kind, not a checked subset
@@ -1072,7 +1097,7 @@ def test_calendar_google_errors_fail_closed_without_raising():
     assert len(insert_500.calls) == 2
 
     with patch.dict(os.environ, CAL_ENV), \
-         patch.object(a.requests, "post", side_effect=Exception("connection reset")):
+         patch.object(a.http_client, "request", side_effect=Exception("connection reset")):
         assert a.send_calendar_event("", CAL_CONTENT) is False
 
 
@@ -1254,7 +1279,7 @@ def test_autonomy_dispatch_schedules_calendar_event_end_to_end():
     # Route-level: the guard's input (env) is patched truthy so the dispatch
     # reaches a fully modeled sender. RED on BASE: "Unsupported channel".
     http = _FakeGoogleHTTP()
-    with patch.dict(os.environ, CAL_ENV), patch.object(a.requests, "post", http):
+    with patch.dict(os.environ, CAL_ENV), patch.object(a.http_client, "request", _cal_client(http)):
         out = autonomy._send_via_channel("calendar", CAL_MODEL_TARGET, CAL_CONTENT)
     assert out == "Calendar event: scheduled"
     assert len(http.calls) == 2
@@ -1263,7 +1288,7 @@ def test_autonomy_dispatch_schedules_calendar_event_end_to_end():
 def test_autonomy_dispatch_reports_failed_for_calendar():
     # The distinct failure side: a non-2xx insert reports failed, not sent.
     http = _FakeGoogleHTTP(insert_status=500)
-    with patch.dict(os.environ, CAL_ENV), patch.object(a.requests, "post", http):
+    with patch.dict(os.environ, CAL_ENV), patch.object(a.http_client, "request", _cal_client(http)):
         out = autonomy._send_via_channel("calendar", "", CAL_CONTENT)
     assert out == "Calendar event: failed"
     assert "scheduled" not in out and "sent" not in out
@@ -1273,7 +1298,7 @@ def test_autonomy_calendar_dispatch_without_config_fails_closed():
     # Route-level with the guard answering before the code under test:
     # nothing configured means no write of any kind.
     http = MagicMock()
-    with patch.dict(os.environ, {}, clear=True), patch.object(a.requests, "post", http):
+    with patch.dict(os.environ, {}, clear=True), patch.object(a.http_client, "request", http):
         out = autonomy._send_via_channel("calendar", "", CAL_CONTENT)
     assert out == "Calendar event: failed"
     http.assert_not_called()
@@ -1387,7 +1412,7 @@ class _FakePostHTTP:
 def _destination_request(url):
     """The PreparedRequest a real requests client error carries: the request
     that was attempted, its URL the configured destination."""
-    request = a.requests.models.PreparedRequest()
+    request = requests.models.PreparedRequest()
     request.url = url
     return request
 
@@ -1431,7 +1456,7 @@ def _post_error_rows(surface, url, transport_failed):
     def raise_chained():
         # the marker sits ONLY in __cause__: str() of the raised exception is
         # clean, so only a traceback/exc_info path can leak it
-        raise a.requests.exceptions.ConnectionError(transport_failed) from ValueError(chained)
+        raise requests.exceptions.ConnectionError(transport_failed) from ValueError(chained)
 
     return [
         pytest.param(
@@ -1442,14 +1467,14 @@ def _post_error_rows(surface, url, transport_failed):
         pytest.param(
             (connection,),
             _FakePostHTTP(url,
-                          raise_exc=a.requests.exceptions.ConnectionError(
+                          raise_exc=requests.exceptions.ConnectionError(
                               connection, request=_destination_request(url))),
             id="connection",
         ),
         pytest.param(
             (timeout,),
             _FakePostHTTP(url,
-                          raise_exc=a.requests.exceptions.Timeout(
+                          raise_exc=requests.exceptions.Timeout(
                               timeout, request=_destination_request(url))),
             id="timeout",
         ),
@@ -1498,7 +1523,7 @@ def test_webhook_exception_log_message_is_constant_across_exceptions(caplog):
     markers = (_sender_leak_text("webhook", "shy", WEBHOOK_LEAK_URL),
                _sender_leak_text("webhook", "constant", WEBHOOK_LEAK_URL))
     exceptions = (_ShySendException(markers[0], "clean-webhook-failure"),
-                  a.requests.exceptions.ConnectionError(markers[1]))
+                  requests.exceptions.ConnectionError(markers[1]))
     messages = []
     with caplog.at_level(_logging.DEBUG):
         for marker, exc in zip(markers, exceptions):
@@ -1580,7 +1605,7 @@ def test_slack_exception_log_message_is_constant_across_exceptions(caplog):
     markers = (_sender_leak_text("slack", "shy", SLACK_LEAK_URL),
                _sender_leak_text("slack", "constant", SLACK_LEAK_URL))
     exceptions = (_ShySendException(markers[0], "clean-slack-failure"),
-                  a.requests.exceptions.ConnectionError(markers[1]))
+                  requests.exceptions.ConnectionError(markers[1]))
     messages = []
     with caplog.at_level(_logging.DEBUG):
         for marker, exc in zip(markers, exceptions):

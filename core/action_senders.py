@@ -37,9 +37,7 @@ import ssl
 from datetime import datetime
 from email.message import EmailMessage
 from typing import Dict, Optional
-from urllib.parse import quote, urlparse
-
-import requests
+from urllib.parse import quote, urlencode, urlparse
 
 from core import egress_scope
 from core import http_client
@@ -367,6 +365,7 @@ def send_crm_update(target: str, content: str) -> bool:
 
 
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
+GOOGLE_TOKEN_MAX_RESPONSE = 64 * 1024
 CALENDAR_ENV_KEYS = (
     "GOOGLE_CALENDAR_ID",
     "GOOGLE_CALENDAR_CLIENT_ID",
@@ -454,16 +453,21 @@ def _google_access_token(cfg: Dict[str, str]) -> Optional[str]:
     (bring-your-own OAuth client, core/integrations/gmail_connector.py's
     model). None on any failure it can see; transport errors propagate to
     the sender's catch-all. The token is never logged."""
-    resp = requests.post(
-        GOOGLE_TOKEN_URI,
-        data={"client_id": cfg["GOOGLE_CALENDAR_CLIENT_ID"],
-              "client_secret": cfg["GOOGLE_CALENDAR_CLIENT_SECRET"],
-              "refresh_token": cfg["GOOGLE_CALENDAR_REFRESH_TOKEN"],
-              "grant_type": "refresh_token"},
-        timeout=HTTP_TIMEOUT, allow_redirects=False,
+    # The destination is the fixed GOOGLE_TOKEN_URI constant (public host, https); the credentials are the owner's: trust "owner". Public-only
+    # before, so enforce=True keeps it no looser. Redirects stay off. The answer is read in full (it holds the access token) up to 64 KiB and is
+    # NOT cut: a longer answer is a failed exchange, never a half-read one.
+    resp = http_client.request(
+        "POST", GOOGLE_TOKEN_URI,
+        data=urlencode({"client_id": cfg["GOOGLE_CALENDAR_CLIENT_ID"],
+                        "client_secret": cfg["GOOGLE_CALENDAR_CLIENT_SECRET"],
+                        "refresh_token": cfg["GOOGLE_CALENDAR_REFRESH_TOKEN"],
+                        "grant_type": "refresh_token"}),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        timeout=HTTP_TIMEOUT, total_timeout=2 * HTTP_TIMEOUT, max_bytes=GOOGLE_TOKEN_MAX_RESPONSE,
+        allow_http=False, purpose="calendar:token", trust="owner", enforce=True,
     )
-    if resp.status_code != 200:
-        logger.error(f"Google token exchange failed with status {resp.status_code}")
+    if resp.status != 200:
+        logger.error(f"Google token exchange failed with status {resp.status}")
         return None
     try:
         token = (resp.json() or {}).get("access_token")
@@ -507,11 +511,16 @@ def send_calendar_event(target: str, content: str) -> bool:
             body["attendees"] = [{"email": a} for a in event["attendees"]]
         if event["description"]:
             body["description"] = event["description"]
-        resp = requests.post(url, json=body, timeout=HTTP_TIMEOUT,
-                             allow_redirects=False,
-                             headers={"Authorization": f"Bearer {token}"})
-        if not 200 <= resp.status_code < 300:
-            logger.error(f"Calendar insert failed with status {resp.status_code}")
+        # events.insert on the fixed Google host with the owner's short-lived token: trust "owner", enforce=True (public-only before), redirects
+        # off. Only the status is used; the answer (the event) is read up to WEBHOOK_MAX_RESPONSE and then cut (truncate=True), so a delivered
+        # 2xx insert is a SCHEDULED event and is never repeated because its answer was long.
+        resp = http_client.request(
+            "POST", url, json=body, headers={"Authorization": f"Bearer {token}"},
+            timeout=HTTP_TIMEOUT, total_timeout=2 * HTTP_TIMEOUT, max_bytes=WEBHOOK_MAX_RESPONSE,
+            allow_http=False, purpose="calendar:insert", trust="owner", enforce=True, truncate=True,
+        )
+        if not 200 <= resp.status < 300:
+            logger.error(f"Calendar insert failed with status {resp.status}")
             return False
         return True
     except Exception:

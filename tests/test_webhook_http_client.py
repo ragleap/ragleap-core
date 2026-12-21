@@ -158,10 +158,12 @@ def test_the_counters_key_is_the_target_name_cleaned():
     assert rows and all(r[0] == "webhook:myhook1" and r[3] == "owner" for r in rows)
 
 
-def test_no_other_sender_in_the_module_changed_its_transport():
+def test_every_http_sender_in_the_module_is_on_the_client_and_none_uses_requests():
     src = open(a.__file__, encoding="utf-8").read()
-    # the webhook, the Slack sender and the CRM update are on the client (Step D3); the calendar sender stays on requests
-    assert src.count("http_client.request(") == 3 and src.count("requests.post(") == 2 and src.count("requests.patch(") == 0
+    # the webhook, the Slack sender, the CRM update and the two Google calendar calls (Step D3 complete for HTTP); only the SMTP sender (smtplib) is
+    # left, and the module no longer imports the requests library at all
+    assert src.count("http_client.request(") == 5
+    assert "import requests" not in src and "requests." not in src
 
 
 # ---- a delivered webhook with a long answer is a SENT webhook (Boardy, after #1787) ----

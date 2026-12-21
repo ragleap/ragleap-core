@@ -1,11 +1,16 @@
-"""#729: office file generator. Caps, formula escape, uuid names, folder limits, time cap, name checks."""
+"""#729: office file generator. Caps, formula escape, uuid names, folder limits, time cap, name checks, typed results."""
+import concurrent.futures
+import contextvars
 import json
 import os
+import threading
 import time
 
 import pytest
 
+from core import autonomy
 from core import office_files as of
+from core.action_result import REASONS, ActionResult
 
 
 @pytest.fixture(autouse=True)
@@ -183,3 +188,143 @@ def test_output_folder_is_not_an_ingest_or_access_root(monkeypatch):
     for var in ("INGEST_DIR", "WATCH_DIR", "FOLDER_INGEST_DIR", "SANDBOX_GRANTS_FILE"):
         val = os.environ.get(var, "")
         assert not val or not d.startswith(val)
+
+
+# ---- every result is typed: the gate reads the outcome, never the text ----
+
+def _built(out):
+    return out.exists() and [n for n in os.listdir(out) if of.NAME_RE.fullmatch(n)]
+
+
+def _check(r, effect, reason, out):
+    assert isinstance(r, ActionResult)
+    assert (r.effect, autonomy.result_failed(r)) == (effect, reason)
+    assert reason is None or reason in REASONS
+    if effect == "not_run":
+        assert not _built(out)   # not_run promises that no file was left in the folder
+
+
+def _slow(monkeypatch):
+    monkeypatch.setitem(of._BUILDERS, "docx", lambda spec, path: time.sleep(0.5))
+    monkeypatch.setattr(of, "TIME_CAP_SECONDS", 0.05)
+
+
+def _boom(spec, path):
+    raise RuntimeError("x")
+
+
+def _refused_without_a_reason(monkeypatch):
+    def refuse(content):
+        raise of.Refused()
+    monkeypatch.setattr(of, "_REASON", contextvars.ContextVar("office_refusal_reason", default="not accepted"))
+    monkeypatch.setattr(of, "parse_spec", refuse)
+
+
+def _too_large_and_kept(monkeypatch):
+    monkeypatch.setattr(of, "MAX_FILE_BYTES", 10)
+    monkeypatch.setattr(of, "_remove", lambda path: None)   # the removal failed
+
+
+# name, setup, effect, reason, text (None: the success text, checked against the file)
+PATHS = [
+    ("flag off", lambda mp: mp.delenv("OFFICE_FILES_ENABLED"), "not_run", "not_enabled", "Office file: refused (not enabled)"),
+    ("refusal with the default reason", _refused_without_a_reason, "not_run", "refused_input", "Office file: refused (not accepted)"),
+    ("folder full", lambda mp: mp.setattr(of, "MAX_TOTAL_BYTES", 0), "not_run", "folder_full",
+     "Office file: refused (the folder is full; files are deleted after 7 days)"),
+    ("no safe path", lambda mp: mp.setattr(of, "_safe_path", lambda name: None), "not_run", "unsafe_path", "Office file: failed"),
+    ("time cap", _slow, "unknown", "timed_out", "Office file: refused (took too long)"),
+    ("file too large", lambda mp: mp.setattr(of, "MAX_FILE_BYTES", 10), "not_run", "too_large", "Office file: refused (too large)"),
+    ("folder too large after the build", lambda mp: mp.setattr(of, "MAX_TOTAL_BYTES", 1), "not_run", "too_large",
+     "Office file: refused (too large)"),
+    ("too large and not removed", _too_large_and_kept, "unknown", "too_large", "Office file: refused (too large)"),
+    ("build error", lambda mp: mp.setitem(of._BUILDERS, "docx", _boom), "unknown", "outcome_unknown", "Office file: failed"),
+    ("success", lambda mp: None, "done", None, None),
+]
+
+
+@pytest.mark.parametrize("name,setup,effect,reason,text", PATHS, ids=[p[0] for p in PATHS])
+def test_each_return_path_has_one_typed_outcome(monkeypatch, _on, name, setup, effect, reason, text):
+    setup(monkeypatch)
+    r = of.create_office_file(_docx())
+    _check(r, effect, reason, _on)
+    if text is None:
+        made = _name(r)
+        size = os.path.getsize(of.resolve(made))
+        text = f"Office file created: {made} ({size // 1024 + 1} KB). The owner can download it from /office-files/{made}"
+    assert r == text
+
+
+def test_a_partly_written_file_is_removed_after_the_time_cap(monkeypatch, _on):
+    written, release, before, pools = threading.Event(), threading.Event(), [], []
+
+    def half_written(spec, path):
+        with open(path, "wb") as f:
+            f.write(b"PK")
+        written.set()
+        release.wait(10)
+
+    class Pool(concurrent.futures.ThreadPoolExecutor):
+        def submit(self, *args):
+            pools.append(self)
+            fut = super().submit(*args)
+            written.wait(10)   # the cap starts only when the partial file is on disk, so no sleep races it
+            before.extend(os.listdir(_on))
+            return fut
+
+    monkeypatch.setitem(of._BUILDERS, "docx", half_written)
+    monkeypatch.setattr(of.concurrent.futures, "ThreadPoolExecutor", Pool)
+    monkeypatch.setattr(of, "TIME_CAP_SECONDS", 0)
+    try:
+        r = of.create_office_file(_docx())
+        _check(r, "unknown", "timed_out", _on)
+        assert len(before) == 1
+        assert os.listdir(_on) == []   # read while the builder is still held, so it cannot write in between
+    finally:
+        release.set()
+        for pool in pools:
+            pool.shutdown()   # waits for the worker thread
+
+
+_CHART = {"type": "sales_chart", "labels": ["2024"], "values": ["1.00"]}
+
+# name, spec, the fixed reason in the text, caps to change first; together they reach every _refuse in parse_spec
+REFUSALS = [
+    ("empty", "  ", "empty", {}),
+    ("spec too long", "{" + " " * of.MAX_SPEC_CHARS + "}", "the spec is longer than 3500 characters", {}),
+    ("not JSON", "not json", "the spec is not valid JSON", {}),
+    ("not an object", "[]", "the spec must be a JSON object", {}),
+    ("unknown kind", _j({"kind": "exe"}), "kind must be docx, xlsx or pptx", {}),
+    ("title not text", _docx(title=["x"]), "the title must be plain text", {}),
+    ("text too long", _docx(blocks=[{"type": "paragraph", "text": "x" * (of.MAX_STRING + 1)}]), "text is longer than 2000 characters", {}),
+    ("docx without blocks", _j({"kind": "docx"}), "a docx needs a list of blocks", {}),
+    ("too many blocks", _docx(blocks=[{"type": "paragraph", "text": "x"}] * (of.MAX_BLOCKS + 1)), "more than 200 blocks",
+     {"MAX_SPEC_CHARS": 10 ** 6}),
+    ("block not an object", _docx(blocks=["x"]), "each block must be an object", {}),
+    ("heading level", _docx(blocks=[{"type": "heading", "level": 4, "text": "h"}]), "heading level must be 1, 2 or 3", {}),
+    ("bullets not a list", _docx(blocks=[{"type": "bullets", "items": "x"}]), "bullets need a list of items", {}),
+    ("too many tables", _docx(blocks=[{"type": "table", "rows": [["a"]]}] * (of.MAX_TABLES + 1)), "more than 10 tables", {}),
+    ("two charts", _docx(blocks=[_CHART, _CHART]), "at most one sales chart", {}),
+    ("chart with another key", _docx(blocks=[{**_CHART, "url": "x"}]), "invalid sales chart", {}),
+    ("chart value not a sum", _docx(blocks=[{**_CHART, "values": ["1"]}]), "invalid sales chart", {}),
+    ("unknown block type", _docx(blocks=[{"type": "image"}]), "block type must be heading, paragraph, bullets, table or sales_chart", {}),
+    ("table without rows", _docx(blocks=[{"type": "table", "rows": []}]), "table needs a list of rows", {}),
+    ("too many rows", _xlsx([["a"]] * (of.MAX_ROWS + 1)), "a sheet has more than 500 rows", {}),
+    ("row not a list", _xlsx(["a"]), "each row of a sheet must be a list", {}),
+    ("too many columns", _xlsx([["a"] * (of.MAX_COLS + 1)]), "a sheet has more than 20 columns", {}),
+    ("xlsx without sheets", _j({"kind": "xlsx"}), "an xlsx needs a list of sheets", {}),
+    ("too many sheets", _j({"kind": "xlsx", "sheets": [{"name": "s", "rows": [["a"]]}] * (of.MAX_SHEETS + 1)}), "more than 10 sheets", {}),
+    ("sheet not an object", _j({"kind": "xlsx", "sheets": ["s"]}), "each sheet must be an object", {}),
+    ("pptx without slides", _j({"kind": "pptx"}), "a pptx needs a list of slides", {}),
+    ("too many slides", _pptx(of.MAX_SLIDES + 1), "more than 30 slides", {}),
+    ("slide not an object", _j({"kind": "pptx", "slides": ["s"]}), "each slide must be an object", {}),
+    ("too many bullets", _pptx(1, ["b"] * (of.MAX_BULLETS + 1)), "a slide has at most 12 bullets", {}),
+]
+
+
+@pytest.mark.parametrize("name,spec,why,caps", REFUSALS, ids=[r[0] for r in REFUSALS])
+def test_each_spec_refusal_is_typed_as_not_run(monkeypatch, _on, name, spec, why, caps):
+    for cap, value in caps.items():
+        monkeypatch.setattr(of, cap, value)
+    r = of.create_office_file(spec)
+    _check(r, "not_run", "refused_input", _on)
+    assert r == f"Office file: refused ({why})"
