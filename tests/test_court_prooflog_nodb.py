@@ -18,6 +18,7 @@ import pytest
 from core.court import grades as R
 from core.court import ledger as L
 from core.court import prooflog as G
+from tests.test_court_hypotheses import FORGED, forged
 
 CID = "11111111-1111-4111-8111-111111111111"
 WITHHELD = "[withheld: this text uses wording the report does not print]"
@@ -201,6 +202,11 @@ MALFORMED_RECORDS = (
     + [("check %s %r" % (f, x), ("check", dict({"checker": "numbers", "subject": "C1", "ok": True}, **{f: x})))
        for f in ("checker", "subject") for x in (5, None, [1])]
     + [("payload text " + repr(t), t) for t in ("not json", "5", "[1,2]", "null")]
+    # matrix records (#1926): every forged payload, and a payload whose values are of the wrong kind. The deepest one is 200 levels: a payload
+    # of thousands of levels is the known limit of the report
+    + [("matrix " + label, ("note", forged(change)["payload"])) for label, change in FORGED]
+    + [("matrix %s %.40r" % (f, x), ("note", dict(forged(lambda _rec: None)["payload"], **{f: x})))
+       for f in ("v", "list", "evidence", "marks") for x in (None, 5, "H1", {"a": 1}, [None, 5], json.loads("[" * 200 + "]" * 200))]
 )
 
 

@@ -132,8 +132,7 @@ def test_the_meanings_of_the_grades_are_the_ones_in_the_code():
 
 def test_the_page_says_what_the_code_does_not_do():
     doc = _doc()
-    for parts in [("prooflog.report", "does not print the matrix"),
-                  ("grade is an input",),
+    for parts in [("grade is an input",),
                   ("only a name", "cannot check"),
                   ("reliability", "not a grade"),
                   ("never combined",),
@@ -148,16 +147,16 @@ def test_the_page_says_what_the_code_does_not_do():
     assert "-- AI court, stage C1c" in doc
 
 
-def test_matrix_ac43_the_page_says_where_the_matrix_is_kept():
+def test_matrix_ac43_the_page_says_where_the_matrix_is_kept_and_what_the_report_shows():
     for parts in [("matrix", "one", "note", "proof log"),
                   ("record", "does not hold", "grades"),
-                  ("last matrix record", "does not go back", "earlier"),
+                  ("report", "last matrix record", "does not go back", "earlier"),
                   ("20000 characters", "refused", "not cut"),
                   ("marks", "given under a name"),
                   ("anyone who can add a log record", "matrix"),
                   ("hypotheses", "exist only in", "record")]:
         assert _says(*parts), parts
-    for parts in [("matrix is not stored",), ("exists only in the answer",), ("no check that compares grade rows",)]:
+    for parts in [("matrix is not stored",), ("prooflog.report", "does not print"), ("exists only in the answer",), ("no check that compares grade rows",)]:
         assert not _says(*parts), parts
 
 

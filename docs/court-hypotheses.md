@@ -1,6 +1,6 @@
 # AI court: evidence grades and competing hypotheses
 
-Status: **library only** (issue #1926, part of the AI court, see ai-court.md). `prooflog.report` reads both modules to show the grades of a case and of its claims (court-prooflog.md), and no court run calls either yet. There is no route, no setting and no dashboard page. This page describes two modules. `core/court/hypotheses.py` is plain code: no database, no network, no files, no clock and no model. `core/court/grades.py` keeps the grades in the table `court_evidence_grades` and writes a proof log record for every change. Every function returns a dictionary with `ok` and never raises. A refusal comes back as `{"ok": False, "error": code}`.
+Status: **library only** (issue #1926, part of the AI court, see ai-court.md). `prooflog.report` reads both modules to show the grades and the matrix of a case (court-prooflog.md), and no court run calls either yet. There is no route, no setting and no dashboard page. This page describes two modules. `core/court/hypotheses.py` is plain code: no database, no network, no files, no clock and no model. `core/court/grades.py` keeps the grades in the table `court_evidence_grades` and writes a proof log record for every change. Every function returns a dictionary with `ok` and never raises. A refusal comes back as `{"ok": False, "error": code}`.
 
 ## What it is for
 
@@ -74,7 +74,7 @@ The marks are inputs too. The code does not check that a mark is right.
 
 ## Where the matrix is kept
 
-A matrix is kept as one `note` record of the proof log (court-prooflog.md), so it needs no table of its own and the log chain covers it. `matrix_entry` makes the record and the caller appends it. `recorded_matrix` reads it back. The agent of the record is the name the marks were given under, and it has 0 tokens. The payload has exactly these five keys:
+A matrix is kept as one `note` record of the proof log (court-prooflog.md), so it needs no table of its own and the log chain covers it. `matrix_entry` makes the record and the caller appends it. `recorded_matrix` reads it back, and the report of the case shows it. The agent of the record is the name the marks were given under, and it has 0 tokens. The payload has exactly these five keys:
 
 ```json
 {"hypotheses": "matrix", "v": 1,
@@ -87,17 +87,16 @@ A matrix is kept as one `note` record of the proof log (court-prooflog.md), so i
 
 - **The grades are kept apart.** The record does not hold grades. A grade has its own history and its own log record, and the report shows the grades as they are when it is read.
 - **One matrix, one record.** The payload is at most 20000 characters of JSON, and a matrix that does not fit is refused, not cut. Characters outside ASCII count as escapes: 6 characters each, or 12 for an emoji. 10 hypotheses with 200 items fit with ASCII texts of 500 characters each, and with non-ASCII texts of up to about 250 characters each.
-- **The last one counts.** A new matrix is a new record. `recorded_matrix` reads the last matrix record and does not go back to an earlier one, also when the last one cannot be read. A new valid record puts that right.
+- **The last one counts.** A new matrix is a new record. The report shows the last matrix record and does not go back to an earlier one, also when the last one cannot be read. A new valid record puts that right.
 - **The name is only a name.** The code cannot check who made the marks. Anyone who can add a log record can add a matrix. The chain shows that the record was not changed afterwards, not that it is right. The chain does not show a change when it was rewritten as a whole by someone who controls the database: compare the head and the length in the report with a copy kept outside the database (court-prooflog.md).
 - **The hypotheses exist only in the record.** The case file has no list of them.
-- **Any case.** The log takes records on a decided or closed case too, so a matrix can be recorded after the verdict.
+- **Any case.** The log takes records on a decided or closed case too, so a matrix can be recorded after the verdict. When the log holds the verdict record, the report says that the verdict did not rest on it.
 
 ## What it does not do yet
 
 - The verdict gate does not read grades or the matrix. A grade does not block or allow a claim or a verdict.
-- No court run records a matrix yet, and no code checks at that moment that its evidence ids are in the case.
-- `prooflog.report` does not print the matrix yet. Until it does, `render` is how a person sees the matrix.
-- `render` prints the hypothesis texts as given. A report that shows them must pass them through the report's own wording check.
+- No court run records a matrix yet, and no code checks at that moment that its evidence ids are in the case. The report names the ids that are not.
+- `render` prints the hypothesis texts as given. `prooflog.report` passes them through its own wording check, and any other page that shows them must do the same.
 - There is no reason text on a grade and no reader of the grade history. The report compares each item with the last grade record of the log for it, and does not check the older rows.
 
 ## Functions

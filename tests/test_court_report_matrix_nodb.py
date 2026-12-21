@@ -1,26 +1,33 @@
-"""AI court: the report shows the evidence grades (#1926), checked without a database.
+"""AI court: the report shows the evidence grades and the competing-hypotheses matrix (#1926), checked without a database.
 
-The fake database, the prepared case file and the replaced grades.current are the ones of tests/test_court_prooflog_nodb.py.
+The fake database, the prepared case file and the replaced grades.current are the ones of tests/test_court_prooflog_nodb.py. Matrix records are
+written here by hand (payload_of), not with hypotheses.matrix_entry, so the report is checked against the documented format of the record.
 """
 import ast
 import pathlib
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 
 import pytest
 
-from core.court import hypotheses as H, prooflog as G
-from tests.test_court_prooflog_nodb import (WITHHELD, _clean, _tamper, case_file, claim, db, evidence, lines_of, report,
-                                            table_verdict)  # noqa: F401 - db is the fixture
+from core.court import crossexam, hypotheses as H, prooflog as G, rods
+from core.court.tokens import VERDICTS
+from tests.test_court_hypotheses import C, FORGED, FORGED_IDS, I, LETTER, N, READ_CODES, THREE_PAYLOAD, big, forged, payload_of, three
+from tests.test_court_prooflog_nodb import (CID, FIXED_GUILT_SENTENCE, SPELLING_IDS, SPELLINGS, WITHHELD, _clean, _folded, _tamper, _withheld_line, case_file,
+                                            claim, db, evidence, lines_of, log_block, report, table_verdict)  # noqa: F401 - db is the fixture
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 AT = datetime(2026, 12, 20, 9, 30, tzinfo=timezone.utc)
+MARKS_LINE = "The marks are inputs. The code cannot check the name or that a mark is right. Grades are from the grades table, as of this report."
+ONLY_LINE = "The hypotheses exist only in this record."
 NOT_IN_TABLE = "  --  not graded in the table, BUT LOG RECORD %d HOLDS A GRADE"
 LATER = ": LOG RECORD %d HOLDS A LATER GRADE"
-TABLE_USED = "  The claim lines below use the grades of the table, also for the items marked above."
+TABLE_USED = "  The claim lines and the matrix below use the grades of the table, also for the items marked above."
 ELSEWHERE = "  The log holds grades of items the case file does not hold: %s."
+NOT_VOUCHED = "by the record numbers, which the log does not vouch for"
 NOT_READ = "GRADES: could not be read. No grade is shown; this does not mean that no item is graded."
 
 
@@ -58,6 +65,11 @@ def grade_at(db, seq, ref, source, information, who="Asha Rao"):
     return source, information, who, seq
 
 
+def matrix_at(db, seq, args=None, who="Asha Rao", payload=None):
+    fill(db, seq - 1)
+    assert db.record("note", who, payload if payload is not None else payload_of(*(args or three())))[0] == seq
+
+
 def _part(text, start, end):
     lines = lines_of(text)
     a = [i for i, line in enumerate(lines) if line.startswith(start)]
@@ -69,14 +81,31 @@ def _part(text, start, end):
 
 
 def grades_part(text):
-    return _part(text, "GRADES", "WHAT WAS CHECKED")
+    return _part(text, "GRADES", "COMPETING HYPOTHESES")
+
+
+def matrix_part(text):
+    return _part(text, "COMPETING HYPOTHESES", "WHAT WAS CHECKED")
+
+
+def notes_and_body(text):
+    """(the notes, the layout without its indent) of a section that shows a matrix; the header and the two fixed lines are checked here."""
+    part = matrix_part(text)
+    assert part[1:3] == ["  " + MARKS_LINE, "  " + ONLY_LINE], part[:3]
+    at = part.index("  Hypotheses")
+    assert all(line.startswith("  ") or line == "" for line in part[1:])
+    return [line[2:] for line in part[3:at]], [line[2:] for line in part[at:]]
 
 
 def ids(text, letter="E"):
     return re.findall(r"\b%s\d+\b" % letter, text)
 
 
-# ---------------------------------------------------------------- AC-15: a case without grades
+def header(seq, who="Asha Rao"):
+    return "COMPETING HYPOTHESES (log record %d, marks given under the name %s; covered by the chain)" % (seq, who)
+
+
+# ---------------------------------------------------------------- AC-15: a case with neither grades nor a matrix
 
 # the report of _old_case() on main at dd15c331, before this change
 OLD_REPORT = """AI COURT REPORT: The lock
@@ -134,16 +163,16 @@ def _old_case(db):
 
 
 def _new_blocks(items):
-    return (grades_header(0, items) + "\n  no item is graded, so no claim has a grade\n\n")
+    return (grades_header(0, items) + "\n  no item is graded, so no claim has a grade\n\nCOMPETING HYPOTHESES\n  no matrix record is in the log\n\n")
 
 
-def test_matrix_ac15_an_old_case_gets_the_section_and_no_other_change(db):
+def test_matrix_ac15_an_old_case_gets_the_two_sections_and_no_other_change(db):
     _old_case(db)
     r = report(db)
     assert OLD_REPORT.count("WHAT WAS CHECKED") == 1
     assert r["text"] == OLD_REPORT.replace("WHAT WAS CHECKED", _new_blocks(2) + "WHAT WAS CHECKED")
-    assert r["grades_read"] is True
-    assert set(r) == {"ok", "text", "length", "head", "chain_ok", "result", "result_source", "mismatch", "withheld", "grades_read"}
+    assert r["matrix_seq"] is None and r["matrix_records"] == 0 and type(r["matrix_records"]) is int and r["grades_read"] is True
+    assert set(r) == {"ok", "text", "length", "head", "chain_ok", "result", "result_source", "mismatch", "withheld", "matrix_seq", "matrix_records", "grades_read"}
     assert (r["length"], r["head"], r["chain_ok"], r["result"], r["result_source"], r["mismatch"], r["withheld"]) == (5, db.rows[-1][2], True, "likely", "log", False, 0)
 
 
@@ -674,3 +703,546 @@ def test_matrix_unseen_text_outside_the_new_sections_stays_as_it_was(db):
     db.file = case_file(evidence=[evidence("E1", source="\u200b")], claims=[claim("C1", text="\u200b", agent="\u200b")])
     text = report(db)["text"]
     assert "  E1  document, primary_record, source: , sha256 " in text and "  C1 [supported] by :   (evidence: E1)" in text and "visible" not in text
+
+
+# ================================================================ the matrix
+
+@pytest.mark.parametrize("error", ["database", "not_found"])
+def test_matrix_ac18_the_matrix_is_shown_when_the_grades_cannot_be_read(db, error):
+    set_case(db, 3)
+    db.grades = {"ok": False, "error": error}
+    matrix_at(db, 1)
+    r = report(db)
+    notes, body = notes_and_body(r["text"])
+    assert "Grades could not be read; -- below does not mean not graded." in notes
+    assert "\n".join(body) == H.render(*three())["text"]
+    assert r["matrix_seq"] == 1 and r["grades_read"] is False
+
+
+# ---------------------------------------------------------------- AC-19, AC-20, AC-21: the matrix
+
+def test_matrix_ac19_the_section_shows_the_record_as_render_does(db):
+    hs, ev, cells = three()
+    set_case(db, 10)
+    grades = set_grades(db, E1=grade_at(db, 2, "E1", "B", 2), E10=grade_at(db, 3, "E10", "F", 6), E4=grade_at(db, 4, "E4", "A", 1))
+    matrix_at(db, 12, who="Ben Okafor")
+    r = report(db)
+    assert matrix_part(r["text"])[0] == header(12, "Ben Okafor")
+    notes, body = notes_and_body(r["text"])
+    assert "\n".join(body) == H.render(hs, ev, cells, grades)["text"]
+    assert len(notes) == 1 and notes[0].startswith("Not in the matrix: E3, E4, ")          # nothing else applies
+    assert r["matrix_seq"] == 12 and r["matrix_records"] == 1 and r["grades_read"] is True
+    assert r["length"] == 12 and r["head"] == db.rows[-1][2]
+
+
+def test_matrix_ac19_a_matrix_that_covers_the_case_has_no_notes(db):
+    set_case(db, 2)
+    set_grades(db, E1=grade_at(db, 1, "E1", "B", 2))
+    matrix_at(db, 2, ([{"id": "H1", "text": "one"}, {"id": "H2", "text": "two"}], ["E1", "E2"], {"E1": {"H1": C, "H2": I}, "E2": {"H1": N, "H2": N}}))
+    notes, body = notes_and_body(report(db)["text"])
+    assert notes == []
+    assert body == ["Hypotheses", "H1  one", "H2  two", "", "Matrix (C consistent, I inconsistent, N neutral, * diagnostic; grade -- means not graded)",
+                    "Item  Grade  H1  H2", "E1    B2     C   I   *", "E2    --     N   N", "", "Items marked inconsistent with each hypothesis, fewest first",
+                    "H1  0 inconsistent", "H2  1 inconsistent  E1", "", "Marks and grades are inputs. Fewest contradictions does not mean true."]
+
+
+def _read_back(body):
+    """What a person reads from the printed layout: ({item: {hypothesis: letter}}, the items with *, [(hypothesis, count, items)])."""
+    top = next(i for i, line in enumerate(body) if line.split()[:2] == ["Item", "Grade"])
+    hids, rows, star, i = body[top].split()[2:], {}, [], top + 1
+    while body[i]:
+        words = body[i].split()
+        letters = words[2:2 + len(hids)]
+        assert len(letters) == len(hids) and words[2 + len(hids):] in ([], ["*"]), body[i]
+        rows[words[0]] = dict(zip(hids, letters))
+        star += [words[0]] if words[-1] == "*" else []
+        i += 1
+    counts = []
+    for line in body[i + 2:]:
+        if not line:
+            break
+        m = re.fullmatch(r"(H\d+)\s+(\d+) inconsistent(.*)", line)
+        assert m, line
+        counts.append((m[1], int(m[2]), ids(m[3])))
+    return rows, star, counts
+
+
+@pytest.mark.parametrize("args,items", [(big(3, 5, "a short text"), 5), (big(10, 200, "a short text"), 200), (three(), 10)], ids=["3x5", "10x200", "ids-of-two-lengths"])
+def test_matrix_ac20_every_cell_mark_and_count_agrees_with_compare(db, args, items):
+    set_case(db, items)
+    matrix_at(db, 3, args)
+    hs, ev, cells = args
+    rows, star, counts = _read_back(notes_and_body(report(db)["text"])[1])
+    compared = H.compare(hs, ev, cells)
+    assert rows == {row["evidence"]: {h: LETTER[m] for h, m in row["marks"].items()} for row in compared["matrix"]}
+    assert rows == {e: {h["id"]: LETTER[cells[e][h["id"]]] for h in hs} for e in ev}          # and with the marks that were given
+    assert star == compared["diagnostic"]
+    assert counts == [(x["hypothesis"], x["inconsistent"], x["contradicted_by"]) for x in compared["ranking"]]
+
+
+def test_matrix_ac21_a_broken_chain_does_not_vouch_for_the_matrix(db):
+    set_case(db, 10)
+    matrix_at(db, 12)
+    before = report(db)
+    assert matrix_part(before["text"])[0] == header(12) and before["chain_ok"] is True
+    _tamper(db, 4, {"changed": True})
+    r = report(db)
+    part = matrix_part(r["text"])
+    assert part[0] == ("COMPETING HYPOTHESES (log record 12, marks given under the name Asha Rao; the chain is broken, so the log does not vouch for this record)")
+    assert not [line for line in part if "covered by the chain" in line]
+    assert notes_and_body(r["text"]) == notes_and_body(before["text"])                        # the matrix is still shown
+    assert r["chain_ok"] is False and r["matrix_seq"] == 12 and r["matrix_records"] == 1
+
+
+# ---------------------------------------------------------------- AC-22, AC-23: several records, a bad last record
+
+def _named(text):
+    return dict(THREE_PAYLOAD, list=[dict(THREE_PAYLOAD["list"][0], text=text)] + THREE_PAYLOAD["list"][1:])
+
+
+def test_matrix_ac22_of_several_matrix_records_the_last_one_is_shown(db):
+    set_case(db, 10)
+    for seq in (5, 9, 12):
+        matrix_at(db, seq, payload=_named("written at %d" % seq), who="person %d" % seq)
+    fill(db, 14)
+    r = report(db)
+    assert matrix_part(r["text"])[0] == header(12, "person 12")
+    notes, body = notes_and_body(r["text"])
+    assert "The log holds 3 matrix records (records 5, 9, 12); the last one is shown." in notes
+    assert body[1] == "H1   written at 12" and "written at 5" not in r["text"] and "written at 9" not in r["text"]
+    assert r["matrix_seq"] == 12 and r["matrix_records"] == 3
+
+
+def test_matrix_ac22_at_most_the_last_fifty_record_numbers_are_listed(db):
+    set_case(db, 10)
+    for seq in range(1, 61):
+        matrix_at(db, seq)
+    r = report(db)
+    notes, _ = notes_and_body(r["text"])
+    assert "The log holds 60 matrix records (records %s); the last one is shown." % ", ".join(str(n) for n in range(11, 61)) in notes
+    assert r["matrix_seq"] == 60 and r["matrix_records"] == 60
+
+
+def _unusable(seq, line):
+    m = re.fullmatch(r"  Log record %d is a matrix record that cannot be read \((\w+)\)\. No matrix is shown; an earlier matrix record is not used\." % seq, line)
+    return m and m[1] in READ_CODES
+
+
+def test_matrix_ac23_an_unusable_last_record_is_named_and_no_matrix_is_shown(db):
+    set_case(db, 10)
+    matrix_at(db, 5, payload=_named("the earlier matrix"))
+    matrix_at(db, 9, payload=dict(THREE_PAYLOAD, v=2))
+    r = report(db)
+    part = matrix_part(r["text"])
+    assert part[0] == "COMPETING HYPOTHESES" and [line for line in part if _unusable(9, line)]
+    assert [line for line in part if "The log holds 2 matrix records (records 5, 9)" in line]
+    assert len(part) == 3 and "the earlier matrix" not in r["text"] and "  Hypotheses" not in part
+    assert r["matrix_seq"] is None and r["matrix_records"] == 2
+
+
+@pytest.mark.parametrize("change", [c for _, c in FORGED], ids=FORGED_IDS)
+def test_matrix_ac23_no_forged_record_is_shown_and_none_makes_the_report_raise(db, change):
+    set_case(db, 10)
+    rec = forged(change)
+    n, _ = db.record(rec["kind"], rec["agent"], rec["payload"], rec["tokens"])
+    r = report(db)
+    part = matrix_part(r["text"])
+    assert len(part) == 2 and part[0] == "COMPETING HYPOTHESES" and _unusable(n, part[1]), part[:3]
+    assert r["matrix_seq"] is None and r["matrix_records"] == 1
+
+
+DEEP = "[" * 200 + "]" * 200              # a payload of thousands of levels is the known limit of the report
+
+
+@pytest.mark.parametrize("text", ["null", "7", "1.5", "true", '"H1"', '"matrix"', '["hypotheses", "matrix"]', "not json", DEEP, '{"a": %s}' % DEEP, '{"hypotheses": %s}' % DEEP],
+                         ids=["null", "number", "float", "true", "text", "matrix-text", "list", "not-json", "deep", "deep-value", "deep-key"])
+def test_matrix_ac23_a_hostile_payload_that_is_no_matrix_record_is_passed_over(db, text):
+    set_case(db, 1)
+    db.put("note", "clerk", text)
+    r = report(db)
+    assert matrix_part(r["text"]) == ["COMPETING HYPOTHESES", "  no matrix record is in the log"] and r["matrix_records"] == 0
+
+
+@pytest.mark.parametrize("key", ["v", "list", "evidence", "marks"])
+def test_matrix_ac23_a_hostile_value_in_a_matrix_record_is_not_shown(db, key):
+    set_case(db, 1)
+    for n, value in enumerate(("null", "7", '"H1"', "{}", DEEP, "[%s, null, 5]" % DEEP), 1):
+        payload = G.canonical({k: v for k, v in THREE_PAYLOAD.items() if k != key})
+        db.put("note", "clerk", payload[:-1] + ',"%s":%s}' % (key, value))
+        r = report(db)
+        assert _unusable(n, matrix_part(r["text"])[1]) and r["matrix_seq"] is None and r["matrix_records"] == n
+
+
+# ---------------------------------------------------------------- AC-24, AC-25, AC-26: the notes
+
+def _starting(notes, start):
+    return [n for n in notes if n.startswith(start)]
+
+
+def test_matrix_ac24_a_grade_given_after_the_matrix_is_named(db):
+    set_case(db, 10)
+    first = grade_at(db, 4, "E1", "C", 3)
+    grade_at(db, 6, "E2", "A", 1)
+    matrix_at(db, 12)
+    set_grades(db, E10=grade_at(db, 14, "E10", "D", 4), E1=first, E2=grade_at(db, 19, "E2", "E", 5))
+    notes, body = notes_and_body(report(db)["text"])
+    assert _starting(notes, "Graded") == ["Graded or regraded after this matrix was recorded: E2 (record 19), E10 (record 14). The marks were made before these grades."]
+    rows = {line.split()[0]: line.split()[1] for line in body if re.match(r"E\d", line)}
+    assert rows == {"E1": "C3", "E2": "E5", "E10": "D4"}                     # the grades of now
+    assert "\n".join(body[body.index("Items marked inconsistent with each hypothesis, fewest first"):]) in H.render(*three())["text"]
+
+
+def test_matrix_ac24_a_grade_given_before_the_matrix_is_not_named(db):
+    set_case(db, 10)
+    set_grades(db, E1=grade_at(db, 11, "E1", "C", 3), E2=("B", 2, "Asha Rao", 12))         # 12 is the number of the matrix record itself: not after it
+    matrix_at(db, 12)
+    assert _starting(notes_and_body(report(db)["text"])[0], "Graded") == []
+    _tamper(db, 1, {"changed": True})                                  # with a broken chain no grade is compared, and the numbers alone decide
+    assert _starting(notes_and_body(report(db)["text"])[0], "Graded") == []
+
+
+def test_matrix_ac25_items_the_matrix_leaves_out_are_listed(db):
+    set_case(db, 12)
+    matrix_at(db, 1, big(2, 10, "t"))
+    assert notes_and_body(report(db)["text"])[0] == ["Not in the matrix: E11, E12 (2 items of the case file)."]
+
+
+def test_matrix_ac25_at_most_fifty_left_out_items_are_listed_with_the_full_count(db):
+    set_case(db, 63)
+    matrix_at(db, 1, big(2, 3, "t"))
+    notes = _starting(notes_and_body(report(db)["text"])[0], "Not in the matrix")
+    assert len(notes) == 1 and notes[0].endswith("(60 items of the case file).") and ids(notes[0]) == ["E%d" % n for n in range(4, 54)]
+
+
+def test_matrix_ac25_items_the_case_does_not_hold_are_named_and_still_counted(db):
+    set_case(db, 1)
+    set_grades(db, E1=grade_at(db, 1, "E1", "B", 2))
+    args = ([{"id": "H1", "text": "one"}, {"id": "H2", "text": "two"}], ["E1", "E9"], {"E1": {"H1": C, "H2": I}, "E9": {"H1": N, "H2": I}})
+    matrix_at(db, 2, args)
+    notes, body = notes_and_body(report(db)["text"])
+    assert notes == ["NOT IN THE CASE FILE: E9. The matrix names items this case does not hold; their marks still count below."]
+    assert [line.split() for line in body if line.startswith("E9")] == [["E9", "--", "N", "I", "*"]]
+    assert "H2  2 inconsistent  E1, E9" in body
+
+
+def _result_part(text):
+    lines = lines_of(text)
+    return lines[lines.index("RESULT"):lines.index("WHAT IS MISSING")]
+
+
+def test_matrix_ac26_a_matrix_recorded_after_the_verdict_says_the_verdict_did_not_rest_on_it(db):
+    set_case(db, 10, status="decided", verdict=table_verdict("likely", summary="It fits."))
+    fill(db, 7)
+    db.record("verdict", "chief", {"verdict": "proven", "basis": []})
+    fill(db, 9)
+    db.record("verdict", "chief", {"verdict": "likely", "basis": ["C1"]})
+    before = _result_part(report(db)["text"])
+    matrix_at(db, 12)
+    r = report(db)
+    notes = _starting(notes_and_body(r["text"])[0], "This matrix was recorded")
+    assert notes == ["This matrix was recorded after the verdict record (record 10). The verdict did not rest on it."]
+    assert _result_part(r["text"]) == before and r["result"] == "likely"
+
+
+@pytest.mark.parametrize("verdict", [True, False], ids=["verdict-later", "no-verdict"])
+def test_matrix_ac26_a_matrix_with_no_verdict_record_before_it_has_no_such_note(db, verdict):
+    set_case(db, 10)
+    matrix_at(db, 2)
+    if verdict:
+        db.record("verdict", "chief", {"verdict": "likely", "basis": ["C1"]})
+    r = report(db)
+    assert r["matrix_seq"] == 2 and "recorded after the verdict record" not in r["text"]
+
+
+def test_matrix_ac26_only_the_last_verdict_record_decides(db):
+    set_case(db, 10)
+    db.record("verdict", "chief", {"verdict": "proven", "basis": []})
+    matrix_at(db, 2)
+    db.record("verdict", "chief", {"verdict": "likely", "basis": ["C1"]})
+    r = report(db)
+    assert r["matrix_seq"] == 2 and "recorded after the verdict record" not in r["text"]
+
+
+# ---------------------------------------------------------------- AC-27, AC-28, AC-29: wording, characters, no winner
+
+def _outside_the_exempt_lines(text):
+    return "\n".join(line for line in lines_of(text.replace(FIXED_GUILT_SENTENCE, "")) if not line.startswith(("AI COURT REPORT:", "Question:")))
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS, ids=SPELLING_IDS)
+def test_matrix_ac27_a_hypothesis_with_guilt_wording_is_withheld_and_the_matrix_stays(db, spelling):
+    set_case(db, 10)
+    payload = dict(THREE_PAYLOAD, list=[dict(h, text="Jane Roe is %s of arson." % spelling) if h["id"] != "H2" else h for h in THREE_PAYLOAD["list"]])
+    matrix_at(db, 1, payload=payload)
+    r = report(db)
+    _, body = notes_and_body(r["text"])
+    assert body[1:4] == ["H1   " + WITHHELD, "H2   The landlord changed the lock", "H10  " + WITHHELD]
+    assert body[4:] == H.render(*three())["text"].split("\n")[4:]
+    assert r["withheld"] == 2 and log_block(r["text"])[-1].strip() == _withheld_line(2)
+    assert "Jane Roe" not in r["text"] and "guilt" not in _folded(_outside_the_exempt_lines(r["text"]))
+
+
+@pytest.mark.parametrize("spelling", SPELLINGS, ids=SPELLING_IDS)
+def test_matrix_ac27_the_name_of_who_made_the_marks_is_checked_too(db, spelling):
+    set_case(db, 10)
+    matrix_at(db, 1, who="Jane %s Roe" % spelling)
+    r = report(db)
+    assert matrix_part(r["text"])[0] == header(1, WITHHELD) and r["withheld"] == 1
+    assert "guilt" not in _folded(_outside_the_exempt_lines(r["text"]))
+    assert r["matrix_seq"] == 1 and "H1   The tenant left early" in notes_and_body(r["text"])[1]
+
+
+@pytest.mark.parametrize("ch", ["\u200b", "\ufeff", "\u00ad"], ids=["U+200B", "U+FEFF", "U+00AD"])
+def test_matrix_ac28_format_characters_are_removed_from_a_hypothesis(db, ch):
+    set_case(db, 10)
+    matrix_at(db, 1, payload=_named("The ten%sant left" % ch))
+    r = report(db)
+    assert r["matrix_seq"] == 1 and notes_and_body(r["text"])[1][1] == "H1   The tenant left" and _clean(r["text"]) == []
+
+
+def test_matrix_ac28_a_text_of_five_hundred_characters_is_printed_whole(db):
+    set_case(db, 10)
+    matrix_at(db, 1, payload=_named("y" * 500))
+    assert notes_and_body(report(db)["text"])[1][1] == "H1   " + "y" * 500
+
+
+@pytest.mark.parametrize("ch", ["\u0007", "\u202e"], ids=["U+0007", "U+202E"])
+def test_matrix_ac28_nothing_of_a_text_with_a_refused_character_is_printed(db, ch):
+    set_case(db, 10)
+    matrix_at(db, 1, payload=_named("The ten%sant left" % ch))
+    r = report(db)
+    assert _unusable(1, matrix_part(r["text"])[1]) and "ant left" not in r["text"] and _clean(r["text"]) == []
+
+
+def test_matrix_ac29_no_winner_is_named_and_the_result_is_the_same_with_and_without_the_matrix(db):
+    args = ([{"id": "H1", "text": "one"}, {"id": "H2", "text": "two"}], ["E1", "E2"], {"E1": {"H1": C, "H2": I}, "E2": {"H1": N, "H2": I}})
+    assert H.compare(*args)["least_contradicted"] == ["H1"]
+    answers = []
+    for payload in ({}, payload_of(*args)):
+        db.rows.clear()
+        set_case(db, 2, status="decided", verdict=table_verdict("proven"))
+        matrix_at(db, 1, payload=payload)
+        db.record("vote", "j1", {"judge": "j1", "verdict": "likely", "reason": "r"})
+        db.record("verdict", "chief", {"verdict": "likely", "basis": []})
+        answers.append(report(db))
+    plain, shown = answers
+    assert plain["matrix_seq"] is None and shown["matrix_seq"] == 1
+    for key in ("result", "result_source", "mismatch", "withheld", "length", "chain_ok"):
+        assert plain[key] == shown[key], key
+    assert (shown["result"], shown["result_source"], shown["mismatch"]) == ("likely", "log", True)
+    section = "\n".join(matrix_part(shown["text"])).lower()
+    for word in VERDICTS + ("winner", "best", "most likely", "true hypothesis", "least contradicted", "least_contradicted"):
+        assert not re.search(r"\b%s\b" % re.escape(word), section), word
+
+
+# ---------------------------------------------------------------- AC-30: one read of the log
+
+def test_matrix_ac30_the_matrix_comes_from_the_same_read_as_the_rest(db):
+    set_case(db, 10)
+    matrix_at(db, 3, payload=_named("the matrix that was read"))
+    head = db.rows[-1][2]
+    db.after_select = lambda: db.record("note", "other", _named("a later matrix"))
+    r = report(db)
+    assert db.selects == 1 and len(db.rows) == 4                           # the other writer did add its record
+    assert (r["length"], r["head"], r["matrix_seq"], r["matrix_records"]) == (3, head, 3, 1)
+    assert "the matrix that was read" in r["text"] and "a later matrix" not in r["text"]
+
+
+# ---------------------------------------------------------------- AC-31, AC-32: limits, the other readers
+
+def test_matrix_ac31_the_largest_matrix_is_shown_whole_and_fast(db):
+    set_case(db, 200)
+    set_grades(db, **{"E%d" % n: grade_at(db, n, "E%d" % n, "ABCDEF"[n % 6], 1 + n % 6) for n in range(1, 201)})
+    hs, ev, cells = big()
+    for e in ev:
+        cells[e]["H10"] = I                                                # the longest line: every item contradicts one hypothesis
+    matrix_at(db, 201, (hs, ev, cells))
+    start = time.perf_counter()
+    r = report(db)
+    took = time.perf_counter() - start
+    rows, _, counts = _read_back(notes_and_body(r["text"])[1])
+    assert len(rows) == 200 and len(counts) == 10 and [c for c in counts if c[0] == "H10"] == [("H10", 200, ev)]
+    assert max(len(line) for line in lines_of(r["text"])) <= 1300
+    assert took < 1, took
+
+
+def _log_with(db, payload):
+    """A log with a cross-examination and a spawned agent around one note with this payload, as prooflog.read returns it."""
+    db.rows.clear()
+    for entry in crossexam.next_round([], 2)["entries"]:
+        db.put(entry["kind"], entry["agent"], G.canonical(entry["payload"]), entry["tokens"], at=AT)
+    db.put("spawn", "orchestrator", G.canonical({"agent": "a1", "parent": "orchestrator", "template": "lead", "package": "p1", "question": "q", "inputs": []}), at=AT)
+    db.put("note", "Asha Rao", G.canonical(payload), at=AT)
+    return G.read(CID)["records"]
+
+
+def test_matrix_ac32_the_other_readers_of_the_log_see_a_plain_note(db):
+    payload = H.matrix_entry(*three(), "Asha Rao")["entries"][0]["payload"]
+    with_matrix, plain = _log_with(db, payload), _log_with(db, {})
+    assert H.recorded_matrix(with_matrix)["count"] == 1 and H.recorded_matrix(plain)["count"] == 0
+    assert crossexam.state(with_matrix)["ok"] is True and crossexam.state(with_matrix) == crossexam.state(plain)
+    assert rods.live_state(with_matrix)["total"] == 1 and rods.live_state(with_matrix) == rods.live_state(plain)
+    assert G.replay(with_matrix) == G.replay(plain)
+    alone = G.replay(with_matrix[-1:])
+    assert (alone["by_kind"], alone["tokens"], alone["missing"]) == ({"note": 1}, 0, [])
+
+
+# ---------------------------------------------------------------- the notes: what they never say, and how long they get
+
+def test_matrix_ac23_the_count_line_does_not_say_that_an_unusable_record_is_shown(db):
+    set_case(db, 10)
+    matrix_at(db, 5)
+    matrix_at(db, 9, payload=dict(THREE_PAYLOAD, v=2))
+    part = matrix_part(report(db)["text"])
+    assert part[2] == "  The log holds 2 matrix records (records 5, 9); the last one cannot be read, so no matrix is shown." and "is shown." not in part[2].replace("no matrix is shown.", "")
+
+
+def test_matrix_ac24_a_later_grade_of_an_item_the_matrix_does_not_hold_is_not_in_the_note(db):
+    set_case(db, 11)
+    matrix_at(db, 1)
+    set_grades(db, E2=grade_at(db, 2, "E2", "C", 3), E11=grade_at(db, 3, "E11", "B", 2))
+    notes, _ = notes_and_body(report(db)["text"])
+    assert _starting(notes, "Graded") == ["Graded or regraded after this matrix was recorded: E2 (record 2). The marks were made before these grades."]
+    assert "E11" in ids(_starting(notes, "Not in the matrix")[0])
+
+
+@pytest.mark.parametrize("count", [50, 51, 200])
+def test_matrix_ac24_ac25_long_notes_list_fifty_items_and_then_the_total(db, count):
+    """Every item was graded after the matrix, or none is in the case file: at most 50 are named, and the line limit of AC-31 holds."""
+    total = " (%d items)" % count if count > 50 else ""
+    matrix_at(db, 1, big(10, count))
+    set_case(db, count)
+    set_grades(db, **{"E%d" % n: grade_at(db, 1 + n, "E%d" % n, "B", 2) for n in range(1, count + 1)})
+    r = report(db)
+    assert _starting(notes_and_body(r["text"])[0], "Graded") == ["Graded or regraded after this matrix was recorded: %s%s. The marks were made before these grades."
+                                                               % (", ".join("E%d (record %d)" % (n, 1 + n) for n in range(1, 51)), total)]
+    assert max(len(line) for line in lines_of(r["text"])) <= 1300
+    # numbers of five digits, with a broken chain (no grade is compared with its record then)
+    set_grades(db, **{"E%d" % n: ("B", 2, "Asha Rao", 99_000 + n) for n in range(1, count + 1)})
+    _tamper(db, 2, {"changed": True})
+    r = report(db)
+    assert _starting(notes_and_body(r["text"])[0], "Graded") == ["Graded or regraded after this matrix was recorded, %s: %s%s."
+                                                               % (NOT_VOUCHED, ", ".join("E%d (record %d)" % (n, 99_000 + n) for n in range(1, 51)), total)]
+    assert max(len(line) for line in lines_of(r["text"])) <= 1300
+    set_case(db, 0)
+    db.grades = None
+    r = report(db)
+    notes, body = notes_and_body(r["text"])
+    assert notes == ["NOT IN THE CASE FILE: %s%s. The matrix names items this case does not hold; their marks still count below."
+                     % (", ".join("E%d" % n for n in range(1, 51)), total)]
+    assert len(_read_back(body)[0]) == count and max(len(line) for line in lines_of(r["text"])) <= 1300
+
+
+@pytest.mark.parametrize("ref", [r for _, r in BAD_REFS], ids=[n for n, _ in BAD_REFS])
+def test_matrix_refs_of_the_case_file_are_cleaned_and_cut_in_the_notes_of_the_matrix(db, ref):
+    set_case(db, 10)
+    db.file["evidence"].append(evidence(ref))
+    matrix_at(db, 1, big(2, 10, "t"))
+    r = report(db)
+    assert notes_and_body(r["text"])[0] == ["Not in the matrix: %s (1 item of the case file)." % shown_ref(ref)]
+    assert lines_of(r["text"]).count("RESULT") == 1 and _clean(r["text"]) == [] and "guilty" not in r["text"]
+
+
+def test_matrix_refs_an_item_that_is_not_printed_is_not_counted_as_withheld(db):
+    set_case(db, 0)
+    db.file["evidence"] = [evidence("E%d is guilty" % n) for n in range(1, 61)]
+    matrix_at(db, 1, big(2, 3, "t"))
+    r = report(db)
+    assert r["withheld"] == 60 + 50 and r["text"].count(WITHHELD) == 110                    # once in EVIDENCE for each, and the first 50 of the note
+
+
+@pytest.mark.parametrize("change", [c for _, c in BAD_GRADES], ids=[n for n, _ in BAD_GRADES])
+def test_matrix_bad_grade_leaves_the_matrix_shown_without_grades(db, change):
+    """compare refuses the grades: every mark is still shown, and the note says that -- does not mean not graded."""
+    set_case(db, 10)
+    set_grades(db, E1=grade_at(db, 1, "E1", "B", 2), E2=grade_at(db, 2, "E2", "C", 3))["E1"].update(change)
+    matrix_at(db, 3)
+    r = report(db)
+    notes, body = notes_and_body(r["text"])
+    assert "Grades could not be read; -- below does not mean not graded." in notes and "\n".join(body) == H.render(*three())["text"]
+    assert r["matrix_seq"] == 3 and r["grades_read"] is True             # the table was read; one of its rows is no grade
+
+
+@pytest.mark.parametrize("seq", [None, "7", True, 0], ids=["none", "text", "true", "zero"])
+@pytest.mark.parametrize("chain", ["whole", "broken"])
+def test_matrix_bad_grade_number_is_never_after_the_matrix(db, seq, chain):
+    set_case(db, 10)
+    fill(db, 1)
+    matrix_at(db, 2)
+    set_grades(db, E1=("B", 2, "Asha Rao", seq))
+    if chain == "broken":
+        _tamper(db, 1, {"changed": True})
+    notes, body = notes_and_body(report(db)["text"])
+    assert _starting(notes, "Graded") == [] and any(line.startswith("E1    B2 ") for line in body)
+
+
+@pytest.mark.parametrize("text", [t for _, t in UNSEEN], ids=[n for n, _ in UNSEEN])
+def test_matrix_unseen_hypothesis_or_name_is_said_to_have_no_visible_character(db, text):
+    set_case(db, 10)
+    matrix_at(db, 1, payload=_named(text), who=text)
+    r = report(db)
+    assert r["matrix_seq"] == 1 and matrix_part(r["text"])[0] == header(1, "(no visible character)")
+    assert notes_and_body(r["text"])[1][1:3] == ["H1   (no visible character)", "H2   The landlord changed the lock"] and r["withheld"] == 0
+
+
+# ---------------------------------------------------------------- the notes about order
+
+@pytest.mark.parametrize("payload", [{"verdict": "guessed", "basis": []}, {}, {"verdict": ["likely"]}, {"verdict": "Likely"}], ids=["other-word", "empty", "list", "capital"])
+def test_matrix_order_only_a_verdict_record_with_one_of_the_four_results_gets_the_note(db, payload):
+    set_case(db, 10)
+    db.record("verdict", "chief", payload)
+    matrix_at(db, 2)
+    r = report(db)
+    assert r["matrix_seq"] == 2 and "recorded after the verdict record" not in r["text"]
+
+
+def test_matrix_order_with_a_broken_chain_the_notes_rest_on_the_record_numbers_only(db):
+    set_case(db, 10)
+    fill(db, 1)
+    db.record("verdict", "chief", {"verdict": "likely", "basis": []})
+    matrix_at(db, 3)
+    set_grades(db, E2=grade_at(db, 5, "E2", "C", 3))
+    whole = notes_and_body(report(db)["text"])[0]
+    assert "Graded or regraded after this matrix was recorded: E2 (record 5). The marks were made before these grades." in whole
+    assert "This matrix was recorded after the verdict record (record 2). The verdict did not rest on it." in whole
+    _tamper(db, 1, {"changed": True})
+    notes = notes_and_body(report(db)["text"])[0]
+    assert "Graded or regraded after this matrix was recorded, %s: E2 (record 5)." % NOT_VOUCHED in notes
+    assert "This matrix was recorded after the verdict record (record 2), %s." % NOT_VOUCHED in notes
+    assert "made before" not in " ".join(notes) and "did not rest" not in " ".join(notes)
+
+
+def test_matrix_order_a_grade_that_does_not_match_is_not_in_the_note(db):
+    set_case(db, 10)
+    matrix_at(db, 1)
+    good = grade_at(db, 3, "E2", "C", 3)
+    changed = grade_at(db, 4, "E10", "D", 4)
+    old = grade_at(db, 5, "E1", "B", 2)                                 # genuine, and the log holds a later one: it was regraded after the matrix
+    grade_at(db, 6, "E1", "A", 1)
+    set_grades(db, E1=old, E2=good, E10=("A", *changed[1:]))
+    r = report(db)
+    assert "  E10  A4  by Asha Rao, log record 4: DOES NOT MATCH LOG RECORD 4" in grades_part(r["text"])
+    assert _starting(notes_and_body(r["text"])[0], "Graded") == ["Graded or regraded after this matrix was recorded: E1 (record 5), E2 (record 3). "
+                                                                 "The marks were made before these grades."]
+
+
+# ---------------------------------------------------------------- items the case does not hold
+
+def test_matrix_outside_a_grade_of_an_item_the_case_file_does_not_hold_is_not_shown(db):
+    """The item was added after the case file was read: the matrix and the grades know it, the case file of this report does not."""
+    set_case(db, 1)
+    args = ([{"id": "H1", "text": "one"}, {"id": "H2", "text": "two"}], ["E1", "E2"], {"E1": {"H1": C, "H2": I}, "E2": {"H1": N, "H2": I}})
+    matrix_at(db, 1, args)
+    set_grades(db, E1=grade_at(db, 2, "E1", "B", 2), E2=grade_at(db, 3, "E2", "D", 4))
+    notes, body = notes_and_body(report(db)["text"])
+    assert [line.split()[:2] for line in body if re.match(r"E\d", line)] == [["E1", "B2"], ["E2", "--"]]
+    assert _starting(notes, "Graded") == ["Graded or regraded after this matrix was recorded: E1 (record 2). The marks were made before these grades."]
+    assert _starting(notes, "NOT IN THE CASE FILE: E2.")
+
+
+def test_matrix_outside_a_bad_grade_of_such_an_item_does_not_hide_the_other_grades(db):
+    set_case(db, 2)
+    set_grades(db, E1=grade_at(db, 1, "E1", "B", 2), E10=("G", 2, "Asha Rao", 1))
+    matrix_at(db, 2)
+    notes, body = notes_and_body(report(db)["text"])
+    assert _starting(notes, "Grades could not") == [] and any(line.startswith("E1    B2 ") for line in body)

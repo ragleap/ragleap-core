@@ -30,7 +30,7 @@ MAX_PAYLOAD = 20_000
 MAX_AGENT = 100
 MAX_READ = 1000
 MAX_DEPTH = 8
-MAX_NAMED = 50                      # how many items a claim line of the report names before it gives only the total
+MAX_NAMED = 50                      # how many items a note or a claim line of the report names before it gives only the total
 GRADE_KEYS = ("event", "evidence", "sha256", "source", "information", "previous", "by_kind", "by")      # of the record grades.set_grade writes
 HEX = "0123456789abcdef"
 WITHHELD = "[withheld: this text uses wording the report does not print]"
@@ -441,7 +441,7 @@ def _grade_lines(f, grades, logged, say) -> list:
     lines = [_item_line(ref, grades.get(ref), last.get(ref), logged, say) for ref in refs]
     out += ["  %s  %s" % (say(ref, 20), line) for ref, line in zip(refs, lines)]
     if logged is not None and not all(line == "--  not graded" or line.endswith(", matches its log record") for line in lines):
-        out.append("  The claim lines below use the grades of the table, also for the items marked above.")
+        out.append("  The claim lines and the matrix below use the grades of the table, also for the items marked above.")
     out += elsewhere
     for c in f["claims"]:
         r = hypotheses.claim_grade(c["evidence"], grades)
@@ -456,6 +456,53 @@ def _grade_lines(f, grades, logged, say) -> list:
                                                                            r["information"], _first(r["information_items"]))
         out.append("  %s: %s" % (say(c["ref"], 20), line))
     return out
+
+
+def _matrix_lines(f, grades, logged, found, verdict, say) -> list:
+    """The COMPETING HYPOTHESES section, from the answer of hypotheses.recorded_matrix: the last matrix record of the log, as hypotheses.render
+    lays it out, after the notes on what the marks could not know. A last record that cannot be read is named and nothing is shown for it.
+    `logged` is None when the chain is broken: the notes about order then rest on the record numbers only, and say so."""
+    title = "COMPETING HYPOTHESES"
+    if not found["count"]:
+        return [title, "  no matrix record is in the log"]
+    seq = found["seq"]
+    numbers = ", ".join(str(n) for n in found["seqs"])
+    several = "  The log holds %d matrix records (records %s); the last one %%s." % (found["count"], numbers)
+    if found["problem"]:
+        out = [title, "  Log record %s is a matrix record that cannot be read (%s). No matrix is shown; an earlier matrix record is not used."
+               % (seq, found["problem"])]
+        return out + ([several % "cannot be read, so no matrix is shown"] if found["count"] > 1 else [])
+    chain = "covered by the chain" if logged is not None else "the chain is broken, so the log does not vouch for this record"
+    out = ["%s (log record %d, marks given under the name %s; %s)" % (title, seq, say(found["by"], hypotheses.MAX_NAME), chain),
+           "  The marks are inputs. The code cannot check the name or that a mark is right. Grades are from the grades table, as of this report.",
+           "  The hypotheses exist only in this record."]
+    if found["count"] > 1:
+        out.append(several % "is shown")
+    held, refs = [e["ref"] for e in f["evidence"]], found["evidence"]
+    by_number = ", by the record numbers, which the log does not vouch for"
+    later = []
+    for ref in refs:
+        n = _grade_seq((grades or {}).get(ref))
+        if n and n > seq and (logged is None or _backed(ref, grades[ref], logged)):
+            later.append("%s (record %d)" % (ref, n))
+    if later:
+        out.append("  Graded or regraded after this matrix was recorded%s: %s.%s"
+                   % ((by_number, _first(later), "") if logged is None else ("", _first(later), " The marks were made before these grades.")))
+    absent = [r for r in held if r not in refs]
+    if absent:
+        out.append("  Not in the matrix: %s (%d item%s of the case file)."
+                   % (", ".join(say(r, 20) for r in absent[:MAX_NAMED]), len(absent), "" if len(absent) == 1 else "s"))
+    unknown = [r for r in refs if r not in held]
+    if unknown:
+        out.append("  NOT IN THE CASE FILE: %s. The matrix names items this case does not hold; their marks still count below." % _first(unknown))
+    if verdict and _word(verdict["verdict"]) and verdict["seq"] < seq:
+        out.append("  This matrix was recorded after the verdict record (record %d)%s."
+                   % (verdict["seq"], by_number if logged is None else ". The verdict did not rest on it"))
+    compared = hypotheses.compare(found["hypotheses"], refs, found["cells"], grades)
+    if grades is None or not compared["ok"]:         # a row of the table is no grade: the marks are shown all the same
+        out.append("  Grades could not be read; -- below does not mean not graded.")
+        compared = hypotheses.compare(found["hypotheses"], refs, found["cells"])
+    return out + [("  " + line).rstrip() for line in hypotheses._layout(compared, lambda text: say(text, hypotheses.MAX_TEXT))]
 
 
 def report(case_id) -> dict:
@@ -474,6 +521,11 @@ def report(case_id) -> dict:
     between the two reads (then a second report no longer says so). The claim lines use the grades of the table all the same. Another line
     names the items that have a grade in the log and are not in the case file. When the grades cannot be read the report says so and "grades_read" is
     False.
+
+    The matrix of competing hypotheses comes from the log: the last matrix record (core/court/hypotheses.py). When that one cannot be read no
+    matrix is shown, and an earlier one is not used. Notes say what the marks could not know: a grade given later, an item left out, a verdict
+    before the matrix. With a broken chain the notes about order rest on the record numbers only, and say so. "matrix_seq" is the number of
+    the record shown (else None) and "matrix_records" how many there are.
 
     When the chain is broken, "chain_ok" is False and "length" and "head" are None. The log then vouches for none of its records, and "result"
     must not be relied on.
@@ -512,7 +564,7 @@ def report(case_id) -> dict:
         return _line(text, width)
 
     def shown(text, width):
-        """say() for the GRADES section: a text of which nothing can be seen (only spaces and format characters) is said to be one."""
+        """say() for the two sections below: a text of which nothing can be seen (only spaces and format characters) is said to be one."""
         line = say(text, width)
         return UNSEEN if all(c.isspace() or unicodedata.category(c) == "Cf" for c in line) else line
 
@@ -535,6 +587,8 @@ def report(case_id) -> dict:
                                                           say(", ".join(str(x) for x in c["evidence"]) or "none", 300)))
     logged = _grade_records(records) if chain["ok"] else None
     out += [""] + _grade_lines(f, graded, logged, shown)
+    matrix = hypotheses.recorded_matrix(records)
+    out += [""] + _matrix_lines(f, graded, logged, matrix, state["verdict"], shown)
     out += ["", "WHAT WAS CHECKED (%d checks)" % len(state["checks"])]
     out += ["  record %s: %s on %s: %s" % (say(c["seq"], 20), say(c["checker"], 60), say(c["subject"] or "-", 100), "passed" if c["ok"] else "did not pass")
             for c in state["checks"]] or ["  none recorded"]
@@ -570,4 +624,4 @@ def report(case_id) -> dict:
         out.insert(log_end, "  1 text was withheld because of its wording." if withheld == 1 else "  %d texts were withheld because of their wording." % withheld)
     return {"ok": True, "text": "\n".join(out) + "\n", "length": chain.get("length"), "head": chain.get("head"),
             "chain_ok": chain["ok"], "result": res["result"], "result_source": res["source"], "mismatch": res["mismatch"], "withheld": withheld,
-            "grades_read": graded is not None}
+            "matrix_seq": None if matrix["problem"] else matrix["seq"], "matrix_records": matrix["count"], "grades_read": graded is not None}
