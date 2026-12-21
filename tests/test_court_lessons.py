@@ -364,9 +364,16 @@ def test_every_refused_lesson_is_quarantined_with_its_reason_and_no_content():
     out = L.adopt(L.empty_state(), lesson, checked(lesson, after=0.1), approved(lesson))
     rec = out["state"]["chain"][0]
     assert rec["reason"] == "no_improvement" and rec["lesson_hash"] == hashlib.sha256(prooflog.canonical(lesson).encode()).hexdigest()
-    assert "reframe the question" not in json.dumps(out["state"]) and rec["at"] == at(3)
+    assert "reframe the question" not in json.dumps(out["state"]) and rec["at"] is None
     junk = L.adopt(L.empty_state(), "not a lesson", None, None)
     assert junk["error"] == "bad_lesson" and junk["state"]["chain"][0]["lesson_id"] is None
+
+
+def test_a_refused_approval_far_ahead_cannot_block_later_records():
+    lesson = sealed()
+    held = L.adopt(L.empty_state(), lesson, checked(lesson), approved(lesson, by="employee:ops", at="2999-01-01T00:00:00+00:00"))
+    assert held["error"] == "not_a_person" and held["state"]["chain"][0]["at"] is None
+    assert L.adopt(held["state"], lesson, checked(lesson), approved(lesson))["ok"]
 
 
 def test_versions_go_up_and_one_entry_has_one_lesson():

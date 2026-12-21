@@ -563,19 +563,10 @@ def _quarantine_record(lesson, reason, moment):
     return {"action": "quarantine", "lesson_id": lid, "lesson_hash": digest, "reason": reason, "at": _stamp(moment) if moment else None}
 
 
-def _time_of(loaded, *values):
-    """The first time written in the validation or approval that is not earlier than the chain, or None."""
-    for value in values:
-        if type(value) is dict and all(type(k) is str for k in value):
-            moment = _when(value.get("at"))
-            if moment is not None and _later(loaded, moment):
-                return moment
-    return None
-
-
-def _held(loaded, lesson, refusal, validation, approval):
-    """The refusal of adopt, with the new state in which the lesson is quarantined with the refusal code as its reason."""
-    new, _ = _append(loaded, _quarantine_record(lesson, refusal["error"], _time_of(loaded, approval, validation)))
+def _held(loaded, lesson, refusal):
+    """The refusal of adopt, with the new state in which the lesson is quarantined with the refusal code as its reason. The record has no
+    time: a time written in a refused validation or approval is not trusted, and a time far ahead would block every later record."""
+    new, _ = _append(loaded, _quarantine_record(lesson, refusal["error"], None))
     return dict(refusal, state=new) if new else refusal
 
 
@@ -631,10 +622,10 @@ def adopt(state, lesson, validation, approval):
         return err
     made, err = _lesson(lesson, False)
     if err:
-        return _held(loaded, lesson, err, validation, approval)
+        return _held(loaded, lesson, err)
     checked, approved, replaces, err = _gate(loaded, made, validation, approval)
     if err:
-        return _held(loaded, lesson, err, validation, approval)
+        return _held(loaded, lesson, err)
     record = {"action": "adopt", "lesson_id": made["id"], "version": made["version"], "lesson": made, "validation": checked,
               "approval": approved, "replaces": replaces, "at": approved["at"]}
     new, record = _append(loaded, record)

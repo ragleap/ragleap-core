@@ -100,7 +100,7 @@ The answer is `{"ok": true, "state": ..., "record": ..., "adopted": {"lesson_id"
 
 ## quarantine
 
-A lesson that `adopt` refuses for any reason after the state check is quarantined: the refusal carries `state`, a new state with a quarantine record whose reason is the refusal code. `quarantine(state, lesson, reason, at=None)` lets the caller quarantine a lesson itself, for example on receipt (`received`), after a result went down (`lowered_result`) or after a report (`reported`), or with any refusal code. `at` is an ISO time with a time zone or nothing.
+A lesson that `adopt` refuses for any reason after the state check is quarantined: the refusal carries `state`, a new state with a quarantine record whose reason is the refusal code. `quarantine(state, lesson, reason, at=None)` lets the caller quarantine a lesson itself, for example on receipt (`received`), after a result went down (`lowered_result`) or after a report (`reported`), or with any refusal code. `at` is an ISO time with a time zone or nothing. A quarantine made by `adopt` has no time: a time written in a refused validation or approval is not trusted, and a time far ahead would block every later record.
 
 A quarantine record holds the lesson id (when it is a valid id), a hash and the reason. It never holds the lesson's content. A lesson that failed the private screen keeps no hash either, because a hash of short private text can be guessed back. A quarantined lesson can still be adopted later, through the whole gate.
 
