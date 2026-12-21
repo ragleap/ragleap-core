@@ -8,7 +8,7 @@ Small numeric questions that come up in a case: an integral, the root of an equa
 
 ## What it does not do
 
-It does not name a cause, a person or a match; a qualified human expert signs anything that does (#1996). A speed or time estimate is always a range with its model, never a point. `cooling_time` is not a time of death: Newton cooling is a rough model with large uncertainty, and the range is only as good as the k interval the caller gives. No friction table is pinned: no published friction table was verified for this slice, so the caller supplies the friction interval with its source. It does not cover drag, fragments, decay, diffusion or spread models yet. Heavier solvers come only after review.
+It does not name a cause, a person or a match; a qualified human expert signs anything that does (#1996). A speed or time estimate is always a range with its model, never a point. `cooling_time` is not a time of death: Newton cooling is a rough model with large uncertainty, and the range is only as good as the k interval the caller gives. No friction table is pinned: no published friction table was verified for this slice, so the caller supplies the friction interval with its source. Drag, decay and an SIR epidemic sketch are in court-motion-models.md; fragment paths, diffusion and spread models are not built yet. Heavier solvers come only after review.
 
 ## Exact and approximate results
 

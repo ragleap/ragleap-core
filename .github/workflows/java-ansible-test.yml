@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/scripts/java-ansible-parity.sh'
+      - '.github/scripts/mvn-retry.sh'
       - '.github/workflows/java-ansible-test.yml'
       - 'java/ragleap-ansible/**'
       - 'packages/ragleap-ansible/**'

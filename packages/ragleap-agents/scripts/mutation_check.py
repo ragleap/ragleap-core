@@ -49,13 +49,13 @@ MUTATIONS = [
     ('run ids are 48 bits again', [(A, '"run_id": secrets.token_urlsafe(16),', '"run_id": uuid.uuid4().hex[:12],')]),
     ('run ids are 64 bits', [(A, '"run_id": secrets.token_urlsafe(16),', '"run_id": secrets.token_urlsafe(8),')]),
     ('the scope is not saved with the run', [(A, '"scope": None if scope is None else scope.key,', '"scope": None,')]),
-    ('run.start is not audited', [(A, '        self._audit(state, "run.start", tainted=tainted, task_bytes=len(state["task"].encode("utf-8")))\n', '        pass\n')]),
+    ('run.start is not audited', [(A, '        self._audit(state, "run.start", tainted=tainted, task_bytes=len(state["task"].encode("utf-8")),\n                    fp=state["fp"][:12])\n', '        pass\n')]),
     ('approval.requested is not audited', [(A, '                self._audit(state, "approval.requested", tool=name, call_id=state["pending"]["call_id"])\n                return self._result(state)\n            if deadline is not None', '                pass\n                return self._result(state)\n            if deadline is not None')]),
     ('approval.decided is not audited', [(A, '            self._audit(state, "approval.decided", tool=pending["tool"], call_id=pending["call_id"], approved=approved,\n                        via_depth=via_depth)\n', '            pass\n')]),
     ('tool.executed is not audited', [(A, '        self._audit(state, "tool.executed", tool=tool.name, status=status, forced=forced, obs_bytes=len(obs.encode("utf-8")))\n', '        pass\n')]),
     ('run.end is not audited', [(A, '        self._audit(state, "run.end", status=status, stop_reason=reason, steps=len(state["steps"]))\n', '        pass\n')]),
     ('the audit log holds the tool arguments', [(A, 'forced=forced, obs_bytes=len(obs.encode("utf-8")))', 'forced=forced, arguments=str(args), obs_bytes=len(obs.encode("utf-8")))')]),
-    ('the audit log holds the task text', [(A, 'self._audit(state, "run.start", tainted=tainted, task_bytes=len(state["task"].encode("utf-8")))', 'self._audit(state, "run.start", tainted=tainted, task=state["task"])')]),
+    ('the audit log holds the task text', [(A, 'self._audit(state, "run.start", tainted=tainted, task_bytes=len(state["task"].encode("utf-8")),', 'self._audit(state, "run.start", tainted=tainted, task=state["task"],')]),
     ('audit records carry no scope', [(A, 'self.audit.append(event, {"run_id": state["run_id"], **data}, Scope.parse(key) if key else None)', 'self.audit.append(event, {"run_id": state["run_id"], **data}, None)')]),
     ('an audit failure is swallowed', [(A, '        self.audit.append(event, {"run_id": state["run_id"], **data}, Scope.parse(key) if key else None)', '        try:\n            self.audit.append(event, {"run_id": state["run_id"], **data}, Scope.parse(key) if key else None)\n        except Exception:\n            pass')]),
     ('the audit option is not type checked', [(A, '        if audit is not None and not isinstance(audit, AuditLog):', '        if False:')]),
@@ -288,6 +288,43 @@ MUTATIONS = [
     ("plan: a rejected plan is run", [(A, "        if not approved:\n            return self._finish(state, \"rejected\", \"rejected\", use_llm=False)\n        plan[\"approved\"] = True", "        if False:\n            return self._finish(state, \"rejected\", \"rejected\", use_llm=False)\n        plan[\"approved\"] = True")]),
     ("plan: the loop goes on after a nested pause", [(A, 'if state["status"] == "awaiting_approval":  # a delegate step whose child paused (the pause is saved)', 'if False:  # a delegate step whose child paused (the pause is saved)')]),
     ("plan: approval is not recorded", [(A, '        plan["approved"] = True  # saved by the first step that runs\n', "        pass\n")]),
+    ('fingerprint: the version tag changes', [(A, '"version": "v1",', '"version": "v2",')]),
+    ('fingerprint: mode is not covered', [(A, '                    "mode": agent.policy.mode,\n', '')]),
+    ('fingerprint: plan_approval is not covered', [(A, '                    "plan_approval": agent.policy.plan_approval,\n', '')]),
+    ('fingerprint: prompt_style is not covered', [(A, '                    "prompt_style": agent.prompt_style,\n', '')]),
+    ('fingerprint: allow_model_activation is not covered', [(A, '                    "allow_model_activation": agent.allow_model_activation,\n', '')]),
+    ('fingerprint: max_steps is not covered', [(A, '                    "max_steps": agent.policy.max_steps,\n', '')]),
+    ('fingerprint: tools are not covered', [(A, '"tools": entries,', '"tools": [],')]),
+    ('fingerprint: names are not covered', [(A, '                        "name": name,\n', '')]),
+    ('fingerprint: schemas are not covered', [(A, '"parameters": digest(tool.parameters),', '"parameters": "",')]),
+    ('fingerprint: policies are not covered', [(A, '"policy": policy_flags(agent.policy.for_tool(name)),', '"policy": {},')]),
+    ('fingerprint: taints is not covered', [(A, '{"taints": policy.taints, "outbound": policy.outbound, "requires_approval": policy.requires_approval}', '{"outbound": policy.outbound, "requires_approval": policy.requires_approval}')]),
+    ('fingerprint: outbound is not covered', [(A, '{"taints": policy.taints, "outbound": policy.outbound, "requires_approval": policy.requires_approval}', '{"taints": policy.taints, "requires_approval": policy.requires_approval}')]),
+    ('fingerprint: requires_approval is not covered', [(A, '{"taints": policy.taints, "outbound": policy.outbound, "requires_approval": policy.requires_approval}', '{"taints": policy.taints, "outbound": policy.outbound}')]),
+    ('fingerprint: alias name is not covered', [(A, 'entry["tool_name"] = tool.name', 'pass')]),
+    ('fingerprint: alias policy is not covered', [(A, 'entry["handler_policy"] = policy_flags(agent.policy.for_tool(tool.name))', 'pass')]),
+    ('fingerprint: nested_approval is not covered', [(A, 'entry["nested_approval"] = tool.nested_approval', 'entry["nested_approval"] = False')]),
+    ('fingerprint: children are not covered', [(A, 'entry["children"] = {key: describe(child) for key, child in sorted(tool.children.items())}', 'entry["children"] = {}')]),
+    ('fingerprint: tools are not sorted', [(A, 'for name, tool in sorted(agent.tools.items()):', 'for name, tool in agent.tools.items():')]),
+    ('fingerprint: the cycle guard is removed', [(A, 'if ident in active:\n                return "cycle"', 'if False:\n                return "cycle"')]),
+    ('fingerprint: a loop raises again', [(A, 'return "cycle"  #', 'raise ValueError("cyclic agent delegation")  #')]),
+    ('fingerprint: a finished agent stays active', [(A, 'active.remove(ident)', 'pass')]),
+    ('fingerprint: a new run does not store it', [(A, '            "fp": self.fingerprint(),\n', '')]),
+    ('fingerprint: the start prefix is longer', [(A, 'fp=state["fp"][:12])', 'fp=state["fp"][:13])')]),
+    ('fingerprint: resume does not compare', [(A, '        self._check_approval_fingerprint(state)\n', '')]),
+    ('fingerprint: a nested child is not compared', [(A, '        for agent, st, _ in chain:\n            agent._check_approval_fingerprint(st)\n', '')]),
+    ('fingerprint: a missing value is not allowed', [(A, 'if "fp" not in state:', 'if False:')]),
+    ('fingerprint: an unchecked resume is not audited', [(A, 'self._audit_fingerprint_event(state, "resume.unchecked")', 'pass')]),
+    ('fingerprint: the stored type is not checked', [(A, 'if not isinstance(stored, str) or re.fullmatch', 'if re.fullmatch')]),
+    ('fingerprint: the stored format is not checked', [(A, 'or re.fullmatch(r"[a-f0-9]{64}", stored) is None:', ':')]),
+    ('fingerprint: damaged scoped state says invalid', [(A, 'raise ResumeError("unknown run" if state.get("scope") is not None else "the stored run state is invalid")', 'raise ResumeError("the stored run state is invalid")')]),
+    ('fingerprint: damaged unscoped state says unknown', [(A, 'raise ResumeError("unknown run" if state.get("scope") is not None else "the stored run state is invalid")', 'raise ResumeError("unknown run")')]),
+    ('fingerprint: every digest matches', [(A, 'matches = hmac.compare_digest(stored, self.fingerprint())', 'matches = True')]),
+    ('fingerprint: an uncomputable digest matches', [(A, 'except (TypeError, ValueError, RecursionError):\n            matches = False', 'except (TypeError, ValueError, RecursionError):\n            matches = True')]),
+    ('fingerprint: a refusal is not audited', [(A, 'self._audit_fingerprint_event(state, "resume.refused", reason="agent_changed")', 'pass')]),
+    ('fingerprint: a refusal looks unknown', [(A, 'raise ResumeError("the agent changed since the run was paused")', 'raise ResumeError("unknown run")')]),
+    ('fingerprint: the audit prefix is longer', [(A, '{"run_id_prefix": state["run_id"][:12], **data}', '{"run_id_prefix": state["run_id"][:13], **data}')]),
+    ('fingerprint: the audit has no scope', [(A, '{"run_id_prefix": state["run_id"][:12], **data},\n                              Scope.parse(key) if key else None)', '{"run_id_prefix": state["run_id"][:12], **data},\n                              None)')]),
 ]
 
 TEST_TIMEOUT_SECONDS = 180
@@ -297,6 +334,7 @@ WORKERS = 4
 PREFIX = sys.argv[1] if len(sys.argv) > 1 else ""
 SKILLS_TESTS = ("tests/test_skills.py", "tests/test_skills_agent.py")
 PLAN_TESTS = ("tests/test_plan_mode.py",)
+FINGERPRINT_TESTS = ("tests/test_agent_fingerprint.py", "tests/test_fingerprint_coverage.py")
 
 
 def run_tests(root: Path) -> bool:
@@ -305,7 +343,8 @@ def run_tests(root: Path) -> bool:
     try:
         r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
                             *([str(root / f) for f in SKILLS_TESTS] if PREFIX.startswith("skills:")
-                              else [str(root / f) for f in PLAN_TESTS] if PREFIX.startswith("plan:") else [str(root / "tests")])],
+                              else [str(root / f) for f in PLAN_TESTS] if PREFIX.startswith("plan:")
+                              else [str(root / f) for f in FINGERPRINT_TESTS] if PREFIX.startswith("fingerprint:") else [str(root / "tests")])],
                            cwd=root, env=env, capture_output=True, text=True, timeout=TEST_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         return False  # a mutation that hangs the suite is detected, so it counts as killed

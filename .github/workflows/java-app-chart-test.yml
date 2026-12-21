@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - '.github/scripts/java-app-chart-parity.sh'
+      - '.github/scripts/mvn-retry.sh'
       - '.github/workflows/java-app-chart-test.yml'
       - 'java/ragleap-app-chart/**'
       - 'packages/ragleap-app-chart/**'

@@ -1,0 +1,633 @@
+{
+  "engine": "indic-conformer-ctc",
+  "meta": {
+    "utc_time": "2026-12-20T05:22:55+00:00",
+    "python": "3.12.16",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.35",
+    "machine": "x86_64",
+    "processor": "x86_64",
+    "cpu_count": 2,
+    "gpu": "Tesla T4, 15360",
+    "system": "indic-conformer-ctc",
+    "whisper_revision": "edaa852ec7e145841d8ffdb056a99866b5f0a478",
+    "ic_revision": "2a77d305038dfc502fd9464e7d028b90381976cb",
+    "transformers": "5.18.0",
+    "onnxruntime_gpu": "1.31.0",
+    "faster_whisper": "1.1.1",
+    "dataset": "google/fleurs test, first 60 per language",
+    "harness_commit_main": "10c85df35cb23cb99b8979f361e605ac55c00cea",
+    "normalizer_version": "1"
+  },
+  "summary": {
+    "mr": {
+      "items": 60,
+      "failed": 0,
+      "wer": 0.1977401129943503,
+      "cer": 0.05885111371629543,
+      "audio_s": 858.24,
+      "rtf": 0.2163266355786288
+    }
+  },
+  "rows": [
+    {
+      "id": "mr_000",
+      "language": "mr",
+      "ref_words": 15,
+      "word_errors": 4,
+      "ref_chars": 89,
+      "char_errors": 3,
+      "audio_s": 8.16,
+      "latency_s": 1.6897095300000728
+    },
+    {
+      "id": "mr_001",
+      "language": "mr",
+      "ref_words": 13,
+      "word_errors": 3,
+      "ref_chars": 84,
+      "char_errors": 5,
+      "audio_s": 7.2,
+      "latency_s": 2.0283409190001294
+    },
+    {
+      "id": "mr_002",
+      "language": "mr",
+      "ref_words": 19,
+      "word_errors": 1,
+      "ref_chars": 135,
+      "char_errors": 2,
+      "audio_s": 12.66,
+      "latency_s": 2.9260435289997986
+    },
+    {
+      "id": "mr_003",
+      "language": "mr",
+      "ref_words": 15,
+      "word_errors": 5,
+      "ref_chars": 93,
+      "char_errors": 18,
+      "audio_s": 10.62,
+      "latency_s": 2.170647858999928
+    },
+    {
+      "id": "mr_004",
+      "language": "mr",
+      "ref_words": 18,
+      "word_errors": 1,
+      "ref_chars": 126,
+      "char_errors": 1,
+      "audio_s": 11.28,
+      "latency_s": 2.2471597170001587
+    },
+    {
+      "id": "mr_005",
+      "language": "mr",
+      "ref_words": 14,
+      "word_errors": 0,
+      "ref_chars": 114,
+      "char_errors": 0,
+      "audio_s": 16.32,
+      "latency_s": 3.3237561099999766
+    },
+    {
+      "id": "mr_006",
+      "language": "mr",
+      "ref_words": 17,
+      "word_errors": 3,
+      "ref_chars": 102,
+      "char_errors": 6,
+      "audio_s": 10.38,
+      "latency_s": 2.5883003570002074
+    },
+    {
+      "id": "mr_007",
+      "language": "mr",
+      "ref_words": 29,
+      "word_errors": 7,
+      "ref_chars": 194,
+      "char_errors": 12,
+      "audio_s": 17.46,
+      "latency_s": 3.8756839269999546
+    },
+    {
+      "id": "mr_008",
+      "language": "mr",
+      "ref_words": 19,
+      "word_errors": 4,
+      "ref_chars": 95,
+      "char_errors": 12,
+      "audio_s": 10.26,
+      "latency_s": 2.072833976000311
+    },
+    {
+      "id": "mr_009",
+      "language": "mr",
+      "ref_words": 23,
+      "word_errors": 2,
+      "ref_chars": 159,
+      "char_errors": 2,
+      "audio_s": 14.4,
+      "latency_s": 2.8898744889997943
+    },
+    {
+      "id": "mr_010",
+      "language": "mr",
+      "ref_words": 11,
+      "word_errors": 4,
+      "ref_chars": 83,
+      "char_errors": 6,
+      "audio_s": 9.6,
+      "latency_s": 1.9645208309998452
+    },
+    {
+      "id": "mr_011",
+      "language": "mr",
+      "ref_words": 11,
+      "word_errors": 1,
+      "ref_chars": 71,
+      "char_errors": 1,
+      "audio_s": 10.92,
+      "latency_s": 2.870351109999774
+    },
+    {
+      "id": "mr_012",
+      "language": "mr",
+      "ref_words": 20,
+      "word_errors": 5,
+      "ref_chars": 160,
+      "char_errors": 4,
+      "audio_s": 19.08,
+      "latency_s": 4.285063047000222
+    },
+    {
+      "id": "mr_013",
+      "language": "mr",
+      "ref_words": 16,
+      "word_errors": 3,
+      "ref_chars": 114,
+      "char_errors": 3,
+      "audio_s": 14.52,
+      "latency_s": 2.914682049000021
+    },
+    {
+      "id": "mr_014",
+      "language": "mr",
+      "ref_words": 18,
+      "word_errors": 2,
+      "ref_chars": 125,
+      "char_errors": 2,
+      "audio_s": 10.44,
+      "latency_s": 2.0844483390001187
+    },
+    {
+      "id": "mr_015",
+      "language": "mr",
+      "ref_words": 15,
+      "word_errors": 3,
+      "ref_chars": 111,
+      "char_errors": 2,
+      "audio_s": 13.68,
+      "latency_s": 2.9634363509999275
+    },
+    {
+      "id": "mr_016",
+      "language": "mr",
+      "ref_words": 11,
+      "word_errors": 3,
+      "ref_chars": 74,
+      "char_errors": 5,
+      "audio_s": 10.44,
+      "latency_s": 2.8067186510002102
+    },
+    {
+      "id": "mr_017",
+      "language": "mr",
+      "ref_words": 48,
+      "word_errors": 7,
+      "ref_chars": 351,
+      "char_errors": 14,
+      "audio_s": 29.22,
+      "latency_s": 6.025583127000118
+    },
+    {
+      "id": "mr_018",
+      "language": "mr",
+      "ref_words": 9,
+      "word_errors": 2,
+      "ref_chars": 64,
+      "char_errors": 3,
+      "audio_s": 5.76,
+      "latency_s": 1.2179284909998387
+    },
+    {
+      "id": "mr_019",
+      "language": "mr",
+      "ref_words": 30,
+      "word_errors": 5,
+      "ref_chars": 193,
+      "char_errors": 4,
+      "audio_s": 22.92,
+      "latency_s": 5.447261849999904
+    },
+    {
+      "id": "mr_020",
+      "language": "mr",
+      "ref_words": 33,
+      "word_errors": 4,
+      "ref_chars": 255,
+      "char_errors": 2,
+      "audio_s": 21.78,
+      "latency_s": 4.639541596000072
+    },
+    {
+      "id": "mr_021",
+      "language": "mr",
+      "ref_words": 27,
+      "word_errors": 3,
+      "ref_chars": 201,
+      "char_errors": 3,
+      "audio_s": 16.8,
+      "latency_s": 3.4853410370001257
+    },
+    {
+      "id": "mr_022",
+      "language": "mr",
+      "ref_words": 28,
+      "word_errors": 6,
+      "ref_chars": 173,
+      "char_errors": 9,
+      "audio_s": 13.92,
+      "latency_s": 3.0336223240001345
+    },
+    {
+      "id": "mr_023",
+      "language": "mr",
+      "ref_words": 29,
+      "word_errors": 2,
+      "ref_chars": 250,
+      "char_errors": 9,
+      "audio_s": 27.48,
+      "latency_s": 6.343757074999758
+    },
+    {
+      "id": "mr_024",
+      "language": "mr",
+      "ref_words": 15,
+      "word_errors": 4,
+      "ref_chars": 103,
+      "char_errors": 4,
+      "audio_s": 11.16,
+      "latency_s": 2.1765871980001066
+    },
+    {
+      "id": "mr_025",
+      "language": "mr",
+      "ref_words": 20,
+      "word_errors": 2,
+      "ref_chars": 143,
+      "char_errors": 1,
+      "audio_s": 11.64,
+      "latency_s": 2.330375308999919
+    },
+    {
+      "id": "mr_026",
+      "language": "mr",
+      "ref_words": 20,
+      "word_errors": 4,
+      "ref_chars": 142,
+      "char_errors": 6,
+      "audio_s": 14.28,
+      "latency_s": 3.44842976200016
+    },
+    {
+      "id": "mr_027",
+      "language": "mr",
+      "ref_words": 23,
+      "word_errors": 5,
+      "ref_chars": 143,
+      "char_errors": 10,
+      "audio_s": 11.64,
+      "latency_s": 2.769379898000352
+    },
+    {
+      "id": "mr_028",
+      "language": "mr",
+      "ref_words": 22,
+      "word_errors": 10,
+      "ref_chars": 173,
+      "char_errors": 8,
+      "audio_s": 21.96,
+      "latency_s": 4.383413221999945
+    },
+    {
+      "id": "mr_029",
+      "language": "mr",
+      "ref_words": 20,
+      "word_errors": 4,
+      "ref_chars": 124,
+      "char_errors": 5,
+      "audio_s": 10.92,
+      "latency_s": 2.1775738189999174
+    },
+    {
+      "id": "mr_030",
+      "language": "mr",
+      "ref_words": 25,
+      "word_errors": 13,
+      "ref_chars": 170,
+      "char_errors": 40,
+      "audio_s": 24.0,
+      "latency_s": 5.919882368000344
+    },
+    {
+      "id": "mr_031",
+      "language": "mr",
+      "ref_words": 12,
+      "word_errors": 6,
+      "ref_chars": 88,
+      "char_errors": 10,
+      "audio_s": 7.92,
+      "latency_s": 1.602190888000223
+    },
+    {
+      "id": "mr_032",
+      "language": "mr",
+      "ref_words": 17,
+      "word_errors": 2,
+      "ref_chars": 100,
+      "char_errors": 4,
+      "audio_s": 11.16,
+      "latency_s": 2.1921597159998782
+    },
+    {
+      "id": "mr_033",
+      "language": "mr",
+      "ref_words": 10,
+      "word_errors": 0,
+      "ref_chars": 69,
+      "char_errors": 0,
+      "audio_s": 9.12,
+      "latency_s": 1.8894438199999968
+    },
+    {
+      "id": "mr_034",
+      "language": "mr",
+      "ref_words": 8,
+      "word_errors": 6,
+      "ref_chars": 65,
+      "char_errors": 11,
+      "audio_s": 9.6,
+      "latency_s": 1.923824212999989
+    },
+    {
+      "id": "mr_035",
+      "language": "mr",
+      "ref_words": 23,
+      "word_errors": 2,
+      "ref_chars": 144,
+      "char_errors": 5,
+      "audio_s": 16.62,
+      "latency_s": 3.8494275489997563
+    },
+    {
+      "id": "mr_036",
+      "language": "mr",
+      "ref_words": 21,
+      "word_errors": 3,
+      "ref_chars": 150,
+      "char_errors": 3,
+      "audio_s": 11.64,
+      "latency_s": 2.7903544050000164
+    },
+    {
+      "id": "mr_037",
+      "language": "mr",
+      "ref_words": 17,
+      "word_errors": 1,
+      "ref_chars": 102,
+      "char_errors": 1,
+      "audio_s": 8.52,
+      "latency_s": 1.6421560320000026
+    },
+    {
+      "id": "mr_038",
+      "language": "mr",
+      "ref_words": 43,
+      "word_errors": 12,
+      "ref_chars": 329,
+      "char_errors": 32,
+      "audio_s": 26.64,
+      "latency_s": 5.327272869000353
+    },
+    {
+      "id": "mr_039",
+      "language": "mr",
+      "ref_words": 17,
+      "word_errors": 5,
+      "ref_chars": 106,
+      "char_errors": 4,
+      "audio_s": 10.32,
+      "latency_s": 2.159740528000384
+    },
+    {
+      "id": "mr_040",
+      "language": "mr",
+      "ref_words": 14,
+      "word_errors": 3,
+      "ref_chars": 104,
+      "char_errors": 3,
+      "audio_s": 8.4,
+      "latency_s": 2.2407145619999937
+    },
+    {
+      "id": "mr_041",
+      "language": "mr",
+      "ref_words": 21,
+      "word_errors": 3,
+      "ref_chars": 150,
+      "char_errors": 5,
+      "audio_s": 14.82,
+      "latency_s": 3.097772918999908
+    },
+    {
+      "id": "mr_042",
+      "language": "mr",
+      "ref_words": 26,
+      "word_errors": 7,
+      "ref_chars": 156,
+      "char_errors": 17,
+      "audio_s": 12.48,
+      "latency_s": 2.514606931000344
+    },
+    {
+      "id": "mr_043",
+      "language": "mr",
+      "ref_words": 16,
+      "word_errors": 4,
+      "ref_chars": 101,
+      "char_errors": 21,
+      "audio_s": 10.2,
+      "latency_s": 1.931009339999946
+    },
+    {
+      "id": "mr_044",
+      "language": "mr",
+      "ref_words": 19,
+      "word_errors": 2,
+      "ref_chars": 112,
+      "char_errors": 2,
+      "audio_s": 14.94,
+      "latency_s": 2.8567093690003276
+    },
+    {
+      "id": "mr_045",
+      "language": "mr",
+      "ref_words": 14,
+      "word_errors": 3,
+      "ref_chars": 106,
+      "char_errors": 5,
+      "audio_s": 10.56,
+      "latency_s": 2.7260369949999586
+    },
+    {
+      "id": "mr_046",
+      "language": "mr",
+      "ref_words": 27,
+      "word_errors": 0,
+      "ref_chars": 181,
+      "char_errors": 0,
+      "audio_s": 15.3,
+      "latency_s": 3.137261631000001
+    },
+    {
+      "id": "mr_047",
+      "language": "mr",
+      "ref_words": 29,
+      "word_errors": 12,
+      "ref_chars": 214,
+      "char_errors": 40,
+      "audio_s": 20.7,
+      "latency_s": 4.102870239999902
+    },
+    {
+      "id": "mr_048",
+      "language": "mr",
+      "ref_words": 30,
+      "word_errors": 5,
+      "ref_chars": 201,
+      "char_errors": 10,
+      "audio_s": 20.28,
+      "latency_s": 4.182171117000053
+    },
+    {
+      "id": "mr_049",
+      "language": "mr",
+      "ref_words": 48,
+      "word_errors": 8,
+      "ref_chars": 351,
+      "char_errors": 18,
+      "audio_s": 30.6,
+      "latency_s": 7.002074687999993
+    },
+    {
+      "id": "mr_050",
+      "language": "mr",
+      "ref_words": 18,
+      "word_errors": 2,
+      "ref_chars": 125,
+      "char_errors": 2,
+      "audio_s": 10.2,
+      "latency_s": 1.9984819370001787
+    },
+    {
+      "id": "mr_051",
+      "language": "mr",
+      "ref_words": 18,
+      "word_errors": 1,
+      "ref_chars": 130,
+      "char_errors": 2,
+      "audio_s": 12.6,
+      "latency_s": 2.5545432250000886
+    },
+    {
+      "id": "mr_052",
+      "language": "mr",
+      "ref_words": 16,
+      "word_errors": 2,
+      "ref_chars": 112,
+      "char_errors": 2,
+      "audio_s": 11.4,
+      "latency_s": 2.6958455040003173
+    },
+    {
+      "id": "mr_053",
+      "language": "mr",
+      "ref_words": 15,
+      "word_errors": 1,
+      "ref_chars": 104,
+      "char_errors": 6,
+      "audio_s": 11.52,
+      "latency_s": 2.8274116169995978
+    },
+    {
+      "id": "mr_054",
+      "language": "mr",
+      "ref_words": 13,
+      "word_errors": 2,
+      "ref_chars": 98,
+      "char_errors": 2,
+      "audio_s": 8.52,
+      "latency_s": 1.6689929219996884
+    },
+    {
+      "id": "mr_055",
+      "language": "mr",
+      "ref_words": 34,
+      "word_errors": 5,
+      "ref_chars": 230,
+      "char_errors": 13,
+      "audio_s": 20.04,
+      "latency_s": 3.9292858210001214
+    },
+    {
+      "id": "mr_056",
+      "language": "mr",
+      "ref_words": 33,
+      "word_errors": 5,
+      "ref_chars": 255,
+      "char_errors": 11,
+      "audio_s": 26.22,
+      "latency_s": 6.097269303999838
+    },
+    {
+      "id": "mr_057",
+      "language": "mr",
+      "ref_words": 16,
+      "word_errors": 3,
+      "ref_chars": 72,
+      "char_errors": 8,
+      "audio_s": 9.9,
+      "latency_s": 2.2081927439999163
+    },
+    {
+      "id": "mr_058",
+      "language": "mr",
+      "ref_words": 13,
+      "word_errors": 14,
+      "ref_chars": 63,
+      "char_errors": 60,
+      "audio_s": 14.64,
+      "latency_s": 2.9049521050001204
+    },
+    {
+      "id": "mr_059",
+      "language": "mr",
+      "ref_words": 18,
+      "word_errors": 4,
+      "ref_chars": 98,
+      "char_errors": 3,
+      "audio_s": 12.48,
+      "latency_s": 2.507150861000355
+    }
+  ]
+}

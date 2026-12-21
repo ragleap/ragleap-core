@@ -1,4 +1,4 @@
-# Voice benchmarks
+﻿# Voice benchmarks
 
 Measurements for ragleap-voice and the script that produced them. Nothing here is a marketing claim.
 
@@ -761,6 +761,43 @@ Limits (read before quoting any number):
 - One system and one run per language. Whether the model saw FLEURS test data in training was not assessed.
 - WER uses normalizer version 1, which does not unify numbers and digits. The recomputed CER uses the normalisation above. Language configurations are those of FLEURS (for example `cmn_hans_cn` for Mandarin, `nb_no` for Norwegian, `fil_ph` for Tagalog).
 - Not a comparison with any other model: only the Indian languages were also measured with another model (see above).
+
+## Marathi FLEURS: IndicConformer-600M vs Whisper large-v3
+
+Comparison on the same 60 Marathi FLEURS test clips using the same normalizer. This compares Whisper large-v3 with IndicConformer-600M using CTC and RNNT decoding.
+
+| 60 Marathi clips | Whisper large-v3 | IndicConformer CTC | IndicConformer RNNT |
+|---|---|---|---|
+| WER | 78.1% [72.4, 83.8] | 19.8% [16.4, 23.6] | 18.2% [15.0, 21.8] |
+| CER | 26.9% [22.7, 31.2] | 5.9% [4.2, 8.0] | 5.6% [3.9, 7.7] |
+| RTF | 0.207 | 0.216 | 0.270 |
+
+What it shows:
+
+- Marathi: IndicConformer has substantially lower WER and CER than Whisper in this run.
+- RNNT has slightly lower WER and CER than CTC.
+- Whisper has the lowest measured RTF, but the speed figures are not directly comparable because the models ran on different devices.
+
+Method:
+
+- Model `ai4bharat/indic-conformer-600m-multilingual`, using CTC and RNNT decoding with Marathi specified.
+- Dataset: FLEURS Marathi test set, 60 clips.
+- Total audio duration: 858.24 seconds.
+- Runner: `Nishank-git`.
+- Script: `benchmarks/voice/colab_multilang_comparison.py` at commit `658f338cdb02f7674f3f2676d2488fbcece9e552`.
+- Environment: Google Colab, Tesla T4 assigned.
+- Whisper ran on CUDA. IndicConformer CTC and RNNT ran on CPU.
+- The first run's device information was checked; IndicConformer ran on CPU, not GPU.
+
+Limits specific to this comparison:
+
+- RTF is not a like-for-like speed comparison because Whisper ran on CUDA while IndicConformer ran on CPU. Read accuracy first.
+- 60 clips, one benchmark run. The confidence intervals shown are from the benchmark's bootstrap calculation.
+- Whether either model saw FLEURS-like data during training has not been checked.
+- Three open-model configurations only. Nothing here compares against a commercial service.
+- Raw per-clip CSV and JSON results, along with benchmark provenance, are committed in `benchmarks/voice/results/marathi/`. They contain clip IDs, error counts and timings, without audio or reference/hypothesis transcripts.
+
+Related to #753.
 
 ## TTS round trip: ZONOS3-Mini in eight world languages (first measurement, with a control)
 

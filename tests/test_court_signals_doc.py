@@ -56,7 +56,7 @@ def test_the_reference_table_named_in_the_page_exists():
 def test_the_page_says_what_it_does_not_do():
     assert "library only, nothing calls it yet" in DOC and "It is off by default" in DOC
     for text in ("It does not identify speakers and does not match voices.", "It does not match mains frequency (ENF) traces against a grid database",
-                 "It does not build filters, spectrograms or speech-rate and timing measures yet.", "It does not name a cause, a match or a person",
+                 "Filters, spectrograms and speech timing are in `core/court/signal_filters.py` (court-signal-filters.md).", "It does not name a cause, a match or a person",
                  "a float is refused because it is not exact", "under these assumptions the calculation gives X"):
         assert text in DOC, text
     assert S.NOTE_WHY == "This says what the calculation gives under these assumptions. It does not say why, and it does not name a cause, a match or a person."

@@ -12,7 +12,7 @@ It never says a study proves anything. It does not profile offenders, it does no
 
 Already in `stats.py` and not repeated here: the Wilson interval for a proportion (`wilson_interval`), the exact binomial test, Fisher's exact test for a 2 by 2 table (`fisher_exact`), the risk ratio and odds ratio with log-method intervals (`risk_comparison`), the permutation test, the many-comparisons adjustments and the Benford test.
 
-Not built yet: power for comparing two proportions. It needs the normal distribution function, which this module does not compute.
+Power and sample size for comparing two proportions are in `core/court/study_power.py`, with the normal distribution function they need (see court-study-power.md).
 
 ## Exact and approximate results
 

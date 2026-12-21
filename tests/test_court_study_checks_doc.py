@@ -58,7 +58,7 @@ def test_the_z_table_source_and_date_are_in_the_page():
 def test_the_page_says_what_it_does_not_do():
     assert "library only, nothing calls it yet" in DOC and "It is off by default" in DOC
     for text in ("It never says a study proves anything.", "It does not profile offenders", "it does not detect lies", "it never names a person",
-                 "a float is refused because it is not exact", "Not built yet: power", "`stats.fisher_exact`", "`stats.risk_comparison`",
+                 "a float is refused because it is not exact", "court-study-power.md", "`stats.fisher_exact`", "`stats.risk_comparison`",
                  "sampling error comes on top"):
         assert text in DOC, text
     assert "names no one" in S.NOTE_PROVES
