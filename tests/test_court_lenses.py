@@ -370,3 +370,36 @@ def test_every_note_fits_the_proof_log():
         for entry in out["entries"]:
             prepared, err = prooflog._prepare(entry["kind"], entry["agent"], entry["payload"], entry["tokens"])
             assert err is None and prepared is not None
+
+
+# ---------------------------------------------------------------- every output carries the label and the sources
+
+DRAFT = "Count the beetles in both marshes first. The drained north marsh may have lost the reeds they feed on."
+
+
+def test_an_output_carries_the_label_and_the_sources_at_the_end():
+    out = L.label_output(naturalist(), DRAFT + "\n\n")
+    assert out["ok"] is True and out["lens"] == "thornwood" and out["kind"] == "hypothesis" and out["label"] == L.LABEL
+    assert out["sources"] == naturalist()["sources"]
+    assert out["text"] == (DRAFT + "\n\nLabel: a perspective based on published works, not the person.\nLens: Ada Thornwood, fictional naturalist.\n"
+                           "Sources:\n" + "\n".join(f"- {s['citation']} ({s['date']})" for s in naturalist()["sources"]))
+
+
+def test_an_output_that_presents_a_quotation_is_refused_before_labelling():
+    out = L.label_output(naturalist(), '"The beetles follow the reeds," said Ada Thornwood.')
+    assert out["ok"] is False and out["error"] == "presented_as_quotation" and out["lens"] == "thornwood" and "text" not in out
+    assert out["says"] == L.QUOTE_REFUSAL
+
+
+def test_the_sources_attached_are_not_read_as_a_quotation():
+    rec = naturalist(sources=[{"citation": 'Thornwood, A. "Tides of the Fen," said the publisher. Marsh Press.', "date": "1861-03-01"}])
+    assert L.label_output(rec, DRAFT)["ok"] is True
+
+
+def test_a_bad_lens_or_draft_is_refused():
+    assert L.label_output(naturalist(cutoff="soon"), DRAFT) == {"ok": False, "error": "bad_cutoff", "lens": "thornwood"}
+    for bad in ("", "  \n ", None, 5, b"x"):
+        out = L.label_output(naturalist(), bad)
+        assert out["error"] == "bad_draft" and "text" not in out, bad
+    assert L.label_output(naturalist(), "x" * 20_001) == {"ok": False, "error": "too_big", "what": "draft", "limit": 20_000, "lens": "thornwood"}
+    assert L.label_output(L.validate_lens(naturalist()), DRAFT) == L.label_output(naturalist(), DRAFT)

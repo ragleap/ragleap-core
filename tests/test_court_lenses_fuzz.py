@@ -52,7 +52,7 @@ def test_every_public_function_is_covered_here():
     assert public == sorted(BASE)
 
 
-BASE = {"validate_lens": [naturalist()], "validate_registry": [registry(naturalist())], "check_quotation": ["plain words"],
+BASE = {"validate_lens": [naturalist()], "validate_registry": [registry(naturalist())], "check_quotation": ["plain words"], "label_output": [naturalist(), "plain words"],
         "build_instructions": [naturalist(), QUESTION, "1860-01-01", [{"text": "t", "date": "1860-01-01"}]]}
 
 
@@ -85,6 +85,7 @@ def test_junk_values_are_refused_where_a_value_is_required():
     assert L.validate_lens(naturalist(cutoff=Loud("1871-12-31")))["error"] == "bad_cutoff"
     assert L.check_quotation(Loud('"x," said Ada'))["error"] == "bad_draft"
     assert L.build_instructions(naturalist(), Loud(QUESTION))["error"] == "bad_question"
+    assert L.label_output(naturalist(), Loud("plain words"))["error"] == "bad_draft"
 
 
 def test_nothing_raises_on_random_junk():
@@ -94,7 +95,7 @@ def test_nothing_raises_on_random_junk():
         reg = rnd.choice([rnd.choice(JUNK), registry(*[junk_lens(rnd) for _ in range(rnd.randint(1, 3))]),
                           {"version": rnd.choice(JUNK), "lenses": rnd.choice(JUNK)}])
         facts = rnd.choice([None, rnd.choice(JUNK), [{"text": rnd.choice(JUNK), "date": rnd.choice(JUNK)} for _ in range(rnd.randint(0, 3))]])
-        for out in (L.validate_lens(lens), L.validate_registry(reg), L.check_quotation(rnd.choice(JUNK)),
+        for out in (L.validate_lens(lens), L.validate_registry(reg), L.check_quotation(rnd.choice(JUNK)), L.label_output(lens, rnd.choice(JUNK)),
                     L.build_instructions(lens, rnd.choice(JUNK + [QUESTION]), rnd.choice(JUNK + [None]), facts)):
             ok_or_refusal(out)
 

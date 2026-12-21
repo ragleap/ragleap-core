@@ -284,3 +284,22 @@ def build_instructions(lens, question, knowledge_date=None, facts=None):
                  declared=bool(needed))
     return {"ok": True, "lens": lens["id"], "kind": "hypothesis", "label": LABEL, "sources": lens["sources"], "cutoff": lens["cutoff"],
             "declared": bool(needed), "instructions": _compose(lens, question), "entries": [note]}
+
+
+# ---------------------------------------------------------------- every output carries the label and the sources
+
+def label_output(lens, draft):
+    """A lens output ready to show: the draft as a hypothesis with the label and the sources attached at the end. The draft is checked for
+    quotations first, on its own: a draft that presents text as a quotation of a person is refused with `presented_as_quotation`."""
+    made = _lens(lens)
+    if not made["ok"]:
+        return made
+    lens = made["lens"]
+    said = check_quotation(draft)
+    if not said["ok"]:
+        return dict(said, lens=lens["id"])
+    if not draft.strip():
+        return _fail("bad_draft")
+    tail = [f"Label: {LABEL}.", f"Lens: {lens['name']}.", "Sources:"] + [f"- {s['citation']} ({s['date']})" for s in lens["sources"]]
+    return {"ok": True, "lens": lens["id"], "kind": "hypothesis", "label": LABEL, "sources": lens["sources"],
+            "text": draft.rstrip() + "\n\n" + "\n".join(tail)}

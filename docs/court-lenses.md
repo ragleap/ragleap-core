@@ -41,7 +41,7 @@ Any other field is refused (`unknown_field`): there is no field for a voice, a f
 
 ## The label
 
-Every output carries the label "a perspective based on published works, not the person" and the list of sources. `build_instructions` puts the label on the first line of the text and the sources near the end, and its answer also carries `label` and `sources` on their own. A refusal for the cut-off carries them too.
+Every output carries the label "a perspective based on published works, not the person" and the list of sources. `build_instructions` puts the label on the first line of the text an agent reads and the sources near the end. `label_output` attaches the label, the lens name and the sources to the end of what the agent wrote. Both answers also carry `label` and `sources` on their own, and so does a refusal for the cut-off.
 
 ## The cut-off
 
@@ -86,6 +86,10 @@ Nothing here writes. `entries` holds one record `{"kind": "note", "agent": "", "
 ## check_quotation
 
 `check_quotation(draft)` answers `{"ok": True}` or `{"ok": False, "error": "presented_as_quotation", "found", "says"}`. `found` lists what was found in text order (at most 20, each cut to 300 characters), and `says` asks for the text again as a perspective, without quotation marks and attribution. A draft is text of at most 20000 characters, and the check reads at most 1000 characters between one pair of quotation marks.
+
+## label_output
+
+`label_output(lens, draft)` answers `{"ok": True, "lens", "kind": "hypothesis", "label", "sources", "text"}`, where `text` is the draft followed by a blank line, the label, the lens name and the sources. The draft is checked with `check_quotation` first, on its own, so a title in quotation marks inside a citation is never read as a quotation. A draft that presents text as a quotation gives that refusal with the lens id, and nothing is labelled. An empty draft gives `bad_draft`.
 
 ## Limits
 

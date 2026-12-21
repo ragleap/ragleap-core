@@ -18,7 +18,7 @@ def test_no_jekyll_tags_no_long_dashes_and_plain_ascii():
 
 
 def test_every_function_has_its_own_heading():
-    assert PUBLIC == ["build_instructions", "check_quotation", "validate_lens", "validate_registry"]
+    assert PUBLIC == ["build_instructions", "check_quotation", "label_output", "validate_lens", "validate_registry"]
     headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     for name in PUBLIC:
         assert name in headings, name
