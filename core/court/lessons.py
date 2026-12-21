@@ -680,3 +680,30 @@ def history(state, head=None):
             "active": active, "quarantined": loaded["quarantined"] if intact else [], "says": says}
 
 
+def rollback(state, lesson_id, approval):
+    """Roll back the adopted version of one lesson, with the approval of a named person for this lesson, its current hash and a reason.
+    The version before it is restored (or none, when it was the first), a rollback record is added and every earlier record stays, so the
+    trace is kept. A state that is not intact is refused with `broken_chain`."""
+    loaded, err = _intact(state)
+    if err:
+        return err
+    if type(lesson_id) is not str or not _ID.fullmatch(lesson_id):
+        return _fail("bad_id")
+    stack = loaded["stacks"].get(lesson_id)
+    if not stack:
+        return _fail("not_adopted")
+    current = stack[-1]["lesson"]
+    approved, err = _approval(approval, lesson_id, current["hash"], "rollback")
+    if err:
+        return err
+    if not _later(loaded, _when(approved["at"])):
+        return _fail("out_of_order")
+    before = stack[-2]["lesson"] if len(stack) > 1 else None
+    record = {"action": "rollback", "lesson_id": lesson_id, "from_version": current["version"], "from_hash": current["hash"],
+              "restored_version": before["version"] if before else None, "restored_hash": before["hash"] if before else None,
+              "approval": approved, "at": approved["at"]}
+    new, record = _append(loaded, record)
+    if new is None:
+        return record
+    restored = {"lesson_id": lesson_id, "version": before["version"], "hash": before["hash"]} if before else None
+    return {"ok": True, "state": new, "record": record, "restored": restored}

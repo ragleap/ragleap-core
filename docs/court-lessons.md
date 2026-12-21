@@ -112,6 +112,10 @@ Each record holds `seq`, `prev` (the digest of the record before it, 64 zeros fo
 
 What the chain shows: that no record was changed, removed from the middle or moved after it was written, unless whoever holds the state recomputed every digest. Records removed from the end show only against a head digest kept somewhere else: pass it as `head`.
 
+## rollback
+
+`rollback(state, lesson_id, approval)` rolls back the version of one lesson that is adopted now. The approval has the same fields as for `adopt`, with the decision `rollback`, the hash of the version adopted now, and a `reason` (printable text, at most 400 characters). The version adopted before it is restored, or none when it was the first. A rollback record is added with the version and hash it rolled back and the version and hash it restored; every earlier record stays, so the trace is kept and `history` shows it. A lesson that is not adopted is refused with `not_adopted`, and a chain that is not intact with `broken_chain`. A version that was rolled back can be adopted again only through the whole gate.
+
 ## Limits
 
 | Constant | Value | Meaning |
@@ -143,6 +147,7 @@ Past a limit the answer is `too_big` with what and the limit.
 - `bad_state`, `broken_chain`: the state is not a state, or its chain is broken
 - `bad_reason`, `bad_time`: a quarantine reason or time that is not allowed
 - `bad_head`: a head that is not a SHA-256 in hex
+- `not_adopted`: a rollback of a lesson that is not adopted now
 
 ## What it does not do
 

@@ -506,6 +506,81 @@ def test_the_chain_has_a_ceiling():
     assert L.history(big)["error"] == "too_big"
 
 
+# ---------------------------------------------------------------- rollback
+
+def roll(lesson, **kw):
+    base = {"lesson_id": lesson["id"], "lesson_hash": lesson["hash"], "by": "person:approver-2", "at": at(8), "decision": "rollback",
+            "reason": "the measured result went down"}
+    base.update(kw)
+    return base
+
+
+def test_adoption_is_reversible_and_traced():
+    state, one, two = two_versions()
+    out = L.rollback(state, "reframe-first", roll(two))
+    assert out["ok"] and out["restored"] == {"lesson_id": "reframe-first", "version": 1, "hash": one["hash"]}
+    rec = out["record"]
+    assert (rec["action"], rec["from_version"], rec["from_hash"], rec["restored_version"], rec["seq"]) == ("rollback", 2, two["hash"], 1, 3)
+    assert rec["approval"]["reason"] == "the measured result went down" and rec["prev"] == state["chain"][-1]["digest"]
+    seen = L.history(out["state"])
+    assert seen["intact"] and [r["action"] for r in seen["records"]] == ["adopt", "adopt", "rollback"]
+    assert seen["active"][0]["version"] == 1 and seen["active"][0]["hash"] == one["hash"]
+    last = L.rollback(out["state"], "reframe-first", roll(one, at=at(9)))
+    assert last["ok"] and last["restored"] is None and last["record"]["restored_version"] is None
+    seen = L.history(last["state"])
+    assert seen["active"] == [] and seen["length"] == 4 and seen["records"][0]["version"] == 1
+    assert L.rollback(last["state"], "reframe-first", roll(one, at=at(10)))["error"] == "not_adopted"
+
+
+def test_a_rolled_back_version_can_be_adopted_again_only_through_the_gate():
+    state, _one, two = two_versions()
+    back = L.rollback(state, "reframe-first", roll(two))["state"]
+    assert L.adopt(back, two, None, approved(two, at=at(9)))["error"] == "no_validation"
+    again = L.adopt(back, two, checked(two, at=at(9)), approved(two, at=at(10)))
+    assert again["ok"] and again["record"]["replaces"] == 1
+
+
+@pytest.mark.parametrize("change,code", [
+    ({"lesson_hash": "0" * 64}, "approval_mismatch"), ({"by": "employee:ops"}, "not_a_person"), ({"decision": "adopt"}, "wrong_decision"),
+    ({"reason": " "}, "bad_approval"), ({"at": at(1)}, "out_of_order"),
+])
+def test_a_rollback_needs_a_person_a_reason_and_the_current_hash(change, code):
+    state, one, two = two_versions()
+    assert L.rollback(state, "reframe-first", roll(two, **change))["error"] == code
+    assert L.rollback(state, "reframe-first", roll(one))["error"] == "approval_mismatch"
+    assert L.rollback(state, "reframe-first", None)["error"] == "no_approval"
+    without = roll(two)
+    del without["reason"]
+    assert L.rollback(state, "reframe-first", without)["error"] == "bad_approval"
+
+
+def test_a_rollback_of_something_not_adopted_or_on_a_broken_chain_is_refused():
+    state, _one, two = two_versions()
+    assert L.rollback(state, "never-adopted", roll(two))["error"] == "not_adopted"
+    assert L.rollback(state, "Bad Id", roll(two))["error"] == "bad_id"
+    broken = copy.deepcopy(state)
+    broken["chain"][0]["validation"]["after"] = 0.99
+    assert L.rollback(broken, "reframe-first", roll(two))["error"] == "broken_chain"
+    relinked = copy.deepcopy(state)
+    relinked["chain"][1]["lesson"]["change"]["entry"]["cost"] = "expensive"
+    relink(relinked["chain"])
+    assert L.rollback(relinked, "reframe-first", roll(two)) == {"ok": False, "error": "broken_chain", "problems": [{"code": "bad_record", "seq": 2}]}
+    back = copy.deepcopy(L.rollback(state, "reframe-first", roll(two))["state"])
+    back["chain"][2]["approval"]["by"] = "employee:ops"
+    assert L.history({"version": 1, "chain": relink(back["chain"])})["problems"] == [{"code": "bad_record", "seq": 3}]
+
+
+def test_rollback_never_changes_its_inputs():
+    state, _one, two = two_versions()
+    app = roll(two, at="2026-12-08T11:00:00+01:00")
+    before = frozen(state, app)
+    out = L.rollback(state, "reframe-first", app)
+    assert frozen(state, app) == before and out["state"]["chain"][:2] == state["chain"] and out["state"]["chain"] is not state["chain"]
+    assert all(a is not b for a, b in zip(out["state"]["chain"], state["chain"]))
+    L.rollback(state, "reframe-first", dict(app, by="employee:ops"))
+    assert frozen(state, app) == before
+
+
 # ---------------------------------------------------------------- nothing raises
 
 class Odd:
@@ -537,10 +612,10 @@ def answer_ok(out):
 
 
 def base_args():
-    state, _one, _two = two_versions()
+    state, _one, two = two_versions()
     three_ = sealed(version=3)
     return {"adopt": [state, three_, checked(three_, at=at(6)), approved(three_, at=at(7))], "empty_state": [], "history": [state, None],
-            "quarantine": [state, three_, "received", at(9)], "screen_private": [three_],
+            "quarantine": [state, three_, "received", at(9)], "rollback": [state, "reframe-first", roll(two)], "screen_private": [three_],
             "seal": [raw()], "validate_lesson": [three_]}
 
 
@@ -577,7 +652,7 @@ def test_every_record_field_takes_every_junk_value():
 
 
 def test_every_validation_and_approval_field_takes_every_junk_value():
-    state, _one, _two = two_versions()
+    state, _one, two = two_versions()
     three_ = sealed(version=3)
     val, app = checked(three_, at=at(6)), approved(three_, at=at(7))
     for field in L.VALIDATION_FIELDS + ("extra",):
@@ -586,6 +661,7 @@ def test_every_validation_and_approval_field_takes_every_junk_value():
     for field in L.APPROVAL_FIELDS + ("extra",):
         for value in JUNK:
             answer_ok(L.adopt(state, three_, val, {**app, field: value}))
+            answer_ok(L.rollback(state, "reframe-first", {**roll(two), field: value}))
 
 
 def maybe_relink(chain):
@@ -596,7 +672,7 @@ def maybe_relink(chain):
 
 
 def test_every_chain_record_field_takes_every_junk_value_relinked_or_not():
-    state, _one, _two = two_versions()
+    state, _one, two = two_versions()
     state = L.quarantine(state, None, "received")["state"]
     fields = sorted({k for rec in state["chain"] for k in rec})
     for index in range(len(state["chain"])):
@@ -605,7 +681,8 @@ def test_every_chain_record_field_takes_every_junk_value_relinked_or_not():
                 broken = copy.copy(state["chain"])
                 broken[index] = {**broken[index], field: value}
                 for chain in (broken, maybe_relink(broken) if field not in ("seq", "prev", "digest") else broken):
-                    for out in (L.history({"version": 1, "chain": chain}), L.quarantine({"version": 1, "chain": chain}, None, "received")):
+                    for out in (L.history({"version": 1, "chain": chain}), L.rollback({"version": 1, "chain": chain}, "reframe-first", roll(two)),
+                                L.quarantine({"version": 1, "chain": chain}, None, "received")):
                         answer_ok(out)
 
 
@@ -620,6 +697,6 @@ def test_random_junk_never_raises():
         app = {**approved(one), rnd.choice(list(L.APPROVAL_FIELDS)): rnd.choice(JUNK)}
         st = rnd.choice([state, L.empty_state(), {"version": 1, "chain": [rnd.choice(JUNK)]}, rnd.choice(JUNK)])
         for out in (L.seal(les), L.validate_lesson(les), L.screen_private(les), L.adopt(st, les, val, app), L.adopt(st, rnd.choice(JUNK), val, app),
-                    L.quarantine(st, les, rnd.choice(L.REASONS + ("x",))),
+                    L.rollback(st, rnd.choice(["reframe-first"] + JUNK[:8]), app), L.quarantine(st, les, rnd.choice(L.REASONS + ("x",))),
                     L.history(st, rnd.choice([None, "0" * 64, rnd.choice(JUNK)]))):
             answer_ok(out)
