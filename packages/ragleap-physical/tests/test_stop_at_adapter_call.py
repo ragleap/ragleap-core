@@ -283,7 +283,8 @@ def test_apply_checks_the_stop_under_the_lock_that_refuse_commands_takes(case):
 # state, so a control adapter cannot hide in this set. Every other adapter class found in the package is a control
 # adapter and must override refuse_commands().
 OBSERVE_ONLY = {"AI4IReplayAdapter", "FakeCsvReplayAdapter", "FakeEnergySiteAdapter", "FakeMTConnectAdapter",
-                "FakeMessageFeedAdapter", "MockOPCUAObserveAdapter", "MockROS2ObserveAdapter", "MujocoAdapter"}
+                "FakeMessageFeedAdapter", "MockOPCUAObserveAdapter", "MockROS2ObserveAdapter", "MujocoAdapter",
+                "SimRecordingReplayAdapter"}
 NAMED_IN_REVIEW = {"FakeHydraulicRotaryActuatorAdapter", "FakeGearedJointAdapter", "FakeBacklashComplianceAxisAdapter",
                    "FakeGripperAdapter", "FakeMachineToolAdapter", "FakeJointAdapter", "FakeArmAdapter",
                    "FakeArm3Adapter", "MujocoServoAdapter"}
