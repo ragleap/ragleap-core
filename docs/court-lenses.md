@@ -81,7 +81,7 @@ Choosing a lens inside the court needs no permission. Using a lens in public nee
 
 `lens` may be a record or the answer of `validate_lens`; it is checked again either way. The question is text of at most 4000 characters, where line breaks and tabs are allowed. The instructions hold, in this order: the label, the lens name, its text, the rules (look with the method habits, do not speak as the author, do not present text as a quotation, everything is a hypothesis), the cut-off, the method habits, the style notes, the sources and the question.
 
-Nothing here writes. `entries` holds one record `{"kind": "note", "agent": "", "payload": {...}, "tokens": 0}` that the caller appends to the log with `prooflog.append`, as with the strategy ladder. The payload holds `"lens": "built"` with the id, the label, the cut-off, the citations and `declared`, or `"lens": "refused"` with the cut-off, the date needed and the later facts. Every note fits the proof log.
+Nothing here writes. `entries` holds one record `{"kind": "note", "agent": "", "payload": {...}, "tokens": 0}` that the caller appends to the log with `prooflog.append`, as with the strategy ladder. The payload holds `"lens": "built"` with the id, the label, the cut-off, the citations and `declared`, or `"lens": "refused"` with the cut-off, the date needed and the later facts. A note repeats at most 60 characters of each citation or fact, so every note fits the proof log (at most 20000 characters as JSON, whatever the characters); the full sources are in the answer.
 
 ## check_quotation
 
@@ -106,6 +106,7 @@ Nothing here writes. `entries` holds one record `{"kind": "note", "agent": "", "
 | `MAX_FACTS` | 50 | dated facts of one question |
 | `MAX_DRAFT` | 20000 | characters of a draft that is checked for quotations |
 | `MAX_QUOTE` | 1000 | characters between one pair of quotation marks that the check reads |
+| `MAX_NOTE_CUT` | 60 | characters of one citation or fact that a note for the log repeats |
 | `MAX_SHOWN` | 20 | items of one list in an answer or a note |
 | `MAX_CUT` | 300 | characters of one text that an answer repeats |
 

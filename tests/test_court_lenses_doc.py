@@ -59,7 +59,7 @@ def test_the_numbers_in_the_text_are_the_numbers_in_the_code():
     assert (L.MAX_QUESTION, L.MAX_FACTS, L.MAX_DRAFT, L.MAX_QUOTE, L.MAX_SHOWN, L.MAX_CUT) == (4000, 50, 20000, 1000, 20, 300)
     for text in ("1 to 40 characters", "at most 80 characters", "at most 400 characters", "1 to 20 sources", "at most 300 characters",
                  "1 to 20 distinct texts", "up to 20 distinct texts", "at most 50, each text at most 400 characters", "at most 4000 characters",
-                 "at most 20000 characters", "at most 1000 characters", "at most 20, each cut to 300 characters"):
+                 "at most 20000 characters", "at most 1000 characters", "at most 20, each cut to 300 characters", "at most 60 characters of each citation or fact"):
         assert text in DOC, text
 
 

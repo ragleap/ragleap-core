@@ -347,7 +347,7 @@ def test_later_facts_are_cut_and_capped_in_the_refusal():
     facts = [{"text": f"fact {i} " + "x" * 390, "date": "1900-01-01"} for i in range(25)]
     out = build(facts=facts)
     assert len(out["later"]) == 20 and all(len(t) == 300 for t in out["later"])
-    assert out["entries"][0]["payload"]["later"] == out["later"]
+    assert out["entries"][0]["payload"]["later"] == [t[:60] for t in out["later"]] and L.MAX_NOTE_CUT == 60
 
 
 def test_bad_dates_and_facts_are_refused():
@@ -363,13 +363,23 @@ def test_bad_dates_and_facts_are_refused():
     assert build(facts=[])["ok"] is True and build(facts=[])["declared"] is False
 
 
-def test_every_note_fits_the_proof_log():
+@pytest.mark.parametrize("char", ["x", '"', "\\", "\u00e9", "\u4e2d", "\U0001f41e"])
+def test_every_note_fits_the_proof_log_whatever_the_characters(char):
     from core.court import prooflog
-    big = naturalist(sources=[{"citation": f"c{i:02d} " + "x" * 296, "date": "1860-01-01"} for i in range(20)])
-    for out in (L.build_instructions(big, QUESTION), L.build_instructions(big, QUESTION, facts=[{"text": "t" * 400, "date": "1900-01-01"}] * 50)):
+    big = naturalist(sources=[{"citation": f"c{i:02d} " + char * 296, "date": "1860-01-01"} for i in range(20)])
+    facts = [{"text": f"f{i:02d} " + char * 396, "date": "1900-01-01"} for i in range(50)]
+    for out in (L.build_instructions(big, QUESTION), L.build_instructions(big, QUESTION, facts=facts)):
         for entry in out["entries"]:
             prepared, err = prooflog._prepare(entry["kind"], entry["agent"], entry["payload"], entry["tokens"])
-            assert err is None and prepared is not None
+            assert err is None and prepared is not None, char
+    assert prooflog.MAX_PAYLOAD == 20_000
+
+
+def test_a_note_cuts_each_citation_to_sixty_characters_and_the_answer_does_not():
+    rec = naturalist(sources=[{"citation": "c" * 300, "date": "1860-01-01"}])
+    out = L.build_instructions(rec, QUESTION)
+    assert out["entries"][0]["payload"]["sources"] == ["c" * 60] and out["sources"][0]["citation"] == "c" * 300
+    assert "- " + "c" * 300 + " (1860-01-01)" in out["instructions"]
 
 
 # ---------------------------------------------------------------- every output carries the label and the sources

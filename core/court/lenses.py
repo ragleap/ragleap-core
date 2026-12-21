@@ -186,6 +186,7 @@ def check_quotation(draft):
 
 MAX_QUESTION = 4000
 MAX_FACTS = 50
+MAX_NOTE_CUT = 60               # characters of one citation or fact that a note for the log repeats, so every note fits the proof log
 FACT_FIELDS = ("text", "date")
 RULES = (("This is a perspective based on published works, not the person: do not speak as the author, and do not present any text as a "
           "quotation of a person."),
@@ -232,7 +233,7 @@ def _after(lens, needs, later):
     answer = (f"This lens knows nothing after its cut-off of {lens['cutoff']}. The question needs knowledge from {needs}, so this lens cannot "
               f"answer it. ({LABEL}.)")
     shown = [f["text"][:MAX_CUT] for f in later][:MAX_SHOWN]
-    note = _note(lens="refused", id=lens["id"], refusal="after_cutoff", cutoff=lens["cutoff"], needs=needs, later=shown)
+    note = _note(lens="refused", id=lens["id"], refusal="after_cutoff", cutoff=lens["cutoff"], needs=needs, later=[t[:MAX_NOTE_CUT] for t in shown])
     return _fail("after_cutoff", lens=lens["id"], cutoff=lens["cutoff"], needs=needs, later=shown, answer=answer, label=LABEL,
                  sources=lens["sources"], entries=[note])
 
@@ -280,7 +281,7 @@ def build_instructions(lens, question, knowledge_date=None, facts=None):
     needed = [day for day in [when] + [day for _, day in dated] if day is not None]
     if (when is not None and when > cutoff) or later:
         return _after(lens, max(needed).isoformat(), later)
-    note = _note(lens="built", id=lens["id"], label=LABEL, cutoff=lens["cutoff"], sources=[s["citation"] for s in lens["sources"]],
+    note = _note(lens="built", id=lens["id"], label=LABEL, cutoff=lens["cutoff"], sources=[s["citation"][:MAX_NOTE_CUT] for s in lens["sources"]],
                  declared=bool(needed))
     return {"ok": True, "lens": lens["id"], "kind": "hypothesis", "label": LABEL, "sources": lens["sources"], "cutoff": lens["cutoff"],
             "declared": bool(needed), "instructions": _compose(lens, question), "entries": [note]}
