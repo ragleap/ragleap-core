@@ -41,14 +41,18 @@ def _row(label, value):
 # ================================================================ the whole page (the lists grow with the module)
 
 FUNCTIONS = ["define", "share", "state",
-             "admit"]
+             "admit",
+             "result"]
 REFUSALS = ("package_exists", "duplicate_id", "unknown_field", "unknown_tool", "unknown_evidence", "depth_over_limit", "deadline_passed", "too_big",
             "too_many_packages", "too_many_merged", "too_many_children", "over_budget",
             "unknown_package", "package_merged",
-            "no_tokens", "inputs_widened", "over_package_budget", "too_deep_for_package", "past_deadline")
+            "package_ended",
+            "no_tokens", "inputs_widened", "over_package_budget", "too_deep_for_package", "past_deadline",
+            "not_the_owner", "unknown_claim", "claim_without_citation", "claim_outside_inputs", "claim_in_another_package")
 ERRORS = {"bad_records", "too_many_records", "bad_chain", "chain_not_verified", "log_not_whole", "bad_budget", "bad_now", "bad_evidence", "bad_packages",
           "bad_package", "bad_owners", "bad_catalogue", "bad_weights", "bad_count", "bad_limits", "bad_limit", "unknown_limit",
-          "bad_request", "bad_templates"}
+          "bad_request", "bad_templates",
+          "bad_rows", "bad_result"}
 
 
 def test_the_page_has_no_jekyll_tags_and_says_that_nothing_calls_the_module_yet():
@@ -162,9 +166,9 @@ def test_the_page_states_the_limits_of_spawn_admission():
     _all_on_the_page((
         "The tokens of every record that names a package count against its cap, so a token can count twice. That errs on the strict side.",
         "A deadline is checked when an agent is to be spawned. Nothing here stops an agent that is already running.",
-        "A refused spawn for an id that is not a counted package shows under `skipped` too, so `skipped` is not a count of forged records.",
+        "A refused spawn or a refused `result` for an id that is not a counted package shows under `skipped` too, so `skipped` is not a count of forged records.",
         "Two spawns can then pass the budget of a package, or a limit of the rods, together.",
-        "`state` does not mark a package whose records pass its budget or its depth.",
+        "`state` does not mark a package whose records pass its budget, its depth or its end.",
         "The rods take the time of the first record of the log, also one of this module, as the start of `max_seconds` (3600 unless `limits` says otherwise). "
         "A later deadline needs a higher limit.",
         "They pass over the other records of this module, except that the first record of the log starts their clock.",
@@ -174,3 +178,36 @@ def test_the_page_states_the_limits_of_spawn_admission():
         "A request refused only by a package rule is not counted by the fuse, which counts the rods' own refusals.",
         "`orchestrator.py` and `rods.py` hold different limits. This module uses the rods' limits for spawns and the orchestrator's two numbers for counts of packages.",
         "A registry leader package holds one question for each specialist. Here the one question belongs to the package, and an agent inside it may ask a part of it."))
+
+
+# ================================================================ results and explicit no-result records
+
+def test_the_words_of_a_result_are_the_words_in_the_code():
+    P, words = _module(), _words(_page())
+    assert P.REASONS == ("empty", "failed", "claims_refused", "limit", "budget", "deadline", "needs_evidence", "stopped")
+    assert P.STATUSES == ("defined", "running", "result", "no_result") and P.OUTCOMES == ("claims", "no_result")
+    assert set(P.REASONS) <= _words(_section("result")) and set(P.STATUSES) <= _words(_section("state")) and set(P.OUTCOMES) <= words
+
+
+def test_the_record_of_a_result_is_on_the_page():
+    assert {"message", "result", "outcome", "claims", "no_result", "reason"} <= _words(_section("Records"))
+    assert "`ledger.list_claims" in _flat()
+
+
+def test_the_two_numbers_of_a_result_are_in_the_limits_table():
+    assert _row("claims in one result", 200) and _row("claim rows", 5000)
+
+
+def test_the_page_states_the_limits_of_a_result():
+    _all_on_the_page((
+        "A reason for `no_result` is the caller's word.",
+        "`overdue` is `True` or `False`, `None` when `now` is not given, and `False` once the package has a result.",
+        "The claims of a result are checked against the claim rows at the time of the call. `state` does not check them again.",
+        "A result says that a package returned claims. It does not say that a claim is true, or that it passed the proof gates.",
+        "An agent can then be started after the end of its package.",
+        "`resume.run_package` does not read these records yet."))
+
+
+def test_the_page_about_resuming_no_longer_says_that_there_are_no_packages():
+    page = (DOCS / "court-resume.md").read_text(encoding="utf-8")
+    assert "none exist in the code yet" not in page and "court-packages.md" in page

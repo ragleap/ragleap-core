@@ -36,4 +36,4 @@ A database store must keep two rules: a package is updated only at the expected 
 
 ## Not included
 
-The database store, start-up wiring, the proof log record "resumed from record N", the live view (#2081) and work packages from #1924 (none exist in the code yet). Results are limited to 20000 characters and must be JSON.
+The database store, start-up wiring, the proof log record "resumed from record N", the live view (#2081) and reading the records of the work packages from #1924 (see court-packages.md). Results are limited to 20000 characters and must be JSON.

@@ -1525,3 +1525,346 @@ def test_no_argument_of_admit_or_of_state_with_a_time_raises():                 
     never_raises(_module().state, dict(records=records, chain=chain(records), case_tokens=TOTAL, now=NOW))
     never_raises(_module().admit, dict(records=records, chain=chain(records), request=request(agent="a2", parent="l1"), case_tokens=TOTAL, templates=TEMPLATES,
                                        now=NOW, limits={"max_depth": 3}))
+
+
+# ================================================================ results and explicit no-result records
+
+REASONS = ("empty", "failed", "claims_refused", "limit", "budget", "deadline", "needs_evidence", "stopped")
+ROWS = [{"ref": "C%d" % n, "agent": "a1", "role": "", "text": "The barn was red.", "status": "supported", "created_at": NOW, "evidence": refs}
+        for n, refs in enumerate((["E1"], ["E1", "E2"], ["E2"], [], ["E1", "E3"], ["E3"]), 1)]        # C4 cites nothing, C5 and C6 cite outside of p1
+
+
+def result(records, pid="p1", owner="own-0", rows=ROWS, **kw):
+    return _module().result(records, chain(records), rows, **dict(dict(case_tokens=TOTAL, package=pid, owner=owner), **kw))
+
+
+READERS["result"] = lambda r, c: _module().result(r, c, ROWS, case_tokens=TOTAL, package="p1", owner="own-0", reason="empty")
+
+
+def ended(records, *args, **kw):
+    r = result(records, *args, **kw)
+    assert r["ok"] is True, r
+    return add(records, r)
+
+
+def refused_result(answer, pid, *codes):
+    assert answer["ok"] is False and answer["error"] == "refused" and answer["codes"] == list(codes), answer
+    assert answer["entries"] == [refusal(pid, codes)], answer
+    return answer
+
+
+def outcome(records, pid="p1"):
+    p = state(records)["packages"][pid]
+    return p["status"], p["outcome"], p["claims"] or [], p["reason"]
+
+
+def pair():
+    """p1 with the inputs E1 and E2, p2 with E1 and E3, one agent in each."""
+    records = defined(package("p1"), other("p2", inputs=["E1", "E3"]), owners={"p1": "own-0", "p2": "own-1"})
+    return admitted(admitted(records, request("p1")), request("p2", agent="a2"))
+
+
+def test_claims_that_exist_and_cite_the_inputs_end_a_package():                                                     # AC-13
+    r = result(pair(), claims=["C1", "C2"])
+    assert r["ok"] is True and r["entries"] == [{"kind": "message", "agent": "", "tokens": 0, "payload": {
+        "packages": "result", "package": "p1", "owner": "own-0", "outcome": "claims", "claims": ["C1", "C2"]}}], r
+    records = add(pair(), r)
+    assert outcome(records) == ("result", "claims", ["C1", "C2"], None) and outcome(records, "p2") == ("running", None, [], None)
+    s = state(records)
+    assert s["with_claims"] == ["p1"] and s["open"] == ["p2"] and counters(s) == (0, 0)
+
+
+@pytest.mark.parametrize("claim,code", [("C9", "unknown_claim"), ("C4", "claim_without_citation"), ("C5", "claim_outside_inputs"), ("C1", "claim_in_another_package")])
+def test_each_rule_about_a_claim_has_its_own_refusal(claim, code):                                                   # AC-9, AC-13
+    records = pair()
+    if code == "claim_in_another_package":
+        assert result(records, claims=["C2", "C1"])["ok"] is True                # the control: nobody has it yet
+        records = ended(records, "p2", "own-1", claims=["C1"])
+    assert result(records, claims=["C2"])["ok"] is True
+    refused_result(result(records, claims=[claim]), "p1", code)
+    refused_result(result(records, claims=["C2", claim]), "p1", code)            # one bad claim among good ones is enough
+
+
+def test_a_claim_is_free_when_the_result_that_named_it_did_not_count():                                             # AC-13, AC-17
+    records = pair()
+    entry = result(records, "p2", "own-1", claims=["C1"])["entries"][0]
+    longer = add(records, [changed(entry, owner="own-9")])
+    assert result(longer, claims=["C1"])["ok"] is True
+
+
+def test_a_result_has_exactly_one_outcome():                                                                        # AC-13, rule 4
+    records = pair()
+    for bad in ({}, dict(claims=[]), dict(claims=["C1"], reason="empty"), dict(claims=[], reason="empty"), dict(claims="C1"), dict(claims=("C1", 5)),
+                dict(claims=["C1", "C1"]), dict(claims=["E1"]), dict(claims=["C01"]), dict(claims=[None]), dict(claims=[["C1"]]), dict(claims={"C1": 1})):
+        failed(result(records, **bad), "bad_result")
+    failed(result(records, "p 1", claims=["C1"]), "bad_result")
+    failed(result(records, None, claims=["C1"]), "bad_result")
+
+
+def test_only_the_owner_ends_a_package():                                                                           # AC-13
+    records = pair()
+    assert result(records, "p1", "own-0", reason="empty")["ok"] is True
+    for owner in ("own-1", "OWN-0", "a1", "orchestrator"):
+        refused_result(result(records, "p1", owner, reason="empty"), "p1", "not_the_owner")
+        refused_result(result(records, "p1", owner, claims=["C1"]), "p1", "not_the_owner")
+
+
+def test_the_owner_of_a_merged_duplicate_has_no_right_over_the_kept_package():                                      # rule 3
+    records = defined(package("p1"), package("p2"), owners={"p1": "own-0", "p2": "own-1"})
+    refused_result(result(records, "p1", "own-1", reason="empty"), "p1", "not_the_owner")
+    refused_result(result(records, "p2", "own-1", reason="empty"), "p2", "package_merged")
+    refused_result(result(records, "p9", "own-1", reason="empty"), "p9", "unknown_package")
+
+
+@pytest.mark.parametrize("reason", REASONS)
+def test_each_reason_ends_a_package_without_a_result(reason):                                                        # AC-14
+    records = pair()
+    r = result(records, reason=reason)
+    assert r["ok"] is True and r["entries"] == [{"kind": "message", "agent": "", "tokens": 0, "payload": {
+        "packages": "result", "package": "p1", "owner": "own-0", "outcome": "no_result", "reason": reason}}], r
+    records = add(records, r)
+    assert outcome(records) == ("no_result", "no_result", [], reason)
+    s = state(records)
+    assert s["with_claims"] == [] and s["open"] == ["p2"]
+
+
+def test_a_reason_outside_the_list_is_refused():                                                                    # AC-14
+    records = pair()
+    assert _module().REASONS == REASONS and _module().STATUSES == ("defined", "running", "result", "no_result") and _module().OUTCOMES == ("claims", "no_result")
+    for bad in ("", "Empty", "none", "timeout", "over_budget", 5, True, ["empty"], Text("empty")):
+        failed(result(records, reason=bad), "bad_result")
+
+
+def test_a_package_ends_once():                                                                                     # AC-14
+    for first in (dict(claims=["C1"]), dict(reason="failed")):
+        records = ended(pair(), **first)
+        before = outcome(records)
+        refused_result(result(records, claims=["C2"]), "p1", "package_ended")
+        refused_result(result(records, reason="empty"), "p1", "package_ended")
+        req = request(agent="a5")
+        refused_spawn(admit(records, req), req, ["package_ended"])
+        assert admit(records, request("p2", agent="a5"))["ok"] is True
+        assert outcome(add(records, result(records, reason="empty"))) == before
+
+
+def test_a_duplicate_of_an_ended_package_is_merged_all_the_same():                                                  # D-6
+    records = ended(pair(), reason="failed")
+    records = defined(package("p3"), records=records)
+    assert merged(records) == {"p3": "p1"} and outcome(records)[1] == "no_result"
+    req = request("p3", agent="a5")
+    refused_spawn(admit(records, req), req, ["package_merged"])
+
+
+def test_silence_is_not_a_result():                                                                                 # AC-15
+    records = defined(package("p1"), other("p2"), package("p3"))
+    assert outcome(records) == ("defined", None, [], None) and outcome(records, "p2") == ("defined", None, [], None)
+    records = admitted(records, request("p1"))
+    records = add(records, [note(done="a1"), {"kind": "check", "agent": "a1", "payload": {"package": "p1", "ok": True}, "tokens": 0},
+                            {"kind": "message", "agent": "a1", "payload": {"package": "p1", "text": "finished"}, "tokens": 0}])
+    late = T0 + timedelta(days=9)
+    assert outcome(records) == ("running", None, [], None)
+    s = state(records, now=late)
+    assert sorted(s["open"]) == ["p1", "p2"] and s["with_claims"] == [] and s["packages"]["p1"]["outcome"] is None
+
+
+def test_a_merged_pair_is_one_result_and_not_two_that_agree():                                                      # AC-15
+    records = defined(package("p1"), package("p2"), package("p3"), other("p4"))
+    records = ended(ended(records, claims=["C1"]), "p4", "own-3", reason="empty")
+    s = state(records)
+    assert s["with_claims"] == ["p1"] and s["open"] == [] and sorted(s["packages"]) == ["p1", "p4"] and dict(s["merged"]) == {"p2": "p1", "p3": "p1"}
+
+
+def test_a_package_without_inputs_ends_only_without_a_result():                                                     # the package
+    records = defined(package(inputs=[]))
+    refused_result(result(records, claims=["C1"]), "p1", "claim_outside_inputs")
+    assert result(records, reason="needs_evidence")["ok"] is True
+
+
+def test_a_result_record_with_one_thing_wrong_does_not_count():                                                     # AC-16, AC-17
+    records = pair()
+    claims, none = result(records, claims=["C1", "C2"])["entries"][0], result(records, reason="empty")["entries"][0]
+    assert outcome(add(records, [claims]))[1] == "claims" and outcome(add(records, [none]))[1] == "no_result"          # the controls
+    for entry, wrong in ((claims, {"another owner": dict(owner="own-1"), "owner form": dict(owner="a b"), "no such package": dict(package="p9"),
+                                   "empty": dict(claims=[]), "claim twice": dict(claims=["C1", "C1"]), "claim form": dict(claims=["C1", "X2"]), "text": dict(claims="C1"),
+                                   "too many": dict(claims=["C%d" % n for n in range(1, 202)]), "outcome": dict(outcome="no_result"), "reason too": dict(reason="empty"),
+                                   "outcome word": dict(outcome="done"), "outcome True": dict(outcome=True)}),
+                         (none, {"another owner": dict(owner="own-1"), "reason": dict(reason="tired"), "reason None": dict(reason=None), "outcome": dict(outcome="claims"),
+                                 "claims too": dict(claims=["C1"]), "claims empty": dict(claims=[])})):
+        for name, change in wrong.items():
+            unchanged(records, changed(entry, **change), name)
+        for name, forged in disguised(entry).items():
+            if name in ("tokens", "kind spawn"):                                 # tokens of any record that names the package count; the outcome does not
+                assert outcome(add(records, [forged])) == ("running", None, [], None), name
+            else:
+                unchanged(records, forged, name, skipped=0 if name in ("text subclass", "without packages") else 1)
+
+
+def test_a_package_with_a_result_is_never_overdue():                                                                # T2
+    late = T0 + timedelta(days=9)
+    for ending in (dict(claims=["C1"]), dict(reason="deadline")):
+        records = ended(pair(), **ending)
+        assert [p["overdue"] for p in state(records, now=late)["packages"].values()] == [False, True]
+        assert [p["overdue"] for p in state(records, now=NOW)["packages"].values()] == [False, False]
+        assert [p["overdue"] for p in state(records)["packages"].values()] == [None, None]
+
+
+def test_a_result_for_a_name_that_is_no_name_is_an_error():                                                         # T6
+    records = pair()
+    for owner in ("", "a b", "x" * 65, None, 5, Text("own-0")):
+        failed(result(records, owner=owner, reason="empty"), "bad_result")
+    failed(result(records, "define", reason="empty"), "bad_result")
+
+
+def test_the_problems_of_a_refused_result_name_its_package():                                                       # T3
+    r = refused_result(result(pair(), claims=["C9", "C4"]), "p1", "unknown_claim", "claim_without_citation")
+    assert r["problems"] == [{"code": "claim_without_citation", "package": "p1"}, {"code": "unknown_claim", "package": "p1"}]
+
+
+def test_the_first_result_of_a_package_counts():                                                                    # AC-16, AC-17
+    records = pair()
+    claims, more, none = (result(records, **kw)["entries"][0] for kw in (dict(claims=["C1"]), dict(claims=["C2", "C3"]), dict(reason="empty")))
+    for first, second in itertools.permutations([claims, more, none], 2):
+        longer = add(records, [first])
+        unchanged(longer, second, "a second result", skipped=0, ignored=1)
+    unchanged(add(records, [claims]), claims, "the same again", skipped=0, ignored=1)
+
+
+def test_a_claim_is_in_the_result_of_one_package():                                                                 # AC-16, AC-17
+    records = pair()
+    first = result(records, claims=["C1"])["entries"][0]
+    second = result(records, "p2", "own-1", claims=["C1", "C6"])["entries"][0]
+    assert outcome(add(records, [second]), "p2")[1] == "claims"                  # the control
+    unchanged(add(records, [first]), second, "a claim of another result")
+    free = result(records, "p2", "own-1", claims=["C6"])["entries"][0]
+    assert outcome(add(records, [first, second, free]), "p2") == ("result", "claims", ["C6"], None)
+
+
+def test_a_result_before_its_package_does_not_count():                                                              # AC-16
+    records = pair()
+    unchanged([], result(records, reason="empty")["entries"][0], "too early")
+    late = defined(package("p1"), records=add([], result(records, reason="empty")))
+    assert outcome(late) == ("defined", None, [], None)
+
+
+def test_the_claim_rows_have_the_shape_of_the_ledger():                                                             # stable codes
+    records = pair()
+    for bad in (None, {}, "C1", 5, [None], ["C1"], [{}], [{"ref": "C1"}], [{"ref": "E1", "evidence": []}], [{"ref": "C1", "evidence": "E1"}],
+                [{"ref": "C1", "evidence": [5]}], [{"ref": 5, "evidence": []}], ROWS + [None]):
+        failed(result(records, rows=bad, claims=["C1"]), "bad_rows")
+    refused_result(result(records, rows=[], claims=["C1"]), "p1", "unknown_claim")
+
+
+def test_a_result_names_two_hundred_claims_and_not_one_more():                                                      # AC-21
+    rows = [{"ref": "C%d" % n, "evidence": ["E1"]} for n in range(1, 202)]
+    refs = sorted(r["ref"] for r in rows)
+    records = ended(pair(), rows=rows, claims=refs[:200])
+    assert len(outcome(records)[2]) == 200
+    failed(result(pair(), rows=rows, claims=refs), "bad_result")
+
+
+def test_five_thousand_claim_rows_are_read_and_not_one_more():                                                      # AC-21
+    rows = [{"ref": "C%d" % n, "evidence": ["E1"]} for n in range(1, 5002)]
+    assert result(pair(), rows=rows[:5000], claims=["C1"])["ok"] is True
+    failed(result(pair(), rows=rows, claims=["C1"]), "bad_rows")
+
+
+def test_every_entry_of_result_fits_the_proof_log():                                                                # AC-22
+    rows = [{"ref": "C%d" % (10 ** 10 + n), "evidence": ["E1"]} for n in range(200)]
+    fits_the_log(result(pair(), rows=rows, claims=[r["ref"] for r in rows])["entries"])
+    fits_the_log(result(pair(), reason="needs_evidence")["entries"] + result(pair(), "p1", "own-1", reason="empty")["entries"])
+
+
+def full_run(define_, admit_, result_, records):
+    """Two planned packages and a duplicate, a refused spawn, two spawns, a result and no result. Each step writes its entries before the next."""
+    names = [a["package"] for a in orchestrator_plan(400, 300)["assignments"]]
+    records = define_(records, [other(names[0], budget=400), other(names[1], budget=300), other("repeat", question=other(names[0])["question"].upper())])
+    records = admit_(records, request(names[0], tokens=401))
+    records = admit_(records, request(names[0], tokens=400))
+    records = admit_(records, request(names[1], agent="a2", tokens=300))
+    records = result_(records, names[0], "own-0", claims=["C1", "C2"])
+    return result_(records, names[1], "own-1", reason="needs_evidence")
+
+
+def test_a_whole_run_read_by_every_other_module():                                                                  # AC-23
+    plan, seen = orchestrator_plan(400, 300), []
+
+    def step(records, entries):
+        records = add(records, entries)
+        said = O.next_step(plan, records, chain(records))
+        seen.append(next(k for k in ("step", "waiting", "done") if k in said))
+        return records
+    records = full_run(lambda r, p: step(r, define(r, *p)), lambda r, q: step(r, admit(r, q)), lambda r, *a, **kw: step(r, result(r, *a, **kw)), [])
+    assert seen == ["step", "step", "step", "waiting", "waiting", "done"]
+    book = O.budget(plan, records)["budget"]
+    assert book["by_agent"] == {"a1": 400, "a2": 300}
+    others_see_the_same(records)
+    told = prooflog.replay(records)
+    assert told["checks"] == [] and told["missing"] == [] and len(told["refusals"]) == 1
+    s = state(records)
+    assert dict(s["merged"]) == {"repeat": "documents-01"} and s["with_claims"] == ["documents-01"] and s["open"] == [] and counters(s) == (0, 0)
+    assert set(s["packages"]["documents-01"]["refusals"]) == {"over_package_budget"}
+    again = [dict(r, payload=json.loads(prooflog.canonical(r["payload"]))) for r in records]
+    assert state(again) == s
+
+
+def test_a_text_that_was_not_checked_is_never_in_an_answer_about_a_result():                                        # AC-20
+    entries = [result(pair(), claims=["C1"])["entries"][0], result(pair(), reason="empty")["entries"][0]]
+    bad = [changed(e, **{name: value}) for e in entries for name in e["payload"] for value in (PLANT, [PLANT], {PLANT: PLANT})]
+    records = add(pair(), planted() + bad)
+    rows = [dict(r, agent=PLANT, role=PLANT, text=PLANT, status=PLANT) for r in ROWS]
+    answers = [state(records), result(records, rows=rows, claims=["C1"]), result(records, rows=rows, claims=["C4"]), result(records, rows=rows, reason="empty")]
+    assert [a["ok"] for a in answers] == [True, True, False, True]
+    for n, answer in enumerate(answers):
+        assert PLANT not in json.dumps(answer) and unchecked(answer, [QUESTION, other("p2")["question"]]) == [], n
+    for wrong in (dict(pid=PLANT), dict(owner=PLANT), dict(reason=PLANT), dict(claims=[PLANT]), dict(rows=[{"ref": PLANT, "evidence": []}])):
+        r = result(records, **dict(dict(reason="empty") if "claims" not in wrong else {}, **wrong))
+        assert r["ok"] is False and PLANT not in json.dumps(r), r
+
+
+def test_the_same_result_gives_the_same_answer():                                                                   # AC-25
+    P, records = _module(), pair()
+    call = lambda r, c, w: P.result(r, c, w, case_tokens=TOTAL, package="p1", owner="own-0", claims=["C1", "C2"])
+    assert same_twice(call, records, chain(records), ROWS)["ok"] is True
+    assert same_twice(lambda r, c: P.state(r, c, case_tokens=TOTAL, now=NOW), *(lambda r: (r, chain(r)))(ended(records, claims=["C1"])))["ok"] is True
+
+
+def test_no_argument_of_result_raises():                                                                            # AC-19
+    records = pair()
+    log = dict(records=records, chain=chain(records), rows=ROWS[:2], case_tokens=TOTAL, package="p1", owner="own-0")
+    never_raises(_module().result, dict(log, claims=["C1", "C2"]))
+    never_raises(_module().result, dict(log, reason="empty"))
+    closed = ended(ended(records, claims=["C1"]), "p2", "own-1", reason="empty")
+    never_raises(_module().state, dict(records=closed, chain=chain(closed), case_tokens=TOTAL))
+
+
+def test_no_log_of_mixed_records_gives_a_package_more_room_or_a_second_outcome():                                   # AC-17, AC-19
+    rng = random.Random(1925)
+    base = ended(pair(), claims=["C1"])
+    held = state(base)["packages"]["p1"]
+    valid = [dict(kind=r["kind"], agent=r["agent"], payload=r["payload"], tokens=r["tokens"]) for r in base]
+    valid += [result(pair(), claims=["C2"])["entries"][0], result(pair(), "p2", "own-1", claims=["C1", "C6"])["entries"][0], note(done="a1"),
+              result(pair(), "p2", "own-1", claims=["C6"])["entries"][0], result(pair(), "p2", "own-1", reason="failed")["entries"][0], refusal("p1", ["no_tokens"])]
+    outcomes = set()
+    for n in range(400):
+        records = add(base, junk_log(rng, valid, rng.randint(1, 12)))
+        s = state(records, now=NOW)
+        now = s["packages"]["p1"]
+        assert all(now[k] == held[k] for k in ("question", "inputs", "budget", "max_depth", "deadline", "owner", "outcome", "claims", "reason")), n
+        assert now["tokens"] >= held["tokens"] and sum(p["budget"] for p in s["packages"].values()) <= TOTAL, n
+        assert sorted(s["with_claims"] + s["open"] + [i for i, p in s["packages"].items() if p["outcome"] == "no_result"]) == sorted(s["packages"]), n
+        claims = [c for p in s["packages"].values() for c in p["claims"] or []]
+        assert len(claims) == len(set(claims)), n
+        outcomes.add(s["packages"]["p2"]["outcome"])
+        for r in (admit(records, request("p1", agent="a%d" % (90 + n % 5))), result(records, "p1", "own-0", claims=["C2"])):
+            assert r["ok"] is False and "package_ended" in r["codes"], (n, r)
+    assert outcomes == {None, "claims", "no_result"}                             # the run did reach records that count
+
+
+def test_the_refusal_codes_are_complete_and_in_order():                                                             # stable codes
+    assert _module().REFUSALS == (
+        "package_exists", "duplicate_id", "unknown_field", "unknown_tool", "unknown_evidence", "depth_over_limit", "deadline_passed", "too_big",
+        "too_many_packages", "too_many_merged", "too_many_children", "over_budget",
+        "unknown_package", "package_merged",
+        "package_ended",
+        "no_tokens", "inputs_widened", "over_package_budget", "too_deep_for_package", "past_deadline",
+        "not_the_owner", "unknown_claim", "claim_without_citation", "claim_outside_inputs", "claim_in_another_package")

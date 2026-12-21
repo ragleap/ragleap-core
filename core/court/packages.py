@@ -1,8 +1,9 @@
-"""Work packages for the AI court (issue #1924, docs/court-packages.md): what a package is, the budget sum, merged duplicates and spawns.
+"""Work packages for the AI court (issue #1924, docs/court-packages.md): what a package is, the budget sum, merged duplicates, spawns, results.
 
 A package is one question with its inputs, a token budget, a depth, a deadline and an owner. It never changes: the first record that defines an
 id counts. The limits are the ones of the control rods (rods.py) and the two package counts of orchestrator.py; this module adds records.
 `admit` asks the rods and adds the rules of the package. A refusal by a rule returns entries too, so a stop can be recorded.
+A package ends with one result record, which says "claims" or "no_result" and why. Silence is not a result: without that record it is open.
 
 Nothing here writes: a function returns "entries", and the caller puts them in the proof log (#1882) in order. What happened is always worked
 out again from the records of the log. Those are untrusted, so for each one the entry this module would have written is built from its checked
@@ -24,13 +25,18 @@ KEYS = ("id", "question", "field", "inputs", "budget", "max_depth", "deadline", 
 MAX_PACKAGES = orchestrator.MAX_PACKAGES        # the packages of a case, and apart from them the merged ids
 MAX_CHILDREN = orchestrator.MAX_CHILDREN        # the packages of one owner
 MAX_DEADLINE = 40                               # characters
-MAX_ROWS = 5000                                 # evidence rows in one call
+MAX_ROWS = 5000                                 # evidence rows, and claim rows, in one call
+MAX_CLAIMS = 200                                # in one result
 MAX_PROBLEMS = 64
 DEFINE = "define"                               # the subject of a refused definition, so no package has this id
 DIFFERS = ("field", "budget", "max_depth", "deadline", "allowed_tools")         # what a duplicate can have that the kept package has not
 REFUSALS = ("package_exists", "duplicate_id", "unknown_field", "unknown_tool", "unknown_evidence", "depth_over_limit", "deadline_passed", "too_big",
-            "too_many_packages", "too_many_merged", "too_many_children", "over_budget", "unknown_package", "package_merged", "no_tokens",
-            "inputs_widened", "over_package_budget", "too_deep_for_package", "past_deadline")
+            "too_many_packages", "too_many_merged", "too_many_children", "over_budget", "unknown_package", "package_merged", "package_ended",
+            "no_tokens", "inputs_widened", "over_package_budget", "too_deep_for_package", "past_deadline", "not_the_owner", "unknown_claim",
+            "claim_without_citation", "claim_outside_inputs", "claim_in_another_package")
+REASONS = ("empty", "failed", "claims_refused", "limit", "budget", "deadline", "needs_evidence", "stopped")
+OUTCOMES = ("claims", "no_result")
+STATUSES = ("defined", "running", "result", "no_result")
 
 
 def _fail(code, **more):
@@ -89,6 +95,23 @@ def _templates_ok(value) -> bool:
     return type(value) in (list, tuple, set, frozenset) and all(type(name) is str for name in value)
 
 
+def _claims(rows):
+    """claim ref -> the evidence it cites, from the ledger's claim rows, or None."""
+    if type(rows) is not list or len(rows) > MAX_ROWS or not all(
+            _dict(r) and messages._ref_ok(_text(r.get("ref")), "C") and _refs_ok(r.get("evidence"), "E", MAX_ROWS) for r in rows):
+        return None
+    return {r["ref"]: set(r["evidence"]) for r in rows}
+
+
+def _outcome(claims, reason):
+    """How a package ended, when exactly one of the two is given and has the right form, else None."""
+    if claims is None:
+        return {"outcome": "no_result", "reason": reason} if _text(reason) in REASONS else None
+    if reason is not None or not _refs_ok(claims, "C", MAX_CLAIMS) or not claims:
+        return None
+    return {"outcome": "claims", "claims": list(claims)}
+
+
 def _checked(package):
     """(the package with its values as they are stored, None), or (None, the first key whose value has the wrong form). The rules that need
     the catalogues, the evidence or the limits come later."""
@@ -134,6 +157,10 @@ def _refusal_entry(subject, codes, **agent) -> dict:
     return _entry("refusal", {"gate": "packages", "subject": subject, "codes": codes, **agent})
 
 
+def _result_entry(pid, owner, outcome) -> dict:
+    return _entry("message", {"packages": "result", "package": pid, "owner": owner, **outcome})
+
+
 def _is_entry(record, entry) -> bool:
     return all(_same(record.get(k), entry[k]) for k in entry)
 
@@ -160,8 +187,9 @@ class _Log:
         self.packages, self.merged = {}, {}                      # id: the package as state() shows it; merged id: the id it went into
         self.records = records
         self.first = {}                                          # key: the id of the package with this key
+        self.claimed = {}                                        # claim ref: the id of the package whose result names it
         self.skipped = self.ignored = 0
-        take = {"defined": self.take_defined, "merged": self.take_merged}
+        take = {"defined": self.take_defined, "merged": self.take_merged, "result": self.take_result}
         for record in records:
             payload = record.get("payload")
             if not _dict(payload):
@@ -198,6 +226,7 @@ class _Log:
             self.packages[package["id"]] = {
                 **{k: package[k] for k in KEYS[1:]}, "owner": owner, "key": key,
                 "agents": [], "tokens": 0, "refusals": {},
+                "outcome": None, "claims": None, "reason": None,
             }
         return codes
 
@@ -239,6 +268,18 @@ class _Log:
             return "skipped"
         shown = self.packages[subject]["refusals"]
         shown.update({code: shown.get(code, 0) + 1 for code in codes})
+
+    def take_result(self, record, payload):
+        pid, outcome = _text(payload.get("package")), _outcome(payload.get("claims"), payload.get("reason"))
+        package = self.packages.get(pid)
+        if package is None or outcome is None or not _is_entry(record, _result_entry(pid, package["owner"], outcome)):
+            return "skipped"
+        if package["outcome"]:
+            return "ignored"
+        if any(ref in self.claimed for ref in outcome.get("claims", ())):
+            return "skipped"
+        package.update(outcome)
+        self.claimed.update(dict.fromkeys(outcome.get("claims", ()), pid))
 
     def count_agents(self, records):
         """The agents of each package as the rods see them, and the tokens of every record that names it, whatever else is in the record."""
@@ -377,6 +418,7 @@ def admit(records, chain, request, *, case_tokens, templates, now, limits=None) 
     else:
         entries = [_entry("spawn", dict(payload, field=package["field"]), agent, used)]
         rules.update({"too_big": not _fits(entries[0]), "inputs_widened": not set(payload["inputs"]) <= set(package["inputs"]),
+                      "package_ended": package["outcome"] is not None,
                       "over_package_budget": package["tokens"] + used > package["budget"], "too_deep_for_package": depth > package["max_depth"],
                       "past_deadline": moment > rods._when(package["deadline"])})
     problems = {(pid, code) for code, broken in rules.items() if broken}
@@ -386,10 +428,45 @@ def admit(records, chain, request, *, case_tokens, templates, now, limits=None) 
     return {"ok": True, "package": pid, "agent": agent, "depth": depth, "entries": entries}
 
 
+def result(records, chain, rows, *, case_tokens, package, owner, claims=None, reason=None) -> dict:
+    """End a package with exactly one of `claims`, a list of at least one claim ref, or `reason`, one of REASONS for having no result."""
+    log, err = _read(records, chain, case_tokens)
+    if err:
+        return err
+    cites, outcome = _claims(rows), _outcome(claims, reason)
+    if cites is None:
+        return _fail("bad_rows")
+    if outcome is None or not _id(package) or not _name(owner):
+        return _fail("bad_result")
+    held = log.packages.get(package)
+    if held is None:
+        return _refused(package, {(package, "package_merged" if package in log.merged else "unknown_package")})
+    rules = {"package_ended": held["outcome"] is not None, "not_the_owner": owner != held["owner"]}
+    codes = {code for code, broken in rules.items() if broken}
+    for ref in outcome.get("claims", ()):
+        if ref not in cites:
+            codes.add("unknown_claim")
+        elif not cites[ref]:
+            codes.add("claim_without_citation")
+        elif not cites[ref] <= set(held["inputs"]):
+            codes.add("claim_outside_inputs")
+        if log.claimed.get(ref, package) != package:
+            codes.add("claim_in_another_package")
+    if codes:
+        return _refused(package, {(package, code) for code in codes})
+    return {"ok": True, "package": package, "outcome": outcome["outcome"], "entries": [_result_entry(package, owner, outcome)]}
+
+
+def _status(package) -> str:
+    if package["outcome"]:
+        return "result" if package["outcome"] == "claims" else "no_result"
+    return "running" if package["agents"] else "defined"
+
+
 def state(records, chain, *, case_tokens, now=None) -> dict:
-    """The packages of the case, from the records of its log. "merged" holds the ids of duplicates with the id each went into, "skipped" counts
-    records of this module that are malformed or break a rule, and "ignored" valid ones for an id that was known already. A package is
-    "overdue" when `now` is after its deadline."""
+    """The packages of the case, from the records of its log. "merged" holds the ids of duplicates with the id each went into, "open" the packages
+    without a result record and "with_claims" the only ones that have a result. "skipped" counts records of this module that are malformed or
+    break a rule, and "ignored" valid ones that came too late: the id was known already, or the package had ended."""
     log, err = _read(records, chain, case_tokens)
     if err:
         return err
@@ -397,5 +474,9 @@ def state(records, chain, *, case_tokens, now=None) -> dict:
     if moment is None and now is not None:
         return _fail("bad_now")
     for package in log.packages.values():
-        package["overdue"] = None if moment is None else moment > rods._when(package["deadline"])
-    return {"ok": True, "packages": log.packages, "merged": log.merged, "skipped": log.skipped, "ignored": log.ignored}
+        ended = package["outcome"] is not None
+        package["overdue"] = None if moment is None else not ended and moment > rods._when(package["deadline"])
+        package["status"] = _status(package)
+    return {"ok": True, "packages": log.packages, "merged": log.merged,
+            "open": [pid for pid, p in log.packages.items() if p["outcome"] is None],
+            "with_claims": [pid for pid, p in log.packages.items() if p["outcome"] == "claims"], "skipped": log.skipped, "ignored": log.ignored}
