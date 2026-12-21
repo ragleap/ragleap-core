@@ -1,12 +1,14 @@
-"""AI court checks for outbreaks and public health: attack rates, incidence, case fatality, the SMR and the epidemic curve (part of #1994, toolkit #1973).
+"""AI court checks for outbreaks and public health: attack rates, incidence, case fatality, the SMR, direct standardization and the epidemic
+curve (part of #1994, toolkit #1973).
 
 Plain code, standard library only, no network, no files and no model. Nothing calls it yet. Every function returns a dict with "ok" and never
 raises; a refusal is {"ok": False, "error": code}. Inputs are exact: whole numbers, fractions or decimals written as text. A float is refused
 because it is not exact.
 
-Exact and approximate: every rate, ratio, expected count and bin count here is an exact fraction or a whole number. The one result that is
-not is the optional interval for an incidence rate or an SMR: exact Poisson limits (Garwood), whose definition is exact but whose limits are
-found numerically (bisection with 60 significant digits, rounded outward); see INTERVAL_METHOD.
+Exact and approximate: every rate, ratio, expected count and bin count here is an exact fraction or a whole number. The results that are
+not are the optional intervals. For an incidence rate or an SMR they are exact Poisson limits (Garwood), whose definition is exact but whose
+limits are found numerically (bisection with 60 significant digits, rounded outward); see INTERVAL_METHOD. For a directly standardized rate it
+is the gamma interval of Fay and Feuer, which is itself an approximation, with gamma quantiles found the same way; see GAMMA_METHOD.
 
 What this does and does not do: it takes aggregate counts and dates only, never a record about a person (#1849). It computes what the counts
 give under stated assumptions (a closed population, complete case finding). It never diagnoses, never names a person, a cause or a source of an
@@ -32,17 +34,48 @@ MAX_INTERVAL_COUNT = 1000
 PRECISION = 60
 LIMIT_PLACES = 10
 BISECTION_WIDTH = Decimal("1e-25")
+GAMMA_TAIL = Decimal("1e-60")
 # Two-sided confidence levels: the share left out, split equally between the two tails. These are the levels of the published table the tests use.
 CONFIDENCE = {"80": Fraction(1, 5), "90": Fraction(1, 10), "95": Fraction(1, 20), "98": Fraction(1, 50), "99": Fraction(1, 100), "99.8": Fraction(1, 500)}
 INTERVAL_METHOD = ("exact Poisson limits (Garwood): the lower limit is the mean that makes a count this large or larger have probability alpha/2, "
                    "the upper limit the mean that makes a count this small or smaller have probability alpha/2. The definition is exact; the limits are "
                    "found by bisection on the Poisson tail sums with 60 significant digits to within 1e-25, then rounded outward to 10 decimal places.")
 POISSON = "the count follows a Poisson distribution: cases occur independently at a constant rate"
+GAMMA_METHOD = ("gamma interval of Fay and Feuer (Statistics in Medicine 1997; 16: 791-801), an approximation: with w_i = (standard share of band i) / "
+                "(study population of band i), y = sum w_i x cases_i, v = sum w_i^2 x cases_i and wM the largest w_i, the lower limit is the alpha/2 "
+                "quantile of a gamma distribution with shape y^2/v and scale v/y (0 when y is 0) and the upper limit is the 1 - alpha/2 quantile of "
+                "a gamma distribution with shape (y + wM)^2/(v + wM^2) and scale (v + wM^2)/(y + wM). Each quantile is computed for scale 1 in 60 "
+                "significant digits: the incomplete gamma series is summed until the terms left are below 1e-60 of the sum and divided by the same "
+                "series at a point where the Chernoff bound on the upper tail is below 1e-60; bisection runs to within 1e-25 and the quantile is "
+                "rounded outward to 10 decimal places, then multiplied by the exact scale.")
+POISSON_BANDS = "the cases in each band follow a Poisson distribution and the bands are independent of each other"
+NOTE_GAMMA = ("The gamma interval is an approximation. Fay and Feuer show it is exact when the standard is proportional to the study population, "
+              "and it was conservative (too wide rather than too narrow) in their simulations.")
 BAND_FIELDS = ("band", "rate", "per", "population", "source", "source_date")
 NOTE_SIGNAL = "Under these assumptions only. This is a signal for an epidemiologist: it names no one, makes no diagnosis and does not show a cause."
 NOTE_PROPORTION = "This is a proportion of people, not a rate over time. For an interval use stats.wilson_interval."
 CLOSED = "the population is closed: nobody joined or left during the period"
 COMPLETE = "case finding is complete: every case in the population was found and counted once"
+STUDY_FIELDS = ("band", "cases", "population")
+STANDARD_FIELDS = ("name", "source", "source_date", "bands")
+STANDARD_BAND_FIELDS = ("band", "weight")
+# A reference table with its source and date, in the shape direct_standardized_rate takes. The source prints the age bands with en dashes; they are hyphens here.
+STANDARD_MILLION_1940 = {
+    "name": "US 1940 standard million (NCHS)",
+    "source": ("Curtin LR, Klein RJ. Direct standardization (age-adjusted death rates). Healthy People 2000 Statistical Notes No. 6 Revised, "
+               "National Center for Health Statistics, appendix table II, https://www.cdc.gov/nchs/data/statnt/statnt06rv.pdf"),
+    "source_date": "March 1995; read 2026-12-20",
+    "bands": [{"band": b, "weight": w} for b, w in (
+        ("Under 1 year", 15343), ("1-4 years", 64718), ("5-14 years", 170355), ("15-24 years", 181677), ("25-34 years", 162066),
+        ("35-44 years", 139237), ("45-54 years", 117811), ("55-64 years", 80294), ("65-74 years", 48426), ("75-84 years", 17303),
+        ("85 years and over", 2770))],
+}
+NOTE_INDEX = ("A directly standardized rate is an index for comparison only: its size depends on the standard chosen. Compare two such rates "
+              "only when both use the same standard.")
+NOTE_SMALL = ("Rates from few cases vary a lot from chance alone; Curtin and Klein (NCHS, 1995) give at least 25 deaths in total as a very rough "
+              "guide.")
+NOTE_ROUNDING = ("This uses the exact band rates. NCHS rounds band rates to one decimal before weighting, so a published rate can differ in the "
+                 "last place.")
 
 
 def _fail(code, **more):
@@ -121,6 +154,63 @@ def _interval(k, confidence, scale):
     return {"confidence": confidence + "%", "count_low": forensics.decimal_string(low, LIMIT_PLACES), "count_high": forensics.decimal_string(high, LIMIT_PLACES),
             "low": _outward(low * scale, False), "high": _outward(high * scale, True), "low_exact": _num(low * scale), "high_exact": _num(high * scale),
             "method": INTERVAL_METHOD}, None
+
+
+# ---------------------------------------------------------------- gamma quantiles for a shape that need not be whole
+
+def _decimal(value):
+    """A positive Fraction as a Decimal with PRECISION + 20 places, in the current context."""
+    places = PRECISION + 20
+    return Decimal(value.numerator * 10 ** places // value.denominator).scaleb(-places)
+
+
+def _gamma_series(a, x):
+    """x^a e^-x times the sum over n >= 0 of x^n / ((a+1)...(a+n)). Divided by a, this is the lower incomplete gamma function of a at x. Every
+    term is positive. The sum stops once the next terms shrink by a ratio r < 1 and the bound term x r / (1 - r) on what is left is below
+    GAMMA_TAIL of the sum."""
+    term = total = Decimal(1)
+    n = 0
+    while True:
+        n += 1
+        term = term * x / (a + n)
+        total += term
+        ratio = x / (a + n + 1)
+        if ratio < 1 and term * ratio / (1 - ratio) < total * GAMMA_TAIL:
+            break
+    return (a * x.ln() - x).exp() * total
+
+
+def _gamma_far(a):
+    """A point far into the upper tail of a gamma(a, 1) distribution: the Chernoff bound (t e^(1 - t))^a on the share above t x a is below
+    GAMMA_TAIL there."""
+    far = a + 100
+    while True:
+        t = far / a
+        if a * (t - 1 - t.ln()) > -GAMMA_TAIL.ln():
+            return far
+        far *= 2
+
+
+def _gamma_quantile(shape, p, up):
+    """The p quantile of a gamma distribution with this shape (a Fraction of at least 1) and scale 1, as a Fraction rounded outward to
+    LIMIT_PLACES places (down for a lower limit, up for an upper one). The distribution function is the series at the point over the same series
+    at a far point (_gamma_far), which leaves out an upper tail below GAMMA_TAIL; the quantile is found by bisection to within BISECTION_WIDTH."""
+    step = Decimal(1).scaleb(-LIMIT_PLACES)
+    with localcontext() as ctx:
+        ctx.prec = PRECISION
+        a = _decimal(shape)
+        target = Decimal(p.numerator) / Decimal(p.denominator)
+        far = _gamma_far(a)
+        whole = _gamma_series(a, far)
+        lo, hi = Decimal(0), far
+        while hi - lo > BISECTION_WIDTH:
+            mid = (lo + hi) / 2
+            if _gamma_series(a, mid) < target * whole:
+                lo = mid
+            else:
+                hi = mid
+        value = hi.quantize(step, rounding=ROUND_CEILING) if up else lo.quantize(step, rounding=ROUND_FLOOR)
+    return Fraction(value)
 
 
 # ---------------------------------------------------------------- attack rates
@@ -313,6 +403,202 @@ def standardized_mortality_ratio(observed, bands, confidence=None) -> dict:
             "notes": [("An SMR compares one population with the reference rates only. Two SMRs with different age structures are not comparable with "
                        "each other."), "An SMR above 1 is more deaths than the reference rates give; it does not show why.", NOTE_SIGNAL]}
 
+
+# ---------------------------------------------------------------- directly standardized rate
+
+def _bad_entry(entry, fields, index, part):
+    """A refusal if `entry` is not a dict with exactly these text keys, else None."""
+    if type(entry) is not dict or len(entry) != len(fields) or any(type(key) is not str for key in entry) or set(entry) != set(fields):
+        return _fail("bad_band_entry", index=index, part=part, fields=list(fields))
+    return None
+
+
+def _study_bands(bands):
+    """([band dicts], None) or (None, refusal) for the study group: a label, a case count and a population per band."""
+    if not isinstance(bands, (list, tuple)) or not bands:
+        return None, _fail("bad_bands", part="bands")
+    if len(bands) > MAX_BANDS:
+        return None, _fail("too_big")
+    parsed, seen = [], set()
+    for index, entry in enumerate(bands):
+        refusal = _bad_entry(entry, STUDY_FIELDS, index, "bands")
+        if refusal:
+            return None, refusal
+        label = _label(entry["band"], MAX_LABEL)
+        if label is None:
+            return None, _fail("bad_band", index=index, part="bands")
+        if label in seen:
+            return None, _fail("duplicate_band", index=index, part="bands")
+        seen.add(label)
+        people, refusal = _count(entry["population"], 0, MAX_POPULATION, "bad_population")
+        if refusal:
+            return None, dict(refusal, index=index, part="bands")
+        cases, refusal = _count(entry["cases"], 0, MAX_POPULATION, "bad_cases")
+        if refusal:
+            return None, dict(refusal, index=index, part="bands")
+        if people == 0:
+            return None, _fail("zero_population", index=index, part="bands")
+        if cases > people:
+            return None, _fail("cases_above_population", index=index, part="bands")
+        parsed.append({"band": label, "cases": cases, "population": people})
+    return parsed, None
+
+
+def _standard(standard):
+    """(standard dict, None) or (None, refusal): a name, a source, its date and a weight per band (any nonnegative exact number)."""
+    if type(standard) is not dict or any(type(key) is not str for key in standard) or set(standard) != set(STANDARD_FIELDS):
+        return None, _fail("bad_standard", fields=list(STANDARD_FIELDS))
+    name = _label(standard["name"], MAX_LABEL)
+    if name is None:
+        return None, _fail("bad_standard_name")
+    source = _label(standard["source"], MAX_SOURCE)
+    if source is None:
+        return None, _fail("missing_source", part="standard")
+    source_date = _label(standard["source_date"], MAX_LABEL)
+    if source_date is None:
+        return None, _fail("missing_source_date", part="standard")
+    bands = standard["bands"]
+    if not isinstance(bands, (list, tuple)) or not bands:
+        return None, _fail("bad_bands", part="standard")
+    if len(bands) > MAX_BANDS:
+        return None, _fail("too_big")
+    weights = {}
+    for index, entry in enumerate(bands):
+        refusal = _bad_entry(entry, STANDARD_BAND_FIELDS, index, "standard")
+        if refusal:
+            return None, refusal
+        label = _label(entry["band"], MAX_LABEL)
+        if label is None:
+            return None, _fail("bad_band", index=index, part="standard")
+        if label in weights:
+            return None, _fail("duplicate_band", index=index, part="standard")
+        weight = study_checks._exact(entry["weight"])
+        if weight is None or weight < 0:
+            return None, _fail("bad_weight", index=index, part="standard")
+        weights[label] = weight
+    total = sum(weights.values(), Fraction(0))
+    if total == 0:
+        return None, _fail("zero_standard")
+    return {"name": name, "source": source, "source_date": source_date, "weights": weights, "total": total}, None
+
+
+def _direct(bands, standard):
+    """(parsed study bands, parsed standard, None) or (None, None, refusal). The band labels must match exactly."""
+    std, refusal = _standard(standard)
+    if refusal:
+        return None, None, refusal
+    study, refusal = _study_bands(bands)
+    if refusal:
+        return None, None, refusal
+    labels = [b["band"] for b in study]
+    if set(labels) != set(std["weights"]):
+        return None, None, _fail("bands_do_not_match", missing=[x for x in std["weights"] if x not in labels],
+                                 extra=[x for x in labels if x not in std["weights"]])
+    return study, std, None
+
+
+def _gamma_interval(study, std, confidence, scale):
+    """(interval dict, None), (None, None) when no confidence was asked for, or (None, refusal): the gamma interval of Fay and Feuer."""
+    if confidence is None:
+        return None, None
+    if not isinstance(confidence, str) or confidence not in CONFIDENCE:
+        return None, _fail("bad_confidence")
+    if sum(b["cases"] for b in study) > MAX_INTERVAL_COUNT:
+        return None, _fail("too_big")
+    alpha = CONFIDENCE[confidence]
+    w = [std["weights"][b["band"]] / std["total"] / b["population"] for b in study]
+    y = sum((wi * b["cases"] for wi, b in zip(w, study)), Fraction(0))
+    v = sum((wi * wi * b["cases"] for wi, b in zip(w, study)), Fraction(0))
+    top = max(w)
+    low = Fraction(0) if y == 0 else _gamma_quantile(y * y / v, alpha / 2, False) * v / y
+    high = _gamma_quantile((y + top) ** 2 / (v + top * top), 1 - alpha / 2, True) * (v + top * top) / (y + top)
+    return {"confidence": confidence + "%", "low": _outward(low * scale, False), "high": _outward(high * scale, True), "low_exact": _num(low * scale),
+            "high_exact": _num(high * scale), "variance_per_person": _num(v), "largest_weight_per_person": _num(top), "method": GAMMA_METHOD}, None
+
+
+def direct_standardized_rate(bands, standard, per=100000, confidence=None) -> dict:
+    """A directly standardized (age-adjusted) rate: sum of w_i x rate_i / sum of w_i, times `per`. Exact. `bands` lists the study group, each
+    band a dict with the fields in STUDY_FIELDS: a label (an age band, say "45-54 years"), the cases and the population. `standard` is a dict
+    with the fields in STANDARD_FIELDS: a name, a source and its date, and the bands, each a dict with the fields in STANDARD_BAND_FIELDS: the
+    same label and its weight (a standard population count or a share; only the shares matter). STANDARD_MILLION_1940 is one. Every label must
+    appear in both, exactly once. With `confidence` (a key of CONFIDENCE) the result also gives the gamma interval of Fay and Feuer, for at most
+    MAX_INTERVAL_COUNT cases in total."""
+    scale, refusal = _count(per, 1, MAX_PER, "bad_per")
+    if refusal:
+        return refusal
+    study, std, refusal = _direct(bands, standard)
+    if refusal:
+        return refusal
+    rows, rate = [], Fraction(0)
+    for b in study:
+        share = std["weights"][b["band"]] / std["total"]
+        band_rate = Fraction(b["cases"], b["population"])
+        rate += share * band_rate
+        rows.append({"band": b["band"], "cases": b["cases"], "population": b["population"], "rate": _num(band_rate * scale),
+                     "weight": _num(share), "weighted_rate": _num(share * band_rate * scale)})
+    cases, people = sum(b["cases"] for b in study), sum(b["population"] for b in study)
+    crude = Fraction(cases, people)
+    interval, refusal = _gamma_interval(study, std, confidence, scale)
+    if refusal:
+        return refusal
+    echo = {"name": std["name"], "source": std["source"], "source_date": std["source_date"],
+            "bands": [{"band": label, "weight": str(weight)} for label, weight in std["weights"].items()]}
+    return {"ok": True, "rate": _num(rate * scale), "per": scale, "rate_per_person": _num(rate), "crude_rate": _num(crude * scale), "cases": cases,
+            "population": people, "bands": rows, "standard": echo, "standard_total": _num(std["total"]), "interval": interval,
+            "formula": "directly standardized rate = sum of w_i x (cases_i / population_i) / sum of w_i, times per",
+            "statement": f"Under these assumptions the calculation gives a directly standardized rate of {_dec(rate * scale)} per {scale} on the standard {std['name']}.",
+            "assumptions": [COMPLETE, "the cases and the population of each band come from the same population and period",
+                            "the bands cover the whole study group and do not overlap", "a band label means the same age range in the study group and the standard"]
+            + ([POISSON_BANDS, "the populations and the standard are treated as known without error"] if interval else []),
+            "notes": [NOTE_INDEX, NOTE_SMALL, NOTE_ROUNDING] + ([NOTE_GAMMA] if interval else []) + [NOTE_SIGNAL]}
+
+
+
+def _rate_from_result(result, which):
+    """(rate per person, parsed standard, None) or (None, None, refusal). The rate is recomputed from the bands and the standard a result of
+    direct_standardized_rate echoes; its other fields are not trusted."""
+    bad = _fail("bad_rate_result", which=which)
+    if type(result) is not dict or result.get("ok") is not True:
+        return None, None, bad
+    rows = result.get("bands")
+    if not isinstance(rows, (list, tuple)) or len(rows) > MAX_BANDS:
+        return None, None, bad
+    if any(type(row) is not dict or any(field not in row for field in STUDY_FIELDS) for row in rows):
+        return None, None, bad
+    study, std, refusal = _direct([{field: row[field] for field in STUDY_FIELDS} for row in rows], result.get("standard"))
+    if refusal:
+        return None, None, dict(bad, reason=refusal["error"])
+    rate = sum((std["weights"][b["band"]] / std["total"] * Fraction(b["cases"], b["population"]) for b in study), Fraction(0))
+    return rate, std, None
+
+
+def _same_standard(one, two):
+    shares = [{label: weight / s["total"] for label, weight in s["weights"].items()} for s in (one, two)]
+    return shares[0] == shares[1] and all(one[key] == two[key] for key in ("name", "source", "source_date"))
+
+
+def rate_ratio(rate_a, rate_b) -> dict:
+    """The ratio of two directly standardized rates, rate A / rate B, each given as the result of direct_standardized_rate. Exact. Both must use
+    the same standard: the same name, source, date and shares band by band. The rates are recomputed from the bands and the standard each result
+    echoes, so an edited rate field changes nothing; a band that fails the checks is refused, but a valid count that was changed cannot be told
+    apart. No interval is given for the ratio."""
+    a, std_a, refusal = _rate_from_result(rate_a, "a")
+    if refusal:
+        return refusal
+    b, std_b, refusal = _rate_from_result(rate_b, "b")
+    if refusal:
+        return refusal
+    if not _same_standard(std_a, std_b):
+        return _fail("different_standards")
+    if b == 0:
+        return _fail("zero_rate")
+    ratio = a / b
+    return {"ok": True, "rate_ratio": _num(ratio), "rate_a_per_person": _num(a), "rate_b_per_person": _num(b), "difference_per_person": _num(a - b),
+            "standard": std_a["name"], "formula": "rate ratio = directly standardized rate A / directly standardized rate B, on the same standard",
+            "statement": f"Under these assumptions the calculation gives a rate ratio of {_dec(ratio)} (rate A over rate B, on the standard {std_a['name']}).",
+            "assumptions": ["both rates use the same standard and the same bands", "the assumptions of each directly standardized rate hold"],
+            "notes": [("A ratio of standardized rates depends on the standard when the band rates of the two groups do not keep the same ratio "
+                       "from band to band; then compare the band rates instead."), "No interval is given for the ratio.", NOTE_SIGNAL]}
 
 # ---------------------------------------------------------------- epidemic curve
 
