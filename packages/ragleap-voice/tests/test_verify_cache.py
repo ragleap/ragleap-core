@@ -30,8 +30,12 @@ def counter(monkeypatch):
     return calls
 
 
-def test_second_call_does_not_rehash(tmp_path, counter):
+def test_second_call_does_not_rehash(tmp_path, counter, monkeypatch):
     lock, d = make(tmp_path)
+    # This test covers the cache hit, not the filesystem's timestamp resolution.
+    # Other tests exercise invalidation using real fingerprints.
+    fingerprint = ((".", 0, 0, 0, 0, 0, 0),)
+    monkeypatch.setattr(api, "_fingerprint", lambda _directory: fingerprint)
     assert api._verify_cached(lock, d) == []
     assert api._verify_cached(lock, d) == []
     assert api._verify_cached(lock, d) == []
