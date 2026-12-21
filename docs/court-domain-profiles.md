@@ -42,7 +42,7 @@ Rules between fields:
 
 - every role named under `outputs` must be in `roles` (`unknown_role`);
 - an action in `never_automatic` that is also an output kind must have at least one sign-off role (`empty_signoff`). An action in `never_automatic` that is not an output kind is not allowed at all; the list says so out loud for the reviewer;
-- a forbidden phrase is printable text with at least one letter or digit, at most 80 characters once folded, and two phrases that fold to the same text are refused (`bad_forbidden`).
+- a forbidden phrase is printable text with at least one letter, digit or `_`, at most 80 characters once folded, and two phrases that fold to the same text are refused (`bad_forbidden`).
 
 An invented example. The field, the roles and the limits are made up for this page:
 
@@ -89,7 +89,7 @@ These are proposals from issue #2198, written here as design for review. None of
 
 ## check_output
 
-`check_output(profile, output_kind, text, signoffs)` checks one result before it leaves the court. `signoffs` is a list of the roles that have signed off. The profile and the arguments are checked first: a role in `signoffs` that the profile does not know is refused with `unknown_role`. Then it refuses, in this order: an output kind that is not allowed (`output_not_allowed`), text that holds a forbidden phrase (`forbidden_word`, with the phrase), and an output whose sign-off roles are not all present (`missing_signoff`, with the missing roles). A forbidden phrase is refused even when every role has signed off. An ok answer is `{"ok": True, "kind", "signed", "screen"}`, where `screen` says in plain words that the word check is a screen, not a guarantee.
+`check_output(profile, output_kind, text, signoffs)` checks one result before it leaves the court. `signoffs` is a list of the roles that have signed off. The profile and the arguments are checked first: a role in `signoffs` that the profile does not know is refused with `unknown_role`. Then it refuses, in this order: an output kind that is not allowed (`output_not_allowed`), text that holds a forbidden phrase (`forbidden_word`, with the phrase), and an output whose sign-off roles are not all present (`missing_signoff`, with the missing roles). A forbidden phrase is refused even when every role has signed off. An ok answer is `{"ok": True, "kind", "signed", "screen"}`, where `signed` lists the roles the output kind needs (all of them have signed off) and `screen` says in plain words that the word check is a screen, not a guarantee.
 
 `check_output` gets no ceilings, so it checks the profile's format and the rules between fields, not the hard limits. Load a profile once with `validate_profile` and the ceilings; `check_output` and `effective_limits` also take the answer of `validate_profile`.
 
