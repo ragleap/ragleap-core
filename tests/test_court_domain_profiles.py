@@ -1,5 +1,6 @@
 """Domain profiles (#2198): the profile format, hard limits that a profile may only tighten, and the output check. Invented domains only."""
 import copy
+import random
 
 import pytest
 
@@ -267,3 +268,104 @@ def test_check_output_checks_the_profile_format_and_takes_the_answer_of_validate
     assert D.check_output(orchard(outputs={"load-order": []}), "load-order", "x", [])["error"] == "empty_signoff"
     good = D.validate_profile(orchard(), CEILINGS)
     assert D.check_output(good, "route-plan", "Go north.", ["dispatcher"])["ok"] is True
+
+
+# ---------------------------------------------------------------- fuzz: nothing raises
+
+class Odd:
+    """A value whose comparisons and hash raise: no check may lean on them."""
+
+    def __eq__(self, other):
+        raise RuntimeError("eq")
+
+    def __lt__(self, other):
+        raise RuntimeError("lt")
+
+    __hash__ = None
+
+
+def nested(depth):
+    value = [float("nan")]
+    for i in range(depth):
+        value = {"x": value, i: [value]}
+    return value
+
+
+JUNK = [None, "", " ", "x", "analysis", "load-order", "dispatcher", "\ud800", "a\x00b", "\u200b", 0, 1, -1, True, False, 2.5, float("nan"), float("inf"),
+        -float("inf"), 10 ** 400, -(10 ** 400), D.MAX_VALUE, D.MAX_VALUE + 1, b"x", bytearray(b"x"), [], [1], ["x", 1, None], {}, {1: 2},
+        {"a": 1, 2: "b", None: [], (1,): {}}, {"max_tokens": float("nan")}, {"max_tokens": 10 ** 400}, {"max_tokens": 1, 2: 3}, [{}], nested(30),
+        (1,), set(), frozenset({"x"}), {"dispatcher"}, Odd(), [Odd()], {"k": Odd()}, object(), "x" * (D.MAX_TEXT + 1), ["w"] * 1000]
+
+
+def junk_profile(rnd):
+    rec = orchard()
+    for _ in range(rnd.randint(1, 3)):
+        field = rnd.choice(list(D.FIELDS) + ["extra", 1, None, (1,)])
+        rec[field] = rnd.choice(JUNK)
+    if rnd.random() < 0.3:
+        rec["outputs"] = {rnd.choice(["analysis", "load-order", 1, None, (1,)]): rnd.choice(JUNK)}
+    if rnd.random() < 0.3:
+        rec["data"] = {rnd.choice(list(D.DATA_FIELDS) + [1, None]): rnd.choice(JUNK)}
+    if rnd.random() < 0.3:
+        rec["limits"] = {rnd.choice(["max_tokens", "max_orders_per_day", 1, None]): rnd.choice(JUNK)}
+    return rec
+
+
+def answer_is_shaped(out):
+    assert type(out) is dict and out["ok"] in (True, False)
+    if not out["ok"]:
+        assert type(out["error"]) is str
+
+
+def public_calls():
+    return {"validate_profile": [orchard(), CEILINGS], "check_output": [orchard(), "load-order", "x", ["dispatcher", "safety-officer"]]}
+
+
+def test_nothing_raises_on_junk_in_any_argument():
+    rnd = random.Random(2198)
+    for _ in range(2000):
+        prof = rnd.choice([rnd.choice(JUNK), orchard(), junk_profile(rnd), {"ok": True, "profile": rnd.choice(JUNK + [junk_profile(rnd)])}])
+        ceil = rnd.choice([rnd.choice(JUNK), CEILINGS, {rnd.choice(["max_tokens", 1, None, "Max"]): rnd.choice(JUNK)}])
+        for out in (D.validate_profile(prof, ceil), D.check_output(prof, rnd.choice(JUNK), rnd.choice(JUNK), rnd.choice(JUNK)),
+                    D.check_output(orchard(), "analysis", rnd.choice(JUNK), []), D.check_output(orchard(), "load-order", "x", rnd.choice(JUNK))):
+            answer_is_shaped(out)
+
+
+def test_every_argument_position_takes_every_junk_value():
+    for name, args in public_calls().items():
+        for pos in range(len(args)):
+            for value in JUNK:
+                answer_is_shaped(getattr(D, name)(*[value if i == pos else a for i, a in enumerate(args)]))
+
+
+def test_every_profile_field_takes_every_junk_value():
+    for field in D.FIELDS:
+        for value in JUNK:
+            rec = orchard(**{field: value})
+            answer_is_shaped(D.validate_profile(rec, CEILINGS))
+            answer_is_shaped(D.check_output(rec, "analysis", "x", []))
+    for field in D.DATA_FIELDS:
+        for value in JUNK:
+            answer_is_shaped(D.validate_profile(orchard(data=dict(orchard()["data"], **{field: value})), CEILINGS))
+    for value in JUNK:
+        for rec in (orchard(outputs={"analysis": value}), orchard(outputs={"analysis": [], "load-order": [value]}), orchard(limits={"max_tokens": value}),
+                    orchard(forbidden=[value]), orchard(roles=[value]), orchard(never_automatic=[value])):
+            answer_is_shaped(D.validate_profile(rec, CEILINGS))
+        answer_is_shaped(D.validate_profile(orchard(limits={}), {"max_tokens": value}))
+
+
+def test_mixed_type_keys_are_refused_without_sorting_them():
+    mixed = {"a": 1, 2: "b", None: [], (1,): {}}
+    assert D.validate_profile(orchard(outputs=mixed), CEILINGS)["error"] == "bad_outputs"
+    assert D.validate_profile(orchard(limits=mixed), CEILINGS)["error"] == "bad_limits"
+    assert D.validate_profile(orchard(data=mixed), CEILINGS)["error"] == "bad_data"
+    assert D.validate_profile(orchard(limits={}), mixed)["error"] == "bad_ceilings"
+    assert D.validate_profile({**orchard(), 3: 1}, CEILINGS)["error"] == "unknown_field"
+
+
+def test_the_answer_is_the_same_every_time():
+    first = (D.validate_profile(orchard(), CEILINGS), D.check_output(orchard(), "analysis", "Risk free!", []))
+    for _ in range(5):
+        rec = orchard(roles=list(reversed(orchard()["roles"])), forbidden=list(reversed(orchard()["forbidden"])))
+        rec["outputs"] = dict(reversed(list(orchard()["outputs"].items())))
+        assert (D.validate_profile(copy.deepcopy(rec), dict(reversed(list(CEILINGS.items())))), D.check_output(rec, "analysis", "Risk free!", [])) == first
