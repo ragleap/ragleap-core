@@ -5,6 +5,7 @@ import copy
 import hashlib
 import inspect
 import json
+import random
 
 import pytest
 
@@ -505,3 +506,120 @@ def test_the_chain_has_a_ceiling():
     assert L.history(big)["error"] == "too_big"
 
 
+# ---------------------------------------------------------------- nothing raises
+
+class Odd:
+    """A value whose comparisons and hash raise: no check may lean on them."""
+
+    def __eq__(self, other):
+        raise RuntimeError("eq")
+
+    def __lt__(self, other):
+        raise RuntimeError("lt")
+
+    __hash__ = None
+
+
+JUNK = [None, "", " ", "x", "reframe", "\ud800", "a\x00b", "x" * 100_000, 0, 1, -1, True, 2.5, float("nan"), float("inf"), 10 ** 5000,
+        -(10 ** 400), b"x", [], [1], {}, {1: 2}, {"a": 1, 2: "b", None: [], (1,): {}}, [{}], [[[[[[[[[[[]]]]]]]]]]],
+        {"x": {"y": {"z": [1, {"w": float("nan")}]}}}, (1,), set(), frozenset({"x"}), Odd(), object(), "person:someone", "employee:ops",
+        "0" * 64, at(5), "0001-01-01T00:00:00+05:00", "someone@example.com", "permissions", "strategies", ["kac-1"], {"entry_id": "reframe"}]
+
+
+def public():
+    return sorted(n for n, f in inspect.getmembers(L, inspect.isfunction) if not n.startswith("_") and f.__module__ == L.__name__)
+
+
+def answer_ok(out):
+    assert type(out) is dict and out["ok"] in (True, False)
+    if not out["ok"]:
+        assert type(out["error"]) is str
+
+
+def base_args():
+    state, _one, _two = two_versions()
+    three_ = sealed(version=3)
+    return {"adopt": [state, three_, checked(three_, at=at(6)), approved(three_, at=at(7))], "empty_state": [], "history": [state, None],
+            "quarantine": [state, three_, "received", at(9)], "screen_private": [three_],
+            "seal": [raw()], "validate_lesson": [three_]}
+
+
+def test_the_fuzz_covers_every_public_function():
+    assert public() == sorted(base_args())
+
+
+def test_every_argument_position_takes_every_junk_value():
+    for name, args in base_args().items():
+        answer_ok(getattr(L, name)(*args))
+        for pos in range(len(args)):
+            for value in JUNK:
+                answer_ok(getattr(L, name)(*[value if i == pos else a for i, a in enumerate(args)]))
+
+
+def test_every_record_field_takes_every_junk_value():
+    state, _one, _two = two_versions()
+    three_ = sealed(version=3)
+    for field in L.FIELDS + ("extra", 1):
+        for value in JUNK:
+            les = {**three_, field: value}
+            for out in (L.validate_lesson(les), L.seal(les), L.screen_private(les), L.adopt(state, les, checked(three_), approved(three_)),
+                        L.quarantine(state, les, "received")):
+                answer_ok(out)
+    for name, make in (("provenance", lambda v: raw(provenance=v)), ("entry", lambda v: raw(change={"entry_id": "reframe", "entry": v}))):
+        keys = L.PROVENANCE_FIELDS if name == "provenance" else ("id", "name", "changes", "cost", "fits", "needs", "max_uses", "text")
+        good = raw()["provenance"] if name == "provenance" else STRATEGY
+        for field in keys:
+            for value in JUNK:
+                answer_ok(L.seal(make({**good, field: value})))
+    for field in L.TEMPLATE_FIELDS:
+        for value in JUNK:
+            answer_ok(L.seal(template_raw(change={"entry_id": "reader", "entry": {**TEMPLATE, field: value}})))
+
+
+def test_every_validation_and_approval_field_takes_every_junk_value():
+    state, _one, _two = two_versions()
+    three_ = sealed(version=3)
+    val, app = checked(three_, at=at(6)), approved(three_, at=at(7))
+    for field in L.VALIDATION_FIELDS + ("extra",):
+        for value in JUNK + [[{"name": "k", "cases": value, "failed": 0}] for value in JUNK[:16]]:
+            answer_ok(L.adopt(state, three_, {**val, field: value}, app))
+    for field in L.APPROVAL_FIELDS + ("extra",):
+        for value in JUNK:
+            answer_ok(L.adopt(state, three_, val, {**app, field: value}))
+
+
+def maybe_relink(chain):
+    try:
+        return relink([dict(r) for r in chain])
+    except (TypeError, ValueError):            # a value the canonical form cannot hold: the chain stays broken as it is
+        return chain
+
+
+def test_every_chain_record_field_takes_every_junk_value_relinked_or_not():
+    state, _one, _two = two_versions()
+    state = L.quarantine(state, None, "received")["state"]
+    fields = sorted({k for rec in state["chain"] for k in rec})
+    for index in range(len(state["chain"])):
+        for field in fields:
+            for value in JUNK:
+                broken = copy.copy(state["chain"])
+                broken[index] = {**broken[index], field: value}
+                for chain in (broken, maybe_relink(broken) if field not in ("seq", "prev", "digest") else broken):
+                    for out in (L.history({"version": 1, "chain": chain}), L.quarantine({"version": 1, "chain": chain}, None, "received")):
+                        answer_ok(out)
+
+
+def test_random_junk_never_raises():
+    rnd = random.Random(2197)
+    state, one, _two = two_versions()
+    for _ in range(1500):
+        les = {**raw(), **{rnd.choice(list(L.FIELDS) + ["x"]): rnd.choice(JUNK) for _ in range(rnd.randint(0, 3))}}
+        if rnd.random() < 0.5:
+            les["provenance"] = {rnd.choice(list(L.PROVENANCE_FIELDS)): rnd.choice(JUNK)}
+        val = {**checked(one), rnd.choice(list(L.VALIDATION_FIELDS)): rnd.choice(JUNK)}
+        app = {**approved(one), rnd.choice(list(L.APPROVAL_FIELDS)): rnd.choice(JUNK)}
+        st = rnd.choice([state, L.empty_state(), {"version": 1, "chain": [rnd.choice(JUNK)]}, rnd.choice(JUNK)])
+        for out in (L.seal(les), L.validate_lesson(les), L.screen_private(les), L.adopt(st, les, val, app), L.adopt(st, rnd.choice(JUNK), val, app),
+                    L.quarantine(st, les, rnd.choice(L.REASONS + ("x",))),
+                    L.history(st, rnd.choice([None, "0" * 64, rnd.choice(JUNK)]))):
+            answer_ok(out)
