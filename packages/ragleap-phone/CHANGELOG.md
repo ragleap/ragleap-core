@@ -3,6 +3,8 @@
 All notable changes to ragleap-phone are recorded here, in the Keep a Changelog style.
 
 ## [Unreleased]
+### Documentation
+- docs/design/real-traffic-test-asterisk-sip.md: a second result (one run, 2026-12-20, laptop, Asterisk 22.12.0, the released 0.3.0 wheel): with the default hangup_caller=True both channels were gone 12 seconds into a call that sent no media and Asterisk sent the BYE; the first result's attempt 2 (hangup_caller False) had left the caller leg up. Two single runs with different scenarios, so the cause is inferred; no repetition, no audio, no real network. The run also records the mistake that made two earlier attempts of the evening test nothing.
 
 ## [0.3.0] - 2026-12-19
 ### Status
