@@ -12,6 +12,7 @@ keys of mixed types are never sorted. Whether instances ever share lessons is An
 """
 import hashlib
 import ipaddress
+import json
 import math
 import re
 from datetime import datetime, timezone
@@ -19,6 +20,7 @@ from datetime import datetime, timezone
 from core.court import ciphers, prooflog, registry, rods, strategies
 
 VERSION = 1
+GENESIS = prooflog.GENESIS
 KINDS = ("strategy_entry", "registry_entry")
 TARGETS = {"strategy_entry": ("strategies",), "registry_entry": ("registry.templates",)}
 PROTECTED = ("safety_rules", "permissions", "approval_gate", "rods_limits", "proof_gates", "execution_logic", "registry.checkers",
@@ -27,19 +29,39 @@ TEMPLATE_FIELDS = ("name", "fields", "tags", "evidence_types", "expected")
 PROTECTED_FIELDS = ("role", "accept", "checkers", "packs", "token_cap", "level", "model_profile", "limits", "per_claim") + tuple(rods.DEFAULTS)
 FIELDS = ("id", "kind", "target", "change", "provenance", "version", "hash")
 PROVENANCE_FIELDS = ("origin", "evidence", "summary", "works", "fails", "at")
+VALIDATION_FIELDS = ("lesson_id", "lesson_hash", "instance", "by", "at", "checks", "before", "after")
+APPROVAL_FIELDS = ("lesson_id", "lesson_hash", "by", "at", "decision", "reason")
+DECISIONS = ("adopt", "rollback")
+ACTIONS = ("adopt", "rollback", "quarantine")
 PATTERNS = ("email", "api_key", "iban", "card", "ip", "phone", "path")
 PRIVATE_CODES = tuple("private_" + p for p in PATTERNS)
+LESSON_CODES = ("bad_lesson", "unknown_field", "missing_field", "too_big", "bad_id", "bad_kind", "protected_target", "bad_target", "bad_change",
+                "bad_provenance", "bad_version", "bad_hash")
+GATE_CODES = ("no_validation", "bad_validation", "validation_mismatch", "not_local", "validation_failed", "no_improvement", "no_approval",
+              "bad_approval", "not_a_person", "approval_mismatch", "wrong_decision", "approval_before_validation", "stale_version", "entry_taken",
+              "out_of_order")
+CALLER_REASONS = ("received", "lowered_result", "reported")     # quarantine reasons a caller may give besides the refusal codes
+REASONS = LESSON_CODES + PRIVATE_CODES + GATE_CODES + CALLER_REASONS
+CHAIN_PROBLEMS = ("bad_seq", "bad_prev", "digest_mismatch", "bad_record", "out_of_order", "head_mismatch")
+CHAIN_NOTE = ("The chain shows that no record was changed, removed from the middle or moved after it was written, unless whoever holds the "
+              "state recomputed every digest. Records removed from the end show only against a head digest kept somewhere else.")
 SCREEN_NOTE = ("This is a screen, not a guarantee: it looks for text shaped like emails, phone numbers, IBANs, card numbers, keys, IP "
                "addresses and home folder paths. Private content in another shape passes it.")
 MAX_LESSON = 20_000             # characters of one lesson written as canonical JSON, as a proof log payload
+MAX_CHAIN = 1000
 MAX_DEPTH = 8
 MAX_NODES = 10_000
 MAX_INT = 10 ** 19              # whole numbers up to 19 digits, so a card number written as a number is still screened
 MAX_TEXT = 400
 MAX_EVIDENCE = 20
+MAX_CHECKS = 50
+MAX_CASES = 100_000
 MAX_VERSION = 1_000_000
 _ID = re.compile(r"[a-z][a-z0-9_-]{0,39}", re.ASCII)
 _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", re.ASCII)
+_ACTOR = re.compile(r"[A-Za-z0-9_.@:-]{1,64}", re.ASCII)
+_PERSON = re.compile(r"person:[A-Za-z0-9_.@-]{1,57}", re.ASCII)
+_HEX64 = re.compile(r"[0-9a-f]{64}", re.ASCII)
 _KEY = re.compile(r"[A-Za-z0-9_]{1,40}", re.ASCII)
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}")
 _KEY_PREFIX = re.compile(r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{16,200}|sk_(?:live|test)_[A-Za-z0-9]{16,200}|gh[pousr]_[A-Za-z0-9]{20,200}"
@@ -335,5 +357,326 @@ def screen_private(lesson):
         if found:
             return _fail(PRIVATE_CODES[PATTERNS.index(found)], pattern=found, where=where or "lesson")
     return {"ok": True, "clean": True, "checked": list(PATTERNS), "note": SCREEN_NOTE}
+
+
+# ---------------------------------------------------------------- the state: a hash chain of adoptions, rollbacks and quarantines
+
+def empty_state():
+    """A new, empty lesson state: {"version": 1, "chain": []}. The caller keeps it; every change returns a new one."""
+    return {"ok": True, "state": {"version": VERSION, "chain": []}}
+
+
+def _digest(record):
+    return _sha(prooflog.canonical({k: v for k, v in record.items() if k != "digest"}))
+
+
+def _links(recs):
+    """The first break in the chain: seq, the previous digest and the record's own digest. [] when every link holds."""
+    prev = GENESIS
+    for index, rec in enumerate(recs):
+        if not _whole(rec.get("seq"), index + 1, index + 1):
+            return [{"code": "bad_seq", "seq": index + 1}]
+        if rec.get("prev") != prev:
+            return [{"code": "bad_prev", "seq": index + 1}]
+        if rec.get("digest") != _digest(rec):
+            return [{"code": "digest_mismatch", "seq": index + 1}]
+        prev = rec["digest"]
+    return []
+
+
+def _sound(rec, stacks):
+    """True when one record of an intact chain makes sense where it stands: an adoption holds a valid lesson with the validation and the
+    approval the gate asks for, and a rollback names the version adopted then with a person's approval."""
+    action, lid = rec.get("action"), rec.get("lesson_id")
+    if action == "adopt":
+        made = validate_lesson(rec.get("lesson"))
+        if not made["ok"] or made["lesson"] != rec["lesson"] or lid != made["lesson"]["id"] or rec.get("version") != made["lesson"]["version"]:
+            return False
+        checked, err = _validation(rec.get("validation"), made["lesson"])
+        approved, err2 = _approval(rec.get("approval"), lid, made["lesson"]["hash"], "adopt")
+        return not err and not err2 and checked == rec["validation"] and approved == rec["approval"] and approved["at"] == rec.get("at")
+    if action == "rollback":
+        if type(lid) is not str or not stacks.get(lid):
+            return False
+        current = stacks[lid][-1]["lesson"]
+        approved, err = _approval(rec.get("approval"), lid, current["hash"], "rollback")
+        return not err and approved == rec["approval"] and approved["at"] == rec.get("at") and rec.get("from_hash") == current["hash"]
+    reason, digest = rec.get("reason"), rec.get("lesson_hash")
+    return ((lid is None or (type(lid) is str and _ID.fullmatch(lid) is not None)) and type(reason) is str and reason in REASONS
+            and (digest is None or (type(digest) is str and _HEX64.fullmatch(digest) is not None)))
+
+
+def _replay(recs):
+    """Read an intact chain from the start: the adopted versions of each lesson (a stack, newest last), the quarantined lessons, the latest
+    time and the first record that does not make sense. Every record is checked again, so a forged record cannot slip in."""
+    stacks, quarantined, last = {}, [], None
+    for rec in recs:
+        seq, action, at = rec["seq"], rec.get("action"), rec.get("at")
+        moment = _when(at)
+        if (at is not None and moment is None) or type(action) is not str or action not in ACTIONS or (action != "quarantine" and moment is None):
+            return stacks, quarantined, last, [{"code": "bad_record", "seq": seq}]
+        if moment is not None:
+            if last is not None and moment < last:
+                return stacks, quarantined, last, [{"code": "out_of_order", "seq": seq}]
+            last = moment
+        if not _sound(rec, stacks):
+            return stacks, quarantined, last, [{"code": "bad_record", "seq": seq}]
+        if action == "adopt":
+            stacks.setdefault(rec["lesson_id"], []).append({"seq": seq, "lesson": rec["lesson"]})
+        elif action == "rollback":
+            stacks[rec["lesson_id"]].pop()
+        else:
+            quarantined.append({"seq": seq, "lesson_id": rec["lesson_id"], "reason": rec["reason"]})
+    return stacks, quarantined, last, []
+
+
+def _load(state):
+    """A fresh copy of the records of a state (the caller's value is never changed) and what the chain says, or the refusal."""
+    if type(state) is dict and all(type(k) is str for k in state) and state.get("ok") is True and type(state.get("state")) is dict:
+        state = state["state"]
+    if type(state) is not dict or not all(type(k) is str for k in state) or set(state) != {"version", "chain"}:
+        return None, _fail("bad_state")
+    if not _whole(state["version"], VERSION, VERSION) or type(state["chain"]) is not list:
+        return None, _fail("bad_state")
+    if len(state["chain"]) > MAX_CHAIN:
+        return None, _fail("too_big", what="chain", limit=MAX_CHAIN)
+    recs = []
+    for rec in state["chain"]:
+        text = _canon(rec) if type(rec) is dict and _plain(rec, 3 * MAX_NODES) else None
+        if text is None:
+            return None, _fail("bad_state")
+        recs.append(json.loads(text))
+    problems = _links(recs)
+    stacks, quarantined, last = {}, [], None
+    if not problems:
+        stacks, quarantined, last, problems = _replay(recs)
+    return {"recs": recs, "problems": problems, "stacks": stacks, "quarantined": quarantined, "last": last}, None
+
+
+def _intact(state):
+    loaded, err = _load(state)
+    if err:
+        return None, err
+    if loaded["problems"]:
+        return None, _fail("broken_chain", problems=loaded["problems"])
+    return loaded, None
+
+
+def _append(loaded, record):
+    """A new state: the fresh copy of the records and one more, linked to the last."""
+    recs = loaded["recs"]
+    if len(recs) >= MAX_CHAIN:
+        return None, _fail("too_big", what="chain", limit=MAX_CHAIN)
+    record = dict(record, seq=len(recs) + 1, prev=recs[-1]["digest"] if recs else GENESIS)
+    record["digest"] = _digest(record)
+    return {"version": VERSION, "chain": recs + [record]}, record
+
+
+def _active(loaded):
+    return {lid: stack[-1]["lesson"] for lid, stack in loaded["stacks"].items() if stack}
+
+
+def _later(loaded, moment):
+    return loaded["last"] is None or moment >= loaded["last"]
+
+
+def _number(value):
+    return (type(value) is int and -MAX_INT <= value <= MAX_INT) or (type(value) is float and math.isfinite(value))
+
+
+def _checks(value):
+    """The checks of a validation record (name, cases run, cases failed), in the given order, or None."""
+    if type(value) is not list or not 1 <= len(value) <= MAX_CHECKS:
+        return None
+    out, names = [], set()
+    for check in value:
+        if type(check) is not dict or set(check) != {"name", "cases", "failed"}:
+            return None
+        name, cases, failed = check["name"], check["cases"], check["failed"]
+        if type(name) is not str or not _REF.fullmatch(name) or name in names or not _whole(cases, 1, MAX_CASES) or not _whole(failed, 0, cases):
+            return None
+        names.add(name)
+        out.append({"name": name, "cases": cases, "failed": failed})
+    return out
+
+
+def _validation(value, lesson):
+    """The local validation record of one lesson in a normal form, or the refusal. It must name the lesson and its hash, come from this
+    instance (not from the lesson's origin), have no failed case, and measure a result that went up."""
+    if value is None:
+        return None, _fail("no_validation")
+    if type(value) is not dict or not all(type(k) is str and k in VALIDATION_FIELDS for k in value) or len(value) != len(VALIDATION_FIELDS):
+        return None, _fail("bad_validation")
+    if not _plain(value):
+        return None, _fail("bad_validation")
+    if value["lesson_id"] != lesson["id"] or value["lesson_hash"] != lesson["hash"]:
+        return None, _fail("validation_mismatch")
+    instance, by, at, checks = value["instance"], value["by"], _when(value["at"]), _checks(value["checks"])
+    if type(instance) is not str or not _REF.fullmatch(instance) or type(by) is not str or not _ACTOR.fullmatch(by) or at is None or checks is None:
+        return None, _fail("bad_validation")
+    if not _number(value["before"]) or not _number(value["after"]):
+        return None, _fail("bad_validation")
+    if instance == lesson["provenance"]["origin"]:
+        return None, _fail("not_local")
+    if any(c["failed"] for c in checks):
+        return None, _fail("validation_failed", failed=[c["name"] for c in checks if c["failed"]][:MAX_CHECKS])
+    if not value["after"] > value["before"]:
+        return None, _fail("no_improvement")
+    return {"lesson_id": lesson["id"], "lesson_hash": lesson["hash"], "instance": instance, "by": by, "at": _stamp(at), "checks": checks,
+            "before": value["before"], "after": value["after"]}, None
+
+
+def _approval(value, lesson_id, lesson_hash, decision):
+    """A person's approval of one action on one version of one lesson, in a normal form, or the refusal. The approver is a `person:` id."""
+    if value is None:
+        return None, _fail("no_approval")
+    if type(value) is not dict or not all(type(k) is str and k in APPROVAL_FIELDS for k in value) or not _plain(value):
+        return None, _fail("bad_approval")
+    if any(k not in value for k in APPROVAL_FIELDS[:5]):
+        return None, _fail("bad_approval")
+    by, at, said = value["by"], _when(value["at"]), value["decision"]
+    if type(by) is not str or not _ACTOR.fullmatch(by) or at is None or type(said) is not str or said not in DECISIONS:
+        return None, _fail("bad_approval")
+    if not _PERSON.fullmatch(by):
+        return None, _fail("not_a_person")
+    if said != decision:
+        return None, _fail("wrong_decision")
+    if value["lesson_id"] != lesson_id or value["lesson_hash"] != lesson_hash:
+        return None, _fail("approval_mismatch")
+    if ("reason" in value or decision == "rollback") and not _text(value.get("reason"), MAX_TEXT):
+        return None, _fail("bad_approval")
+    out = {"lesson_id": lesson_id, "lesson_hash": lesson_hash, "by": by, "at": _stamp(at), "decision": said}
+    if "reason" in value:
+        out["reason"] = value["reason"]
+    return out, None
+
+
+def _quarantine_record(lesson, reason, moment):
+    """A quarantine record holds the lesson id, a hash and the reason, never the lesson's content. A lesson that fails the private screen
+    keeps no hash either: a hash of short private text can be guessed back."""
+    lid, digest = None, None
+    if type(lesson) is dict and all(type(k) is str for k in lesson):
+        if type(lesson.get("id")) is str and _ID.fullmatch(lesson["id"]):
+            lid = lesson["id"]
+        if screen_private(lesson)["ok"]:
+            digest = _sha(prooflog.canonical(lesson))
+    return {"action": "quarantine", "lesson_id": lid, "lesson_hash": digest, "reason": reason, "at": _stamp(moment) if moment else None}
+
+
+def _time_of(loaded, *values):
+    """The first time written in the validation or approval that is not earlier than the chain, or None."""
+    for value in values:
+        if type(value) is dict and all(type(k) is str for k in value):
+            moment = _when(value.get("at"))
+            if moment is not None and _later(loaded, moment):
+                return moment
+    return None
+
+
+def _held(loaded, lesson, refusal, validation, approval):
+    """The refusal of adopt, with the new state in which the lesson is quarantined with the refusal code as its reason."""
+    new, _ = _append(loaded, _quarantine_record(lesson, refusal["error"], _time_of(loaded, approval, validation)))
+    return dict(refusal, state=new) if new else refusal
+
+
+def quarantine(state, lesson, reason, at=None):
+    """Record a lesson as quarantined with its reason (a refusal code, or `received`, `lowered_result` or `reported`), at the time `at`
+    (ISO with a time zone) or with no time. The lesson's content is never stored. Returns the new state; the given state is not changed."""
+    loaded, err = _intact(state)
+    if err:
+        return err
+    if type(reason) is not str or reason not in REASONS:
+        return _fail("bad_reason")
+    moment = _when(at)
+    if at is not None and moment is None:
+        return _fail("bad_time")
+    if moment is not None and not _later(loaded, moment):
+        return _fail("out_of_order")
+    new, record = _append(loaded, _quarantine_record(lesson, reason, moment))
+    return {"ok": True, "state": new, "record": record} if new else record
+
+
+def _gate(loaded, lesson, validation, approval):
+    """Every check of an adoption after the lesson itself: (validation, approval, the version it replaces, None) or (..., the refusal)."""
+    screened = screen_private(lesson)
+    if not screened["ok"]:
+        return None, None, None, screened
+    checked, err = _validation(validation, lesson)
+    if err:
+        return None, None, None, err
+    approved, err = _approval(approval, lesson["id"], lesson["hash"], "adopt")
+    if err:
+        return None, None, None, err
+    if _when(approved["at"]) < _when(checked["at"]):
+        return None, None, None, _fail("approval_before_validation")
+    active = _active(loaded)
+    current = active.get(lesson["id"])
+    if current is not None and lesson["version"] <= current["version"]:
+        return None, None, None, _fail("stale_version", current=current["version"])
+    for other_id, other in active.items():
+        if other_id != lesson["id"] and other["target"] == lesson["target"] and other["change"]["entry_id"] == lesson["change"]["entry_id"]:
+            return None, None, None, _fail("entry_taken", by=other_id)
+    if not _later(loaded, _when(approved["at"])):
+        return None, None, None, _fail("out_of_order")
+    return checked, approved, current["version"] if current else None, None
+
+
+def adopt(state, lesson, validation, approval):
+    """Adopt one lesson at its version. It needs a valid lesson that passes the private screen, a passing local validation record for this
+    lesson and hash, and the approval of a named person for this lesson and hash. Where the lesson came from is never read for the decision.
+    Returns {"ok": True, "state": new state, "record": the adoption record}. A refusal of the lesson carries `state`: the new state in which
+    it is quarantined with the refusal code. A state that is not intact is refused with `broken_chain` and nothing is added."""
+    loaded, err = _intact(state)
+    if err:
+        return err
+    made, err = _lesson(lesson, False)
+    if err:
+        return _held(loaded, lesson, err, validation, approval)
+    checked, approved, replaces, err = _gate(loaded, made, validation, approval)
+    if err:
+        return _held(loaded, lesson, err, validation, approval)
+    record = {"action": "adopt", "lesson_id": made["id"], "version": made["version"], "lesson": made, "validation": checked,
+              "approval": approved, "replaces": replaces, "at": approved["at"]}
+    new, record = _append(loaded, record)
+    if new is None:
+        return record
+    return {"ok": True, "state": new, "record": record, "adopted": {"lesson_id": made["id"], "version": made["version"], "hash": made["hash"]}}
+
+
+def _summary(rec):
+    out = {k: rec.get(k) for k in ("seq", "action", "lesson_id", "at", "digest")}
+    for key in ("version", "reason", "from_version", "restored_version"):
+        if key in rec:
+            out[key] = rec[key]
+    return out
+
+
+def history(state, head=None):
+    """The chain of a state, checked: every record's seq, link and digest, then what the records say in order. With `head` (the digest of
+    the last record, kept somewhere else) records removed from the end are found too. Returns "intact", the problems (the first break),
+    a summary of every record, and, when intact, the lessons adopted now and the lessons quarantined."""
+    loaded, err = _load(state)
+    if err:
+        return err
+    if head is not None and (type(head) is not str or not _HEX64.fullmatch(head)):
+        return _fail("bad_head")
+    recs, problems = loaded["recs"], list(loaded["problems"])
+    last = recs[-1]["digest"] if recs and type(recs[-1].get("digest")) is str else GENESIS
+    if head is not None and not problems and last != head:
+        problems.append({"code": "head_mismatch", "seq": len(recs)})
+    intact = not problems
+    active = []
+    if intact:
+        tops = sorted((stack[-1]["seq"], lid) for lid, stack in loaded["stacks"].items() if stack)
+        for seq, lid in tops:
+            lesson = loaded["stacks"][lid][-1]["lesson"]
+            active.append({"lesson_id": lid, "version": lesson["version"], "hash": lesson["hash"], "kind": lesson["kind"],
+                           "target": lesson["target"], "entry_id": lesson["change"]["entry_id"], "seq": seq})
+    says = [CHAIN_NOTE]
+    if not intact:
+        says.insert(0, f"The chain is broken at record {problems[0]['seq']} ({problems[0]['code']}): nothing from there on can be trusted, "
+                       "so no adopted lesson is shown.")
+    return {"ok": True, "intact": intact, "problems": problems, "length": len(recs), "head": last, "records": [_summary(r) for r in recs],
+            "active": active, "quarantined": loaded["quarantined"] if intact else [], "says": says}
 
 

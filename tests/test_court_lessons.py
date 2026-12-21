@@ -1,7 +1,9 @@
 """Verified lessons, stage 0 (#2197): the lesson record, the private screen, the adoption gate, quarantine and the hash chain.
 Every lesson, instance and person here is invented. No database, no model, no network."""
+import ast
 import copy
 import hashlib
+import inspect
 import json
 
 import pytest
@@ -233,5 +235,180 @@ def test_the_screen_refuses_what_it_cannot_read():
     assert L.screen_private("text")["error"] == "bad_lesson"
     assert L.screen_private({"a": float("inf")})["error"] == "bad_lesson"
     assert L.screen_private({"a": "x" * (L.MAX_LESSON + 1)})["error"] == "too_big"
+
+
+# ---------------------------------------------------------------- the adoption gate
+
+def test_a_valid_lesson_with_validation_and_approval_is_adopted_at_its_version():
+    lesson = sealed()
+    out = L.adopt(L.empty_state(), lesson, checked(lesson), approved(lesson))
+    assert out["ok"] and out["adopted"] == {"lesson_id": "reframe-first", "version": 1, "hash": lesson["hash"]}
+    rec = out["record"]
+    assert (rec["seq"], rec["action"], rec["prev"], rec["replaces"], rec["at"]) == (1, "adopt", L.GENESIS, None, at(3))
+    assert rec["validation"]["by"] == "person:tester-1" and rec["approval"]["by"] == "person:approver-1"
+    assert L.history(out["state"])["active"] == [{"lesson_id": "reframe-first", "version": 1, "hash": lesson["hash"], "kind": "strategy_entry",
+                                                  "target": "strategies", "entry_id": "reframe", "seq": 1}]
+
+
+def test_a_lesson_cannot_be_adopted_without_validation():
+    lesson = sealed()
+    out = L.adopt(L.empty_state(), lesson, None, approved(lesson))
+    assert out["error"] == "no_validation"
+    assert L.history(out["state"])["active"] == []
+
+
+def test_a_lesson_cannot_be_adopted_without_approval():
+    lesson = sealed()
+    out = L.adopt(L.empty_state(), lesson, checked(lesson), None)
+    assert out["error"] == "no_approval"
+    assert L.history(out["state"])["active"] == []
+
+
+@pytest.mark.parametrize("by,code", [("employee:ops", "not_a_person"), ("service:ci", "not_a_person"), ("Person:someone", "not_a_person"),
+                                     ("someone", "not_a_person"), ("person:", "not_a_person"), ("person:a b", "bad_approval"), (None, "bad_approval"),
+                                     ("person:" + "a" * 58, "bad_approval")])
+def test_only_a_named_person_can_approve(by, code):
+    lesson = sealed()
+    assert L.adopt(L.empty_state(), lesson, checked(lesson), approved(lesson, by=by))["error"] == code
+
+
+@pytest.mark.parametrize("change,code", [
+    ({"lesson_hash": "0" * 64}, "approval_mismatch"), ({"lesson_id": "other"}, "approval_mismatch"), ({"decision": "rollback"}, "wrong_decision"),
+    ({"decision": "yes"}, "bad_approval"), ({"at": "2026-12-03"}, "bad_approval"), ({"note": "ok"}, "bad_approval"), ({"reason": ""}, "bad_approval"),
+    ({"at": at(1)}, "approval_before_validation"),
+])
+def test_an_approval_must_name_this_lesson_and_this_hash(change, code):
+    lesson = sealed()
+    assert L.adopt(L.empty_state(), lesson, checked(lesson), approved(lesson, **change))["error"] == code
+
+
+def test_an_approval_for_one_lesson_cannot_adopt_another():
+    first, second = sealed(), sealed(id="split-other", change={"entry_id": "split", "entry": dict(STRATEGY, id="split", name="split")})
+    assert L.adopt(L.empty_state(), second, checked(second), approved(first))["error"] == "approval_mismatch"
+    assert L.adopt(L.empty_state(), second, checked(first), approved(second))["error"] == "validation_mismatch"
+
+
+@pytest.mark.parametrize("change,code", [
+    ({"lesson_hash": "0" * 64}, "validation_mismatch"), ({"instance": "inst-far"}, "not_local"),
+    ({"checks": [{"name": "kac-suite", "cases": 20, "failed": 1}]}, "validation_failed"), ({"after": 0.6}, "no_improvement"),
+    ({"after": 0.5}, "no_improvement"), ({"checks": []}, "bad_validation"), ({"checks": [{"name": "k", "cases": 1, "failed": 2}]}, "bad_validation"),
+    ({"before": True}, "bad_validation"), ({"after": float("nan")}, "bad_validation"), ({"by": "a b"}, "bad_validation"),
+    ({"at": "soon"}, "bad_validation"), ({"extra": 1}, "bad_validation"),
+])
+def test_validation_must_be_local_and_passing_and_measure_a_gain(change, code):
+    lesson = sealed()
+    assert L.adopt(L.empty_state(), lesson, checked(lesson, **change), approved(lesson))["error"] == code
+
+
+def test_failed_cases_are_named_in_the_refusal():
+    lesson = sealed()
+    out = L.adopt(L.empty_state(), lesson, checked(lesson, checks=[{"name": "kac-edge", "cases": 5, "failed": 2}]), approved(lesson))
+    assert out["failed"] == ["kac-edge"]
+
+
+def test_the_origin_is_never_trusted():
+    for origin in ("inst-far", "inst-trusted", "court-main"):
+        lesson = sealed(provenance={"origin": origin, "evidence": ["kac-1"]})
+        assert L.adopt(L.empty_state(), lesson, None, approved(lesson))["error"] == "no_validation"
+        assert L.adopt(L.empty_state(), lesson, checked(lesson), None)["error"] == "no_approval"
+        assert L.adopt(L.empty_state(), lesson, checked(lesson, instance=origin), approved(lesson))["error"] == "not_local"
+    assert L.seal(raw(provenance={"origin": "inst-far", "evidence": ["k"], "signature": "x"}))["error"] == "bad_provenance"
+
+
+@pytest.mark.parametrize("target", L.PROTECTED)
+def test_a_lesson_for_a_protected_area_is_refused_by_adopt_even_with_validation_and_approval(target):
+    lesson = dict(raw(target=target), hash="0" * 64)
+    out = L.adopt(L.empty_state(), lesson, checked(lesson), approved(lesson))
+    assert out["error"] == "protected_target"
+    assert L.history(out["state"])["quarantined"] == [{"seq": 1, "lesson_id": "reframe-first", "reason": "protected_target"}]
+
+
+def test_a_private_lesson_is_refused_and_quarantined_without_its_content_or_hash():
+    lesson = sealed(provenance={"origin": "inst-far", "evidence": ["kac-1"], "summary": "ask someone@example.com"})
+    out = L.adopt(L.empty_state(), lesson, checked(lesson), approved(lesson))
+    assert out["error"] == "private_email"
+    rec = out["state"]["chain"][0]
+    assert (rec["action"], rec["lesson_id"], rec["lesson_hash"], rec["reason"]) == ("quarantine", "reframe-first", None, "private_email")
+    assert "example.com" not in json.dumps(out)
+
+
+def test_every_refused_lesson_is_quarantined_with_its_reason_and_no_content():
+    lesson = sealed()
+    out = L.adopt(L.empty_state(), lesson, checked(lesson, after=0.1), approved(lesson))
+    rec = out["state"]["chain"][0]
+    assert rec["reason"] == "no_improvement" and rec["lesson_hash"] == hashlib.sha256(prooflog.canonical(lesson).encode()).hexdigest()
+    assert "reframe the question" not in json.dumps(out["state"]) and rec["at"] == at(3)
+    junk = L.adopt(L.empty_state(), "not a lesson", None, None)
+    assert junk["error"] == "bad_lesson" and junk["state"]["chain"][0]["lesson_id"] is None
+
+
+def test_versions_go_up_and_one_entry_has_one_lesson():
+    state = adopted()
+    lesson = sealed()
+    assert L.adopt(state, lesson, checked(lesson, at=at(4)), approved(lesson, at=at(5)))["error"] == "stale_version"
+    two = sealed(version=2, change={"entry_id": "reframe", "entry": dict(STRATEGY, cost="medium")})
+    out = L.adopt(state, two, checked(two, at=at(4)), approved(two, at=at(5)))
+    assert out["ok"] and out["record"]["replaces"] == 1
+    other = sealed(id="reframe-again")
+    assert L.adopt(state, other, checked(other, at=at(4)), approved(other, at=at(5))) == {
+        "ok": False, "error": "entry_taken", "by": "reframe-first", "state": L.adopt(state, other, checked(other, at=at(4)), approved(other, at=at(5)))["state"]}
+
+
+def test_times_come_from_the_records_and_never_go_back():
+    state = adopted(day=10)
+    two = sealed(version=2)
+    assert L.adopt(state, two, checked(two, at=at(4)), approved(two, at=at(5)))["error"] == "out_of_order"
+    source = inspect.getsource(L)
+    assert "now(" not in source and "time.time" not in source and "today(" not in source
+
+
+def test_the_module_is_pure_and_has_no_sharing_code():
+    tree = ast.parse(inspect.getsource(L))
+    imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    imported |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    assert imported == {"hashlib", "ipaddress", "json", "math", "re", "datetime", "core"}
+    froms = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "core.court" for a in n.names}
+    assert froms == {"ciphers", "prooflog", "registry", "rods", "strategies"}
+    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    for word in ("append_log", "read", "connect", "urlopen", "socket", "send", "export", "publish", "share", "_connect", "random", "open"):
+        assert word not in names, word
+
+
+def test_adopt_never_changes_its_inputs_and_shares_nothing_with_them():
+    state = adopted()
+    two = sealed(version=2)
+    val, app = checked(two, at="2026-12-04T11:00:00+01:00"), approved(two, at="2026-12-05T11:00:00+01:00")
+    before = frozen(state, two, val, app)
+    for out in (L.adopt(state, two, val, app), L.adopt(state, two, None, app), L.quarantine(state, two, "received")):
+        assert frozen(state, two, val, app) == before
+        assert out["state"]["chain"] is not state["chain"]
+        assert all(a is not b for a, b in zip(out["state"]["chain"], state["chain"]))
+        assert out["state"]["chain"][:1] == state["chain"]
+
+
+def test_the_state_may_be_the_answer_of_empty_state_or_adopt():
+    lesson = sealed()
+    out = L.adopt(L.empty_state(), lesson, checked(lesson), approved(lesson))
+    two = sealed(version=2)
+    assert L.adopt(out, two, checked(two, at=at(4)), approved(two, at=at(5)))["ok"]
+
+
+# ---------------------------------------------------------------- quarantine
+
+def test_a_caller_can_quarantine_a_lesson_on_receipt():
+    out = L.quarantine(L.empty_state(), sealed(), "received", at(1))
+    assert out["ok"] and out["record"]["reason"] == "received" and out["record"]["at"] == at(1)
+    assert L.history(out["state"])["quarantined"] == [{"seq": 1, "lesson_id": "reframe-first", "reason": "received"}]
+    assert L.quarantine(L.empty_state(), sealed(), "because")["error"] == "bad_reason"
+    assert L.quarantine(L.empty_state(), sealed(), "received", "yesterday")["error"] == "bad_time"
+    assert L.quarantine(adopted(day=9), sealed(), "received", at(1))["error"] == "out_of_order"
+    assert set(L.REASONS) >= set(L.PRIVATE_CODES) | set(L.CALLER_REASONS)
+
+
+def test_quarantine_does_not_block_a_later_adoption_after_validation_and_approval():
+    held = L.quarantine(L.empty_state(), sealed(), "received", at(1))["state"]
+    lesson = sealed()
+    out = L.adopt(held, lesson, checked(lesson), approved(lesson))
+    assert out["ok"] and out["record"]["seq"] == 2
 
 
