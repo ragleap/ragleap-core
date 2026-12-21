@@ -173,6 +173,65 @@ def test_validation_does_not_change_the_caller_data():
     before = frozen(data)
     L.seal(data)
     L.validate_lesson(dict(data, hash="0" * 64))
+    L.screen_private(data)
     assert frozen(data) == before
+
+
+# ---------------------------------------------------------------- the private screen
+
+PRIVATE = [
+    ("write to someone@example.com", "email"), ("SOMEONE.ELSE+tag@mail.example.org", "email"),
+    ("api_key = abcd1234efgh5678", "api_key"), ("password: correcthorse99", "api_key"), ("Bearer abcdefghijklmnop1234", "api_key"),
+    ("ghp_" + "a1" * 15, "api_key"), ("sk-" + "x9" * 12, "api_key"), ("AKIA" + "ABCDEFGHIJ123456", "api_key"), ("Ab1" * 12, "api_key"),
+    ("-----BEGIN RSA PRIVATE KEY-----", "api_key"),
+    ("pay GB82 WEST 1234 5698 7654 32 today", "iban"), ("DE89370400440532013000", "iban"),
+    ("card 4111 1111 1111 1111", "card"), ("5500-0000-0000-0004", "card"),
+    ("host 192.0.2.10", "ip"), ("v6 2001:db8::1 here", "ip"), ("fe80::1", "ip"),
+    ("call +1 555 010 0199", "phone"), ("(555) 010-0199 x", "phone"), ("0201234567", "phone"),
+    ("see /Users/someone/notes.txt", "path"), ("/home/someone/x", "path"), ("C:\\Users\\someone\\file", "path"),
+]
+CLEAN = ["Helped on 12 of 14 known-answer cases.", at(1), "version 1.2.3", "0" * 64, hashlib.sha256(b"x").hexdigest(), "kac-101",
+         "at 10:00:00 UTC", "the users of the court", "a/b/c", "card games", "1234 5678", "2026-12-20", "max 4000 tokens", "e-mail at the desk",
+         "DE00 is not a number", "4111-1111", "300.1.2.3", "GB82 west"]
+
+
+@pytest.mark.parametrize("text,kind", PRIVATE)
+def test_private_looking_text_is_refused_with_its_kind_and_never_repeated(text, kind):
+    for where, lesson in (("provenance.summary", raw(provenance=dict(raw()["provenance"], summary=text))),
+                          ("change.entry.text", raw(change={"entry_id": "reframe", "entry": dict(STRATEGY, text=text)}))):
+        out = L.screen_private(lesson)
+        assert out == {"ok": False, "error": "private_" + kind, "pattern": kind, "where": where}
+        assert text not in json.dumps(out)
+
+
+@pytest.mark.parametrize("text", CLEAN)
+def test_ordinary_text_passes_the_screen(text):
+    out = L.screen_private(raw(provenance=dict(raw()["provenance"], summary=text)))
+    assert out["ok"] and out["clean"], (text, out)
+
+
+def test_a_clean_invented_lesson_passes_the_screen_with_its_own_hash_and_times():
+    out = L.screen_private(sealed())
+    assert out == {"ok": True, "clean": True, "checked": list(L.PATTERNS), "note": L.SCREEN_NOTE}
+    assert "a screen, not a guarantee" in out["note"]
+    assert L.screen_private(L.seal(template_raw())["lesson"])["ok"]
+
+
+def test_keys_lists_and_long_numbers_are_screened_too():
+    assert L.screen_private({"a": {"someone@example.com": 1}}) == {"ok": False, "error": "private_email", "pattern": "email", "where": "a"}
+    assert L.screen_private({"a": [1, "x", "192.0.2.7"]})["where"] == "a.2"
+    assert L.screen_private({"n": 5550100199})["error"] == "private_phone"
+    assert L.screen_private({"n": 4111111111111111})["error"] == "private_card"
+    assert L.screen_private({"n": 12345678})["ok"]
+
+
+def test_every_private_code_is_a_pattern_kind():
+    assert L.PRIVATE_CODES == tuple("private_" + p for p in L.PATTERNS)
+
+
+def test_the_screen_refuses_what_it_cannot_read():
+    assert L.screen_private("text")["error"] == "bad_lesson"
+    assert L.screen_private({"a": float("inf")})["error"] == "bad_lesson"
+    assert L.screen_private({"a": "x" * (L.MAX_LESSON + 1)})["error"] == "too_big"
 
 

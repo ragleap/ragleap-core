@@ -11,11 +11,12 @@ returns a dict with "ok" and never raises; a refusal is {"ok": False, "error": c
 keys of mixed types are never sorted. Whether instances ever share lessons is Antony's decision and is not built.
 """
 import hashlib
+import ipaddress
 import math
 import re
 from datetime import datetime, timezone
 
-from core.court import prooflog, registry, rods, strategies
+from core.court import ciphers, prooflog, registry, rods, strategies
 
 VERSION = 1
 KINDS = ("strategy_entry", "registry_entry")
@@ -26,6 +27,10 @@ TEMPLATE_FIELDS = ("name", "fields", "tags", "evidence_types", "expected")
 PROTECTED_FIELDS = ("role", "accept", "checkers", "packs", "token_cap", "level", "model_profile", "limits", "per_claim") + tuple(rods.DEFAULTS)
 FIELDS = ("id", "kind", "target", "change", "provenance", "version", "hash")
 PROVENANCE_FIELDS = ("origin", "evidence", "summary", "works", "fails", "at")
+PATTERNS = ("email", "api_key", "iban", "card", "ip", "phone", "path")
+PRIVATE_CODES = tuple("private_" + p for p in PATTERNS)
+SCREEN_NOTE = ("This is a screen, not a guarantee: it looks for text shaped like emails, phone numbers, IBANs, card numbers, keys, IP "
+               "addresses and home folder paths. Private content in another shape passes it.")
 MAX_LESSON = 20_000             # characters of one lesson written as canonical JSON, as a proof log payload
 MAX_DEPTH = 8
 MAX_NODES = 10_000
@@ -36,6 +41,19 @@ MAX_VERSION = 1_000_000
 _ID = re.compile(r"[a-z][a-z0-9_-]{0,39}", re.ASCII)
 _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", re.ASCII)
 _KEY = re.compile(r"[A-Za-z0-9_]{1,40}", re.ASCII)
+_EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}")
+_KEY_PREFIX = re.compile(r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{16,200}|sk_(?:live|test)_[A-Za-z0-9]{16,200}|gh[pousr]_[A-Za-z0-9]{20,200}"
+                         r"|github_pat_[A-Za-z0-9_]{20,200}|xox[abposr]-[A-Za-z0-9-]{10,200}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,200}"
+                         r"|glpat-[A-Za-z0-9_-]{20,200}|-----BEGIN [A-Z ]{0,20}PRIVATE KEY-----)")
+_KEY_SAID = re.compile(r"(?i)(?:api[_-]?key|secret|passw(?:or)?d|access[_-]?token|auth[_-]?token)[\"']?\s{0,3}[:=]\s{0,3}[\"']?[^\s\"']{8,}"
+                       r"|(?i:bearer)\s{1,3}[A-Za-z0-9._~+/-]{12,}")
+_KEY_LONG = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{32,256}(?![A-Za-z0-9_-])")
+_IBAN = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}[0-9]{2}(?:[A-Z0-9]{11,30}|(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?)(?![A-Za-z0-9])")
+_CARD = re.compile(r"(?<![0-9])[0-9](?:[ -]?[0-9]){12,18}(?![0-9])")
+_IPV4 = re.compile(r"(?<![0-9.])[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?![0-9])")
+_IPV6 = re.compile(r"(?<![0-9A-Za-z:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![0-9A-Za-z:])")
+_PHONE = re.compile(r"(?<![\w+])\+?[0-9](?:[ ().-]{0,2}[0-9]){8,14}(?![\w])")
+_PATH = re.compile(r"/(?:Users|home)/[^/\\\s]{1,64}|(?:[A-Za-z]:)?\\{1,2}[Uu][Ss][Ee][Rr][Ss]\\{1,2}[^/\\\s]{1,64}")
 
 
 def _fail(code, **more):
@@ -240,5 +258,82 @@ def seal(lesson):
         lesson = {k: v for k, v in lesson.items() if k != "hash"}
     out, err = _lesson(lesson, True)
     return err if err else {"ok": True, "lesson": out}
+
+
+def _iban(text):
+    for found in _IBAN.finditer(text):
+        parts = found.group().split(" ")
+        for end in range(len(parts), 0, -1):
+            joined = "".join(parts[:end])
+            if len(joined) >= 15 and ciphers.check_digit(joined, "iban").get("valid") is True:
+                return True
+    return False
+
+
+def _card(text):
+    return any(ciphers.check_digit(m.group(), "luhn").get("valid") is True for m in _CARD.finditer(text))
+
+
+def _ip(text):
+    for pattern in (_IPV4, _IPV6):
+        for found in pattern.finditer(text):
+            try:
+                ipaddress.ip_address(found.group())
+                return True
+            except ValueError:
+                continue
+    return False
+
+
+def _key(text):
+    if _KEY_PREFIX.search(text) or _KEY_SAID.search(text):
+        return True
+    for found in _KEY_LONG.finditer(text):
+        word = found.group()
+        if any(c.isupper() for c in word) and any(c.islower() for c in word) and any(c.isdigit() for c in word):
+            return True
+    return False
+
+
+_FINDERS = {"email": lambda t: _EMAIL.search(t) is not None, "api_key": _key, "iban": _iban, "card": _card, "ip": _ip,
+            "phone": lambda t: _PHONE.search(t) is not None, "path": lambda t: _PATH.search(t) is not None}
+
+
+def _private(text):
+    """The first pattern kind that `text` shows, in the order of PATTERNS, or None."""
+    for kind in PATTERNS:
+        if _FINDERS[kind](text):
+            return kind
+    return None
+
+
+def screen_private(lesson):
+    """Refuse a lesson whose text looks private: every key and every text value, and every whole number of 9 or more digits, is screened for
+    emails, API keys and other secrets, IBANs (ISO 7064 check), card numbers (Luhn check), IP addresses, phone numbers and home folder paths.
+    A hit is refused with `private_<kind>` and the path of the field (never the text). This is a screen, not a guarantee."""
+    if type(lesson) is not dict or not _plain(lesson):
+        return _fail("bad_lesson")
+    text = _canon(lesson)
+    if text is None:
+        return _fail("bad_lesson")
+    if len(text) > MAX_LESSON:
+        return _fail("too_big", what="lesson", limit=MAX_LESSON)
+    stack = [(lesson, "")]
+    while stack:
+        item, where = stack.pop()
+        found, kind = None, type(item)
+        if kind is dict:
+            for key in item:
+                found = found or _private(key)
+            stack.extend((v, f"{where}.{_field(k)}".lstrip(".")) for k, v in reversed(list(item.items())))
+        elif kind is list:
+            stack.extend((v, f"{where}.{i}".lstrip(".")) for i, v in reversed(list(enumerate(item))))
+        elif kind is str:
+            found = _private(item)
+        elif kind is int and len(str(abs(item))) >= 9:
+            found = _private(str(item))
+        if found:
+            return _fail(PRIVATE_CODES[PATTERNS.index(found)], pattern=found, where=where or "lesson")
+    return {"ok": True, "clean": True, "checked": list(PATTERNS), "note": SCREEN_NOTE}
 
 
