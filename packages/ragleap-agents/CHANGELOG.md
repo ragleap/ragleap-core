@@ -5,6 +5,27 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-21
+
+Design: #1897. Agent fingerprint, written by Subhadip Paul (GitHub `Subhadip-Paul2006`) in PR #1909, with a regression fix.
+
+### Behaviour changes (read first)
+
+- `resume()` refuses a run paused under a different agent (tools, parameter schemas, tool policies, mode, plan approval, prompt style, model activation, step limit, child agents). The run stays paused; the old configuration can resume it.
+- A run paused by 0.8.0 or older has no fingerprint: it resumes as before and is audited as `resume.unchecked`.
+
+### Fixed
+
+- A delegate loop raised `ValueError` at every `run()` in the merged, unreleased fingerprint code; 0.8.0 ran it. A test fails without the fix.
+
+### Added
+
+- `Agent.fingerprint()`, audit events `resume.refused` and `resume.unchecked`, 556 tests in total and 37 fingerprint mutation checks.
+
+### Does not defend
+
+- A swapped model, changed tool code or credentials, or someone who can write to the state store. Runs paused before the upgrade are not checked.
+
 ## [0.8.0] - 2026-12-04
 
 Design: #1592 (part 2). Fixed-plan mode: the model writes the whole plan first, before it has seen any tool result; the plan is checked as a whole, can be approved once, and then runs in order. It is an optional mode. Memory integration, proactive runs and long runs are separate releases.

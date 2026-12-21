@@ -176,6 +176,10 @@ By default the loop is **step mode**: the model proposes one action, sees the re
 
 Plan mode does not stop prompt injection in the request itself, and it does not make the arguments right: it keeps results away from the call that chooses actions. Not combined with `allow_model_activation` or the native prompt style.
 
+## Agent fingerprint (0.8.1)
+
+A new run stores a digest of what decides what it may do (mode, plan approval, prompt style, model activation, step limit, tool names, parameter schemas, tool policies, child agents). `resume()` refuses a run paused under a different one; the run stays paused, and the old configuration can resume it. A run paused by 0.8.0 or older is not checked. A swapped model or changed tool code is not detected. See `CHANGELOG.md`.
+
 ## The safety model
 
 - **Every proposal is checked.** The tool must exist and the arguments must fit
@@ -203,7 +207,7 @@ through them. Approval prompts are only as good as the human reading them.
 
 ## Status
 
-v0.8.0, alpha. 517 tests on Python 3.10, 3.11 and 3.12 (see `tests/`), most with a scripted
+v0.8.1, alpha. 556 tests on Python 3.10, 3.11 and 3.12 (see `tests/`), most with a scripted
 model or a local fake server; each safety property above has a test that fails if the property
 is broken.
 

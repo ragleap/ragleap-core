@@ -276,7 +276,7 @@ class Agent:
         def describe(agent: Agent) -> str:
             ident = id(agent)
             if ident in active:
-                raise ValueError("cyclic agent delegation")
+                return "cycle"  # a delegate loop (bounded by max_depth) ran in 0.8.0: a fixed marker keeps the digest finite
             if ident in memo:
                 return memo[ident]
             active.add(ident)
