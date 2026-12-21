@@ -400,6 +400,10 @@ fail when the guarded step is broken: volumes kept after the namespace was delet
 file-system flag (run 42750247722). This is one cluster, one Velero version and one
 node, not a statement about every k3s.
 
+The weekly drill later moved to supported k3s releases. The same three combinations (kind with static volumes, k3d with static
+volumes, k3d with the cluster's default storage) all passed on k3s v1.35.12, v1.36.8, v1.37.3 and v1.37.4 (runs 50654369381,
+50654406254, 50654482938 and 50654445597), with Velero v1.19.0 on a single node.
+
 **How to check that a backup really contains your data**
 
 ```bash
@@ -420,7 +424,7 @@ never been restored is not a backup.
 **Not covered:** application-consistent backups, CSI snapshots,
 scheduled backups, retention, restoring into a different cluster,
 real object storage, multi-node clusters, a systemd k3s install, and
-more than one k3s version (the dynamic-storage run used k3s v1.34.12 only).
+k3s releases other than the four named above.
 
 ---
 

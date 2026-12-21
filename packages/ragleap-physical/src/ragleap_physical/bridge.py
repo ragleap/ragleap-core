@@ -439,6 +439,8 @@ class Bridge:
             if self._stop_flag.is_set():
                 raise _StopRequested()
             now = self.observe()
+            if self._stop_flag.is_set():
+                raise _StopRequested()
             self._env.check_workspace(now)  # runtime monitor: the real motion must stay inside, not only the prediction
             if now.sim_time_s >= target_t - 1e-12:
                 return

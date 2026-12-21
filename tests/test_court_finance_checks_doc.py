@@ -55,7 +55,8 @@ def test_the_page_says_what_it_does_not_do():
     assert "library only, nothing calls it yet" in DOC and "It is off by default" in DOC
     for text in ("signals to review, not proof", "`false_positive_rate` set to `None`", '"not measured"', "A made-up rate would look like evidence",
                  "`benford_first_digit` in `core/court/stats.py`", "`paths`, `cycles`, `components` and `flow_balance` in `core/court/graph.py`",
-                 "a round-number test (the toolkit has none yet), insurance-claim pattern checks", "never names a person",
+                 "Not built yet (#1993): a round-number test (the toolkit has none yet).", "`typology_signals` there",
+                 "`claim_timing`, `repeated_claimants` and `amount_patterns` in `core/court/claim_signals.py`", "never names a person",
                  "A float is refused because it is not exact", "this module holds no reference table and knows no threshold", "(#1996)"):
         assert text in DOC, text
     assert "not measured" in F.NOT_MEASURED and F.NOTE_SIGNAL.startswith("A signal to review, not proof.")
