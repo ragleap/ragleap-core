@@ -248,3 +248,123 @@ def test_long_hostile_drafts_are_checked_quickly():
                   ("\u201c" + "y" * 999) * 20):
         assert L.check_quotation(draft[:20_000])["ok"] in (True, False)
     assert time.perf_counter() - start < 5
+
+
+# ---------------------------------------------------------------- instructions for an agent
+
+QUESTION = "Why did the beetles leave the north marsh?"
+
+
+def build(**kw):
+    return L.build_instructions(naturalist(), QUESTION, **kw)
+
+
+def test_the_instructions_carry_the_label_the_sources_the_habits_and_the_question():
+    out = build()
+    assert out["ok"] is True and out["lens"] == "thornwood" and out["kind"] == "hypothesis" and out["label"] == L.LABEL
+    text = out["instructions"]
+    assert text.splitlines()[0] == "Label: a perspective based on published works, not the person."
+    for source in naturalist()["sources"]:
+        assert f"- {source['citation']} ({source['date']})" in text
+    for habit in naturalist()["habits"]:
+        assert f"- {habit}" in text
+    assert "Style notes:\n- short field notes\n- plain words, no Latin" in text
+    assert text.endswith("Question:\n" + QUESTION)
+    assert all(rule in text for rule in L.RULES)
+    assert "You know nothing published or found after 1871-12-31." in text
+    assert out["sources"] == naturalist()["sources"] and out["cutoff"] == "1871-12-31" and out["declared"] is False
+
+
+def test_the_label_and_sources_are_attached_for_every_lens():
+    for rec in (naturalist(style=[]), naturalist(sources=[{"citation": "Thornwood, A. One Leaf.", "date": "1850-01-01"}], text="field notes only")):
+        out = L.build_instructions(rec, QUESTION)
+        assert out["ok"] is True and out["instructions"].startswith(f"Label: {L.LABEL}.")
+        assert "Sources:\n" + "\n".join(f"- {s['citation']} ({s['date']})" for s in rec["sources"]) in out["instructions"]
+    assert "Style notes" not in L.build_instructions(naturalist(style=[]), QUESTION)["instructions"]
+    assert "field notes only" in L.build_instructions(naturalist(text="field notes only"), QUESTION)["instructions"]
+
+
+def test_the_answer_of_validate_lens_may_be_given_and_a_bad_lens_is_refused():
+    assert L.build_instructions(L.validate_lens(naturalist()), QUESTION) == build()
+    assert L.build_instructions(naturalist(cutoff="later"), QUESTION) == {"ok": False, "error": "bad_cutoff", "lens": "thornwood"}
+    assert L.build_instructions({"ok": True, "lens": naturalist(voice="x")}, QUESTION)["error"] == "unknown_field"
+
+
+def test_the_note_for_the_log_names_the_lens_label_and_sources():
+    note = build()["entries"][0]
+    assert note["kind"] == "note" and note["agent"] == "" and note["tokens"] == 0
+    assert note["payload"] == {"lens": "built", "id": "thornwood", "label": L.LABEL, "cutoff": "1871-12-31",
+                               "sources": [s["citation"] for s in naturalist()["sources"]], "declared": False}
+
+
+def test_the_question_is_text_of_at_most_four_thousand_characters():
+    assert L.build_instructions(naturalist(), "q" * 4000)["ok"] is True
+    assert L.build_instructions(naturalist(), "q" * 4001) == {"ok": False, "error": "too_big", "what": "question", "limit": 4000}
+    assert L.build_instructions(naturalist(), "first line\n\tsecond line")["ok"] is True
+    for bad in ("", "  \n", None, 5, b"q", "a\x00b", "a\rb", ["q"]):
+        assert L.build_instructions(naturalist(), bad) == {"ok": False, "error": "bad_question"}, bad
+
+
+# ---------------------------------------------------------------- the cut-off
+
+def test_a_knowledge_date_after_the_cutoff_is_refused_and_the_answer_says_so():
+    out = build(knowledge_date="1872-01-01")
+    assert out["ok"] is False and out["error"] == "after_cutoff" and out["cutoff"] == "1871-12-31" and out["needs"] == "1872-01-01"
+    assert out["answer"].startswith("This lens knows nothing after its cut-off of 1871-12-31. The question needs knowledge from 1872-01-01")
+    assert out["label"] == L.LABEL and out["sources"] == naturalist()["sources"] and "instructions" not in out
+    assert out["entries"][0]["payload"] == {"lens": "refused", "id": "thornwood", "refusal": "after_cutoff", "cutoff": "1871-12-31",
+                                            "needs": "1872-01-01", "later": []}
+
+
+def test_a_knowledge_date_on_or_before_the_cutoff_is_answered():
+    for day in ("1871-12-31", "1850-06-01"):
+        out = build(knowledge_date=day)
+        assert out["ok"] is True and out["declared"] is True and out["entries"][0]["payload"]["declared"] is True
+
+
+def test_a_dated_fact_after_the_cutoff_is_refused_and_named():
+    facts = [{"text": "the drainage of the north marsh", "date": "1869-05-01"}, {"text": "a beetle survey by airship", "date": "1903-07-04"},
+             {"text": "a second survey", "date": "1880-01-01"}]
+    out = build(facts=facts)
+    assert out["error"] == "after_cutoff" and out["needs"] == "1903-07-04" and out["later"] == ["a beetle survey by airship", "a second survey"]
+    assert "knowledge from 1903-07-04" in out["answer"]
+    out = build(facts=facts[:1], knowledge_date="1871-12-31")
+    assert out["ok"] is True and out["declared"] is True
+    assert build(facts=[{"text": "on the day", "date": "1871-12-31"}])["ok"] is True
+    assert build(facts=[{"text": "one day later", "date": "1872-01-01"}])["later"] == ["one day later"]
+
+
+def test_the_latest_needed_date_is_named_when_both_are_declared():
+    out = build(knowledge_date="1890-01-01", facts=[{"text": "a later fact", "date": "1880-01-01"}])
+    assert out["needs"] == "1890-01-01" and out["later"] == ["a later fact"]
+    out = build(knowledge_date="1860-01-01", facts=[{"text": "a later fact", "date": "1880-01-01"}])
+    assert out["needs"] == "1880-01-01"
+
+
+def test_later_facts_are_cut_and_capped_in_the_refusal():
+    facts = [{"text": f"fact {i} " + "x" * 390, "date": "1900-01-01"} for i in range(25)]
+    out = build(facts=facts)
+    assert len(out["later"]) == 20 and all(len(t) == 300 for t in out["later"])
+    assert out["entries"][0]["payload"]["later"] == out["later"]
+
+
+def test_bad_dates_and_facts_are_refused():
+    for bad in ("1900", "soon", 1900, "1900-02-30", ""):
+        assert build(knowledge_date=bad) == {"ok": False, "error": "bad_knowledge_date"}, bad
+    for bad in ("x", {"text": "x", "date": "1860-01-01"}, 5):
+        assert build(facts=bad) == {"ok": False, "error": "bad_facts"}, bad
+    for bad in ({"text": "x"}, {"text": "x", "date": "1860"}, {"text": "", "date": "1860-01-01"}, {"text": "x", "date": "1860-01-01", "y": 1},
+                {"text": "t" * 401, "date": "1860-01-01"}, "x", None, {1: "x", "date": "1860-01-01"}):
+        assert build(facts=[{"text": "ok", "date": "1860-01-01"}, bad]) == {"ok": False, "error": "bad_fact", "index": 1}, bad
+    assert build(facts=[{"text": f"f{i}", "date": "1860-01-01"} for i in range(50)])["ok"] is True
+    assert build(facts=[{"text": f"f{i}", "date": "1860-01-01"} for i in range(51)]) == {"ok": False, "error": "too_big", "what": "facts", "limit": 50}
+    assert build(facts=[])["ok"] is True and build(facts=[])["declared"] is False
+
+
+def test_every_note_fits_the_proof_log():
+    from core.court import prooflog
+    big = naturalist(sources=[{"citation": f"c{i:02d} " + "x" * 296, "date": "1860-01-01"} for i in range(20)])
+    for out in (L.build_instructions(big, QUESTION), L.build_instructions(big, QUESTION, facts=[{"text": "t" * 400, "date": "1900-01-01"}] * 50)):
+        for entry in out["entries"]:
+            prepared, err = prooflog._prepare(entry["kind"], entry["agent"], entry["payload"], entry["tokens"])
+            assert err is None and prepared is not None

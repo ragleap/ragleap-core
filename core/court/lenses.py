@@ -180,3 +180,107 @@ def check_quotation(draft):
     if found:
         return _fail("presented_as_quotation", found=[text for _, text in found][:MAX_SHOWN], says=QUOTE_REFUSAL)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- instructions for an agent, and the cut-off
+
+MAX_QUESTION = 4000
+MAX_FACTS = 50
+FACT_FIELDS = ("text", "date")
+RULES = (("This is a perspective based on published works, not the person: do not speak as the author, and do not present any text as a "
+          "quotation of a person."),
+         "Everything you produce is a hypothesis, not a claim: calculations are checked in code, evidence is cited, and the proof gates decide.")
+
+
+def _lens(value):
+    """A lens record, or the answer of validate_lens, checked again: lenses are only read through validate_lens."""
+    if type(value) is dict and value.get("ok") is True and type(value.get("lens")) is dict:
+        value = value["lens"]
+    return validate_lens(value)
+
+
+def _question(value):
+    """Printable text, where only a line break or a tab may also appear."""
+    return type(value) is str and bool(value.strip()) and value.replace("\n", " ").replace("\t", " ").isprintable()
+
+
+def _facts(value):
+    """The dated facts a question needs, as [(fact, date)]: (list, None) or (None, refusal)."""
+    if value is None:
+        return [], None
+    if type(value) not in (list, tuple):
+        return None, _fail("bad_facts")
+    if len(value) > MAX_FACTS:
+        return None, _fail("too_big", what="facts", limit=MAX_FACTS)
+    out = []
+    for index, item in enumerate(value):
+        if type(item) is not dict or len(item) != len(FACT_FIELDS) or not all(type(k) is str and k in FACT_FIELDS for k in item):
+            return None, _fail("bad_fact", index=index)
+        when = _day(item["date"])
+        if not _text(item["text"], MAX_TEXT) or when is None:
+            return None, _fail("bad_fact", index=index)
+        out.append(({"text": item["text"], "date": item["date"]}, when))
+    return out, None
+
+
+def _note(**payload):
+    return {"kind": "note", "agent": "", "payload": payload, "tokens": 0}
+
+
+def _after(lens, needs, later):
+    """The refusal for a question that needs knowledge after the cut-off. The answer says so in plain words."""
+    answer = (f"This lens knows nothing after its cut-off of {lens['cutoff']}. The question needs knowledge from {needs}, so this lens cannot "
+              f"answer it. ({LABEL}.)")
+    shown = [f["text"][:MAX_CUT] for f in later][:MAX_SHOWN]
+    note = _note(lens="refused", id=lens["id"], refusal="after_cutoff", cutoff=lens["cutoff"], needs=needs, later=shown)
+    return _fail("after_cutoff", lens=lens["id"], cutoff=lens["cutoff"], needs=needs, later=shown, answer=answer, label=LABEL,
+                 sources=lens["sources"], entries=[note])
+
+
+def _compose(lens, question):
+    lines = [f"Label: {LABEL}.",
+             f"Lens: {lens['name']} ({lens['id']})."]
+    if "text" in lens:
+        lines.append(lens["text"])
+    lines.append("Look at the question with the method habits written in the published works listed below.")
+    lines.extend(RULES)
+    lines.append(f"You know nothing published or found after {lens['cutoff']}. If the question needs anything later, say that this lens knows "
+                 "nothing after its cut-off.")
+    lines.extend(["", "Method habits:"] + [f"- {h}" for h in lens["habits"]])
+    if lens["style"]:
+        lines.extend(["", "Style notes:"] + [f"- {s}" for s in lens["style"]])
+    lines.extend(["", "Sources:"] + [f"- {s['citation']} ({s['date']})" for s in lens["sources"]])
+    lines.extend(["", "Question:", question])
+    return "\n".join(lines)
+
+
+def build_instructions(lens, question, knowledge_date=None, facts=None):
+    """The instruction text for an agent that looks at `question` through `lens`, with the label and the sources always attached. The caller
+    declares what the question needs to know: `knowledge_date` (the date of the latest knowledge it needs) and `facts` (a list of
+    {"text", "date"}). When either is after the lens cut-off the answer is the refusal `after_cutoff`, which says that the lens knows nothing
+    after its cut-off. When neither is given the text still tells the agent its cut-off. The answer carries one `note` record for the log."""
+    made = _lens(lens)
+    if not made["ok"]:
+        return made
+    lens = made["lens"]
+    if type(question) is str and len(question) > MAX_QUESTION:
+        return _fail("too_big", what="question", limit=MAX_QUESTION)
+    if not _question(question):
+        return _fail("bad_question")
+    when = None
+    if knowledge_date is not None:
+        when = _day(knowledge_date)
+        if when is None:
+            return _fail("bad_knowledge_date")
+    dated, err = _facts(facts)
+    if err:
+        return err
+    cutoff = _day(lens["cutoff"])
+    later = [f for f, day in dated if day > cutoff]
+    needed = [day for day in [when] + [day for _, day in dated] if day is not None]
+    if (when is not None and when > cutoff) or later:
+        return _after(lens, max(needed).isoformat(), later)
+    note = _note(lens="built", id=lens["id"], label=LABEL, cutoff=lens["cutoff"], sources=[s["citation"] for s in lens["sources"]],
+                 declared=bool(needed))
+    return {"ok": True, "lens": lens["id"], "kind": "hypothesis", "label": LABEL, "sources": lens["sources"], "cutoff": lens["cutoff"],
+            "declared": bool(needed), "instructions": _compose(lens, question), "entries": [note]}
