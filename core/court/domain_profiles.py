@@ -209,3 +209,60 @@ def validate_profile(profile, ceilings):
     if err:
         return err
     return {"ok": True, "profile": shaped}
+
+
+SCREEN = "The forbidden word check is a screen, not a guarantee: a person still reads a result before it leaves the court."
+
+
+def _find(text, phrase):
+    """True when the folded phrase is in the folded text as whole words: no letter, digit or `_` right before or after it."""
+    start = text.find(phrase)
+    while start != -1:
+        end = start + len(phrase)
+        if (start == 0 or not _word_char(text[start - 1])) and (end == len(text) or not _word_char(text[end])):
+            return True
+        start = text.find(phrase, start + 1)
+    return False
+
+
+def _signoffs(value, roles):
+    if type(value) not in (list, tuple, set, frozenset):
+        return None, _fail("bad_signoffs")
+    if len(value) > MAX_SIGNOFFS:
+        return None, _fail("too_big", what="signoffs", limit=MAX_SIGNOFFS)
+    if not all(_is_id(v) for v in value):
+        return None, _fail("bad_signoffs")
+    signed = sorted(set(value))
+    unknown = [r for r in signed if r not in roles]
+    if unknown:
+        return None, _fail("unknown_role", role=unknown[0])
+    return signed, None
+
+
+def check_output(profile, output_kind, text, signoffs):
+    """Check one result before it leaves the court: the output kind must be allowed (`output_not_allowed`), the text must hold no forbidden
+    phrase (`forbidden_word`, case-insensitive and whole words only) and every role the kind needs must have signed off (`missing_signoff`).
+    The word check is a screen, not a guarantee. No ceilings are given here, so the hard limits are not checked: load a profile once with
+    `validate_profile`; its answer is taken here too."""
+    shaped, err = _shape(profile)
+    if err:
+        return err
+    if not _is_id(output_kind):
+        return _fail("bad_kind")
+    if type(text) is not str:
+        return _fail("bad_text")
+    if len(text) > MAX_TEXT:
+        return _fail("too_big", what="text", limit=MAX_TEXT)
+    signed, err = _signoffs(signoffs, shaped["roles"])
+    if err:
+        return err
+    if output_kind not in shaped["outputs"]:
+        return _fail("output_not_allowed", kind=output_kind)
+    folded = _fold(text)
+    for phrase in shaped["forbidden"]:
+        if _find(folded, phrase):
+            return _fail("forbidden_word", kind=output_kind, phrase=phrase)
+    missing = [r for r in shaped["outputs"][output_kind] if r not in signed]
+    if missing:
+        return _fail("missing_signoff", kind=output_kind, missing=missing)
+    return {"ok": True, "kind": output_kind, "signed": shaped["outputs"][output_kind], "screen": SCREEN}

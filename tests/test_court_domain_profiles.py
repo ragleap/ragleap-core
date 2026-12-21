@@ -185,3 +185,85 @@ def test_validation_does_not_change_the_caller_data():
     before = copy.deepcopy((rec, ceil))
     D.validate_profile(rec, ceil)
     assert (rec, ceil) == before
+
+
+# ---------------------------------------------------------------- the output check
+
+def test_an_allowed_output_with_its_signoffs_and_clean_text_passes():
+    out = D.check_output(orchard(), "load-order", "Load 300 crates on the north truck.", ["safety-officer", "dispatcher"])
+    assert out == {"ok": True, "kind": "load-order", "signed": ["dispatcher", "safety-officer"], "screen": D.SCREEN}
+    assert "screen, not a guarantee" in out["screen"]
+    assert D.check_output(orchard(), "analysis", "", [])["ok"] is True
+
+
+def test_an_output_kind_not_in_the_profile_is_refused():
+    out = D.check_output(orchard(), "truck-booking", "Book the truck.", ["dispatcher", "safety-officer"])
+    assert out == {"ok": False, "error": "output_not_allowed", "kind": "truck-booking"}
+    assert D.check_output(tide(), "analysis", "x", [])["error"] == "output_not_allowed"
+
+
+def test_an_output_that_needs_a_signoff_is_refused_without_it():
+    out = D.check_output(orchard(), "load-order", "Load 300 crates.", ["dispatcher"])
+    assert out == {"ok": False, "error": "missing_signoff", "kind": "load-order", "missing": ["safety-officer"]}
+    assert D.check_output(orchard(), "load-order", "Load 300 crates.", [])["missing"] == ["dispatcher", "safety-officer"]
+    assert D.check_output(tide(), "tide-table-draft", "High water at noon.", [])["error"] == "missing_signoff"
+    assert D.check_output(tide(), "tide-table-draft", "High water at noon.", ("harbour-surveyor",))["ok"] is True
+    assert D.check_output(tide(), "hypothesis", "The bar moved.", frozenset())["ok"] is True
+
+
+def test_a_signoff_by_a_role_the_profile_does_not_know_is_refused():
+    out = D.check_output(orchard(), "route-plan", "Go north.", ["dispatcher", "night-clerk"])
+    assert out == {"ok": False, "error": "unknown_role", "role": "night-clerk"}
+
+
+@pytest.mark.parametrize("text", ["This is GUARANTEED DELIVERY.", "risk free", "It is Risk\n\t Free!", "(risk free)", "guaranteed\u200b delivery",
+                                  "\uff32\uff49\uff53\uff4b free", "x. Risk free", "risk free."])
+def test_a_forbidden_phrase_is_found_in_any_case_and_spacing(text):
+    out = D.check_output(orchard(), "analysis", text, [])
+    assert out["ok"] is False and out["error"] == "forbidden_word" and out["kind"] == "analysis"
+    assert out["phrase"] in ("guaranteed delivery", "risk free")
+
+
+@pytest.mark.parametrize("text", ["riskfree", "risk freely", "risk free_x", "unrisk free", "guaranteed deliverys", "risk-free", "risk", ""])
+def test_a_forbidden_phrase_matches_whole_words_only(text):
+    assert D.check_output(orchard(), "analysis", text, [])["ok"] is True
+
+
+def test_guarantee_does_not_match_guaranteed_so_a_profile_lists_both():
+    one = tide(forbidden=["guarantee"])
+    assert D.check_output(one, "hypothesis", "It is guaranteed.", [])["ok"] is True
+    assert D.check_output(one, "hypothesis", "We guarantee it.", [])["phrase"] == "guarantee"
+    both = tide(forbidden=["guarantee", "guaranteed"])
+    assert D.check_output(both, "hypothesis", "It is guaranteed.", [])["phrase"] == "guaranteed"
+
+
+def test_a_later_match_is_found_after_an_earlier_part_word():
+    assert D.check_output(orchard(), "analysis", "riskfree and then risk free", [])["error"] == "forbidden_word"
+
+
+def test_forbidden_words_are_refused_even_with_every_signoff():
+    out = D.check_output(orchard(), "load-order", "Guaranteed delivery by noon.", ["dispatcher", "safety-officer"])
+    assert out["error"] == "forbidden_word"
+
+
+@pytest.mark.parametrize("args, code", [
+    (("Load", "x", []), "bad_kind"), ((None, "x", []), "bad_kind"), (("load-order", None, []), "bad_text"), (("load-order", b"x", []), "bad_text"),
+    (("analysis", "x", "dispatcher"), "bad_signoffs"), (("analysis", "x", None), "bad_signoffs"), (("analysis", "x", ["Dispatcher"]), "bad_signoffs"),
+    (("analysis", "x", [1]), "bad_signoffs"), (("analysis", "x", {"dispatcher": True}), "bad_signoffs"),
+])
+def test_bad_arguments_of_check_output(args, code):
+    assert D.check_output(orchard(), *args)["error"] == code
+
+
+def test_text_and_signoffs_have_a_ceiling():
+    assert D.check_output(orchard(), "analysis", "x" * D.MAX_TEXT, [])["ok"] is True
+    assert D.check_output(orchard(), "analysis", "x" * (D.MAX_TEXT + 1), []) == {"ok": False, "error": "too_big", "what": "text", "limit": D.MAX_TEXT}
+    many = [f"r{i}" for i in range(D.MAX_SIGNOFFS + 1)]
+    assert D.check_output(orchard(), "analysis", "x", many)["what"] == "signoffs"
+
+
+def test_check_output_checks_the_profile_format_and_takes_the_answer_of_validate_profile():
+    assert D.check_output(dict(orchard(), extra=1), "analysis", "x", [])["error"] == "unknown_field"
+    assert D.check_output(orchard(outputs={"load-order": []}), "load-order", "x", [])["error"] == "empty_signoff"
+    good = D.validate_profile(orchard(), CEILINGS)
+    assert D.check_output(good, "route-plan", "Go north.", ["dispatcher"])["ok"] is True
