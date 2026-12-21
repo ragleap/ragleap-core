@@ -412,3 +412,96 @@ def test_quarantine_does_not_block_a_later_adoption_after_validation_and_approva
     assert out["ok"] and out["record"]["seq"] == 2
 
 
+# ---------------------------------------------------------------- the hash chain
+
+def three():
+    state = L.quarantine(L.empty_state(), sealed(), "received", at(1))["state"]
+    state = adopted(state=state)
+    two = sealed(version=2)
+    return L.adopt(state, two, checked(two, at=at(4)), approved(two, at=at(5)))["state"]
+
+
+def test_an_intact_chain_says_so_and_gives_its_head():
+    state = three()
+    out = L.history(state)
+    assert out["intact"] and out["problems"] == [] and out["length"] == 3 and out["head"] == state["chain"][-1]["digest"]
+    assert [r["action"] for r in out["records"]] == ["quarantine", "adopt", "adopt"]
+    assert L.history(state, out["head"])["intact"]
+    assert L.history(L.empty_state())["head"] == L.GENESIS and L.CHAIN_NOTE in out["says"]
+
+
+@pytest.mark.parametrize("tamper,code,seq", [
+    (lambda c: c[1]["lesson"]["change"]["entry"].update(cost="expensive"), "digest_mismatch", 2),
+    (lambda c: c[1].update(at=at(2)), "digest_mismatch", 2),
+    (lambda c: c[0].update(reason="reported"), "digest_mismatch", 1),
+    (lambda c: c.pop(1), "bad_seq", 2),
+    (lambda c: c.reverse(), "bad_seq", 1),
+    (lambda c: c[2].update(prev="0" * 64), "bad_prev", 3),
+])
+def test_a_changed_removed_or_moved_record_breaks_the_chain(tamper, code, seq):
+    state = copy.deepcopy(three())
+    tamper(state["chain"])
+    out = L.history(state)
+    assert not out["intact"] and out["problems"] == [{"code": code, "seq": seq}] and out["active"] == []
+    assert out["says"][0].startswith(f"The chain is broken at record {seq}")
+    lesson = sealed(version=3)
+    assert L.adopt(state, lesson, checked(lesson, at=at(6)), approved(lesson, at=at(7)))["error"] == "broken_chain"
+    assert L.quarantine(state, lesson, "received")["error"] == "broken_chain"
+
+
+def test_a_record_removed_from_the_end_shows_only_against_a_kept_head():
+    state = three()
+    head = L.history(state)["head"]
+    cut = {"version": 1, "chain": state["chain"][:-1]}
+    assert L.history(cut)["intact"]
+    assert L.history(cut, head)["problems"] == [{"code": "head_mismatch", "seq": 2}]
+    assert L.history(cut, "x")["error"] == "bad_head"
+
+
+def relink(chain):
+    prev = L.GENESIS
+    for i, rec in enumerate(chain):
+        rec.update(seq=i + 1, prev=prev)
+        rec["digest"] = hashlib.sha256(prooflog.canonical({k: v for k, v in rec.items() if k != "digest"}).encode()).hexdigest()
+        prev = rec["digest"]
+    return chain
+
+
+def test_a_forged_but_relinked_record_is_still_read_with_every_rule():
+    state = copy.deepcopy(three())
+    state["chain"][1]["lesson"]["target"] = "permissions"
+    relink(state["chain"])
+    assert L.history(state)["problems"] == [{"code": "bad_record", "seq": 2}]
+    state = copy.deepcopy(three())
+    state["chain"][2]["at"] = at(1)
+    relink(state["chain"])
+    assert L.history(state)["problems"] == [{"code": "out_of_order", "seq": 3}]
+    for index, field, value in ((1, "approval", {"by": "employee:ops"}), (1, "validation", {"instance": "inst-far"}),
+                                (1, "validation", {"after": 0.1}), (0, "lesson_hash", "x"), (0, "reason", "because"), (1, "version", 7)):
+        state = copy.deepcopy(three())
+        rec = state["chain"][index]
+        rec[field] = {**rec[field], **value} if type(value) is dict else value
+        assert L.history({"version": 1, "chain": relink(state["chain"])})["problems"] == [{"code": "bad_record", "seq": index + 1}], field
+    state = copy.deepcopy(three())
+    state["chain"].append({"action": "rollback", "lesson_id": "nobody", "at": at(9)})
+    assert L.history({"version": 1, "chain": relink(state["chain"])})["problems"] == [{"code": "bad_record", "seq": 4}]
+
+
+@pytest.mark.parametrize("state", [None, [], {}, {"version": 2, "chain": []}, {"version": 1}, {"version": 1, "chain": {}},
+                                   {"version": 1, "chain": [1]}, {"version": 1, "chain": [], "x": 1}, {"version": True, "chain": []}])
+def test_a_state_that_is_not_a_state_is_refused(state):
+    assert L.history(state)["error"] == "bad_state"
+    assert L.adopt(state, sealed(), None, None)["error"] == "bad_state"
+
+
+def test_the_chain_has_a_ceiling():
+    state = L.empty_state()["state"]
+    for day in range(L.MAX_CHAIN):
+        state = L.quarantine(state, None, "received")["state"]
+    assert L.quarantine(state, None, "received") == {"ok": False, "error": "too_big", "what": "chain", "limit": L.MAX_CHAIN}
+    lesson = sealed()
+    assert L.adopt(state, lesson, checked(lesson), approved(lesson))["error"] == "too_big"
+    big = {"version": 1, "chain": state["chain"] + [state["chain"][0]]}
+    assert L.history(big)["error"] == "too_big"
+
+
