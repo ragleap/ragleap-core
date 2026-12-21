@@ -156,3 +156,22 @@ For the voice lead and the security reviewer. None of these is decided here.
 
 - Whether the feature is built at all.
 - Any public claim about it, including any wording on the README, a release note or a post.
+
+## References
+
+Read on 2026-12-21. None of this is legal advice, and no lawyer has reviewed this page.
+
+- EU AI Act, Article 50, consolidated text on the European Commission's AI Act Service Desk: https://ai-act-service-desk.ec.europa.eu/en/ai-act/article-50. Art. 50(2): providers of systems generating synthetic audio, image or video "shall ensure that the outputs of the AI system are marked in a machine-readable format". Art. 50(4): deployers of a system that makes a deep fake "shall disclose that the content has been artificially generated or manipulated". Art. 50(5): the information goes "to the natural persons concerned" "at the latest at the time of the first interaction or exposure".
+- GDPR Article 7(3), unofficial copy at https://gdpr-info.eu/art-7-gdpr/: "The data subject shall have the right to withdraw his or her consent at any time." and "It shall be as easy to withdraw as to give consent." It names no time limit.
+- C2PA Technical Specification 2.2: https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html. Its example for a generative model's video uses a `c2pa.created` action with `digitalSourceType` `http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia`.
+
+In this repository:
+
+- [phone-and-video-boundary.md](../packages/ragleap-video/docs/design/phone-and-video-boundary.md): the gaps in the consent design for video.
+- [withdrawal-stop-time.md](../packages/ragleap-video/docs/design/withdrawal-stop-time.md): stopping generation on withdrawal, with a fake generator.
+- [ragleap-voice API design](../packages/ragleap-voice/docs/design/api.md): reserved `voice` parameter, `ConsentRequiredError`, `synthetic` and `watermarked`.
+- [ragleap-voice mission and security model](../packages/ragleap-voice/docs/mission-and-security.md): the threat "cloning someone's voice without consent".
+- [court-signals.md](court-signals.md): the court does not identify speakers or match voices.
+- [court-media-intake.md](court-media-intake.md): header observations only.
+- [court-prooflog.md](court-prooflog.md): the proof log.
+- Issues: #733, #738, #763, #1229, #1841, #1849, #2092, #2191.

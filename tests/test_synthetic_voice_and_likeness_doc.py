@@ -7,6 +7,10 @@ PATH = pathlib.Path(__file__).resolve().parent.parent / "docs" / "synthetic-voic
 DOC = PATH.read_text(encoding="utf-8")
 
 
+SECTIONS = ["Why this page exists", "Rules", "Consent record", "Revocation", "Labelling", "Pull request checklist",
+            "Open questions for the reviewers", "Decisions for Antony", "References"]
+
+
 def section(title):
     parts = re.split(r"^## ", DOC, flags=re.MULTILINE)
     for part in parts[1:]:
@@ -25,7 +29,7 @@ def test_no_jekyll_tags():
 
 
 def test_no_em_or_en_dashes():
-    assert "—" not in DOC and "–" not in DOC
+    assert "\u2014" not in DOC and "\u2013" not in DOC
 
 
 def test_status_line_says_review_and_no_code():
@@ -119,3 +123,22 @@ def test_open_questions_are_listed_for_the_reviewers():
 def test_decisions_that_belong_to_antony():
     decisions = section("Decisions for Antony")
     assert "Whether the feature is built at all" in decisions and "public claim" in decisions
+
+
+def test_every_section_is_there_in_order():
+    assert re.findall(r"^## (.+)$", DOC, re.MULTILINE) == SECTIONS
+
+
+def test_references_cite_the_sources_and_link_the_repo_docs():
+    refs = section("References")
+    for text in ("ai-act-service-desk.ec.europa.eu/en/ai-act/article-50", "Art. 50(2)", "Art. 50(4)", "Art. 50(5)",
+                 "Article 7(3)", "C2PA", "legal advice"):
+        assert text in refs, text
+
+
+def test_repo_links_point_to_files_that_exist():
+    docs = PATH.parent
+    links = re.findall(r"\]\(([^)#:]+\.md)\)", DOC)
+    assert links
+    for link in links:
+        assert (docs / link).resolve().is_file(), link
