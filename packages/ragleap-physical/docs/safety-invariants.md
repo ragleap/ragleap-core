@@ -53,7 +53,7 @@ The dry run reports every joint and the path extremes without changing the devic
 - `tests/test_adapter_conformance.py::test_dry_run_does_not_change_observation`
 
 ### S7 Fail closed
-If something needed for a check is missing or unexpected, the answer is no, and an unexpected error goes to the safe state. When an unexpected error ends an apply, the audit first gets a `failed` record that names the proposal, with the error type in `code` and `actuated` set to whether the adapter accepted the command; the `safe_stop` record follows. The error message is not logged. Enforced in `bridge.py` and `envelope.py`.
+If something needed for a check is missing or unexpected, the answer is no, and an unexpected error goes to the safe state. When an unexpected error ends an apply, the safe stop runs first. Then the audit gets a `failed` record that names the proposal, with the error type in `code` and `actuated` set to whether the adapter accepted the command. This record is logged even when the adapter's `stop()` raises. The error message is not logged. Enforced in `bridge.py` and `envelope.py`.
 - `tests/test_workspace.py::test_unknown_workspace_fails_closed`
 - `tests/test_workspace.py::test_dry_run_that_reports_no_positions_fails_closed`
 - `tests/test_bridge.py::test_adapter_error_goes_to_safe_state`
