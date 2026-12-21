@@ -1,6 +1,6 @@
 # Shared outbound HTTP client
 
-`core/http_client.py` is the one place that decides where an outbound request may go. This is **step 1** of the shared HTTP client (Boardy Phase 1; Aleksei CS-008, F-CON-001, CS-014, F-207). It has **no callers yet**: nothing in the product uses it, so it changes no behaviour. Callers move over in later, separate, reviewed pull requests.
+`core/http_client.py` is the one place that decides where an outbound request may go. This is **step 1** of the shared HTTP client (Boardy Phase 1; Aleksei CS-008, F-CON-001, CS-014, F-207). This page was started when the client had no callers. It now has them: the callers table below lists every module that sends through it, with its trust level, and the direct callers that have not moved onto it yet are listed in `tests/data/network_callers_baseline.json` (see the ratchet section). Callers moved over in separate, reviewed pull requests. One module imports the client without sending anything: `core/api.py` reads the destination counters for the admin route `/http-client/counters`.
 
 ## What it does
 
