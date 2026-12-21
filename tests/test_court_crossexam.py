@@ -307,7 +307,7 @@ def test_a_closing_record_without_one_of_the_three_reasons_is_skipped(reason):
 
 def test_the_state_before_anything_happened():
     assert state([]) == {"ok": True, "round": 0, "limit": None, "closed": False, "reason": None, "questions": [], "open": [], "effects": {},
-                         "missing": [], "skipped": 0, "ignored": 0}
+                         "missing": [], "cited": {}, "skipped": 0, "ignored": 0}
 
 
 def test_an_accepted_question_is_one_message_entry_and_is_then_open():
@@ -619,6 +619,58 @@ def test_the_checks_and_the_request_are_copies_of_what_is_in_the_entry():
     r = answer(records, q1, admission=NOT_IN_FILE)
     r["request"]["description"] = "changed"
     assert r["entries"][0]["payload"]["request"]["description"] == NOT_IN_FILE["text"]
+
+
+# ---------------------------------------------------------------- which item each citation answer named
+
+def _items():
+    """E1 and E3 can be cited: they have bounds and different hashes."""
+    return dict(EVIDENCE, E3={"sha256": H2, "bounds": {"kind": "pdf", "lines_per_page": [2]}})
+
+
+def test_the_state_names_the_item_and_the_hash_of_each_citation_answer():
+    records, (q1, q2, q3) = asked(started(limit=3), "C1", "C2", "C3")
+    assert state(records)["cited"] == {}
+    records = add(records, answer(records, q1, citation=CITATION))
+    assert state(records)["cited"] == {q1: {"evidence": "E1", "sha256": H1}}
+    records = add(records, answer(records, q2, evidence=_items(), citation=dict(CITATION, evidence="E3"), text="A note."))
+    both = {q1: {"evidence": "E1", "sha256": H1}, q2: {"evidence": "E3", "sha256": H2}}
+    assert state(records)["cited"] == both
+    records = add(records, expire(records, budget_spent=True))
+    s = state(records)
+    assert s["closed"] is True and s["cited"] == both and [q["status"] for q in s["questions"]] == ["answered", "answered", "unanswered"]
+
+
+@pytest.mark.parametrize("form", [{"calculation": CALCULATION}, {"admission": ASSUMPTION}, {"admission": NOT_IN_FILE}])
+def test_an_answer_that_is_not_a_citation_names_no_item(form):
+    records, (q1, q2) = asked(started(), "C1", "C2", evidence_ref="E1")      # the question names E1, the answer does not
+    records = add(records, answer(records, q1, **form))
+    assert statuses(records)[0] in ("answered", "admitted") and state(records)["cited"] == {}
+    records = add(records, answer(records, q2, citation=CITATION))
+    assert state(records)["cited"] == {q2: {"evidence": "E1", "sha256": H1}}
+
+
+@pytest.mark.parametrize("first,cited", [
+    ({"citation": CITATION}, {"evidence": "E1", "sha256": H1}), ({"calculation": CALCULATION}, None), ({"admission": ASSUMPTION}, None),
+])
+def test_a_second_answer_never_changes_the_item_of_the_first_one(first, cited):
+    records, (q1,) = asked(started(), "C1")
+    one = answer(records, q1, **first)
+    two = answer(records, q1, agent="adv2", evidence=_items(), citation=dict(CITATION, evidence="E3"))
+    s = state(add(add(records, one), two))
+    assert s["ignored"] == 1 and s["cited"] == ({q1: cited} if cited else {})
+    assert state(add(records, two))["cited"] == {q1: {"evidence": "E3", "sha256": H2}}       # alone the second one counts
+
+
+def test_a_skipped_citation_names_no_item():
+    records, (q1,) = asked(started(), "C1")
+    good = answer(records, q1, citation=CITATION)["entries"][0]
+    forged = [_changed(good, round=2), _changed(good, role="critic"), _changed(good, claim="C2"), _changed(good, extra=1), _changed(good, sha256="a1"),
+              _changed(good, question="ab" * 32), dict(good, agent="crit1"), dict(good, kind="note")]
+    for entry in forged:
+        s = state(records + [dict(entry, seq=9)])
+        assert s["cited"] == {} and s["skipped"] == 1 and s["open"] == [q1], entry
+    assert state(records + [dict(good, seq=9)])["cited"] == {q1: {"evidence": "E1", "sha256": H1}}
 
 
 # ---------------------------------------------------------------- answers: form, role and question
