@@ -88,6 +88,30 @@ Example with invented values. The hashes are placeholders, not computed.
 - A withdrawal during a live call stops delivery first, then compute. `packages/ragleap-video/docs/design/withdrawal-stop-time.md` shows how, with a fake generator on one laptop: a delivery gate closed within 0.2 ms in every run, and a cooperative generator stopped at its next chunk boundary. No real model was run, and that page names no maximum time. The maximum is an open question below.
 - Withdrawal stops new use. Deleting samples, derived data and outputs already sent is a separate step, and nothing may report it as done unless it was checked (#763).
 
+## Labelling
+
+Synthetic output is labelled for the person who hears or sees it, not only for the operator. An operator-only notice misses the person who is exposed (#2092).
+
+Visible or spoken label, proposed wording:
+
+- Video, inside the frame, for the whole time it is shown: "AI-generated video. This is not a real recording."
+- Voice on a call, spoken before the first synthetic speech and again to anyone who joins later: "This voice is AI-generated."
+- Text next to a saved clip or export: "AI-generated. This is not a real recording of the person."
+
+Where it must appear:
+
+- To the person on the call or watching the video, at the latest at the first moment they hear or see the output. EU AI Act Art. 50(5) asks for the information "at the latest at the time of the first interaction or exposure" (see References).
+- In the frame itself for video, so a screen share or screenshot keeps it.
+- In every saved file and export, as a machine-readable mark.
+
+Machine-readable mark for files:
+
+- `ragleap-voice` already plans `synthetic=True` on every `Speech` and a `watermarked` flag from the engine (`packages/ragleap-voice/docs/design/api.md`). That flag is metadata in our own objects. It does not travel with a file.
+- One option for files is a C2PA manifest. The C2PA 2.2 specification shows generated video with a `c2pa.created` action whose `digitalSourceType` is `http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia`. Our #2092 comment found nothing in C2PA 2.2 about a live call stream, so on a call the in-frame or spoken label is the control and C2PA covers what gets saved.
+- An inaudible or invisible watermark is a separate question. None is chosen.
+
+Removal: a label is never removed as an ordinary option. No setting, flag or API parameter turns it off. Whether any exception should exist at all is an open question below; if one does, it needs a recorded reason and a named approver, and it is written to the proof log.
+
 ## Decisions for Antony
 
 - Whether the feature is built at all.

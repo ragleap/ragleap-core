@@ -95,6 +95,13 @@ def test_revocation_keeps_history_and_points_to_the_stop_measurement():
     assert "withdrawal-stop-time.md" in text and "History is never rewritten" in text and "fails closed" in text
 
 
+def test_the_labelling_rule():
+    text = section("Labelling")
+    assert "AI-generated" in text and "not only for the operator" in text
+    assert "machine-readable mark" in text and "C2PA" in text and "trainedAlgorithmicMedia" in text
+    assert "a label is never removed as an ordinary option" in text
+
+
 def test_decisions_that_belong_to_antony():
     decisions = section("Decisions for Antony")
     assert "Whether the feature is built at all" in decisions and "public claim" in decisions
