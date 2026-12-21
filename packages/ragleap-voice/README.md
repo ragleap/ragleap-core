@@ -6,7 +6,7 @@ Open-source (MIT), local-first speech tooling, with Indian languages as a priori
 
 ## What works today
 
-A command line and a small standard-library-only Python core (no runtime dependencies, Python 3.10 or newer) for finding, locking, downloading and verifying speech models safely:
+A command line and a small standard-library-only Python core (no runtime dependencies, Python 3.10 or newer; the tests were run on Linux, macOS and Windows with Python 3.10 to 3.15 by contributors, one run each; on Python 3.13 and later the A-law test that compares against the standard library audioop module is skipped, and one Whisper test file is skipped unless numpy is installed) for finding, locking, downloading and verifying speech models safely:
 
     pip install ragleap-voice
     uv pip install ragleap-voice

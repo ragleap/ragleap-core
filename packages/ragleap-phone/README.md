@@ -4,7 +4,7 @@
 
 ## What it has
 
-Standard library only, no runtime dependencies, Python 3.10 or newer:
+Standard library only, no runtime dependencies, Python 3.10 or newer (the test suite was run on Linux, macOS and Windows with Python 3.10 to 3.15 by contributors, one run each; on Python 3.13 and later the two G.711 tests that compare against the standard library audioop module are skipped, because audioop was removed in 3.13, so that cross-check runs only on 3.10 to 3.12):
 
 - `Frame`, a frozen audio frame (16-bit PCM, mono) that carries its own sample rate and timestamp.
 - `Resampler`: 16 kHz to and from 8 kHz and 48 kHz (windowed-sinc filters copied from ragleap-voice, checked against them by a test).
