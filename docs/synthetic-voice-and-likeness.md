@@ -112,6 +112,29 @@ Machine-readable mark for files:
 
 Removal: a label is never removed as an ordinary option. No setting, flag or API parameter turns it off. Whether any exception should exist at all is an open question below; if one does, it needs a recorded reason and a named approver, and it is written to the proof log.
 
+## Pull request checklist
+
+For any pull request that adds or changes voice or video generation, cloning, avatars, or media of real people. Each item is answered yes or no in the pull request description. A "no" needs a reason and a reviewer's agreement.
+
+- [ ] Have the voice lead and the security reviewer agreed to this page before this code?
+- [ ] Does every path that makes a synthetic voice or likeness check a consent record at the point of use?
+- [ ] Does it fail closed when consent is missing, withdrawn, expired or unclear, or when the consent store cannot be reached?
+- [ ] Is consent from anyone other than the subject (`consent_given_by` other than `self`) refused?
+- [ ] Are public figures refused, with or without a consent claim?
+- [ ] Is every requested use checked against `allowed_uses`, with anything not listed refused?
+- [ ] Is a request to imitate a named real person to deceive refused, with a test?
+- [ ] Is every output labelled where it is heard or seen, for the person on the call and not only the operator?
+- [ ] Does every saved file or export carry a machine-readable mark?
+- [ ] Is there no setting, flag or parameter that removes the label?
+- [ ] Is every creation, use, refusal and withdrawal written to the proof log?
+- [ ] Is the withdrawal path tested, including a withdrawal during a live call?
+- [ ] Is synthetic output kept out of the court's evidence and ledger?
+- [ ] Does the change add no speaker or face identification or matching to the court?
+- [ ] Are there no recordings, photos or videos of real people, and no model weights, in git?
+- [ ] Do logs contain no audio, images, video or transcripts by default?
+- [ ] Is every model licence (code, weights, training data) on the allowlist and checked at its source, with the place where it was read stated (#763, #1229)?
+- [ ] Does the description make no public claim about the feature that Antony has not approved?
+
 ## Decisions for Antony
 
 - Whether the feature is built at all.

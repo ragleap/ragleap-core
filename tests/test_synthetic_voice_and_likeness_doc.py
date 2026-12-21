@@ -102,6 +102,15 @@ def test_the_labelling_rule():
     assert "a label is never removed as an ordinary option" in text
 
 
+def test_the_checklist_has_yes_or_no_items():
+    items = re.findall(r"^- \[ \] (.+)$", section("Pull request checklist"), re.MULTILINE)
+    assert len(items) >= 10
+    assert all(item.endswith("?") for item in items)
+    joined = " ".join(items)
+    for text in ("consent record", "fail closed", "public figures", "labelled", "machine-readable mark", "proof log", "withdrawal"):
+        assert text in joined, text
+
+
 def test_decisions_that_belong_to_antony():
     decisions = section("Decisions for Antony")
     assert "Whether the feature is built at all" in decisions and "public claim" in decisions
