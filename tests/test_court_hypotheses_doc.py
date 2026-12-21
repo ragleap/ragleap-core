@@ -132,8 +132,7 @@ def test_the_meanings_of_the_grades_are_the_ones_in_the_code():
 
 def test_the_page_says_what_the_code_does_not_do():
     doc = _doc()
-    for parts in [("nothing calls", "yet"),
-                  ("prooflog.report", "does not print"),
+    for parts in [("prooflog.report", "does not print the matrix"),
                   ("grade is an input",),
                   ("only a name", "cannot check"),
                   ("reliability", "not a grade"),
@@ -158,13 +157,20 @@ def test_matrix_ac43_the_page_says_where_the_matrix_is_kept():
                   ("anyone who can add a log record", "matrix"),
                   ("hypotheses", "exist only in", "record")]:
         assert _says(*parts), parts
-    for parts in [("matrix is not stored",), ("exists only in the answer",)]:
+    for parts in [("matrix is not stored",), ("exists only in the answer",), ("no check that compares grade rows",)]:
         assert not _says(*parts), parts
 
 
 def test_matrix_the_page_says_that_a_chain_rewritten_as_a_whole_is_not_found():
-    for parts in [("rewritten as a whole", "chain", "does not show"), ("head and the length", "copy kept outside the database")]:
+    for parts in [("rewritten as a whole", "chain", "does not show"), ("head and the length", "copy kept outside the database"),
+                  ("compares each item", "last grade record", "log")]:
         assert _says(*parts), parts
+
+
+def test_matrix_ac43_the_status_line_says_who_uses_the_two_modules():
+    status = _plain(next(line for line in _doc().splitlines() if line.startswith("Status:")))
+    assert "prooflog.report reads both" in status and "no court run calls" in status and "yet" in status
+    assert "nothing calls it yet" not in _plain(_doc())
 
 
 def _create_block():

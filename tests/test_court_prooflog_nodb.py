@@ -3,7 +3,8 @@
 ledger._run is replaced by a fake that hands `work` an in-memory cursor, and ledger.case_file by a function that returns a prepared case
 file. Like the real ledger._run, the fake keeps the rows that `work` inserted only when `work` returns an ok result and does not raise; an
 exception becomes {"ok": False, "error": "database"} and its rows are dropped. The fake counts its runs, its inserts and how many times the
-log rows were selected, and can run a hook after a select (a record "from another writer").
+log rows were selected, and can run a hook after a select (a record "from another writer"). grades.current is replaced too: by default it
+answers that no item of the case file is graded.
 
 The tests are grouped by the commit they belong to: commit 1 (AC-1 to AC-10), commit 2 (AC-11 to AC-19), commit 3 (AC-20 to AC-22).
 """
@@ -14,6 +15,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from core.court import grades as R
 from core.court import ledger as L
 from core.court import prooflog as G
 
@@ -83,6 +85,12 @@ class FakeDB:
         self.fail_insert_at = None
         self.after_select = None
         self.file = case_file()
+        self.grades = None              # an answer of grades.current, or None: no item of the case file is graded
+
+    def current(self, _case_id):
+        if self.grades is not None:
+            return self.grades
+        return {"ok": True, "grades": {}, "ungraded": [e["ref"] for e in self.file["evidence"]]}
 
     def run(self, work):
         self.runs += 1
@@ -95,11 +103,11 @@ class FakeDB:
             self.rows.extend(cur.pending)
         return result
 
-    def put(self, kind, agent="", text="{}", tokens=0):
+    def put(self, kind, agent="", text="{}", tokens=0, at=None):
         """Store a row directly, with a digest that fits the chain (the payload text may be anything)."""
         seq = len(self.rows) + 1
         prev = self.rows[-1][2] if self.rows else G.GENESIS
-        at = datetime.now(timezone.utc)
+        at = at or datetime.now(timezone.utc)
         digest = G.record_digest(prev, CID, seq, kind, agent, text, tokens, _stamp(at))
         self.rows.append((seq, prev, digest, kind, agent, text, tokens, at))
         return seq, digest
@@ -135,6 +143,7 @@ def db(monkeypatch):
     fake = FakeDB()
     monkeypatch.setattr(L, "_run", fake.run)
     monkeypatch.setattr(L, "case_file", lambda _case_id: fake.file)
+    monkeypatch.setattr(R, "current", fake.current)
     return fake
 
 
@@ -202,6 +211,7 @@ def test_ac3_report_never_raises_on_a_malformed_record(monkeypatch):
         fake = FakeDB()
         monkeypatch.setattr(L, "_run", fake.run)
         monkeypatch.setattr(L, "case_file", lambda _case_id, fake=fake: fake.file)
+        monkeypatch.setattr(R, "current", fake.current)
         if isinstance(item, str):
             fake.put("note", "clerk", item)
         else:
