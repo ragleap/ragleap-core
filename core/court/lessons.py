@@ -598,7 +598,7 @@ def quarantine(state, lesson, reason, at=None):
 
 def _gate(loaded, lesson, validation, approval):
     """Every check of an adoption after the lesson itself: (validation, approval, the version it replaces, None) or (..., the refusal)."""
-    screened = screen_private(lesson)
+    screened = screen_private({k: v for k, v in lesson.items() if k != "hash"})      # the hash was just made here: its digits are not text
     if not screened["ok"]:
         return None, None, None, screened
     checked, err = _validation(validation, lesson)

@@ -220,6 +220,13 @@ def test_a_clean_invented_lesson_passes_the_screen_with_its_own_hash_and_times()
     assert L.screen_private(L.seal(template_raw())["lesson"])["ok"]
 
 
+def test_a_lesson_whose_own_hash_holds_a_card_like_run_is_still_adopted():
+    lesson = next(les for les in (sealed(version=v) for v in range(1, 2000)) if not L.screen_private(les)["ok"])
+    assert L.screen_private(lesson)["where"] == "hash"
+    out = L.adopt(L.empty_state(), lesson, checked(lesson), approved(lesson))
+    assert out["ok"], out
+
+
 def test_keys_lists_and_long_numbers_are_screened_too():
     assert L.screen_private({"a": {"someone@example.com": 1}}) == {"ok": False, "error": "private_email", "pattern": "email", "where": "a"}
     assert L.screen_private({"a": [1, "x", "192.0.2.7"]})["where"] == "a.2"
