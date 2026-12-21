@@ -144,3 +144,39 @@ def validate_registry(registry):
             return _fail("duplicate_lens", lens=made["lens"]["id"])
         found[made["lens"]["id"]] = made["lens"]
     return {"ok": True, "registry": {"version": VERSION, "lenses": [found[k] for k in sorted(found)]}}
+
+
+# ---------------------------------------------------------------- the quotation rule
+
+MAX_DRAFT = 20_000
+MAX_QUOTE = 1000                # characters between one pair of quotation marks that the check reads
+MAX_SHOWN = 20
+MAX_CUT = 300
+QUOTE_REFUSAL = ("A lens output may not present text as a quotation of a person. Say it as a perspective based on published works, "
+                 "without quotation marks and a name or a verb of saying.")
+_N = "{1," + str(MAX_QUOTE) + "}"
+_QUOTE = ('(?:"[^"\\n]' + _N + '"|\u201c[^\u201c\u201d\\n]' + _N + '\u201d|\u00ab[^\u00ab\u00bb\\n]' + _N + '\u00bb'
+          '|\u201e[^\u201c\u201d\u201e\\n]' + _N + '[\u201c\u201d]|(?<![A-Za-z])\'[^\'\\n]' + _N + "'(?![A-Za-z]))")
+_SAY = (r"(?i:said|says|wrote|writes|stated|states|remarked|remarks|declared|declares|observed|observes|noted|notes|told|tells|replied|"
+        r"replies|argued|argues|asked|asks|added|adds|explained|explains|insisted|insists|claimed|claims|recalled|recalls|put it|puts it)")
+_WHO = r"(?:[A-Z][\w.'-]{0,40}(?:[ \t]{1,3}[A-Z][\w.'-]{0,40}){0,3}|(?i:he|she|they|I|we|the[ \t]{1,3}[a-z]{1,30}))"
+_QUOTED = (
+    re.compile(_QUOTE + r"[ \t]{0,3},?[ \t]{0,3}(?:" + _WHO + r"[ \t]{1,3}(?:once[ \t]{1,3})?)?" + _SAY + r"\b"),     # "...", said X / "..." X wrote
+    re.compile(r"\b" + _SAY + r"(?:[ \t]{1,3}to[ \t]{1,3}[\w.'-]{1,40})?[ \t]{0,3}[:,]?[ \t]{0,3}" + _QUOTE),     # X wrote: "..." / as X put it, "..."
+    re.compile(r"\b(?i:according[ \t]{1,3}to|in[ \t]{1,3}the[ \t]{1,3}words[ \t]{1,3}of)[ \t]{1,3}[^,:\n\"]{1,80}[,:]?[ \t]{0,3}" + _QUOTE),
+    re.compile(_QUOTE + r"\s{0,3}(?:-{1,2}|\u2013|\u2014|\u2015)[ \t]{0,3}[A-Z]"),                                # "..." - X
+)
+
+
+def check_quotation(draft):
+    """Refuse a draft lens output that presents text as a direct quotation attributed to someone: words in quotation marks with a verb of
+    saying or a name next to them ("..." said X, X wrote: "...", according to X, "...", "..." - X). Code cannot tell a real person from an
+    invented one, so every attributed quotation is refused. Run it on the draft itself, before the label and the sources are attached."""
+    if type(draft) is not str:
+        return _fail("bad_draft")
+    if len(draft) > MAX_DRAFT:
+        return _fail("too_big", what="draft", limit=MAX_DRAFT)
+    found = sorted((m.start(), m.group(0)[:MAX_CUT]) for pattern in _QUOTED for m in pattern.finditer(draft))
+    if found:
+        return _fail("presented_as_quotation", found=[text for _, text in found][:MAX_SHOWN], says=QUOTE_REFUSAL)
+    return {"ok": True}

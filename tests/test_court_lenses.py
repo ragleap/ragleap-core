@@ -68,7 +68,7 @@ def test_every_required_field_is_required(field):
     assert L.validate_lens(rec) == {"ok": False, "error": "missing_field", "field": field}
 
 
-@pytest.mark.parametrize("value", ["", "Thornwood", "1abc", "a b", "a" * 41, "adé", 7, None])
+@pytest.mark.parametrize("value", ["", "Thornwood", "1abc", "a b", "a" * 41, "ad\u00e9", 7, None])
 def test_a_bad_id_is_refused(value):
     assert L.validate_lens(naturalist(id=value)) == {"ok": False, "error": "bad_id"}
 
@@ -89,7 +89,7 @@ def test_a_name_may_have_eighty_characters_and_a_text_four_hundred():
 
 
 @pytest.mark.parametrize("value", ["1871", "1871-12", "1871-13-01", "1871-02-30", "0000-01-01", "71-12-31", "1871-12-31T00:00", "18711231",
-                                   "１871-12-31", "1871-12-31 ", 1871, None])
+                                   "\uff11871-12-31", "1871-12-31 ", 1871, None])
 def test_the_cutoff_is_a_real_date_written_as_year_month_day(value):
     assert L.validate_lens(naturalist(cutoff=value)) == {"ok": False, "error": "bad_cutoff", "lens": "thornwood"}
 
@@ -172,3 +172,79 @@ def test_a_bad_registry_is_refused_with_where():
     assert L.validate_registry({"version": 1, "lenses": []}) == {"ok": False, "error": "bad_registry", "where": "lenses"}
     out = L.validate_registry(registry(naturalist(), naturalist(id="x", cutoff="soon")))
     assert out == {"ok": False, "error": "bad_registry", "where": "lenses.1", "reason": {"ok": False, "error": "bad_cutoff", "lens": "x"}}
+
+
+# ---------------------------------------------------------------- the quotation rule
+
+QUOTED = [
+    '"The fen is patient," said Ada Thornwood.',
+    '"The fen is patient." Ada Thornwood said so in the field notes.',
+    'Ada Thornwood wrote: "Count first."',
+    'Ada Thornwood once wrote "Count first."',
+    '"Count first," she said.',
+    '"Count first," the naturalist observed.',
+    'As the author put it, "count first".',
+    'According to Ada Thornwood, "count first".',
+    'In the words of Ada Thornwood: "count first".',
+    '"Count first." - Ada Thornwood',
+    '"Count first."\n\u2014 Ada Thornwood',
+    '\u201cCount first,\u201d said Ada.',
+    '\u00abCount first\u00bb, wrote Ada.',
+    "'Count first,' said Ada.",
+    'The notes are plain. Then "count first," said Ada Thornwood, and left.',
+]
+NOT_QUOTED = [
+    "Count the beetles first, then compare two marshes side by side.",
+    'The so-called "thought experiment" is a useful first step.',
+    'He called it a "fen".',
+    "A perspective based on published works suggests counting first.",
+    "The published method counts specimens before naming a cause.",
+    "",
+]
+
+
+@pytest.mark.parametrize("draft", QUOTED)
+def test_an_attributed_quotation_is_refused(draft):
+    out = L.check_quotation(draft)
+    assert out["ok"] is False and out["error"] == "presented_as_quotation" and out["says"] == L.QUOTE_REFUSAL
+    assert out["found"] and all(type(f) is str and f in draft for f in out["found"])
+
+
+@pytest.mark.parametrize("draft", NOT_QUOTED)
+def test_plain_text_and_scare_quotes_pass(draft):
+    assert L.check_quotation(draft) == {"ok": True}
+
+
+def test_a_citation_with_a_title_in_quotation_marks_is_not_a_quotation():
+    assert L.check_quotation('Thornwood, A. "Tides of the Fen" (1861-03-01)') == {"ok": True}
+
+
+def test_the_found_quotations_are_in_text_order_cut_and_capped():
+    out = L.check_quotation('"one," said Ada. "two," said Ada.')
+    assert out["found"] == ['"one," said', '"two," said']
+    many = " ".join(f'"q{i}," said Ada.' for i in range(30))
+    assert len(L.check_quotation(many)["found"]) == L.MAX_SHOWN == 20
+    long = '"' + "w" * 900 + '," said Ada.'
+    assert len(L.check_quotation(long)["found"][0]) == L.MAX_CUT == 300
+
+
+def test_a_draft_must_be_text_of_at_most_twenty_thousand_characters():
+    assert L.check_quotation(None) == {"ok": False, "error": "bad_draft"}
+    assert L.check_quotation(b"said") == {"ok": False, "error": "bad_draft"}
+    assert L.check_quotation("x" * 20_000) == {"ok": True}
+    assert L.check_quotation("x" * 20_001) == {"ok": False, "error": "too_big", "what": "draft", "limit": 20_000}
+
+
+def test_a_quotation_longer_than_the_reading_window_is_not_read():
+    assert L.MAX_QUOTE == 1000
+    assert L.check_quotation('"' + "w" * 999 + '," said Ada.')["ok"] is False
+    assert L.check_quotation('"' + "w" * 1000 + '," said Ada.') == {"ok": True}
+
+
+def test_long_hostile_drafts_are_checked_quickly():
+    import time
+    start = time.perf_counter()
+    for draft in ('"a' * 10_000, "said " * 4_000, "'" * 20_000, ('"' + "x" * 900 + '" ') * 21, "According to " * 1_500, "A " * 10_000,
+                  ("\u201c" + "y" * 999) * 20):
+        assert L.check_quotation(draft[:20_000])["ok"] in (True, False)
+    assert time.perf_counter() - start < 5
