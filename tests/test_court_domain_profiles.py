@@ -241,7 +241,8 @@ def test_guarantee_does_not_match_guaranteed_so_a_profile_lists_both():
 
 
 def test_a_later_match_is_found_after_an_earlier_part_word():
-    assert D.check_output(orchard(), "analysis", "riskfree and then risk free", [])["error"] == "forbidden_word"
+    assert D.check_output(orchard(), "analysis", "risk freely, then risk free", [])["error"] == "forbidden_word"
+    assert D.check_output(orchard(), "analysis", "unrisk free and risk freely", [])["ok"] is True
 
 
 def test_forbidden_words_are_refused_even_with_every_signoff():
