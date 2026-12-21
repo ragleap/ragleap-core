@@ -704,9 +704,6 @@ def test_an_apply_ended_by_an_adapter_error_in_a_slice_is_named_in_the_audit():
     assert named, f"no audit record names {p.proposal_id} after its approval: {codes(bridge)!r}"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: the failed record of an apply ended by an adapter error is logged before the device is held, so a "
-    "slow audit sink delays the hold and a sink that raises there leaves the adapter not held"))
 def test_an_apply_ended_by_an_adapter_error_holds_the_device_before_it_is_logged():
     adapter = AdvanceRaises()
     seen = []
