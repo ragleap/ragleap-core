@@ -148,7 +148,7 @@ def _stamp(moment):
 
 def _field(key):
     """A field name that is safe to repeat in an answer: never the text of a key that could hold private content."""
-    return key if type(key) is str and _KEY.fullmatch(key) else "?"
+    return key if type(key) is str and _KEY.fullmatch(key) and _private(key) is None else "?"
 
 
 def _items(value, pattern, high, empty=False):
@@ -402,7 +402,7 @@ def _sound(rec, stacks):
         approved, err = _approval(rec.get("approval"), lid, current["hash"], "rollback")
         return not err and approved == rec["approval"] and approved["at"] == rec.get("at") and rec.get("from_hash") == current["hash"]
     reason, digest = rec.get("reason"), rec.get("lesson_hash")
-    return ((lid is None or (type(lid) is str and _ID.fullmatch(lid) is not None)) and type(reason) is str and reason in REASONS
+    return ((lid is None or (type(lid) is str and _ID.fullmatch(lid) is not None and _private(lid) is None)) and type(reason) is str and reason in REASONS
             and (digest is None or (type(digest) is str and _HEX64.fullmatch(digest) is not None)))
 
 
@@ -552,11 +552,11 @@ def _approval(value, lesson_id, lesson_hash, decision):
 
 
 def _quarantine_record(lesson, reason, moment):
-    """A quarantine record holds the lesson id, a hash and the reason, never the lesson's content. A lesson that fails the private screen
-    keeps no hash either: a hash of short private text can be guessed back."""
+    """A quarantine record holds the lesson id, a hash and the reason, never the lesson's content. An id that looks private is not kept, and
+    a lesson that fails the private screen keeps no hash either: a hash of short private text can be guessed back."""
     lid, digest = None, None
     if type(lesson) is dict and all(type(k) is str for k in lesson):
-        if type(lesson.get("id")) is str and _ID.fullmatch(lesson["id"]):
+        if type(lesson.get("id")) is str and _ID.fullmatch(lesson["id"]) and _private(lesson["id"]) is None:
             lid = lesson["id"]
         if screen_private(lesson)["ok"]:
             digest = _sha(prooflog.canonical(lesson))

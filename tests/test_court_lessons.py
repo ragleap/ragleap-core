@@ -340,6 +340,25 @@ def test_a_private_lesson_is_refused_and_quarantined_without_its_content_or_hash
     assert "example.com" not in json.dumps(out)
 
 
+@pytest.mark.parametrize("lid", ["c-4111-1111-1111-1111", "a-5550100199"])
+def test_an_id_that_looks_private_is_never_stored_or_repeated(lid):
+    lesson = dict(raw(id=lid), hash="0" * 64)
+    out = L.adopt(L.empty_state(), lesson, None, None)
+    assert out["error"] == "bad_hash" and L.screen_private(lesson)["error"] in ("private_card", "private_phone")
+    assert out["state"]["chain"][0]["lesson_id"] is None and lid not in json.dumps(out)
+    held = L.quarantine(L.empty_state(), lesson, "received")
+    assert held["record"]["lesson_id"] is None and lid not in json.dumps(L.history(held["state"]))
+    forged = copy.deepcopy(held["state"])
+    forged["chain"][0]["lesson_id"] = lid
+    assert L.history({"version": 1, "chain": relink(forged["chain"])})["problems"] == [{"code": "bad_record", "seq": 1}]
+
+
+def test_a_key_that_looks_private_is_never_repeated():
+    for key in ("5550100199", "4111111111111111"):
+        out = L.seal({**raw(), key: 1})
+        assert out == {"ok": False, "error": "unknown_field", "field": "?"}
+
+
 def test_every_refused_lesson_is_quarantined_with_its_reason_and_no_content():
     lesson = sealed()
     out = L.adopt(L.empty_state(), lesson, checked(lesson, after=0.1), approved(lesson))
