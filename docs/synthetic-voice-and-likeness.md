@@ -27,6 +27,67 @@ Related issues: #733 and #738 (Phase 6), #763 (consent store), #1229 (avatar res
 8. No imitation to deceive. A request that would imitate a named real person to deceive someone is refused.
 9. Every use is logged. Every creation, use, refusal and withdrawal is written to the proof log, so a human can ask who consented and when. Today `docs/court-prooflog.md` describes a library that no court run calls yet, so this rule is a requirement on future code.
 
+## Consent record
+
+One record per subject and consent. It answers five questions: who, what sample, what use, until when, and how to revoke. It refers to samples by hash and holds no raw audio, images, video or embeddings, as the proposal on #763 asks.
+
+| Field | Answers | Meaning |
+|---|---|---|
+| `subject_id` | who | A stable id for the person whose voice or likeness it is. Not their name. |
+| `consent_given_by` | who | Who gave the consent. Only `self` is allowed under rule 1. |
+| `verification` | who | How the system checked that the person giving consent is the person in the samples: the method, the outcome, who checked and when. The method is open on #763. |
+| `samples` | what sample | Each sample covered: an id, the kind (`voice` or `face`) and its SHA-256 hash. |
+| `allowed_uses` | what use | The uses consented to, one purpose each. A use not listed is refused. |
+| `valid_from` | until when | When the consent starts (UTC). |
+| `valid_until` | until when | When the consent ends (UTC). No open-ended consent. |
+| `revocation_method` | how to revoke | How the person withdraws, in words they were shown. |
+| `revocation_contact` | how to revoke | Where to send a withdrawal. |
+| `revoked_at` | how to revoke | When the withdrawal reached the consent store (UTC), or `null`. |
+| `notice_version` | what use | The version of the notice the person read before consenting. |
+| `record_version` | record | Starts at 1 and goes up by one for each new version. |
+| `supersedes` | record | The `record_sha256` of the version this one replaces, or `null` for version 1. |
+| `record_sha256` | record | SHA-256 of the record in canonical JSON (sorted keys, no spaces) with every field except `record_sha256` itself. |
+
+Example with invented values. The hashes are placeholders, not computed.
+
+```json
+{
+  "subject_id": "subj-7f3a91",
+  "consent_given_by": "self",
+  "verification": {
+    "method": "live video call with the subject reading a phrase chosen by the reviewer",
+    "outcome": "passed",
+    "checked_by": "reviewer-02",
+    "checked_at": "2027-01-10T09:30:00Z"
+  },
+  "samples": [
+    {
+      "sample_id": "smp-0001",
+      "kind": "voice",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  ],
+  "allowed_uses": ["speak answers of the subject's own assistant on the subject's own calls"],
+  "valid_from": "2027-01-10T00:00:00Z",
+  "valid_until": "2027-07-10T00:00:00Z",
+  "revocation_method": "say or write 'withdraw my voice consent' to the contact below",
+  "revocation_contact": "privacy@example.org",
+  "revoked_at": null,
+  "notice_version": "voice-notice-v1",
+  "record_version": 1,
+  "supersedes": null,
+  "record_sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+}
+```
+
+## Revocation
+
+- Withdrawal is as easy as giving consent (GDPR Art. 7(3), see References). The person uses the method and contact in their record.
+- A withdrawal writes a new version of the record with `revoked_at` set and `supersedes` pointing to the old version. The old version is kept. History is never rewritten (#763).
+- Every use checks the newest version at the point of use. Missing, withdrawn, expired or unclear consent fails closed (#763).
+- A withdrawal during a live call stops delivery first, then compute. `packages/ragleap-video/docs/design/withdrawal-stop-time.md` shows how, with a fake generator on one laptop: a delivery gate closed within 0.2 ms in every run, and a cooperative generator stopped at its next chunk boundary. No real model was run, and that page names no maximum time. The maximum is an open question below.
+- Withdrawal stops new use. Deleting samples, derived data and outputs already sent is a separate step, and nothing may report it as done unless it was checked (#763).
+
 ## Decisions for Antony
 
 - Whether the feature is built at all.

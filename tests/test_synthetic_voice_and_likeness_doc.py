@@ -1,4 +1,5 @@
 """docs/synthetic-voice-and-likeness.md is a proposal: it must keep its rules, stay a review page and stay safe for Jekyll."""
+import json
 import pathlib
 import re
 
@@ -47,6 +48,51 @@ def test_the_rules_are_numbered_and_cover_the_issue():
 
 def test_public_figures_stay_refused():
     assert "A public figure is refused, with or without a consent claim" in section("Rules")
+
+
+FIELDS = ("subject_id", "consent_given_by", "verification", "samples", "allowed_uses", "valid_from", "valid_until",
+          "revocation_method", "revocation_contact", "revoked_at", "notice_version", "record_version", "supersedes", "record_sha256")
+QUESTIONS = {"who": "subject_id", "what sample": "samples", "what use": "allowed_uses", "until when": "valid_until",
+             "how to revoke": "revocation_method"}
+
+
+def consent_table():
+    return [line for line in section("Consent record").splitlines() if line.startswith("| `")]
+
+
+def consent_example():
+    block = re.search(r"```json\n(.*?)\n```", section("Consent record"), re.DOTALL)
+    assert block, "no JSON example"
+    return json.loads(block.group(1))
+
+
+def test_the_consent_table_lists_every_field():
+    named = {re.match(r"\| `([a-z_0-9]+)`", line).group(1) for line in consent_table()}
+    assert set(FIELDS) <= named
+
+
+def test_the_consent_table_answers_the_five_questions():
+    for question, field in QUESTIONS.items():
+        rows = [line for line in consent_table() if line.startswith(f"| `{field}` |")]
+        assert rows and f"| {question} |" in rows[0], question
+
+
+def test_the_json_example_parses_and_has_every_field():
+    record = consent_example()
+    assert set(FIELDS) <= set(record)
+    assert record["consent_given_by"] == "self"
+    assert record["revoked_at"] is None and record["record_version"] == 1
+    assert record["samples"] and all(len(s["sha256"]) == 64 for s in record["samples"])
+    assert record["allowed_uses"] and record["valid_until"] > record["valid_from"]
+
+
+def test_the_example_says_its_values_are_invented():
+    assert "invented values" in section("Consent record") and "placeholders" in section("Consent record")
+
+
+def test_revocation_keeps_history_and_points_to_the_stop_measurement():
+    text = section("Revocation")
+    assert "withdrawal-stop-time.md" in text and "History is never rewritten" in text and "fails closed" in text
 
 
 def test_decisions_that_belong_to_antony():
