@@ -266,3 +266,19 @@ def check_output(profile, output_kind, text, signoffs):
     if missing:
         return _fail("missing_signoff", kind=output_kind, missing=missing)
     return {"ok": True, "kind": output_kind, "signed": shaped["outputs"][output_kind], "screen": SCREEN}
+
+
+def effective_limits(profile, ceilings):
+    """The hard limits that apply under a profile: for every ceiling, the lower of the profile's limit and the ceiling, or the ceiling itself
+    when the profile sets none. Never higher than a ceiling. A profile that lifts a limit is refused, not cut down, so the attempt is seen.
+    `tightened` names the limits the profile set below their ceiling."""
+    shaped, ceil, err = _checked(profile, ceilings)
+    if err:
+        return err
+    out, tightened = {}, []
+    for name, top in ceil.items():
+        value = min(shaped["limits"].get(name, top), top)
+        if value < top:
+            tightened.append(name)
+        out[name] = value
+    return {"ok": True, "limits": out, "tightened": tightened}

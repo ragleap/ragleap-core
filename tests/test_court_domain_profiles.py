@@ -1,5 +1,7 @@
 """Domain profiles (#2198): the profile format, hard limits that a profile may only tighten, and the output check. Invented domains only."""
+import ast
 import copy
+import inspect
 import pathlib
 import random
 import re
@@ -321,7 +323,8 @@ def answer_is_shaped(out):
 
 
 def public_calls():
-    return {"validate_profile": [orchard(), CEILINGS], "check_output": [orchard(), "load-order", "x", ["dispatcher", "safety-officer"]]}
+    return {"validate_profile": [orchard(), CEILINGS], "check_output": [orchard(), "load-order", "x", ["dispatcher", "safety-officer"]],
+            "effective_limits": [orchard(), CEILINGS]}
 
 
 def test_nothing_raises_on_junk_in_any_argument():
@@ -329,7 +332,7 @@ def test_nothing_raises_on_junk_in_any_argument():
     for _ in range(2000):
         prof = rnd.choice([rnd.choice(JUNK), orchard(), junk_profile(rnd), {"ok": True, "profile": rnd.choice(JUNK + [junk_profile(rnd)])}])
         ceil = rnd.choice([rnd.choice(JUNK), CEILINGS, {rnd.choice(["max_tokens", 1, None, "Max"]): rnd.choice(JUNK)}])
-        for out in (D.validate_profile(prof, ceil), D.check_output(prof, rnd.choice(JUNK), rnd.choice(JUNK), rnd.choice(JUNK)),
+        for out in (D.validate_profile(prof, ceil), D.effective_limits(prof, ceil), D.check_output(prof, rnd.choice(JUNK), rnd.choice(JUNK), rnd.choice(JUNK)),
                     D.check_output(orchard(), "analysis", rnd.choice(JUNK), []), D.check_output(orchard(), "load-order", "x", rnd.choice(JUNK))):
             answer_is_shaped(out)
 
@@ -346,6 +349,7 @@ def test_every_profile_field_takes_every_junk_value():
         for value in JUNK:
             rec = orchard(**{field: value})
             answer_is_shaped(D.validate_profile(rec, CEILINGS))
+            answer_is_shaped(D.effective_limits(rec, CEILINGS))
             answer_is_shaped(D.check_output(rec, "analysis", "x", []))
     for field in D.DATA_FIELDS:
         for value in JUNK:
@@ -355,6 +359,7 @@ def test_every_profile_field_takes_every_junk_value():
                     orchard(forbidden=[value]), orchard(roles=[value]), orchard(never_automatic=[value])):
             answer_is_shaped(D.validate_profile(rec, CEILINGS))
         answer_is_shaped(D.validate_profile(orchard(limits={}), {"max_tokens": value}))
+        answer_is_shaped(D.effective_limits(orchard(limits={}), {"max_tokens": value}))
 
 
 def test_mixed_type_keys_are_refused_without_sorting_them():
@@ -420,3 +425,52 @@ def test_the_page_names_broad_fields_but_no_real_organisation():
     assert real_names(page, fields=False) == []
     for field in _words("Trad|ing_and_fin|ance Med|ical Def|ence_and_security Pol|ice,_advocates_and_journ|alists Research"):
         assert f"**{field}.**" in page, field
+
+
+# ---------------------------------------------------------------- the limits that apply
+
+def test_effective_limits_take_the_lower_value_and_keep_every_ceiling():
+    out = D.effective_limits(orchard(), CEILINGS)
+    assert out == {"ok": True, "limits": {"max_crates_per_order": 400, "max_orders_per_day": 5, "max_tokens": 200_000},
+                   "tightened": ["max_crates_per_order"]}
+
+
+def test_effective_limits_are_never_higher_than_a_ceiling():
+    for value in (0, 1, 499, 500):
+        out = D.effective_limits(orchard(limits={"max_crates_per_order": value}), CEILINGS)
+        assert out["limits"]["max_crates_per_order"] == value
+        assert all(out["limits"][k] <= CEILINGS[k] for k in CEILINGS)
+    assert D.effective_limits(orchard(limits={}), CEILINGS) == {"ok": True, "limits": CEILINGS, "tightened": []}
+    assert D.effective_limits(orchard(limits={}), {}) == {"ok": True, "limits": {}, "tightened": []}
+
+
+def test_effective_limits_refuse_a_profile_that_lifts_a_limit_instead_of_cutting_it_down():
+    out = D.effective_limits(orchard(limits={"max_orders_per_day": 6}), CEILINGS)
+    assert out == {"ok": False, "error": "lifts_hard_limit", "limit": "max_orders_per_day", "value": 6, "ceiling": 5}
+    assert D.effective_limits(orchard(limits={"max_ladders": 1}), CEILINGS)["error"] == "unknown_limit"
+    assert D.effective_limits(orchard(), None)["error"] == "bad_ceilings"
+    assert D.effective_limits(None, CEILINGS)["error"] == "bad_profile"
+
+
+def test_effective_limits_take_the_answer_of_validate_profile_and_change_nothing():
+    rec, ceil = orchard(), dict(CEILINGS)
+    before = copy.deepcopy((rec, ceil))
+    good = D.validate_profile(rec, ceil)
+    assert D.effective_limits(good, ceil) == D.effective_limits(rec, ceil)
+    assert (rec, ceil) == before
+
+
+def test_every_public_function_is_covered_here():
+    public = sorted(n for n, f in inspect.getmembers(D, inspect.isfunction) if not n.startswith("_") and f.__module__ == D.__name__)
+    assert public == ["check_output", "effective_limits", "validate_profile"] == sorted(public_calls())
+
+
+def test_the_code_reads_no_clock_no_network_and_no_randomness():
+    tree = ast.parse(inspect.getsource(D))
+    imported = sorted({a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+                      | {f"{n.module}.{a.name}" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names})
+    assert imported == ["re", "unicodedata"]
+    called = {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    assert not called & {"now", "utcnow", "today", "time", "open", "urandom", "random", "search", "match", "sub"}
+    patterns = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "compile"]
+    assert patterns and all(isinstance(n.args[0], ast.Constant) for n in patterns)    # caller text is never made into a pattern
