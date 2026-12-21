@@ -191,6 +191,8 @@ QUOTED = [
     '\u201cCount first,\u201d said Ada.',
     '\u00abCount first\u00bb, wrote Ada.',
     "'Count first,' said Ada.",
+    '\u201eCount first,\u201c wrote Ada.',
+    'Ada wrote: \u201cCount first.\u201d',
     'The notes are plain. Then "count first," said Ada Thornwood, and left.',
 ]
 NOT_QUOTED = [
