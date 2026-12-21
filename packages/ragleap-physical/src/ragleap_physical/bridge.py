@@ -423,6 +423,8 @@ class Bridge:
             raise
         except Exception as exc:
             rec["state"] = "failed"
+            self._log("failed", proposal_id=proposal.proposal_id, digest=digest, code=type(exc).__name__,
+                      actuated=actuated)  # before the safe stop, which can raise too
             self._safe_stop(type(exc).__name__)
             raise
 
