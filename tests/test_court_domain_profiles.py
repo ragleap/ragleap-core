@@ -1,6 +1,8 @@
 """Domain profiles (#2198): the profile format, hard limits that a profile may only tighten, and the output check. Invented domains only."""
 import copy
+import pathlib
 import random
+import re
 
 import pytest
 
@@ -369,3 +371,51 @@ def test_the_answer_is_the_same_every_time():
         rec = orchard(roles=list(reversed(orchard()["roles"])), forbidden=list(reversed(orchard()["forbidden"])))
         rec["outputs"] = dict(reversed(list(orchard()["outputs"].items())))
         assert (D.validate_profile(copy.deepcopy(rec), dict(reversed(list(CEILINGS.items())))), D.check_output(rec, "analysis", "Risk free!", [])) == first
+
+
+# ---------------------------------------------------------------- no real names in the source, the tests or the page
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def _words(spaced):
+    """The names are written with a `|` inside each one, so this file never holds a name it bans."""
+    return [w.replace("|", "").replace("_", " ") for w in spaced.split()]
+
+
+# Regulators, agencies, exchanges and alliances: whole words, upper case exactly.
+ACRONYMS = _words("S|EC F|DA NA|TO F|BI C|IA N|SA CF|TC FIN|RA F|CA ES|MA E|MA MH|RA NY|SE NAS|DAQ L|SE C|ME D|EA A|TF I|MF W|HO")
+# Organisations, companies and product names: whole words, any case.
+NAMES = _words("inter|pol euro|pol pfi|zer mod|erna bay|er nova|rtis gold|man black|rock lock|heed rayt|heon reut|ers bloom|berg penta|gon "
+               "scotland_y|ard asp|irin ibu|profen parac|etamol fent|anyl morp|hine ins|ulin warf|arin metf|ormin bina|nce coin|base")
+# Broad fields: any part of a word, any case. The page may name these fields, the code and the tests may not.
+FIELD_WORDS = _words("fin|anc trad|ing med|ic clin|ic pati|ent diag|nos def|ence def|ense mili|tary wea|pon pol|ice journ|alis law|yer sto|ck bitc|oin dr|ug")
+
+
+def real_names(text, fields=True):
+    found = [w for w in ACRONYMS if re.search(rf"(?<![A-Za-z0-9_]){w}(?![A-Za-z0-9_])", text)]
+    found += [w for w in NAMES if re.search(rf"(?<![A-Za-z0-9_]){w}(?![A-Za-z0-9_])", text, re.IGNORECASE)]
+    if fields:
+        found += [w for w in FIELD_WORDS if w in text.lower()]
+    return found
+
+
+def test_the_scan_finds_a_name_when_one_is_there():
+    assert real_names("The " + ACRONYMS[0] + " said so.") == [ACRONYMS[0]]
+    assert real_names("ask " + NAMES[0].upper() + " now", fields=False) == [NAMES[0]]
+    assert real_names("A " + FIELD_WORDS[0] + "e desk") == [FIELD_WORDS[0]]
+    assert real_names("max_" + ACRONYMS[0] + "ONDS and security reviewer and signatory") == []
+
+
+def test_the_module_and_the_tests_name_no_real_organisation_and_no_field():
+    files = [ROOT / "core" / "court" / "domain_profiles.py", *sorted((ROOT / "tests").glob("test_court_domain_profiles*.py"))]
+    assert len(files) >= 2
+    for path in files:
+        assert real_names(path.read_text()) == [], path.name
+
+
+def test_the_page_names_broad_fields_but_no_real_organisation():
+    page = (ROOT / "docs" / "court-domain-profiles.md").read_text()
+    assert real_names(page, fields=False) == []
+    for field in _words("Trad|ing_and_fin|ance Med|ical Def|ence_and_security Pol|ice,_advocates_and_journ|alists Research"):
+        assert f"**{field}.**" in page, field
