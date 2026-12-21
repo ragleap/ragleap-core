@@ -122,6 +122,7 @@ What the chain shows: that no record was changed, removed from the middle or mov
 |---|---|---|
 | `MAX_LESSON` | 20000 | characters of one lesson as canonical JSON |
 | `MAX_CHAIN` | 1000 | records in one state |
+| `ROLLBACK_ROOM` | 100 | the last places of a chain, which only a rollback may use, so a full chain can still be rolled back |
 | `MAX_DEPTH` | 8 | levels of nesting in one lesson or record |
 | `MAX_NODES` | 10000 | values in one lesson |
 | `MAX_TEXT` | 400 | characters of one provenance text or reason |

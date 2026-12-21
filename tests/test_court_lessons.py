@@ -528,14 +528,21 @@ def test_a_state_that_is_not_a_state_is_refused(state):
     assert L.adopt(state, sealed(), None, None)["error"] == "bad_state"
 
 
-def test_the_chain_has_a_ceiling():
-    state = L.empty_state()["state"]
-    for day in range(L.MAX_CHAIN):
-        state = L.quarantine(state, None, "received")["state"]
-    assert L.quarantine(state, None, "received") == {"ok": False, "error": "too_big", "what": "chain", "limit": L.MAX_CHAIN}
+def test_the_chain_has_a_ceiling_and_keeps_room_for_rollbacks():
     lesson = sealed()
-    assert L.adopt(state, lesson, checked(lesson), approved(lesson))["error"] == "too_big"
-    big = {"version": 1, "chain": state["chain"] + [state["chain"][0]]}
+    state = adopted(lesson)
+    limit = L.MAX_CHAIN - L.ROLLBACK_ROOM
+    while len(state["chain"]) < limit:
+        state = L.quarantine(state, None, "received")["state"]
+    assert L.quarantine(state, None, "received") == {"ok": False, "error": "too_big", "what": "chain", "limit": limit}
+    two = sealed(version=2)
+    assert L.adopt(state, two, checked(two, at=at(4)), approved(two, at=at(5))) == {"ok": False, "error": "too_big", "what": "chain", "limit": limit}
+    refused = L.adopt(state, two, None, None)
+    assert refused == {"ok": False, "error": "no_validation"}                # refused, and no room left to quarantine it
+    back = L.rollback(state, lesson["id"], {"lesson_id": lesson["id"], "lesson_hash": lesson["hash"], "by": "person:approver-2",
+                                            "at": at(8), "decision": "rollback", "reason": "the measured result went down"})
+    assert back["ok"] and back["record"]["seq"] == limit + 1 and L.history(back["state"])["active"] == []
+    big = {"version": 1, "chain": state["chain"] + state["chain"][:L.ROLLBACK_ROOM + 1]}
     assert L.history(big)["error"] == "too_big"
 
 

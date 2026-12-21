@@ -49,6 +49,7 @@ SCREEN_NOTE = ("This is a screen, not a guarantee: it looks for text shaped like
                "addresses and home folder paths. Private content in another shape passes it.")
 MAX_LESSON = 20_000             # characters of one lesson written as canonical JSON, as a proof log payload
 MAX_CHAIN = 1000
+ROLLBACK_ROOM = 100             # the last places of a chain, kept for rollbacks
 MAX_DEPTH = 8
 MAX_NODES = 10_000
 MAX_INT = 10 ** 19              # whole numbers up to 19 digits, so a card number written as a number is still screened
@@ -462,11 +463,12 @@ def _intact(state):
     return loaded, None
 
 
-def _append(loaded, record):
-    """A new state: the fresh copy of the records and one more, linked to the last."""
+def _append(loaded, record, room=ROLLBACK_ROOM):
+    """A new state: the fresh copy of the records and one more, linked to the last. Only a rollback may use the last ROLLBACK_ROOM places,
+    so a chain filled with adoptions and quarantines can still be rolled back."""
     recs = loaded["recs"]
-    if len(recs) >= MAX_CHAIN:
-        return None, _fail("too_big", what="chain", limit=MAX_CHAIN)
+    if len(recs) >= MAX_CHAIN - room:
+        return None, _fail("too_big", what="chain", limit=MAX_CHAIN - room)
     record = dict(record, seq=len(recs) + 1, prev=recs[-1]["digest"] if recs else GENESIS)
     record["digest"] = _digest(record)
     return {"version": VERSION, "chain": recs + [record]}, record
@@ -693,7 +695,7 @@ def rollback(state, lesson_id, approval):
     record = {"action": "rollback", "lesson_id": lesson_id, "from_version": current["version"], "from_hash": current["hash"],
               "restored_version": before["version"] if before else None, "restored_hash": before["hash"] if before else None,
               "approval": approved, "at": approved["at"]}
-    new, record = _append(loaded, record)
+    new, record = _append(loaded, record, room=0)
     if new is None:
         return record
     restored = {"lesson_id": lesson_id, "version": before["version"], "hash": before["hash"]} if before else None

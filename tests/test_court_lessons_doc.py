@@ -71,7 +71,7 @@ def test_the_chain_problems_are_the_ones_in_the_code():
 def test_the_limits_table_is_the_constants_in_the_code():
     rows = dict(re.findall(r"^\| `([A-Z_]+)` \| (\d+) \|", DOC, re.MULTILINE))
     assert sorted(rows) == sorted(["MAX_LESSON", "MAX_CHAIN", "MAX_DEPTH", "MAX_NODES", "MAX_TEXT", "MAX_EVIDENCE", "MAX_CHECKS", "MAX_CASES",
-                                   "MAX_VERSION"])
+                                   "MAX_VERSION", "ROLLBACK_ROOM"])
     for name, value in rows.items():
         assert int(value) == getattr(L, name), name
     assert L.MAX_INT == 10 ** 19 and "within 10 to the power 19" in DOC
