@@ -89,7 +89,7 @@ A hit is refused with `private_<kind>` (`private_email`, `private_api_key`, `pri
 3. the lesson must pass the private screen;
 4. a validation record (`no_validation` when missing);
 5. a person's approval (`no_approval` when missing);
-6. the approval must not be earlier than the validation, the version must be higher than the version adopted now (`stale_version`), and another adopted lesson must not hold the same entry (`entry_taken`);
+6. the approval must not be earlier than the validation, the version must be higher than the version adopted now (`stale_version`) and keep its kind, target and entry id (`entry_moved`), and another adopted lesson must not hold the same entry (`entry_taken`);
 7. the time of the approval must not be earlier than the last record in the chain (`out_of_order`).
 
 The validation record has exactly these fields: `lesson_id` and `lesson_hash` (this lesson and this hash), `instance` (the local instance that ran it; the lesson's origin is refused with `not_local`), `by` (who ran it), `at`, `checks` (1 to 50 checks, each `{"name", "cases", "failed"}` with 1 to 100000 cases) and `before` and `after` (the measured result before and after, higher is better). It passes only when no case failed (`validation_failed`, with the names of the failed checks) and `after` is higher than `before` (`no_improvement`).
@@ -144,7 +144,7 @@ Past a limit the answer is `too_big` with what and the limit.
 - `private_email`, `private_api_key`, `private_iban`, `private_card`, `private_ip`, `private_phone`, `private_path`: the private screen
 - `no_validation`, `bad_validation`, `validation_mismatch`, `not_local`, `validation_failed`, `no_improvement`: the local validation
 - `no_approval`, `bad_approval`, `not_a_person`, `wrong_decision`, `approval_mismatch`, `approval_before_validation`: the approval
-- `stale_version`, `entry_taken`, `out_of_order`: the version, the entry and the time
+- `stale_version`, `entry_moved`, `entry_taken`, `out_of_order`: the version, the entry and the time
 - `bad_state`, `broken_chain`: the state is not a state, or its chain is broken
 - `bad_reason`, `bad_time`: a quarantine reason or time that is not allowed
 - `bad_head`: a head that is not a SHA-256 in hex

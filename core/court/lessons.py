@@ -38,7 +38,7 @@ PRIVATE_CODES = tuple("private_" + p for p in PATTERNS)
 LESSON_CODES = ("bad_lesson", "unknown_field", "missing_field", "too_big", "bad_id", "bad_kind", "protected_target", "bad_target", "bad_change",
                 "bad_provenance", "bad_version", "bad_hash")
 GATE_CODES = ("no_validation", "bad_validation", "validation_mismatch", "not_local", "validation_failed", "no_improvement", "no_approval",
-              "bad_approval", "not_a_person", "approval_mismatch", "wrong_decision", "approval_before_validation", "stale_version", "entry_taken",
+              "bad_approval", "not_a_person", "approval_mismatch", "wrong_decision", "approval_before_validation", "stale_version", "entry_moved", "entry_taken",
               "out_of_order")
 CALLER_REASONS = ("received", "lowered_result", "reported")     # quarantine reasons a caller may give besides the refusal codes
 REASONS = LESSON_CODES + PRIVATE_CODES + GATE_CODES + CALLER_REASONS
@@ -606,6 +606,9 @@ def _gate(loaded, lesson, validation, approval):
     current = active.get(lesson["id"])
     if current is not None and lesson["version"] <= current["version"]:
         return None, None, None, _fail("stale_version", current=current["version"])
+    where = (lesson["kind"], lesson["target"], lesson["change"]["entry_id"])
+    if current is not None and (current["kind"], current["target"], current["change"]["entry_id"]) != where:
+        return None, None, None, _fail("entry_moved")
     for other_id, other in active.items():
         if other_id != lesson["id"] and other["target"] == lesson["target"] and other["change"]["entry_id"] == lesson["change"]["entry_id"]:
             return None, None, None, _fail("entry_taken", by=other_id)

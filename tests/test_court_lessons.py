@@ -388,6 +388,19 @@ def test_versions_go_up_and_one_entry_has_one_lesson():
         "ok": False, "error": "entry_taken", "by": "reframe-first", "state": L.adopt(state, other, checked(other, at=at(4)), approved(other, at=at(5)))["state"]}
 
 
+def test_a_new_version_keeps_its_entry_so_rollback_cannot_leave_two_lessons_on_one_entry():
+    state = adopted()
+    moved = sealed(version=2, change={"entry_id": "split", "entry": dict(STRATEGY, id="split", name="split")})
+    assert L.adopt(state, moved, checked(moved, at=at(4)), approved(moved, at=at(5)))["error"] == "entry_moved"
+    other = template_raw(id="reframe-first", version=2)
+    other = L.seal(other)["lesson"]
+    assert L.adopt(state, other, checked(other, at=at(4)), approved(other, at=at(5)))["error"] == "entry_moved"
+    rival = sealed(id="reframe-again")
+    assert L.adopt(state, rival, checked(rival, at=at(4)), approved(rival, at=at(5)))["error"] == "entry_taken"
+    seen = L.history(state)["active"]
+    assert [(a["lesson_id"], a["entry_id"]) for a in seen] == [("reframe-first", "reframe")]
+
+
 def test_times_come_from_the_records_and_never_go_back():
     state = adopted(day=10)
     two = sealed(version=2)
