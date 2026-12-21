@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "models": {
+    "large": {"provider": "host-a", "model": "example-large", "family": "alpha", "context_window": 200000, "tool_use": true, "reasoning": 3, "cost": 3, "latency": 3, "local": false, "needs_key": true, "entered": "2026-12-21"},
+    "small": {"provider": "host-b", "model": "example-small", "family": "beta", "context_window": 32000, "tool_use": true, "reasoning": 1, "cost": 1, "latency": 1, "local": false, "needs_key": true, "entered": "2026-12-21"},
+    "home": {"provider": "local-server", "model": "example-local", "family": "gamma", "context_window": 16000, "tool_use": false, "reasoning": 2, "cost": 1, "latency": 2, "local": true, "needs_key": false, "entered": "2026-12-21"}
+  },
+  "profiles": {
+    "deep": [{"model": "large"}],
+    "lite": [{"model": "small"}],
+    "default": [{"model": "small"}, {"model": "large"}]
+  },
+  "fallback_profiles": ["default"],
+  "tasks": {
+    "read": {"profile": "lite"},
+    "calculate": {"no_model": true},
+    "summarize": {"profile": "lite"},
+    "reason": {"profile": "deep", "min_reasoning": 2},
+    "critique": {"profile": "deep", "min_reasoning": 2},
+    "judge": {"profile": "deep", "min_reasoning": 3},
+    "translate": {}
+  },
+  "rules": {
+    "rate_limit": ["other_key", "other_model", "other_profile"],
+    "auth": ["other_key", "other_model", "other_profile"],
+    "timeout": ["other_model", "other_profile"],
+    "outage": ["other_model", "other_profile"],
+    "bad_output": ["other_model"],
+    "refusal": []
+  },
+  "cooldown_seconds": 60
+}
