@@ -14,7 +14,7 @@ import tenant_inventory as inv  # noqa: E402
 
 TABLE = "court_evidence_grades"
 CODES_H = ["bad_hypotheses", "needs_two_hypotheses", "duplicate_hypothesis", "bad_evidence_refs", "bad_cells", "unknown_cell", "missing_cell",
-           "bad_mark", "bad_grades", "bad_grade"]
+           "bad_mark", "bad_grades", "bad_grade", "bad_by", "matrix_too_big", "bad_record", "bad_records"]
 CODES_R = ["bad_id", "bad_ref", "bad_source", "bad_information", "bad_person", "not_found", "case_not_open", "unknown_evidence", "same_grade"]
 SOURCE = {"A": "completely reliable", "B": "usually reliable", "C": "fairly reliable", "D": "not usually reliable", "E": "unreliable",
           "F": "reliability cannot be judged"}
@@ -73,7 +73,7 @@ def test_no_jekyll_tags():
 
 
 def test_every_public_function_has_its_own_heading():
-    assert _public(H) == ["claim_grade", "compare", "render"]
+    assert _public(H) == ["claim_grade", "compare", "matrix_entry", "recorded_matrix", "render"]
     assert _public(R) == ["current", "set_grade"]
     headings = [h[3:].strip().strip("`").split("(")[0] for h in _doc().splitlines() if h.startswith("## ")]
     for name in _public(H) + _public(R):
@@ -113,10 +113,11 @@ def test_every_code_in_the_error_list_of_the_page_is_a_code_of_a_module():
 
 def test_the_limits_in_the_page_are_the_limits_in_the_code():
     assert {10, 200, 500} <= _ints(H)
+    assert (H.MAX_NAME, H.MAX_RECORD) == (100, 20000)
     src = inspect.getsource(R)
     assert "MAX_NAME" in src or 100 in _ints(R)
     page = _plain(_doc())
-    for text in ("2 to 10 hypotheses", "200 evidence ids", "500 characters", "100 characters"):
+    for text in ("2 to 10 hypotheses", "200 evidence ids", "500 characters", "100 characters", "20000 characters"):
         assert text in page, text
 
 
@@ -132,6 +133,7 @@ def test_the_meanings_of_the_grades_are_the_ones_in_the_code():
 def test_the_page_says_what_the_code_does_not_do():
     doc = _doc()
     for parts in [("nothing calls", "yet"),
+                  ("prooflog.report", "does not print"),
                   ("grade is an input",),
                   ("only a name", "cannot check"),
                   ("reliability", "not a grade"),
@@ -141,12 +143,28 @@ def test_the_page_says_what_the_code_does_not_do():
                   ("not weighted by grades",),
                   ("ranking", "not a result"),
                   ("verdict", "does not read", "grades", "matrix"),
-                  ("matrix is not stored",),
-                  ("prooflog.report", "does not print"),
                   ("grade", "decided", "closed", "refused"),
                   ("rules", "not built yet")]:
         assert _says(*parts), parts
     assert "-- AI court, stage C1c" in doc
+
+
+def test_matrix_ac43_the_page_says_where_the_matrix_is_kept():
+    for parts in [("matrix", "one", "note", "proof log"),
+                  ("record", "does not hold", "grades"),
+                  ("last matrix record", "does not go back", "earlier"),
+                  ("20000 characters", "refused", "not cut"),
+                  ("marks", "given under a name"),
+                  ("anyone who can add a log record", "matrix"),
+                  ("hypotheses", "exist only in", "record")]:
+        assert _says(*parts), parts
+    for parts in [("matrix is not stored",), ("exists only in the answer",)]:
+        assert not _says(*parts), parts
+
+
+def test_matrix_the_page_says_that_a_chain_rewritten_as_a_whole_is_not_found():
+    for parts in [("rewritten as a whole", "chain", "does not show"), ("head and the length", "copy kept outside the database")]:
+        assert _says(*parts), parts
 
 
 def _create_block():
