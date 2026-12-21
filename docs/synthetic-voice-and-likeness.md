@@ -135,6 +135,23 @@ For any pull request that adds or changes voice or video generation, cloning, av
 - [ ] Is every model licence (code, weights, training data) on the allowlist and checked at its source, with the place where it was read stated (#763, #1229)?
 - [ ] Does the description make no public claim about the feature that Antony has not approved?
 
+## Open questions for the reviewers
+
+For the voice lead and the security reviewer. None of these is decided here.
+
+1. Subject check: how does the system confirm that the person giving consent is the person in the samples? #763 leaves the method open. Rule 1 cannot be enforced without it.
+2. "Stored with the sample": does a hash link from the record to each sample meet the rule, or must the record travel with every copy of the sample and every derived profile?
+3. Public figures: should a verified consent from a public figure themself ever be an exception to "never"? Our #2092 comment raised it; Antony said the rule stays "never" until the subject check exists and is reviewed. Who keeps the deny list, and how is it reviewed?
+4. Dead persons and documented rights: what counts as a documented right for a third party, living or dead (an estate, a licence, a contract), and who checks it?
+5. Minors and delegated authority: refuse outright, or allow with a guardian's consent and the minor's own say? #763 lists both as open.
+6. Label exceptions: should any exception to the label exist (for example accessibility tools for the person themself), or none at all?
+7. Label wording and languages: is the proposed wording right, and in which languages must it be shown or spoken?
+8. Machine-readable mark: C2PA manifests, a watermark in the signal, both, or something else? Who signs a C2PA manifest, with which key?
+9. Time to stop after withdrawal: what maximum, measured from the consent store's withdrawal event, and on which real model and hardware? The harness in `withdrawal-stop-time.md` starts its clocks at the controller and names no number.
+10. Proof log: which log holds these events? `docs/court-prooflog.md` is the court's log; voice and video may need their own, with the same append-only rule.
+11. Avatars that depict no real person: is the path from #2092 (asset licence, origin, a "not modelled on a real person" statement, the same label) enough?
+12. Retention: how long are samples, derived profiles, outputs and consent records kept after withdrawal or expiry?
+
 ## Decisions for Antony
 
 - Whether the feature is built at all.

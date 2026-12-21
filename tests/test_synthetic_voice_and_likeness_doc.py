@@ -111,6 +111,11 @@ def test_the_checklist_has_yes_or_no_items():
         assert text in joined, text
 
 
+def test_open_questions_are_listed_for_the_reviewers():
+    questions = re.findall(r"^\d+\. .+\?", section("Open questions for the reviewers"), re.MULTILINE)
+    assert len(questions) >= 5
+
+
 def test_decisions_that_belong_to_antony():
     decisions = section("Decisions for Antony")
     assert "Whether the feature is built at all" in decisions and "public claim" in decisions
