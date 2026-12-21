@@ -19,7 +19,7 @@ Related issues: #733 and #738 (Phase 6), #763 (consent store), #1229 (avatar res
 
 1. Consent of the person themself. A synthetic voice or likeness is made only for the person who gave consent. Possession of a recording or photo is not consent. The uploader may not be the person in it (#763).
 2. Written and revocable consent, kept with the sample. The consent is written down, can be withdrawn at any time, and is linked to every sample it covers. The record points to a sample by its hash. It does not hold raw audio, images, video or embeddings (#763).
-3. No real third party. Never a real third party, living or dead, without a documented right to use the voice or likeness. A public figure is refused, with or without a consent claim, until the subject check from #763 exists and has been reviewed (#1229, #2092).
+3. No real third party. Never a real third party, living or dead, without a documented right to use the voice or likeness. Until open question 4 is answered, that path stays closed: the consent record has no field for a documented right, and only `self` may give consent. A public figure is refused, with or without a consent claim. The rule stays "never"; any exception is a maintainer decision, and none is open until the subject check from #763 exists and has been reviewed (#1229, #2092, open question 3).
 4. Always labelled. Synthetic output is labelled as synthetic where it is heard or seen, and marked in the file. See "Labelling" below.
 5. Never evidence. Synthetic voice or video is never used as evidence in a court case, and never admitted to the court's ledger as evidence.
 6. Never proof about a real person. Synthetic output is never offered as proof that a real person said or did something.
@@ -147,7 +147,7 @@ For the voice lead and the security reviewer. None of these is decided here.
 6. Label exceptions: should any exception to the label exist (for example accessibility tools for the person themself), or none at all?
 7. Label wording and languages: is the proposed wording right, and in which languages must it be shown or spoken?
 8. Machine-readable mark: C2PA manifests, a watermark in the signal, both, or something else? Who signs a C2PA manifest, with which key?
-9. Time to stop after withdrawal: what maximum, measured from the consent store's withdrawal event, and on which real model and hardware? The harness in `withdrawal-stop-time.md` starts its clocks at the controller and names no number.
+9. Time to stop after withdrawal: what maximum, measured from the consent store's withdrawal event, and on which real model and hardware? The measurement in `withdrawal-stop-time.md` starts its clocks at the controller and names no number.
 10. Proof log: which log holds these events? `docs/court-prooflog.md` is the court's log; voice and video may need their own, with the same append-only rule.
 11. Avatars that depict no real person: is the path from #2092 (asset licence, origin, a "not modelled on a real person" statement, the same label) enough?
 12. Retention: how long are samples, derived profiles, outputs and consent records kept after withdrawal or expiry?

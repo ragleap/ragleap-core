@@ -52,6 +52,11 @@ def test_the_rules_are_numbered_and_cover_the_issue():
 
 def test_public_figures_stay_refused():
     assert "A public figure is refused, with or without a consent claim" in section("Rules")
+    assert 'The rule stays "never"' in section("Rules")
+
+
+def test_the_documented_right_path_stays_closed_until_answered():
+    assert "that path stays closed" in section("Rules") and "only `self` may give consent" in section("Rules")
 
 
 FIELDS = ("subject_id", "consent_given_by", "verification", "samples", "allowed_uses", "valid_from", "valid_until",
