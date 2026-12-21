@@ -4,7 +4,7 @@ Status: **library only, nothing calls it yet** (issue #1924, part of the AI cour
 
 ## What it is for
 
-A work package is one question with its inputs, a token budget, a depth, a deadline and an owner. The module checks proposed packages, keeps the sum of their budgets within the case budget and merges duplicates.
+A work package is one question with its inputs, a token budget, a depth, a deadline and an owner. The module checks proposed packages, keeps the sum of their budgets within the case budget and merges duplicates. It also decides whether an agent may be started for a package.
 
 It adds records, not limits: the numbers come from the control rods (court-rods.md) and from `core/court/orchestrator.py`.
 
@@ -50,13 +50,15 @@ A duplicate is merged, not run twice. The package that the log held first is kep
 
 ## Records
 
-Every entry is `{"kind", "agent", "payload", "tokens"}`. The agent is empty and the tokens are 0.
+Every entry is `{"kind", "agent", "payload", "tokens"}`. The agent is empty and the tokens are 0, except in a `spawn`.
 
 | Entry | Kind | Payload |
 |---|---|---|
 | a definition | `note` | `packages` is `defined`; `package`, `owner`, `key`, and the other keys of the package: `question`, `field`, `inputs`, `budget`, `max_depth`, `deadline`, `must_cite`, `allowed_tools` |
 | a merged duplicate | `note` | `packages` is `merged`; `package`, `owner`, `into` (the kept id), `key`, and `differs` (the names of the keys that differ, never `question`, `inputs` or `id`) |
-| a refusal by a rule | `refusal` | `gate` is `packages`; `subject` is `define`; `codes` |
+| a refusal by a rule | `refusal` | `gate` is `packages`; `subject` is the package id, or `define`; `codes`; and `agent` for a refused spawn |
+| an admitted spawn | `spawn` | the payload of `rods.spawn_payload(request)` and the `field` of the package; the record has the new agent and its planned tokens |
+| a refusal by the rods | `refusal` | exactly the payload of `rods.refusal_payload(request, codes)`, before the record of this module |
 
 `key` is the SHA-256 of the normal form of the question and the inputs.
 
@@ -64,6 +66,15 @@ When the log is read back, a record of this module counts only if it is exactly 
 
 - A `defined` record that would take the sum of budgets over `case_tokens`, or a count over its limit, does not count. So a forged record cannot raise the total.
 - A second `defined` record with the key of an earlier package is read as merged into it, and is in no counter.
+- For a refusal, only the codes and the ids are checked, not the order of the codes. A refused definition belongs to no package and is in no counter.
+- A refused spawn for an id that is not a counted package shows under `skipped` too, so `skipped` is not a count of forged records.
+
+What the other modules make of these records:
+
+- `orchestrator.next_step` reads the `spawn` record. The definition is a `note`, which it does not read. The refusal of this module has no `package` key, so one refused spawn does not stop the whole plan.
+- `orchestrator.budget` charges the `spawn` record, because it has a `field` and an agent. For a field that is not in `orchestrator.FIELD_ROLE` it does not.
+- The rods see an ordinary agent, and count their own refusals. They pass over the other records of this module, except that the first record of the log starts their clock.
+- The report of the proof log lists the refusals.
 
 ## share
 
@@ -82,17 +93,41 @@ The budgets of the packages in the log and of the new ones may add up to `case_t
 
 The answer has `defined` (the new ids), `merged` (`{id: kept id}`) and `entries`, one for each package in the order of their ids.
 
+## admit
+
+`admit(records, chain, request, *, case_tokens, templates, now, limits=None)` answers one spawn request. `request`, `templates` and `limits` are the ones of `rods.admit_spawn`, which is asked first with the whole log. Lists in a request must be lists, not tuples. Then the rules of the package apply:
+
+- The package is defined and not merged.
+- The request plans at least 1 token. The rods accept 0, but a cap means nothing against 0.
+- Its inputs are among the inputs of the package.
+- Its tokens and the tokens of every record that names the package stay within the budget of the package.
+- The new agent is not deeper than the `max_depth` of the package. Depth counts as in the rods.
+- `now` is not after the deadline.
+
+An admitted request gives `package`, `agent`, `depth` and `entries`. A refusal names every code that applies, those of the rods first. When a rule of the rods applies, their own record comes before the one of this module, so the fuse and the counters see it. A refusal does not end a package.
+
+The token limit of the rods for the case (`max_tokens`, 200000 unless `limits` says otherwise) applies next to `case_tokens`. Raise it when the case budget is larger.
+
+The rods take the time of the first record of the log, also one of this module, as the start of `max_seconds` (3600 unless `limits` says otherwise). A later deadline needs a higher limit.
+
 ## state
 
-`state(records, chain, *, case_tokens)` says what the log holds:
+`state(records, chain, *, case_tokens, now=None)` says what the log holds:
 
-- `packages`: `{id: package}` in the order of the log. Each has the values of the package, its `owner` and its `key`.
+- `packages`: `{id: package}` in the order of the log. Each has the values of the package, its `owner` and its `key`, and what follows below.
 - `merged`: `{id: kept id}`.
 - `skipped` and `ignored`: how many records of this module did not count.
 
+For each package:
+
+- `agents`: the names of its agents, as the rods read them.
+- `tokens`: the tokens of every record that names the package.
+- `refusals`: `{code: how often}` from the refusals that name the package. A code that is also one of the rods has the same name here.
+- `overdue`: whether `now` is after the deadline, or `None` when `now` is not given.
+
 ## Refusal codes
 
-A call that a rule stops answers `{"ok": False, "error": "refused", "codes", "problems", "entries"}`. `codes` holds each code once, in this order. `problems` says which package each one is about (`{"code", "package"}`, sorted by id and then by code, at most 64). Write the `entries`, and the stop is on record.
+A call that a rule stops answers `{"ok": False, "error": "refused", "codes", "problems", "entries"}`. `codes` holds each code once, in this order, after the codes of the rods (see court-rods.md). `problems` says which package each one is about (`{"code", "package"}`, sorted by id and then by code, at most 64). Write the `entries`, and the stop is on record.
 
 - `package_exists`: the log holds this id, as a package or as a merged duplicate.
 - `duplicate_id`: two packages of the call have this id.
@@ -106,6 +141,13 @@ A call that a rule stops answers `{"ok": False, "error": "refused", "codes", "pr
 - `too_many_merged`: the case would have more than 64 merged ids.
 - `too_many_children`: the owner would have more than `max_children` packages.
 - `over_budget`: the budgets would add up to more than `case_tokens`.
+- `unknown_package`: no such package is defined.
+- `package_merged`: the package was merged into another one.
+- `no_tokens`: the request plans no tokens.
+- `inputs_widened`: the request has an input that the package does not have.
+- `over_package_budget`: the tokens would pass the budget of the package.
+- `too_deep_for_package`: the agent would be deeper than the `max_depth` of the package.
+- `past_deadline`: `now` is after the deadline of the package.
 
 ## Error codes
 
@@ -128,6 +170,8 @@ The arguments or the log cannot be used: `{"ok": False, "error": code}`, and the
 - `bad_limits`: `limits` is not a dictionary of plain values.
 - `bad_limit`: a limit is out of its range (the answer of the rods, with its `name`).
 - `unknown_limit`: the rods have no such limit (their answer, with its `name`).
+- `bad_request`: the spawn request has not the form that the rods need.
+- `bad_templates`: the templates have not the form that the rods need.
 
 ## Limits
 
@@ -145,6 +189,8 @@ The arguments or the log cannot be used: `{"ok": False, "error": code}`, and the
 | characters of a deadline text | 40 | new here |
 | evidence rows in one call | 5000 | new here |
 
+The limits for agents (children, depth, total, live, tokens, time and rate) are the ones of the rods.
+
 ## What it does not do
 
 - Nothing calls this module yet, and nothing here starts or stops an agent.
@@ -153,12 +199,21 @@ The arguments or the log cannot be used: `{"ok": False, "error": code}`, and the
 - A record of the right form counts. Anyone who can add a log record can add one.
 - The chain is the caller's word. The module checks that the records are the whole log, not that no record was changed.
 - The case budget is the number the caller passes. Pass the same number each time.
-- Two callers that decide from the same reading of the log do not see each other. Two definitions can then both be accepted although the case has room for only one, and the record written second does not count.
+- Two callers that decide from the same reading of the log do not see each other. Two definitions can then both be accepted although the case has room for only one, and the record written second does not count. Two spawns can then pass the budget of a package, or a limit of the rods, together.
+- `state` does not mark a package whose records pass its budget or its depth.
 - Role shares are not checked here.
+- The tokens of every record that names a package count against its cap, so a token can count twice. That errs on the strict side.
+- The cap of a package is checked on planned tokens, when an agent is to be spawned. Tokens that an agent uses later count only when a record names the package, and nothing here stops a running agent.
+- A deadline is checked when an agent is to be spawned. Nothing here stops an agent that is already running.
 - `allowed_tools` is recorded and checked against the catalogue. Nothing here checks what an agent calls.
 - An owner is a name supplied by the caller. The module cannot prove who an agent is.
 - Upper and lower case do not count when two questions are compared, as in the rods: `CO` and `Co` are the same question here. `core/court/reuse.py` compares exact text.
 - Two questions with other words that mean the same are not merged.
+- A request refused only by a package rule is not counted by the fuse, which counts the rods' own refusals.
+- A malformed spawn request is an error without a record, so the fuse of the rods does not count it.
 - A log with more than 5000 records cannot be used.
 - `state` checks the form of recorded packages again, not the catalogues or the ledger.
+- `orchestrator.py` and `rods.py` hold different limits. This module uses the rods' limits for spawns and the orchestrator's two numbers for counts of packages.
 - `orchestrator.plan` and `registry.plan` make package ids of different forms. Both forms are accepted here.
+- `orchestrator.budget` does not charge a `spawn` record that was written from `rods.spawn_payload` alone, because it has no `field`. The record of `admit` has one.
+- A registry leader package holds one question for each specialist. Here the one question belongs to the package, and an agent inside it may ask a part of it.

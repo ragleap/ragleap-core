@@ -1120,3 +1120,408 @@ def test_the_module_is_plain_code_without_a_clock():                            
                            "agent_loop", "subagents", "document_store", "closure"}
     assert not called & {"now", "utcnow", "today", "open", "eval", "exec", "__import__", "import_module"}
     assert not used & {"append", "read", "verify", "report", "log_gate_result", "add_claim", "add_evidence", "list_claims", "list_evidence", "get_case", "case_file"}
+
+
+# ================================================================ spawn admission through the control rods, with a recorded refusal
+
+TEMPLATES = {"lead_a": "leader", "lead_b": "leader", "lead_c": "leader", "reader": "specialist", "counter": "worker"}
+
+
+def request(pid="p1", agent="a1", **change):
+    base = {"agent": agent, "parent": "orchestrator", "template": "reader", "package": pid, "question": "What does %s find?" % agent, "inputs": ["E1"],
+            "expected": "a page number", "accept": "quote_check", "tokens": 100}
+    base.update(change)
+    return base
+
+
+def admit(records, req, **kw):
+    return _module().admit(records, chain(records), req, **dict(dict(case_tokens=TOTAL, templates=TEMPLATES, now=NOW), **kw))
+
+
+def admitted(records, req, at=NOW, **kw):
+    r = admit(records, req, **kw)
+    assert r["ok"] is True, r
+    return add(records, r, at)
+
+
+def refused_spawn(result, req, ours, theirs=()):
+    """Refused for exactly these rules: the record of the rods when one of their rules applies, then the one of the package with all codes."""
+    theirs, codes = list(theirs), list(theirs) + list(ours)
+    assert result["ok"] is False and result["error"] == "refused" and result["codes"] == codes, result
+    entries = [{"kind": "refusal", "agent": "", "payload": rods.refusal_payload(req, theirs)["payload"], "tokens": 0}] if theirs else []
+    assert result["entries"] == entries + [refusal(req["package"], codes, agent=req["agent"])], result
+    return result
+
+
+READERS["admit"] = lambda r, c: _module().admit(r, c, request("p1"), case_tokens=TOTAL, templates=TEMPLATES, now=NOW)
+
+
+def leader(agent="l1", template="lead_a", **change):
+    return request(agent=agent, template=template, **change)
+
+
+def test_an_admitted_request_becomes_the_spawn_record_of_the_rods_with_the_field():                                 # rule 5, AC-7
+    records = defined(package())
+    req = request(inputs=["E2", "E1"], question="Which page, please ?")
+    r = admit(records, req)
+    assert r["ok"] is True and r["entries"] == [
+        {"kind": "spawn", "agent": "a1", "payload": dict(rods.spawn_payload(req)["payload"], field="documents"), "tokens": 100}], r
+    fits_the_log(r["entries"])
+
+
+def test_the_state_shows_the_agents_and_the_tokens_of_each_package():                                               # state
+    records = defined(package("p1"), other("p2"))
+    assert [(p["agents"], p["tokens"]) for p in state(records)["packages"].values()] == [([], 0), ([], 0)]
+    records = admitted(records, leader())
+    records = admitted(records, request(agent="a2", parent="l1", tokens=30))
+    records = admitted(records, request("p2", agent="a3", tokens=7))
+    shown = state(records)["packages"]
+    assert (sorted(shown["p1"]["agents"]), shown["p1"]["tokens"]) == (["a2", "l1"], 130) and (list(shown["p2"]["agents"]), shown["p2"]["tokens"]) == (["a3"], 7)
+
+
+@pytest.mark.parametrize("name,limits,agents,code", [
+    ("width", {"max_width": 2}, 2, "too_wide"), ("total", {"max_total": 2, "max_width": 50}, 2, "too_many_total")])
+def test_the_counts_of_the_rods_hold_on_both_sides(name, limits, agents, code):                                      # AC-7
+    records = defined(package())
+    for n in range(agents):
+        records = admitted(records, request(agent="b%d" % n), limits=limits)
+    req = request(agent="b9")
+    assert rods.admit_spawn(records, req, limits, TEMPLATES, NOW)["codes"] == [code]
+    refused_spawn(admit(records, req, limits=limits), req, [], [code])
+    wider = {k: v + 1 if v < 50 else v for k, v in limits.items()}
+    assert admit(records, req, limits=wider)["ok"] is True and admit(records, req)["ok"] is True
+
+
+def test_the_default_width_and_total_of_the_rods_hold():                                                            # AC-7
+    records = defined(package(budget=9000))
+    for n in range(rods.DEFAULTS["max_width"]):
+        records = admitted(records, request(agent="b%d" % n))
+    req = request(agent="b9")
+    refused_spawn(admit(records, req), req, [], ["too_wide"])
+
+
+def chained(depth, max_depth=3):
+    """A log with a line of leaders of this depth, l1 under the orchestrator, l2 under l1 and so on."""
+    records = defined(package(max_depth=max_depth, budget=5000), limits={"max_depth": 9})
+    parent = "orchestrator"
+    for n in range(depth):
+        records = admitted(records, leader("l%d" % (n + 1), "lead_" + "abc"[n], parent=parent), limits={"max_depth": 9})
+        parent = "l%d" % (n + 1)
+    return records, request(agent="a9", parent=parent)
+
+
+def test_the_depth_of_the_rods_holds_on_both_sides():                                                               # AC-7
+    records, req = chained(2, max_depth=9)
+    assert admit(records, req)["ok"] is True                                     # depth 3
+    records, req = chained(3, max_depth=9)
+    assert rods.admit_spawn(records, req, None, TEMPLATES, NOW)["codes"] == ["too_deep"]
+    refused_spawn(admit(records, req), req, [], ["too_deep"])
+    assert admit(records, req, limits={"max_depth": 4})["ok"] is True
+
+
+def test_the_wall_time_of_the_rods_holds_on_both_sides():                                                           # AC-7
+    late = T0 + timedelta(hours=9)
+    records = defined(package(deadline=late.isoformat()))
+    for seconds, codes in ((3600, None), (3601, ["out_of_time"])):
+        now, req = T0 + timedelta(seconds=seconds), request()
+        alone = rods.admit_spawn(records, req, None, TEMPLATES, now)
+        assert alone.get("codes") == codes
+        if codes:
+            refused_spawn(admit(records, req, now=now), req, [], codes)
+        else:
+            assert admit(records, req, now=now)["ok"] is True
+    assert admit(records, request(), now=T0 + timedelta(seconds=3601), limits={"max_seconds": 3601})["ok"] is True
+
+
+@pytest.mark.parametrize("max_depth", [1, 2])
+def test_an_agent_is_at_most_as_deep_as_the_package_allows(max_depth):                                               # AC-5
+    records, req = chained(max_depth - 1, max_depth)
+    assert admit(records, req)["ok"] is True
+    records, req = chained(max_depth, max_depth)
+    refused_spawn(admit(records, req), req, ["too_deep_for_package"])
+
+
+def test_a_package_of_depth_one_can_never_be_split():                                                               # rule 2
+    records = admitted(defined(package(max_depth=1)), leader())
+    req = request(agent="a2", parent="l1")
+    refused_spawn(admit(records, req), req, ["too_deep_for_package"])
+    assert admit(records, request(agent="a2"))["ok"] is True
+
+
+def test_an_agent_can_be_started_up_to_the_deadline():                                                              # AC-6
+    records, end, req = defined(package()), datetime.fromisoformat(END), request()
+    for now in (end - MICRO, end, end.isoformat(), end.astimezone(timezone(timedelta(hours=5)))):
+        assert admit(records, req, now=now)["ok"] is True
+    refused_spawn(admit(records, req, now=end + MICRO), req, ["past_deadline"])
+
+
+def test_a_package_that_is_not_defined_or_was_merged_starts_no_agent():                                             # AC-11, rule 2
+    records = defined(package("p1"), package("p2"))
+    assert admit(records, request("p1"))["ok"] is True
+    for pid, code in (("p2", "package_merged"), ("p9", "unknown_package")):
+        req = request(pid)
+        refused_spawn(admit(records, req), req, [code])
+
+
+def test_an_agent_gets_only_inputs_of_its_package():                                                                # AC-9
+    records = defined(package(inputs=["E1", "E2"]))
+    for inputs in ([], ["E1"], ["E2", "E1"]):
+        assert admit(records, request(inputs=inputs))["ok"] is True, inputs
+    for inputs in (["E3"], ["E1", "E2", "E3"], ["e1"]):
+        req = request(inputs=inputs)
+        refused_spawn(admit(records, req), req, ["inputs_widened"])
+
+
+def test_the_tokens_of_a_package_stay_within_its_budget():                                                          # AC-10
+    records = defined(package(budget=1000), other("p2", budget=5000))
+    for tokens_, ok in ((1000, True), (1001, False)):
+        req = request(tokens=tokens_)
+        if ok:
+            assert admit(records, req)["ok"] is True
+        else:
+            refused_spawn(admit(records, req), req, ["over_package_budget"])
+    records = admitted(admitted(records, request(tokens=600)), request("p2", agent="a8", tokens=4000))
+    assert admit(records, request(agent="a2", tokens=400))["ok"] is True
+    req = request(agent="a2", tokens=401)
+    refused_spawn(admit(records, req), req, ["over_package_budget"])
+
+
+def test_the_tokens_of_every_record_that_names_the_package_count():                                                 # AC-10
+    records = defined(package(budget=1000))
+    spent = [{"kind": "check", "agent": "a1", "payload": {"package": "p1", "ok": True}, "tokens": 300},
+             {"kind": "spawn", "agent": "x", "payload": {"package": "p1"}, "tokens": 200},                             # the rods ignore this one
+             {"kind": "message", "agent": "", "payload": {"packages": "result", "package": "p1"}, "tokens": 100}]      # not a valid result
+    longer = add(records, spent)
+    assert state(longer)["packages"]["p1"]["tokens"] == 600
+    assert admit(longer, request(tokens=400))["ok"] is True
+    req = request(tokens=401)
+    refused_spawn(admit(longer, req), req, ["over_package_budget"])
+
+
+def test_no_record_gives_tokens_back():                                                                             # rule for all of them
+    records = add(defined(package(budget=1000)), [
+        {"kind": "note", "agent": "", "payload": {"package": "p1"}, "tokens": value} for value in (-500, True, 0)]
+        + [{"kind": "note", "agent": "", "payload": {"package": "p1"}, "tokens": 900}])
+    assert state(records)["packages"]["p1"]["tokens"] == 900
+    req = request(tokens=101)
+    refused_spawn(admit(records, req), req, ["over_package_budget"])
+    assert admit(records, request(tokens=100))["ok"] is True
+
+
+def test_a_request_plans_at_least_one_token():                                                                      # AC-10
+    records = defined(package())
+    assert admit(records, request(tokens=1))["ok"] is True
+    without = request()
+    del without["tokens"]
+    for req in (request(tokens=0), without):
+        assert rods.admit_spawn(records, req, None, TEMPLATES, NOW)["ok"] is True
+        refused_spawn(admit(records, req), req, ["no_tokens"])
+
+
+def test_every_code_that_applies_is_named_the_rods_first():                                                         # AC-8, D-1
+    records = admitted(defined(package(max_depth=1), other("p2")), leader())
+    req = request(agent="l1", parent="l1", template="nobody", inputs=["E5"], tokens=0, accept="", expected=" ")
+    alone = rods.admit_spawn(records, req, {"max_depth": 1}, TEMPLATES, END)
+    assert alone["codes"] == ["agent_exists", "unknown_template", "no_expected_output", "no_accept_check", "too_deep"]
+    late = (datetime.fromisoformat(END) + MICRO).isoformat()
+    refused_spawn(admit(records, req, limits={"max_depth": 1}, now=late), req, ["no_tokens", "inputs_widened", "too_deep_for_package", "past_deadline"], alone["codes"])
+    req = request("p2", agent="a5", parent="l1", tokens=1001)                    # a child in another package than its parent, with too many tokens
+    refused_spawn(admit(records, req), req, ["over_package_budget"], ["bad_package"])
+
+
+def test_the_rods_see_the_whole_log_and_the_tokens_of_the_case():                                                   # AC-7
+    records = defined(package())
+    req = request(tokens=500)
+    refused_spawn(admit(records, req, limits={"max_tokens": 499}), req, [], ["over_budget"])
+    assert admit(records, req, limits=rods.limits(max_tokens=500))["ok"] is True
+    stopped = add(records, [{"kind": "human", "agent": "reviewer", "payload": {"action": "stop", "target": "package", "id": "p1"}, "tokens": 0}])
+    refused_spawn(admit(stopped, req), req, [], ["package_stopped"])
+    paused = add(records, [note(fuse="pause")])
+    refused_spawn(admit(paused, req), req, [], ["case_paused"])
+    again = admitted(records, req)
+    same = dict(req, agent="a2")
+    refused_spawn(admit(again, same), same, [], ["duplicate"])
+
+
+def test_what_the_rods_cannot_use_is_an_error_without_a_record():                                                   # AC-8
+    records = defined(package())
+    failed(admit(records, request(), templates=5), "bad_templates")
+    failed(admit(records, request(), templates={"reader": "boss"}), "bad_templates")
+    failed(admit(records, request(), limits=5), "bad_limits")
+    failed(admit(records, request(), limits={"max_width": 0}), "bad_limit", name="max_width")
+    failed(admit(records, request(), limits={"max_sleep": 1}), "unknown_limit")
+    for bad in (None, "2026-12-21T09:00:00", T0.replace(tzinfo=None), 5):
+        failed(admit(records, request(), now=bad), "bad_now")
+    for bad in (0, True, ledger.MAX_BUDGET + 1, None):
+        failed(admit(records, request(), case_tokens=bad), "bad_budget")
+    for bad in (None, 5, [], {}, request(agent="a b"), request(pid="p 1"), request(parent=None), request(question=" "), request(question="x" * 2001),
+                request(inputs="E1"), request(inputs=("E1",)), request(inputs=["E 1"]), request(tokens=-1), request(tokens=True), request(tokens="5"), request(agent=Text("a1"))):
+        failed(admit(records, bad), "bad_request")
+
+
+def test_the_state_shows_the_refusals_of_each_package():                                                            # rule 2, AC-8
+    records = defined(package("p1"), other("p2"))
+    late = (datetime.fromisoformat(END) + MICRO).isoformat()
+    for req, kw in ((request(tokens=5000), {}), (request(inputs=["E3"], template="nobody"), {}), (request(), dict(now=late))):
+        records = add(records, admit(records, req, **kw))
+    shown = state(records)["packages"]
+    assert set(shown["p1"]["refusals"]) == {"over_package_budget", "inputs_widened", "unknown_template", "past_deadline"} and not shown["p2"]["refusals"]
+    assert rods.counters(records)["refused"] == {"unknown_template": 1}          # only the record of the rods is counted by the rods
+    assert admit(records, request())["ok"] is True                               # a refusal does not end a package
+
+
+def test_a_refused_definition_is_a_known_record():                                                                  # T9
+    records = defined(package("p1"))
+    longer = add(records, define(records, other("p2", field="astronomy")))
+    s = state(longer)
+    assert counters(s) == (0, 0) and s["packages"] == state(records)["packages"]
+    unchanged(records, refusal("define", ["tired"]), "a code of nobody")
+    unchanged(records, refusal("define", []), "no code")
+    unchanged(records, refusal("define", ["unknown_field"] * 2), "a code twice")
+    unchanged(records, dict(refusal("define", ["unknown_field"]), kind="note"), "another kind")
+
+
+def test_a_refused_spawn_for_an_id_that_is_no_counted_package_is_skipped():                                         # T9
+    records = defined(package("p1"), package("p2"))
+    for n, pid in enumerate(("p2", "p9"), 1):
+        records = add(records, admit(records, request(pid)))
+        assert counters(state(records)) == (n, 0)
+
+
+def test_the_problems_of_a_refused_spawn_name_its_package():                                                        # T3
+    records = defined(package("p1"))
+    r = admit(records, request(tokens=0, template="nobody"))
+    assert r["codes"] == ["unknown_template", "no_tokens"]
+    assert r["problems"] == [{"code": "no_tokens", "package": "p1"}, {"code": "unknown_template", "package": "p1"}]
+
+
+def test_a_spawn_entry_must_fit_the_proof_log():                                                                    # AC-21, AC-22
+    """Three texts of 2000 characters can be over the size of a payload, and prooflog.append would refuse the entry."""
+    records = defined(package())
+    base = request(question=EMOJI * 1000, expected=EMOJI * 500, accept="y")
+    size = len(prooflog.canonical(admit(records, base)["entries"][0]["payload"]))
+    fits = dict(base, accept="y" * (prooflog.MAX_PAYLOAD - size + 1))
+    fits_the_log(admit(records, fits)["entries"])
+    req = dict(fits, accept=fits["accept"] + "y")
+    assert rods.admit_spawn(records, req, None, TEMPLATES, NOW)["ok"] is True
+    refused_spawn(admit(records, req), req, ["too_big"])
+
+
+def test_the_templates_and_the_limits_of_a_spawn_hold_only_exact_types():                                           # T13
+    records = defined(package())
+    for good in (["reader"], ("reader",), {"reader"}, frozenset({"reader"}), {"reader": "specialist"}):
+        assert admit(records, request(), templates=good)["ok"] is True
+    for bad in (Table(TEMPLATES), [Text("reader")], {"reader": Text("specialist")}, {Text("reader"): "specialist"}):
+        failed(admit(records, request(), templates=bad), "bad_templates")
+    failed(admit(records, request(), limits={"max_depth": Number(3)}), "bad_limits")
+    failed(admit(records, request(), now=T0.replace(tzinfo=Zone())), "bad_now")
+
+
+def test_a_refusal_record_with_one_thing_wrong_is_not_shown():                                                      # AC-16
+    records = defined(package("p1"), package("p2"))
+    entry = refusal("p1", ["over_package_budget", "too_deep"], agent="a1")
+    assert set(state(add(records, [entry]))["packages"]["p1"]["refusals"]) == {"over_package_budget", "too_deep"}      # the control
+    assert counters(state(add(records, [entry]))) == (0, 0)
+    for name, bad in {"no such package": refusal("p9", ["no_tokens"], agent="a1"), "a merged id": refusal("p2", ["no_tokens"], agent="a1"),
+                      "a code of nobody": refusal("p1", ["no_tokens", "tired"], agent="a1"), "a code that is no text": refusal("p1", ["no_tokens", 5], agent="a1"),
+                      "codes that are no list": changed(entry, codes="no_tokens"), "no codes": changed(entry, drop="codes"), "an extra key": changed(entry, extra=1),
+                      "a package key": changed(entry, package="p1"), "an agent that is no id": refusal("p1", ["no_tokens"], agent=PLANT),
+                      "a record agent": dict(entry, agent="clerk"), "tokens": dict(entry, tokens=1)}.items():
+        unchanged(records, bad, name) if name not in ("a package key", "tokens") else None
+        assert not set(state(add(records, [bad]))["packages"]["p1"]["refusals"]), name
+    for kind in ("note", "message", "check"):
+        assert not set(state(add(records, [dict(entry, kind=kind)]))["packages"]["p1"]["refusals"]), kind
+
+
+def test_a_package_past_its_deadline_is_shown_as_overdue():                                                         # state
+    records, end = defined(package("p1"), other("p2", deadline=(T0 + timedelta(hours=2)).isoformat())), datetime.fromisoformat(END)
+    assert [p["overdue"] for p in state(records, now=end)["packages"].values()] == [False, False]
+    assert [p["overdue"] for p in state(records, now=end + MICRO)["packages"].values()] == [True, False]
+    assert [p["overdue"] for p in state(records)["packages"].values()] == [None, None]                                 # nobody said what time it is
+    failed(_module().state(records, chain(records), case_tokens=TOTAL, now="2026-12-21T09:00:00"), "bad_now")
+
+
+def test_every_entry_of_admit_fits_the_proof_log():                                                                 # AC-22
+    records = defined(package())
+    fits_the_log(admit(records, request(expected="x" * 2000, accept="y" * 2000))["entries"])
+    fits_the_log(admit(records, request(template="nobody", tokens=0))["entries"])
+
+
+def of_this_module(record):
+    pay = record["payload"]
+    return record["kind"] != "spawn" and ("packages" in pay or pay.get("gate") == "packages")
+
+
+def others_see_the_same(records, now=NOW):
+    """The rods, the strategy ladder and the cross-examination answer as if the records of this module were not there."""
+    rest = [r for r in records if not of_this_module(r)]
+    assert len(rest) < len(records)
+    for look in (rods.counters, rods.live_state, lambda r: rods.fuse(r, None, now), strategies.stuck_signals, crossexam.state):
+        assert look(records) == look(rest)
+    assert rods.live_state(records)["ignored"] == 0
+
+
+def test_the_other_readers_are_not_disturbed_by_definitions_and_refusals():                                         # AC-23
+    plan = orchestrator_plan(400, 300)
+    names = [a["package"] for a in plan["assignments"]]
+    records = defined(*[other(pid, budget=400) for pid in names])
+    assert O.next_step(plan, records, chain(records))["step"]["package"] == names[0]
+    bad = request(names[0], tokens=401)
+    records = add(records, admit(records, bad))
+    assert O.next_step(plan, records, chain(records))["step"]["package"] == names[0]        # a refused spawn does not stop the walk
+    records = admitted(records, request(names[0], tokens=400))
+    assert O.next_step(plan, records, chain(records))["step"]["package"] == names[1]
+    records = admitted(records, request(names[1], agent="a2", tokens=300))
+    assert O.next_step(plan, records, chain(records))["waiting"] == names
+    book = O.budget(plan, records)["budget"]
+    assert book["used"] == 700 and book["by_agent"] == {"a1": 400, "a2": 300}
+    assert sorted(rods.live_state(records)["agents"]) == ["a1", "a2"]
+    others_see_the_same(records)
+    assert prooflog.replay(records)["refusals"] == [{"seq": 3, "gate": "packages", "subject": names[0], "codes": ["over_package_budget"]}]
+
+
+def test_an_agent_of_the_registry_is_admitted_as_it_was_planned():                                                  # AC-23, AC-24
+    plan = registry_plan()
+    needs = {}
+    for agent in plan["agents"]:
+        held = needs.setdefault(agent["package"], {"inputs": set(), "budget": 0})
+        held["inputs"] |= set(agent["inputs"])
+        held["budget"] += agent["tokens"]
+    records = defined(*[other(pid, inputs=sorted(n["inputs"]), budget=n["budget"]) for pid, n in needs.items()])
+    roles = {a["template"]: a["role"] for a in plan["agents"]}
+    for agent in plan["agents"]:
+        records = admitted(records, registry.spawn_request(agent), templates=roles)
+    assert {pid: p["tokens"] for pid, p in state(records)["packages"].items()} == {pid: n["budget"] for pid, n in needs.items()}
+
+
+def test_a_text_that_was_not_checked_is_never_in_an_answer_about_a_spawn():                                         # AC-20
+    entry = admit(defined(package("p1")), request())["entries"][0]
+    stop = refusal("p1", ["no_tokens"], agent="a1")
+    bad = [changed(entry, **{name: PLANT}) for name in ("agent", "parent", "package", "field")] + [dict(entry, agent=PLANT, tokens=0)]
+    bad += [changed(stop, **{name: PLANT}) for name in stop["payload"]] + [changed(stop, codes=[PLANT]), changed(stop, extra=PLANT), changed(stop, **{PLANT: 1})]
+    records = add(defined(package("p1")), planted() + bad)
+    good = request(agent="a7")
+    answers = [state(records, now=NOW), admit(records, good), admit(records, dict(good, tokens=0)), admit(records, dict(good, template="nobody"))]
+    assert [a["ok"] for a in answers] == [True, True, False, False]
+    spawn = rods.spawn_payload(good)["payload"]
+    for n, answer in enumerate(answers):
+        assert PLANT not in json.dumps(answer), n
+        assert unchecked(answer, [QUESTION, spawn["question"], spawn["expected"], spawn["accept"]]) == [], n
+    for wrong in (dict(good, agent=PLANT), dict(good, package=PLANT), dict(good, parent=PLANT), dict(good, inputs=[PLANT]), dict(good, template=PLANT)):
+        r = admit(records, wrong)
+        assert r["ok"] is False and PLANT not in json.dumps(r), r
+
+
+def test_the_same_spawn_request_gives_the_same_answer():                                                            # AC-25
+    P, records = _module(), admitted(defined(package("p1"), package("p2")), leader())
+    call = lambda r, c, q, t: P.admit(r, c, q, case_tokens=TOTAL, templates=t, now=NOW)
+    for req, ok in ((request(agent="a2", parent="l1", inputs=["E2", "E1"]), True), (request("p2", tokens=0, template="nobody"), False)):
+        assert same_twice(call, records, chain(records), req, TEMPLATES)["ok"] is ok
+
+
+def test_no_argument_of_admit_or_of_state_with_a_time_raises():                                                         # AC-19
+    records = admitted(defined(package("p1")), leader())
+    records = add(records, [refusal("p1", ["no_tokens"], agent="a1"), note(stop="nobody", reason="no_gain")])
+    never_raises(_module().state, dict(records=records, chain=chain(records), case_tokens=TOTAL, now=NOW))
+    never_raises(_module().admit, dict(records=records, chain=chain(records), request=request(agent="a2", parent="l1"), case_tokens=TOTAL, templates=TEMPLATES,
+                                       now=NOW, limits={"max_depth": 3}))

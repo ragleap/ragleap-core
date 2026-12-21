@@ -1,7 +1,8 @@
-"""Work packages for the AI court (issue #1924, docs/court-packages.md): what a package is, the budget sum and merged duplicates.
+"""Work packages for the AI court (issue #1924, docs/court-packages.md): what a package is, the budget sum, merged duplicates and spawns.
 
 A package is one question with its inputs, a token budget, a depth, a deadline and an owner. It never changes: the first record that defines an
 id counts. The limits are the ones of the control rods (rods.py) and the two package counts of orchestrator.py; this module adds records.
+`admit` asks the rods and adds the rules of the package. A refusal by a rule returns entries too, so a stop can be recorded.
 
 Nothing here writes: a function returns "entries", and the caller puts them in the proof log (#1882) in order. What happened is always worked
 out again from the records of the log. Those are untrusted, so for each one the entry this module would have written is built from its checked
@@ -28,7 +29,8 @@ MAX_PROBLEMS = 64
 DEFINE = "define"                               # the subject of a refused definition, so no package has this id
 DIFFERS = ("field", "budget", "max_depth", "deadline", "allowed_tools")         # what a duplicate can have that the kept package has not
 REFUSALS = ("package_exists", "duplicate_id", "unknown_field", "unknown_tool", "unknown_evidence", "depth_over_limit", "deadline_passed", "too_big",
-            "too_many_packages", "too_many_merged", "too_many_children", "over_budget")
+            "too_many_packages", "too_many_merged", "too_many_children", "over_budget", "unknown_package", "package_merged", "no_tokens",
+            "inputs_widened", "over_package_budget", "too_deep_for_package", "past_deadline")
 
 
 def _fail(code, **more):
@@ -78,6 +80,13 @@ def _evidence(rows):
     if type(rows) is not list or len(rows) > MAX_ROWS or not all(_dict(r) and messages._ref_ok(_text(r.get("ref")), "E") for r in rows):
         return None
     return {r["ref"] for r in rows}
+
+
+def _templates_ok(value) -> bool:
+    """Only plain types, before the rods look at the templates."""
+    if type(value) is dict:
+        return _dict(value) and all(type(role) is str for role in value.values())
+    return type(value) in (list, tuple, set, frozenset) and all(type(name) is str for name in value)
 
 
 def _checked(package):
@@ -133,11 +142,12 @@ def _fits(entry) -> bool:
     return len(prooflog.canonical(entry["payload"])) <= prooflog.MAX_PAYLOAD
 
 
-def _refused(subject, problems) -> dict:
-    """The answer to a call that a rule stops, with the record of the stop. `problems` is a set of (package id, code)."""
-    codes = sorted({code for _, code in problems}, key=REFUSALS.index)
-    problems = [{"code": code, "package": pid} for pid, code in sorted(problems)[:MAX_PROBLEMS]]
-    return {"ok": False, "error": "refused", "codes": codes, "problems": problems, "entries": [_refusal_entry(subject, codes)]}
+def _refused(subject, problems, theirs=(), before=(), **agent) -> dict:
+    """The answer to a call that a rule stops, with the record of the stop. `problems` is a set of (package id, code), `theirs` the codes of
+    the rods and `before` their own record."""
+    codes = [*theirs, *sorted({code for _, code in problems}, key=REFUSALS.index)]
+    problems = [{"code": code, "package": pid} for pid, code in sorted(problems | {(subject, code) for code in theirs})[:MAX_PROBLEMS]]
+    return {"ok": False, "error": "refused", "codes": codes, "problems": problems, "entries": [*before, _refusal_entry(subject, codes, **agent)]}
 
 
 # ---------------------------------------------------------------- what the records say
@@ -148,6 +158,7 @@ class _Log:
     def __init__(self, records, case_tokens):
         self.case_tokens = case_tokens
         self.packages, self.merged = {}, {}                      # id: the package as state() shows it; merged id: the id it went into
+        self.records = records
         self.first = {}                                          # key: the id of the package with this key
         self.skipped = self.ignored = 0
         take = {"defined": self.take_defined, "merged": self.take_merged}
@@ -158,8 +169,13 @@ class _Log:
             if "packages" in payload:                            # any other record of the log is passed over
                 apply = take.get(_text(payload["packages"]))
                 outcome = apply(record, payload) if apply else "skipped"
-                self.skipped += outcome == "skipped"
-                self.ignored += outcome == "ignored"
+            elif _text(payload.get("gate")) == "packages":
+                outcome = self.take_refusal(record, payload)
+            else:
+                continue
+            self.skipped += outcome == "skipped"
+            self.ignored += outcome == "ignored"
+        self.count_agents(records)
 
     def known(self, pid) -> bool:
         return pid in self.packages or pid in self.merged
@@ -181,6 +197,7 @@ class _Log:
             self.first[key] = package["id"]
             self.packages[package["id"]] = {
                 **{k: package[k] for k in KEYS[1:]}, "owner": owner, "key": key,
+                "agents": [], "tokens": 0, "refusals": {},
             }
         return codes
 
@@ -207,6 +224,33 @@ class _Log:
         if len(self.merged) >= MAX_PACKAGES:
             return "skipped"
         self.merged[pid] = into
+
+    def take_refusal(self, record, payload):
+        subject, codes, agent = payload.get("subject"), payload.get("codes"), {k: payload[k] for k in ("agent",) if k in payload}
+        if type(codes) is not list or not codes or not all(_text(c) in REFUSALS + rods.REFUSALS for c in codes):
+            return "skipped"
+        if len(set(codes)) != len(codes):
+            return "skipped"
+        if not all(map(_name, agent.values())) or not _is_entry(record, _refusal_entry(_text(subject), codes, **agent)):
+            return "skipped"
+        if subject == DEFINE:
+            return None
+        if subject not in self.packages:
+            return "skipped"
+        shown = self.packages[subject]["refusals"]
+        shown.update({code: shown.get(code, 0) + 1 for code in codes})
+
+    def count_agents(self, records):
+        """The agents of each package as the rods see them, and the tokens of every record that names it, whatever else is in the record."""
+        self.agents = rods.live_state(records)["agents"]
+        for name, agent in self.agents.items():
+            if agent["package"] in self.packages:
+                self.packages[agent["package"]]["agents"].append(name)
+        for record in records:
+            payload, used = record.get("payload"), record.get("tokens")
+            package = self.packages.get(_text(payload.get("package"))) if _dict(payload) else None
+            if package and type(used) is int and used > 0:
+                package["tokens"] += used
 
 
 def _read(records, chain, case_tokens):
@@ -304,10 +348,54 @@ def define(records, chain, evidence, packages, owners, *, case_tokens, fields, t
             "merged": {pid: log.merged[pid] for pid in sorted(counts) if pid in log.merged}, "entries": entries}
 
 
-def state(records, chain, *, case_tokens) -> dict:
-    """The packages of the case, from the records of its log. "merged" holds the ids of duplicates with the id each went into, "skipped" counts
-    records of this module that are malformed or break a rule, and "ignored" valid ones for an id that was known already."""
+def admit(records, chain, request, *, case_tokens, templates, now, limits=None) -> dict:
+    """Answer one spawn request: the rods decide first (rods.admit_spawn), then the rules of the package. Every code that applies is named."""
     log, err = _read(records, chain, case_tokens)
     if err:
         return err
+    moment = _moment(now)
+    if moment is None:
+        return _fail("bad_now")
+    limits, err = _limits(limits)
+    if err:
+        return err
+    if not _templates_ok(templates):
+        return _fail("bad_templates")
+    spawn = rods.spawn_payload(request) if _dict(request) and strategies._plain(request) else _fail("bad_request")
+    if not spawn["ok"]:
+        return spawn
+    said = rods.admit_spawn(log.records, request, limits, templates, moment)
+    if said.get("error") not in (None, "refused"):
+        return said
+    payload, used, theirs = spawn["payload"], request.get("tokens", 0), said.get("codes", [])
+    pid, agent = payload["package"], payload["agent"]
+    package, parent = log.packages.get(pid), log.agents.get(payload["parent"])
+    depth = parent["depth"] + 1 if parent else 1
+    rules, entries = {"no_tokens": used < 1}, []
+    if package is None:
+        rules["package_merged" if pid in log.merged else "unknown_package"] = True
+    else:
+        entries = [_entry("spawn", dict(payload, field=package["field"]), agent, used)]
+        rules.update({"too_big": not _fits(entries[0]), "inputs_widened": not set(payload["inputs"]) <= set(package["inputs"]),
+                      "over_package_budget": package["tokens"] + used > package["budget"], "too_deep_for_package": depth > package["max_depth"],
+                      "past_deadline": moment > rods._when(package["deadline"])})
+    problems = {(pid, code) for code, broken in rules.items() if broken}
+    if problems or theirs:
+        before = [_entry("refusal", rods.refusal_payload(request, theirs)["payload"])] if theirs else []
+        return _refused(pid, problems, theirs, before, agent=agent)
+    return {"ok": True, "package": pid, "agent": agent, "depth": depth, "entries": entries}
+
+
+def state(records, chain, *, case_tokens, now=None) -> dict:
+    """The packages of the case, from the records of its log. "merged" holds the ids of duplicates with the id each went into, "skipped" counts
+    records of this module that are malformed or break a rule, and "ignored" valid ones for an id that was known already. A package is
+    "overdue" when `now` is after its deadline."""
+    log, err = _read(records, chain, case_tokens)
+    if err:
+        return err
+    moment = _moment(now)
+    if moment is None and now is not None:
+        return _fail("bad_now")
+    for package in log.packages.values():
+        package["overdue"] = None if moment is None else moment > rods._when(package["deadline"])
     return {"ok": True, "packages": log.packages, "merged": log.merged, "skipped": log.skipped, "ignored": log.ignored}

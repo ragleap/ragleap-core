@@ -40,11 +40,15 @@ def _row(label, value):
 
 # ================================================================ the whole page (the lists grow with the module)
 
-FUNCTIONS = ["define", "share", "state"]
+FUNCTIONS = ["define", "share", "state",
+             "admit"]
 REFUSALS = ("package_exists", "duplicate_id", "unknown_field", "unknown_tool", "unknown_evidence", "depth_over_limit", "deadline_passed", "too_big",
-            "too_many_packages", "too_many_merged", "too_many_children", "over_budget")
+            "too_many_packages", "too_many_merged", "too_many_children", "over_budget",
+            "unknown_package", "package_merged",
+            "no_tokens", "inputs_widened", "over_package_budget", "too_deep_for_package", "past_deadline")
 ERRORS = {"bad_records", "too_many_records", "bad_chain", "chain_not_verified", "log_not_whole", "bad_budget", "bad_now", "bad_evidence", "bad_packages",
-          "bad_package", "bad_owners", "bad_catalogue", "bad_weights", "bad_count", "bad_limits", "bad_limit", "unknown_limit"}
+          "bad_package", "bad_owners", "bad_catalogue", "bad_weights", "bad_count", "bad_limits", "bad_limit", "unknown_limit",
+          "bad_request", "bad_templates"}
 
 
 def test_the_page_has_no_jekyll_tags_and_says_that_nothing_calls_the_module_yet():
@@ -144,3 +148,29 @@ def test_the_page_states_the_limits_of_a_definition():
         "A log with more than 5000 records cannot be used.",
         "`state` checks the form of recorded packages again, not the catalogues or the ledger.",
         "A package never changes. More evidence means a new package."))
+
+
+# ================================================================ spawn admission through the control rods, with a recorded refusal
+
+def test_the_records_of_a_spawn_and_of_a_refused_spawn_are_on_the_page():
+    text = _section("Records")
+    assert {"spawn", "field", "agent"} <= _words(text)
+    assert "`rods.spawn_payload" in text and "`rods.refusal_payload" in text
+
+
+def test_the_page_states_the_limits_of_spawn_admission():
+    _all_on_the_page((
+        "The tokens of every record that names a package count against its cap, so a token can count twice. That errs on the strict side.",
+        "A deadline is checked when an agent is to be spawned. Nothing here stops an agent that is already running.",
+        "A refused spawn for an id that is not a counted package shows under `skipped` too, so `skipped` is not a count of forged records.",
+        "Two spawns can then pass the budget of a package, or a limit of the rods, together.",
+        "`state` does not mark a package whose records pass its budget or its depth.",
+        "The rods take the time of the first record of the log, also one of this module, as the start of `max_seconds` (3600 unless `limits` says otherwise). "
+        "A later deadline needs a higher limit.",
+        "They pass over the other records of this module, except that the first record of the log starts their clock.",
+        "A malformed spawn request is an error without a record, so the fuse of the rods does not count it.",
+        "The cap of a package is checked on planned tokens, when an agent is to be spawned. Tokens that an agent uses later count only when a record names the "
+        "package, and nothing here stops a running agent.",
+        "A request refused only by a package rule is not counted by the fuse, which counts the rods' own refusals.",
+        "`orchestrator.py` and `rods.py` hold different limits. This module uses the rods' limits for spawns and the orchestrator's two numbers for counts of packages.",
+        "A registry leader package holds one question for each specialist. Here the one question belongs to the package, and an agent inside it may ask a part of it."))
