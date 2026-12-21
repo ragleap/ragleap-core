@@ -11,6 +11,7 @@ from tests.test_court_weak_evidence_cases import (FIXTURES, RULE_CANNOT_DECIDE, 
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs" / "court-weak-evidence-cases.md"
+SCORER_PAGE = ROOT / "docs" / "court-weak-evidence.md"
 OTHER_PAGES = {"court-agent-claim-fixtures.md": "court_cases_agent_claims.json",
                "court-synthetic-science-fixtures.md": "court_cases_synthetic_science.json"}
 WORDS = "zero one two three four five six seven eight nine ten".split()
@@ -121,3 +122,15 @@ def test_ac20_the_pages_of_the_other_files_are_still_true():
     listed = set(re.findall(r"^\| `([a-z-]+)` \|", agent_page, re.MULTILINE))
     assert listed == {case["id"] for case in read_cases(ROOT / "benchmarks" / "court_cases_agent_claims.json")}
     assert len(read_cases(ROOT / "benchmarks" / "court_cases_synthetic_science.json")) == 2
+
+
+def test_ac20_the_scorer_page_names_the_proposed_case_files():
+    text = " ".join(SCORER_PAGE.read_text(encoding="utf-8").split())
+    assert "No proposed case catalogue is bundled here." not in text
+    sentence = ("The scorer bundles no case file and has no default. Proposed case files, none of them approved, "
+                "have their own pages:")
+    assert sentence in text
+    assert "The scorer refuses this file, because it also holds a `proven` case." in text
+    after = text.split(sentence)[1]
+    for name in (PAGE.name, *OTHER_PAGES):
+        assert "](%s)" % name in after and (ROOT / "docs" / name).is_file(), name
