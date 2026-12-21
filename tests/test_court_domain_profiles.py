@@ -1,0 +1,187 @@
+"""Domain profiles (#2198): the profile format, hard limits that a profile may only tighten, and the output check. Invented domains only."""
+import copy
+
+import pytest
+
+from core.court import domain_profiles as D
+
+CEILINGS = {"max_crates_per_order": 500, "max_orders_per_day": 5, "max_tokens": 200_000}
+
+
+def orchard(**kw):
+    base = {
+        "version": 1,
+        "id": "orchard-logistics",
+        "name": "Orchard logistics",
+        "roles": ["dispatcher", "safety-officer"],
+        "outputs": {"analysis": [], "scenario": [], "route-plan": ["dispatcher"], "load-order": ["safety-officer", "dispatcher"]},
+        "never_automatic": ["truck-booking", "load-order"],
+        "limits": {"max_crates_per_order": 400, "max_orders_per_day": 5},
+        "data": {"private": True, "keep_days": 30, "share_outside": False},
+        "forbidden": ["Guaranteed delivery", "risk  free"],
+    }
+    base.update(kw)
+    return base
+
+
+def tide(**kw):
+    base = {
+        "version": 1,
+        "id": "tide-survey",
+        "name": "Tide survey",
+        "roles": ["harbour-surveyor"],
+        "outputs": {"tide-table-draft": ["harbour-surveyor"], "hypothesis": []},
+        "never_automatic": [],
+        "limits": {},
+        "data": {"private": False, "keep_days": 0, "share_outside": True},
+        "forbidden": [],
+    }
+    base.update(kw)
+    return base
+
+
+# ---------------------------------------------------------------- the format
+
+def test_a_good_profile_comes_back_in_a_normal_form():
+    out = D.validate_profile(orchard(), CEILINGS)
+    assert out["ok"] is True
+    p = out["profile"]
+    assert p["roles"] == ["dispatcher", "safety-officer"]
+    assert list(p["outputs"]) == ["analysis", "load-order", "route-plan", "scenario"]
+    assert p["outputs"]["load-order"] == ["dispatcher", "safety-officer"]
+    assert p["never_automatic"] == ["load-order", "truck-booking"]
+    assert p["forbidden"] == ["guaranteed delivery", "risk free"]
+    assert p["data"] == {"private": True, "keep_days": 30, "share_outside": False}
+    assert D.validate_profile(tide(), {})["ok"] is True
+
+
+def test_the_answer_of_validate_profile_is_taken_again():
+    first = D.validate_profile(orchard(), CEILINGS)
+    assert D.validate_profile(first, CEILINGS) == first
+
+
+@pytest.mark.parametrize("field", ["ceilings", "max_tokens", "override", "grants", "Limits", "notes"])
+def test_unknown_fields_are_refused(field):
+    assert D.validate_profile(dict(orchard(), **{field: 1}), CEILINGS)["error"] == "unknown_field"
+
+
+def test_a_key_that_is_not_text_is_refused_without_sorting():
+    assert D.validate_profile({1: "x", "id": "orchard-logistics"}, CEILINGS) == {"ok": False, "error": "unknown_field", "field": "?"}
+    assert D.validate_profile({None: 1, (1, 2): 2, "a": 3}, CEILINGS)["error"] == "unknown_field"
+
+
+@pytest.mark.parametrize("field", D.FIELDS)
+def test_each_field_is_required(field):
+    rec = orchard()
+    del rec[field]
+    assert D.validate_profile(rec, CEILINGS) == {"ok": False, "error": "missing_field", "field": field}
+
+
+@pytest.mark.parametrize("field, value, code", [
+    ("version", 2, "bad_version"), ("version", True, "bad_version"), ("version", "1", "bad_version"),
+    ("id", "Orchard", "bad_id"), ("id", "", "bad_id"), ("id", "a" * 41, "bad_id"), ("id", "1abc", "bad_id"),
+    ("name", "", "bad_name"), ("name", "  ", "bad_name"), ("name", "x" * 81, "bad_name"), ("name", "a\nb", "bad_name"),
+    ("roles", "dispatcher", "bad_roles"), ("roles", ["dispatcher", "dispatcher"], "bad_roles"), ("roles", ["Dispatcher"], "bad_roles"),
+    ("outputs", {}, "bad_outputs"), ("outputs", [], "bad_outputs"), ("outputs", {"analysis": "dispatcher"}, "bad_outputs"),
+    ("outputs", {"Analysis": []}, "bad_outputs"), ("outputs", {"analysis": ["dispatcher", "dispatcher"]}, "bad_outputs"),
+    ("never_automatic", "truck-booking", "bad_never_automatic"), ("never_automatic", ["x", "x"], "bad_never_automatic"),
+    ("limits", [], "bad_limits"), ("limits", {"max_orders_per_day": -1}, "bad_limits"), ("limits", {"max_orders_per_day": 1.0}, "bad_limits"),
+    ("limits", {"max_orders_per_day": True}, "bad_limits"), ("limits", {"max_orders_per_day": D.MAX_VALUE + 1}, "bad_limits"),
+    ("limits", {"Max": 1}, "bad_limits"), ("limits", {"max_orders_per_day": float("nan")}, "bad_limits"),
+    ("data", {}, "bad_data"), ("data", {"private": 1, "keep_days": 1, "share_outside": False}, "bad_data"),
+    ("data", {"private": True, "keep_days": D.MAX_KEEP_DAYS + 1, "share_outside": False}, "bad_data"),
+    ("data", {"private": True, "keep_days": 1, "share_outside": False, "extra": 1}, "bad_data"),
+    ("forbidden", "risk free", "bad_forbidden"), ("forbidden", [""], "bad_forbidden"), ("forbidden", ["  "], "bad_forbidden"),
+    ("forbidden", ["!!!"], "bad_forbidden"), ("forbidden", ["Risk Free", "risk free"], "bad_forbidden"), ("forbidden", [1], "bad_forbidden"),
+    ("forbidden", ["x" * (D.MAX_PHRASE + 1)], "bad_forbidden"), ("forbidden", ["a\x00b"], "bad_forbidden"),
+])
+def test_bad_fields_get_their_own_code(field, value, code):
+    assert D.validate_profile(orchard(**{field: value}), CEILINGS)["error"] == code
+
+
+def test_the_edges_of_the_format_are_allowed():
+    edge = orchard(id="a" * 40, name="x" * 80, forbidden=["x" * D.MAX_PHRASE], data={"private": True, "keep_days": D.MAX_KEEP_DAYS, "share_outside": False},
+                   limits={"max_orders_per_day": 0})
+    assert D.validate_profile(edge, CEILINGS)["ok"] is True
+    assert D.validate_profile(orchard(roles=[], outputs={"analysis": []}, never_automatic=[]), CEILINGS)["ok"] is True
+
+
+def test_an_output_may_only_name_roles_the_profile_has():
+    out = D.validate_profile(orchard(outputs={"route-plan": ["dispatcher", "night-clerk"]}), CEILINGS)
+    assert out == {"ok": False, "error": "unknown_role", "kind": "route-plan", "role": "night-clerk"}
+
+
+def test_a_never_automatic_output_with_no_signoff_role_is_refused():
+    out = D.validate_profile(orchard(outputs={"analysis": [], "load-order": []}), CEILINGS)
+    assert out == {"ok": False, "error": "empty_signoff", "kind": "load-order"}
+
+
+def test_a_never_automatic_action_that_is_not_an_output_is_simply_not_allowed():
+    out = D.validate_profile(orchard(never_automatic=["truck-booking"]), CEILINGS)
+    assert out["ok"] is True and "truck-booking" not in out["profile"]["outputs"]
+
+
+@pytest.mark.parametrize("field, size, limit", [("roles", D.MAX_ROLES, "roles"), ("never_automatic", D.MAX_NEVER, "never_automatic"),
+                                                ("forbidden", D.MAX_FORBIDDEN, "forbidden")])
+def test_lists_have_a_ceiling(field, size, limit):
+    names = [f"w{i}" for i in range(size + 1)]
+    rec = orchard(**{field: names[:size]})
+    if field == "roles":
+        rec["outputs"] = {"analysis": []}
+    assert D.validate_profile(rec, CEILINGS)["ok"] is True
+    rec[field] = names
+    assert D.validate_profile(rec, CEILINGS) == {"ok": False, "error": "too_big", "what": limit, "limit": size}
+
+
+def test_outputs_limits_and_ceilings_have_a_ceiling():
+    kinds = {f"k{i}": [] for i in range(D.MAX_KINDS)}
+    assert D.validate_profile(orchard(outputs=kinds, never_automatic=[]), CEILINGS)["ok"] is True
+    kinds["k-extra"] = []
+    assert D.validate_profile(orchard(outputs=kinds, never_automatic=[]), CEILINGS)["error"] == "too_big"
+    many = {f"l{i}": 1 for i in range(D.MAX_LIMITS)}
+    assert D.validate_profile(orchard(limits=many), many)["ok"] is True
+    more = dict(many, extra=1)
+    assert D.validate_profile(orchard(limits=more), many) == {"ok": False, "error": "too_big", "what": "limits", "limit": D.MAX_LIMITS}
+    assert D.validate_profile(orchard(limits={}), more) == {"ok": False, "error": "too_big", "what": "ceilings", "limit": D.MAX_LIMITS}
+
+
+# ---------------------------------------------------------------- hard limits: tighten only
+
+def test_a_profile_that_lifts_a_hard_limit_is_refused_and_the_limit_is_named():
+    out = D.validate_profile(orchard(limits={"max_crates_per_order": 501, "max_orders_per_day": 5}), CEILINGS)
+    assert out == {"ok": False, "error": "lifts_hard_limit", "limit": "max_crates_per_order", "value": 501, "ceiling": 500}
+
+
+def test_a_limit_equal_to_its_ceiling_is_allowed():
+    assert D.validate_profile(orchard(limits={"max_crates_per_order": 500, "max_orders_per_day": 5}), CEILINGS)["ok"] is True
+
+
+def test_each_limit_is_checked_and_the_first_name_in_order_is_reported():
+    lifted = {"max_crates_per_order": 10 ** 6, "max_orders_per_day": 6}
+    assert D.validate_profile(orchard(limits=lifted), CEILINGS)["limit"] == "max_crates_per_order"
+    assert D.validate_profile(orchard(limits={"max_orders_per_day": 6}), CEILINGS)["limit"] == "max_orders_per_day"
+    assert D.validate_profile(orchard(limits={"max_tokens": 200_001}), CEILINGS)["limit"] == "max_tokens"
+
+
+def test_a_zero_ceiling_allows_only_zero():
+    assert D.validate_profile(orchard(limits={"max_orders_per_day": 0}), {"max_orders_per_day": 0})["ok"] is True
+    assert D.validate_profile(orchard(limits={"max_orders_per_day": 1}), {"max_orders_per_day": 0})["error"] == "lifts_hard_limit"
+
+
+def test_a_limit_without_a_ceiling_is_refused():
+    out = D.validate_profile(orchard(limits={"max_ladders": 2}), CEILINGS)
+    assert out == {"ok": False, "error": "unknown_limit", "limit": "max_ladders"}
+    assert D.validate_profile(orchard(), {})["error"] == "unknown_limit"
+
+
+@pytest.mark.parametrize("ceilings", [None, [], "max_tokens", {"max_tokens": -1}, {"max_tokens": 2.0}, {"max_tokens": True},
+                                      {"max_tokens": D.MAX_VALUE + 1}, {"Max": 1}, {1: 1}, {"max_tokens": float("nan")}, {"max_tokens": None}])
+def test_bad_ceilings_are_refused(ceilings):
+    assert D.validate_profile(orchard(limits={}), ceilings)["error"] == "bad_ceilings"
+
+
+def test_validation_does_not_change_the_caller_data():
+    rec, ceil = orchard(), dict(CEILINGS)
+    before = copy.deepcopy((rec, ceil))
+    D.validate_profile(rec, ceil)
+    assert (rec, ceil) == before
