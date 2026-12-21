@@ -702,3 +702,22 @@ def test_an_apply_ended_by_an_adapter_error_in_a_slice_is_named_in_the_audit():
     after = bridge.audit[[e["event"] for e in bridge.audit].index("approved") + 1:]
     named = [e["event"] for e in after if e.get("proposal_id") == p.proposal_id]
     assert named, f"no audit record names {p.proposal_id} after its approval: {codes(bridge)!r}"
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "finding: the failed record of an apply ended by an adapter error is logged before the device is held, so a "
+    "slow audit sink delays the hold and a sink that raises there leaves the adapter not held"))
+def test_an_apply_ended_by_an_adapter_error_holds_the_device_before_it_is_logged():
+    adapter = AdvanceRaises()
+    seen = []
+
+    def sink(rec):
+        if rec["event"] == "failed":
+            seen.append(adapter.stopped)
+
+    bridge = Bridge(adapter, Envelope(BASE), org_id="org_demo", max_capability=Capability.CONTROL, clock=Clock(),
+                    audit_sink=sink)
+    p = approved(bridge)
+    with pytest.raises(RuntimeError):
+        bridge.apply(p)
+    assert seen == [True], f"adapter held when the failed record was logged: {seen!r}"
