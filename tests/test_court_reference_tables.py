@@ -93,3 +93,25 @@ def test_carbon_14_half_life_is_pinned_with_its_uncertainty():
     assert value["table"]["source"] == "https://www.nndc.bnl.gov/nudat3/decaysearchdirect.jsp?nuc=14C&unc=NDS"
     assert "Ajzenberg-Selove" in value["table"]["source_date"] and "2026-12-19" in value["table"]["source_date"]
     assert validate_replay_record(value) == value and validate_replay_record(spread) == spread
+
+
+@pytest.mark.parametrize("key,value,uncertainty", [("H", "1.0080", "0.0002"), ("C", "12.011", "0.002"), ("N", "14.007", "0.001"),
+                                                   ("O", "15.999", "0.001"), ("Na", "22.990", "0.001"), ("S", "32.06", "0.02"),
+                                                   ("Cl", "35.45", "0.01"), ("Cu", "63.546", "0.003"), ("Te", "127.60", "0.03"),
+                                                   ("I", "126.90", "0.01"), ("Pb", "207.2", "1.1")])
+def test_standard_atomic_weights_are_the_ciaaw_abridged_values_as_printed(key, value, uncertainty):
+    result = lookup("standard-atomic-weights", "1", key)
+    assert result["ok"] and result["exact"] == value and result["unit"] == "1"
+    assert lookup("standard-atomic-weights", "1", key + ":uncertainty")["exact"] == uncertainty
+    assert result["table"]["source"].endswith("https://www.ciaaw.org/abridged-atomic-weights.htm")
+    assert "2024" in result["table"]["source_date"] and "read 2026-12-20" in result["table"]["source_date"]
+    assert validate_replay_record(result) == result
+
+
+def test_standard_atomic_weights_cover_84_elements_with_footnotes_as_printed():
+    from core.court.reference_tables import _TABLES
+    values = _TABLES[("standard-atomic-weights", "1")].values
+    assert len([key for key, _, _ in values if ":" not in key]) == 84
+    assert lookup("standard-atomic-weights", "1", "He:footnotes")["exact"] == "g r"
+    assert lookup("standard-atomic-weights", "1", "C:footnotes") == {"ok": False, "error": "unknown_reference_key"}
+    assert lookup("standard-atomic-weights", "1", "Tc") == {"ok": False, "error": "unknown_reference_key"}
