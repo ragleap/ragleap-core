@@ -661,10 +661,6 @@ class PauseInRunLoop(FakeJointAdapter):
         return raw
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: a stop that lands during the observe() at the top of a slice is enforced by that nested call, the "
-    "stopped adapter then does not advance, and the apply ends as EnvelopeViolation no_progress instead of "
-    "SafetyStop stopped_during_apply; the device is held but the audit names the wrong cause"))
 def test_a_stop_inside_a_slice_is_recorded_as_a_stop():
     adapter = PauseInRunLoop()
     bridge, _, _ = make(adapter=adapter)
