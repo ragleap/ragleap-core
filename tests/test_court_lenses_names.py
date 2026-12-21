@@ -18,8 +18,8 @@ ENCODED = (
     "Gubznf Rqvfba|Orawnzva Senaxyva|Fvzbar qr Ornhibve|Wbua Fghneg Zvyy|Nqnz Fzvgu"
 )
 NAMES = codecs.decode(ENCODED, "rot13").split("|")
-# A surname alone also counts when it has at least 6 letters and is not an everyday word or place.
-COMMON = {"wallace", "carson", "washington", "jefferson", "nightingale", "franklin", "edison", "lincoln", "maxwell", "bonaparte", "beauvoir"}
+# A surname alone also counts when it has at least 6 letters and is not an everyday word, a bird or a place (rot13 too).
+COMMON = set(codecs.decode("jnyynpr|pnefba|jnfuvatgba|wrssrefba|avtugvatnyr|senaxyva|yvapbya|znkjryy", "rot13").split("|"))
 SURNAMES = sorted({n.split()[-1] for n in NAMES if " " in n and len(n.split()[-1]) >= 6 and n.split()[-1].lower() not in COMMON})
 PATTERN = re.compile(r"\b(?:" + "|".join(re.escape(n) for n in sorted(set(NAMES) | set(SURNAMES), key=len, reverse=True)) + r")\b", re.IGNORECASE)
 
@@ -50,7 +50,8 @@ def test_the_scanner_finds_a_planted_name():
 
 def test_the_lens_source_docs_and_tests_name_no_real_person():
     scanned = files()
-    assert scanned[0].exists() and len(scanned) >= 4
+    assert scanned[0].exists() and ROOT / "docs" / "court-lenses.md" in scanned and pathlib.Path(__file__).resolve() in scanned
+    assert len(scanned) >= 6
     for path in scanned:
         text = path.read_text()
         assert real_names(text) == [], (path.name, real_names(text))
