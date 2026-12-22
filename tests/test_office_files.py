@@ -220,11 +220,6 @@ def _refused_without_a_reason(monkeypatch):
     monkeypatch.setattr(of, "parse_spec", refuse)
 
 
-def _too_large_and_kept(monkeypatch):
-    monkeypatch.setattr(of, "MAX_FILE_BYTES", 10)
-    monkeypatch.setattr(of, "_remove", lambda path: None)   # the removal failed
-
-
 # name, setup, effect, reason, text (None: the success text, checked against the file)
 PATHS = [
     ("flag off", lambda mp: mp.delenv("OFFICE_FILES_ENABLED"), "not_run", "not_enabled", "Office file: refused (not enabled)"),
@@ -236,7 +231,6 @@ PATHS = [
     ("file too large", lambda mp: mp.setattr(of, "MAX_FILE_BYTES", 10), "not_run", "too_large", "Office file: refused (too large)"),
     ("folder too large after the build", lambda mp: mp.setattr(of, "MAX_TOTAL_BYTES", 1), "not_run", "too_large",
      "Office file: refused (too large)"),
-    ("too large and not removed", _too_large_and_kept, "unknown", "too_large", "Office file: refused (too large)"),
     ("build error", lambda mp: mp.setitem(of._BUILDERS, "docx", _boom), "unknown", "outcome_unknown", "Office file: failed"),
     ("success", lambda mp: None, "done", None, None),
 ]
@@ -254,20 +248,22 @@ def test_each_return_path_has_one_typed_outcome(monkeypatch, _on, name, setup, e
     assert r == text
 
 
-def test_a_partly_written_file_is_removed_after_the_time_cap(monkeypatch, _on):
-    written, release, before, pools = threading.Event(), threading.Event(), [], []
+def test_timed_out_build_is_never_published_and_temp_is_cleaned(monkeypatch, _on):
+    started, release, before, pools, build_paths = (
+        threading.Event(), threading.Event(), [], [], [])
 
     def half_written(spec, path):
+        started.set()
+        release.wait(10)
         with open(path, "wb") as f:
             f.write(b"PK")
-        written.set()
-        release.wait(10)
+        build_paths.append(path)
 
     class Pool(concurrent.futures.ThreadPoolExecutor):
         def submit(self, *args):
             pools.append(self)
             fut = super().submit(*args)
-            written.wait(10)   # the cap starts only when the partial file is on disk, so no sleep races it
+            assert started.wait(10)
             before.extend(os.listdir(_on))
             return fut
 
@@ -277,12 +273,41 @@ def test_a_partly_written_file_is_removed_after_the_time_cap(monkeypatch, _on):
     try:
         r = of.create_office_file(_docx())
         _check(r, "unknown", "timed_out", _on)
-        assert len(before) == 1
-        assert os.listdir(_on) == []   # read while the builder is still held, so it cannot write in between
+        assert before == []
+        assert os.listdir(_on) == []   # the timed-out worker writes only to temporary storage
     finally:
         release.set()
         for pool in pools:
             pool.shutdown()   # waits for the worker thread
+    assert build_paths and not os.path.exists(build_paths[0])
+    assert os.listdir(_on) == []
+
+
+def test_completed_build_is_published_without_staging_files(monkeypatch, _on):
+    def write_file(spec, path):
+        with open(path, "wb") as f:
+            f.write(b"complete")
+
+    monkeypatch.setitem(of._BUILDERS, "docx", write_file)
+    r = of.create_office_file(_docx())
+
+    _check(r, "done", None, _on)
+    name = _name(r)
+    assert of.resolve(name)
+    assert os.listdir(_on) == [name]
+
+
+def test_oversized_build_is_never_published(monkeypatch, _on):
+    def write_file(spec, path):
+        with open(path, "wb") as f:
+            f.write(b"too large")
+
+    monkeypatch.setitem(of._BUILDERS, "docx", write_file)
+    monkeypatch.setattr(of, "MAX_FILE_BYTES", 4)
+    r = of.create_office_file(_docx())
+
+    _check(r, "not_run", "too_large", _on)
+    assert not _on.exists() or os.listdir(_on) == []
 
 
 _CHART = {"type": "sales_chart", "labels": ["2024"], "values": ["1.00"]}
