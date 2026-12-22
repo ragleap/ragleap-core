@@ -216,6 +216,8 @@ class Bridge:
         self._lock = threading.RLock()
         self._log_lock = threading.Lock()
         self._stop_flag = threading.Event()
+        self._stop_request_lock = threading.Lock()
+        self._stop_generation = 0
         self._adapter_held = False
         self._n_obs = self._n_prop = 0
         self._audit_seq: int = 0
@@ -468,7 +470,9 @@ class Bridge:
         The flag is set at once. If nothing is running we hold the adapter now; otherwise the running call
         holds it (an apply notices within ``chunk_s``, any other call does it when it finishes).
         """
-        self._stop_flag.set()
+        with self._stop_request_lock:
+            self._stop_generation += 1
+            self._stop_flag.set()
         if self._lock.acquire(blocking=False):
             try:
                 self._enforce_stop()
@@ -477,20 +481,32 @@ class Bridge:
         else:
             self._log("stop_requested_while_busy")
 
-    @_locked
     def clear_stop(self) -> None:
         """Operator only. Do not expose this through any model tool.
 
         Ending a stop invalidates every approval given before the clear: an action that was approved before the stop needs a fresh approval by a
         named person. The proposal itself stays valid until it expires. A clear when nothing was stopped changes no approval.
+        A stop requested after this clear begins remains active.
         """
-        was_stopped = self._stop_flag.is_set()
-        self._adapter.clear_stop()
-        self._stop_flag.clear()
-        self._adapter_held = False
-        if was_stopped:
-            for pid, rec in self._ledger.items():
-                if rec["state"] == "approved":
-                    rec["state"], rec["approval"] = "validated", None
-                    self._log("approval_revoked_by_stop", proposal_id=pid)
-        self._log("stop_cleared")
+        # Capture before waiting for the bridge lock: a stop arriving at any point
+        # after this snapshot must not be cleared by this operator action.
+        with self._stop_request_lock:
+            stop_generation = self._stop_generation
+        with self._lock:
+            try:
+                was_stopped = self._stop_flag.is_set()
+                self._adapter.clear_stop()
+                self._adapter_held = False
+                with self._stop_request_lock:
+                    if self._stop_generation == stop_generation:
+                        self._stop_flag.clear()
+                    else:
+                        self._stop_flag.set()
+                if was_stopped:
+                    for pid, rec in self._ledger.items():
+                        if rec["state"] == "approved":
+                            rec["state"], rec["approval"] = "validated", None
+                            self._log("approval_revoked_by_stop", proposal_id=pid)
+                self._log("stop_cleared")
+            finally:
+                self._enforce_stop()

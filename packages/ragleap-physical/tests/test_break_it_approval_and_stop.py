@@ -578,11 +578,8 @@ def test_a_stuck_audit_sink_does_not_delay_holding_the_device():
     assert seen == [True]
 
 
-# ---- findings
+# ---- findings and regressions
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: a stop() that lands while clear_stop() holds the lock is only logged, then clear_stop() clears the "
-    "flag, so the stop is lost and a later approved apply moves the device"))
 def test_a_stop_that_overlaps_clear_stop_is_not_lost():
     adapter = Gate("clear_stop")
     bridge, _, _ = make(adapter=adapter)
