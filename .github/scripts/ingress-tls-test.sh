@@ -10,14 +10,15 @@ NODE_IMAGE=kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c
 TRAEFIK_VERSION=43.3.1
 CERT_MANAGER_VERSION=v1.22.0
 ECHO_IMAGE=hashicorp/http-echo:1.0.0
-ISSUER=ingress-ci-selfsigned
+ISSUER=ingress-ci-ca
+ROOT_SECRET=ingress-ci-root
 PORT=18443
 
 stop() { echo "FAIL: $*" >&2; exit 1; }
 if [[ ${GITHUB_ACTIONS:-} != true && ${FORCE:-} != 1 ]]; then
   stop 'Run on a GitHub runner or set FORCE=1 for a disposable local kind cluster.'
 fi
-for cmd in docker kind kubectl helm curl openssl base64 timeout; do
+for cmd in docker kind kubectl helm curl openssl base64 timeout python3; do
   command -v "$cmd" >/dev/null || stop "$cmd not found"
 done
 work=$(mktemp -d)
@@ -63,13 +64,42 @@ helm upgrade --install traefik traefik \
   --set providers.kubernetesCRD.enabled=false --set providers.kubernetesIngress.enabled=true \
   --set providers.kubernetesIngress.ingressClass=traefik --wait --timeout 300s
 kubectl get ingressclass traefik
+# Bootstrap a real private test CA with a non-empty subject/issuer DN. The first
+# hosted run produced BadConfig warnings for empty issuer DNs on self-signed
+# leaves. A CA-signed leaf keeps the strict TLS probe realistic and portable.
+kubectl apply -f - <<YAML
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: ingress-ci-bootstrap
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: $ROOT_SECRET
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: RagLeap Ingress CI Root
+  secretName: $ROOT_SECRET
+  issuerRef:
+    name: ingress-ci-bootstrap
+    kind: ClusterIssuer
+    group: cert-manager.io
+YAML
+kubectl -n cert-manager wait --for=condition=Ready "certificate/$ROOT_SECRET" --timeout=180s
+kubectl -n cert-manager get secret "$ROOT_SECRET" -o 'jsonpath={.data.tls\.crt}' | base64 -d > "$work/root-ca.pem"
+openssl x509 -in "$work/root-ca.pem" -noout -subject -issuer
 kubectl apply -f - <<YAML
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
   name: $ISSUER
 spec:
-  selfSigned: {}
+  ca:
+    secretName: $ROOT_SECRET
 YAML
 kubectl wait --for=condition=Ready "clusterissuer/$ISSUER" --timeout=120s
 
@@ -172,16 +202,31 @@ certificate() { # namespace, secret, hostname, expected cert name
   done
   kubectl -n "$ns" wait --for=condition=Ready "certificate/$cert" --timeout=180s
   kubectl -n "$ns" get secret "$secret" -o 'jsonpath={.data.tls\.crt}' | base64 -d > "$work/$host.pem"
+  openssl verify -CAfile "$work/root-ca.pem" -verify_hostname "$host" "$work/$host.pem"
   openssl x509 -in "$work/$host.pem" -noout -checkhost "$host" -fingerprint -sha256
+  # The first hosted run exposed two Certificates targeting the ops TLS secret.
+  # Assert unique ownership for both charts rather than hiding the conflict.
+  kubectl -n "$ns" get certificates -o json | python3 -c '
+import json, sys
+secret, expected = sys.argv[1:]
+owners = [item["metadata"]["name"] for item in json.load(sys.stdin)["items"] if item["spec"]["secretName"] == secret]
+if owners != [expected]:
+    sys.exit(f"FAIL: expected one Certificate {expected} for {secret}, found {owners}")
+print(f"PASS: exactly one Certificate owns {secret}: {expected}")
+' "$secret" "$cert"
 }
 request() { # hostname, path; actual trusted TLS, not an insecure curl
   curl --noproxy '*' --silent --show-error --max-time 5 \
-    --cacert "$work/$1.pem" --resolve "$1:$PORT:127.0.0.1" \
+    --cacert "$work/root-ca.pem" --resolve "$1:$PORT:127.0.0.1" \
     --output "$work/body" --write-out '%{http_code}' "https://$1:$PORT$2"
 }
 probe() { # hostname, path, expected marker
   local code
-  code=$(request "$1" "$2" 2>/dev/null) || return 1
+  if ! code=$(request "$1" "$2" 2> "$work/probe-error"); then
+    printf '%s%s: TLS/transport request failed\n' "$1" "$2" > "$work/probe-status"
+    return 1
+  fi
+  printf '%s%s: HTTP %s\n' "$1" "$2" "$code" > "$work/probe-status"
   [[ "$code" == 200 ]] && [[ $(cat "$work/body") == "$3" ]]
 }
 wait_probe() {
@@ -189,13 +234,15 @@ wait_probe() {
     if probe "$@"; then return 0; fi
     sleep 2
   done
+  # Preserve the last real result; silence during retries must not hide the cause.
+  cat "$work/probe-status" "$work/probe-error" >&2
   return 1
 }
 check_fingerprint() {
   local host=$1 expected actual
   expected=$(openssl x509 -in "$work/$host.pem" -noout -fingerprint -sha256)
   actual=$(timeout 15s openssl s_client -connect "127.0.0.1:$PORT" -servername "$host" \
-    -verify_hostname "$host" -CAfile "$work/$host.pem" -verify_return_error </dev/null 2>/dev/null \
+    -verify_hostname "$host" -CAfile "$work/root-ca.pem" -verify_return_error </dev/null 2>/dev/null \
     | openssl x509 -noout -fingerprint -sha256)
   [[ "$actual" == "$expected" ]] || stop "$host presented an unexpected certificate"
 }
