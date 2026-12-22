@@ -1,6 +1,6 @@
-# AI court closure: when splitting stops and joining starts
+# AI court package flow: when a package may be split, when it must stop, when fusion may start
 
-Status: **library only, nothing calls it yet** (issue #2058, part of the nth agentic system, issue #2079). This page describes `core/court/closure.py`. It is plain code: no model, no network, no database. The functions read what a caller has already read: the claims of the case as the ledger gives them (`ledger.list_claims`) and the records of the proof log (`prooflog.read`).
+Status: **library only, nothing calls it yet** (issue #2058, part of the nth agentic system, issue #2079). This page describes `core/court/package_flow.py`. The criteria that make a package closed are also evaluated, from the case file and the whole proof log with its hash chain recomputed, by `core/court/closure.py` (court-closure.md); this module is the orchestration side and checks the log records a caller has already read. It is plain code: no model, no network, no database. The functions read what a caller has already read: the claims of the case as the ledger gives them (`ledger.list_claims`) and the records of the proof log (`prooflog.read`).
 
 ## What it is for
 
