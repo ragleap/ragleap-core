@@ -231,11 +231,84 @@ def test_an_independent_replication_where_the_case_requires_it():
     log.replication("disagree")
     assert codes(closure(log, pkg)) == [("replication_disagrees", "", "", "")]
     log.replication("agree", package="other")
-    assert codes(closure(log, pkg)) == [("replication_missing", "", "", "")]
+    assert codes(closure(log, pkg)) == [("replication_disagrees", "", "", "")]
     log.replication("agree")
     assert closure(log, pkg)["closed"] is True
     log.replication("maybe")
     assert codes(closure(log, pkg)) == [("replication_disagrees", "", "", "")]
+
+
+# ---------------------------------------------------------------- two packages in one log: only the notes of a package count for it (#2244)
+
+P1, P2 = ({"id": "p1", "claims": ["C1"], "replication": "required"}, {"id": "p2", "claims": ["C2"], "replication": "required"})
+TWO = [{"ref": "C1", "status": "supported", "evidence": ["E1"]}, {"ref": "C2", "status": "supported", "evidence": ["E2"]}]
+
+
+def two_checked():
+    return Log().numbers("C1").locator("C1", "E1").numbers("C2").locator("C2", "E2")
+
+
+def assert_closed(log, *packages):
+    for pkg in packages:
+        assert codes(closure(log, pkg, TWO)) == [] and closure(log, pkg, TWO)["closed"] is True, pkg["id"]
+        assert C.decide(pkg, TWO, log.records, 0)["state"] == "closed", pkg["id"]
+        assert C.may_split(pkg, TWO, log.records) == {"ok": True, "split": False, "reason": "already_closed"}, pkg["id"]
+
+
+@pytest.mark.parametrize("order", [(P1, P2), (P2, P1)], ids=["p1-first", "p2-first"])
+def test_two_packages_are_both_closed_whichever_wrote_its_conclusion_last(order):
+    log = two_checked()
+    for pkg in order:
+        log.conclusion(pkg["claims"], package=pkg["id"])
+    assert_closed(log, *(dict(pkg, replication="none") for pkg in order))
+
+
+@pytest.mark.parametrize("order", [(P1, P2), (P2, P1)], ids=["p1-first", "p2-first"])
+def test_two_packages_are_both_closed_whichever_was_replicated_last(order):
+    log = two_checked()
+    for pkg in order:
+        log.conclusion(pkg["claims"], package=pkg["id"])
+    for pkg in order:
+        log.replication("agree", package=pkg["id"])
+    assert_closed(log, *order)
+
+
+def test_a_note_of_another_package_never_stands_in_and_never_hides_a_disagreement():
+    log = two_checked().conclusion(["C2"], package="p2").replication("agree", package="p2")
+    assert codes(closure(log, P1, TWO)) == [("no_conclusion", "", "", ""), ("replication_missing", "", "", "")]
+    log = two_checked().conclusion(["C1"]).replication("disagree").replication("agree", package="p2")
+    assert codes(closure(log, P1, TWO)) == [("replication_disagrees", "", "", "")]
+    assert C.decide(P1, TWO, log.records, 0)["report"] == {"verdict": "cannot decide", "missing": ["replication disagrees"]}
+
+
+def test_the_latest_note_of_the_same_package_still_counts_even_when_it_is_malformed():
+    log = two_checked().conclusion(["C1"]).replication("agree")
+    assert_closed(log, P1)
+    log.conclusion("C1")
+    assert codes(closure(log, P1, TWO)) == [("no_conclusion", "", "", "")]
+    log.conclusion(["C1"]).add("note", {"package": "p1", "conclusion": "no basis"})
+    assert codes(closure(log, P1, TWO)) == [("no_conclusion", "", "", "")]
+    log.conclusion(["C2"])
+    assert codes(closure(log, P1, TWO)) == [("conclusion_outside_package", "C2", "", "")]
+    log.conclusion(["C1"]).replication("maybe")
+    assert codes(closure(log, P1, TWO)) == [("replication_disagrees", "", "", "")]
+
+
+@pytest.mark.parametrize("package", [5, None, ["p1"], {"a": 1}, True, ""], ids=repr)
+def test_a_note_whose_package_is_not_the_id_of_a_package_changes_nothing(package):
+    log = two_checked().conclusion(["C1"]).replication("agree")
+    log.conclusion(["C2"], package=package)
+    assert_closed(log, P1)
+    log.replication("disagree", package=package)
+    assert_closed(log, P1)
+
+
+def test_fusion_reads_only_the_closure_notes_and_not_the_conclusions_or_replications():
+    sides = {"advocates": ["p1"], "critics": ["p2"], "bench": ["b1"]}
+    log = Log().conclusion(["C1"]).done("p1", "closed").replication("disagree").conclusion(["C2"], package="p2").done("p2", "stopped").replication("agree", package="p2").conclusion([])
+    out = C.fusion_status(sides, log.records)
+    assert out == C.fusion_status(sides, Log().done("p1", "closed").done("p2", "stopped").records)
+    assert out["sides"]["advocates"]["closed"] == ["p1"] and out["sides"]["critics"]["stopped"] == ["p2"] and out["sides"]["bench"]["waiting"] == ["b1"]
 
 
 # ---------------------------------------------------------------- a package closes step by step
