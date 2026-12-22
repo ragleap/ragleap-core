@@ -1,6 +1,6 @@
 """App side of deleting a file (tool delete_file): the two switches, plan checks, the file check bound to the action,
 approval always (even in full mode), the human display, what is logged, and the exact call to the runner.
-The runner and the database are replaced; nothing here touches a disk, Docker or the network."""
+The runner and the database are replaced. Some tests open loopback sockets; no Docker, no network, and no user file is touched."""
 import datetime
 import json
 import pathlib
@@ -11,8 +11,9 @@ from core import agent_loop, autonomy, file_access
 from core.action_result import ActionResult
 from core.employees import actions
 from tests.test_action_result import listener, no_proxy, refused_connection  # noqa: F401
+from tests.test_file_tools import check_request
 from tests.test_file_write_app import (  # noqa: F401
-    ANSWER_IDS, CHANGE_ANSWERS, FAILED, INVALID, NO_GRANT, answering, audited, changed_bound, check_every_error_is_classed,
+    ANSWER_IDS, CHANGE_ANSWERS, FAILED, INVALID, LONG_PATH, LONG_TRASH, NO_GRANT, answering, audited, changed_bound, check_every_error_is_classed,
     check_outcome, not_answered, said, sandbox_runner)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -250,6 +251,11 @@ def test_dispatch_and_the_exact_call_to_the_runner(on, monkeypatch):
     assert "head" not in emitted[0][1]
 
 
+def test_the_whole_request_of_a_delete(on, monkeypatch):
+    check_request(monkeypatch, lambda: file_access.delete_file("notes", BOUND),
+                  {"op": "delete", "grant": "notes", "path": "old.txt", "expect_sha256": A})
+
+
 @pytest.mark.parametrize("reply,want", [
     ((403, {"error": "writing is off"}), "writing is off"),
     ((403, {"error": "this grant is read-only"}), "read-only"),
@@ -384,9 +390,20 @@ def test_a_delete_with_the_switch_off_is_typed(on, monkeypatch):
     assert r == "File delete: refused (deleting files is not enabled)" and seen == []
 
 
-@pytest.mark.parametrize("trash,lines", [(".ragleap-trash/%s/old.txt" % STAMP, 4), ("", 3)], ids=["with a trash id", "without"])
-def test_a_delete_that_worked_is_done(on, monkeypatch, audited, trash, lines):  # noqa: F811
+# path, trash name in the answer of the runner, trash name in the event, last line of the text
+DELETES = [
+    ("old.txt", f".ragleap-trash/{STAMP}/old.txt", f".ragleap-trash/{STAMP}/old.txt",
+     f"Trash id {STAMP}. The owner can put it back on the server: ragleap files trash restore notes {STAMP}"),
+    (LONG_PATH, LONG_TRASH, LONG_TRASH[:200], "Trash id x. The owner can put it back on the server: ragleap files trash restore notes x"),
+    ("old.txt", "", None, f"sha256 {A[:16]}, 12 bytes"),
+]
+
+
+@pytest.mark.parametrize("path,trash,audited_trash,last", DELETES, ids=["with a trash id", "long names", "without a trash id"])
+def test_a_delete_that_worked_is_done_and_audited(on, monkeypatch, audited, path, trash, audited_trash, last):  # noqa: F811
     answering(monkeypatch, Resp(200, {"ok": True, "result": {"deleted": True, "old_sha256": A, "size": 12, "trash": trash}}))
-    r = file_access.delete_file("notes", BOUND)
+    r = file_access.delete_file("notes", changed_bound(BOUND, path=path))
     assert isinstance(r, ActionResult) and r.effect == "done" and autonomy.result_failed(r) is None
-    assert r.startswith("File moved to the trash (not erased).") and len(r.splitlines()) == lines and len(audited) == 1
+    assert r.splitlines()[:3] == ["File moved to the trash (not erased).", f"grant notes, file {path}", f"sha256 {A[:16]}, 12 bytes"]
+    assert r.splitlines()[-1] == last and len(r.splitlines()) == (4 if trash else 3)
+    assert audited == [("file_delete", {"grant": "notes", "path": path[:200], "old_sha256": A, "size": 12, "trash": audited_trash})]

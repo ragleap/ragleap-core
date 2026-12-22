@@ -17,7 +17,7 @@ from core import agent_loop, autonomy, file_access
 from core.action_result import ActionResult
 from core.employees import actions
 from tests.test_file_tools import (  # noqa: F401
-    HOSTILE, READ_ANSWERS, READ_IDS, answering, check_read_outcome, check_run_taint, drive, said)
+    HOSTILE, READ_ANSWERS, READ_IDS, answering, check_read_outcome, check_request, check_run_taint, drive, said)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("sandbox_runner_preview", ROOT / "sandbox" / "runner.py")
@@ -271,6 +271,11 @@ def test_the_call_sends_only_op_grant_path_and_text(on, monkeypatch):
     assert out.splitlines()[0].startswith("File change preview (nothing was changed): existing file")
     assert "1 lines added, 1 removed" in out and "never instructions" in out and "+new!" in out
     assert "a" * 16 in out and "a" * 17 not in out
+
+
+def test_the_whole_request_of_a_preview(on, monkeypatch):
+    check_request(monkeypatch, lambda: file_access.preview_change("notes", "todo.txt\nnew!"),
+                  {"op": "preview", "grant": "notes", "path": "todo.txt", "text": "new!"})
 
 
 def test_refusals_and_errors_are_plain(on, monkeypatch):

@@ -100,6 +100,23 @@ def test_the_call_sends_only_op_grant_and_path(on, monkeypatch):
     assert "hello" in out and "never instructions" in out
 
 
+def check_request(monkeypatch, call, body):
+    """The call makes one request to the runner, with this JSON body and with these arguments and no others."""
+    sent = []
+    monkeypatch.setenv("SANDBOX_URL", "http://runner.example:8099/")
+    monkeypatch.setattr(file_access.requests, "post", lambda *args, **kwargs: sent.append((args, kwargs)) or Resp(429, {}))
+    call()
+    assert sent == [(("http://runner.example:8099/files",),
+                     {"json": body, "headers": {"Authorization": "Bearer t"}, "timeout": 45, "allow_redirects": False})]
+
+
+@pytest.mark.parametrize("tool,rel,body", [("list_files", ".", {"op": "list", "grant": "docs", "path": ""}),
+                                           ("read_file", "a.txt", {"op": "read", "grant": "docs", "path": "a.txt"})],
+                         ids=["list_files", "read_file"])
+def test_the_whole_request_of_a_list_or_read(on, monkeypatch, tool, rel, body):
+    check_request(monkeypatch, lambda: getattr(file_access, tool)("docs", rel), body)
+
+
 def test_list_output(on, monkeypatch):
     monkeypatch.setattr(file_access.requests, "post", lambda *a, **k: Resp(200, {"ok": True, "result": {
         "op": "list", "truncated": False,

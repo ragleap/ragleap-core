@@ -1,6 +1,6 @@
 """App side of writing a file (tool write_file): the kill switch, plan checks, the preview bound to the action,
 approval always (even in full mode), the human display, what is logged, and the exact call to the runner.
-The runner and the database are replaced; nothing here touches a disk, Docker or the network."""
+The runner and the database are replaced. Some tests open loopback sockets; no Docker, no network, and no user file is touched."""
 import datetime
 import importlib.util
 import json
@@ -15,6 +15,7 @@ from core import agent_loop, autonomy, file_access
 from core.action_result import ActionResult
 from core.employees import actions
 from tests.test_action_result import listener, no_proxy, refused_connection  # noqa: F401
+from tests.test_file_tools import check_request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("sandbox_runner_write_app", ROOT / "sandbox" / "runner.py")
@@ -259,6 +260,11 @@ def test_dispatch_and_the_exact_call_to_the_runner(on, monkeypatch):
                      "expect_sha256": A, "new_sha256": B}]
     assert out.startswith("File written: file replaced") and ".ragleap-trash" in out and "SECRET-NEW-TEXT" not in out
     assert emitted[0][0] == "file_write" and emitted[0][1]["old_sha256"] == A and "text" not in emitted[0][1]
+
+
+def test_the_whole_request_of_a_write(on, monkeypatch):
+    check_request(monkeypatch, lambda: file_access.write_file("notes", BOUND),
+                  {"op": "write", "grant": "notes", "path": "todo.txt", "text": "SECRET-NEW-TEXT", "expect_sha256": A, "new_sha256": B})
 
 
 def test_a_new_file_is_reported_as_created(on, monkeypatch):
@@ -516,15 +522,31 @@ def test_a_write_with_the_switch_off_is_typed(on, monkeypatch):
 
 # ---- done ----
 
-@pytest.mark.parametrize("result,first,events", [
-    ({"changed": True, "created": False, "old_sha256": A, "new_sha256": B, "trash": ".ragleap-trash/x/build: failed"},
-     "File written: file replaced", 1),
-    ({"changed": True, "created": True, "old_sha256": None, "new_sha256": B}, "File written: new file created", 1),
-    ({"changed": False, "created": False}, "File write: no change, the file already had this text", 0),
-], ids=["replaced", "created", "no change"])
-def test_a_write_that_worked_is_done_whatever_the_file_is_called(on, monkeypatch, audited, result, first, events):
+LONG_PATH, LONG_TRASH = "p" * 250, ".ragleap-trash/x/" + "t" * 250
+
+# path, answer of the runner, the whole text, the fields of the file_write event (None: no event)
+WRITES = [
+    ("build: failed", {"changed": True, "created": False, "old_sha256": A, "new_sha256": B, "trash": ".ragleap-trash/x/build: failed"},
+     ["File written: file replaced", "grant notes, file build: failed", f"old sha256 {A[:16]}; new sha256 {B[:16]}",
+      "The old version was kept in the folder's trash: .ragleap-trash/x/build: failed"],
+     {"grant": "notes", "path": "build: failed", "old_sha256": A, "new_sha256": B, "created": False, "trash": ".ragleap-trash/x/build: failed"}),
+    ("new.txt", {"changed": True, "created": True, "old_sha256": None, "new_sha256": B, "trash": None},
+     ["File written: new file created", "grant notes, file new.txt", f"old sha256 -; new sha256 {B[:16]}"],
+     {"grant": "notes", "path": "new.txt", "old_sha256": None, "new_sha256": B, "created": True, "trash": None}),
+    (LONG_PATH, {"changed": True, "created": False, "old_sha256": A, "new_sha256": B, "trash": LONG_TRASH},
+     ["File written: file replaced", f"grant notes, file {LONG_PATH}", f"old sha256 {A[:16]}; new sha256 {B[:16]}",
+      f"The old version was kept in the folder's trash: {LONG_TRASH[:160]}"],
+     {"grant": "notes", "path": LONG_PATH[:200], "old_sha256": A, "new_sha256": B, "created": False, "trash": LONG_TRASH[:160]}),
+    ("todo.txt", {"changed": False, "created": False, "old_sha256": A, "new_sha256": A, "trash": None},
+     ["File write: no change, the file already had this text", "grant notes, file todo.txt"], None),
+]
+
+
+@pytest.mark.parametrize("path,result,lines,event", WRITES, ids=["replaced", "created", "long names", "no change"])
+def test_a_write_that_worked_is_done_and_audited_whatever_the_file_is_called(on, monkeypatch, audited, path, result, lines, event):
     answering(monkeypatch, Resp(200, {"ok": True, "result": result}))
-    r = file_access.write_file("notes", changed_bound(BOUND, path="build: failed"))
+    r = file_access.write_file("notes", changed_bound(BOUND, path=path))
     assert autonomy.result_failed(r) is None
     assert isinstance(r, ActionResult) and r.effect == "done"
-    assert r.splitlines()[0] == first and len(audited) == events
+    assert r.splitlines() == lines
+    assert audited == ([("file_write", event)] if event else [])
