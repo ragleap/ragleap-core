@@ -5,7 +5,7 @@ projects related to AI-proposed actions in simulated or physical systems. This
 is not an exhaustive literature review, a safety assessment, or evidence that
 any system is safe for real machinery.
 
-**Method:** Prepared by @AmDeep with AI-assisted source discovery. Each entry
+**Method:** The survey is based on cited public sources. Each entry
 links to the primary specification, project or documentation page checked on
 2026-12-16. Descriptions are limited to what those sources say. This survey has
 not had an independent domain-expert review.
