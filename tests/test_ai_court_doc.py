@@ -78,19 +78,20 @@ def test_the_method_says_what_is_built_and_what_is_not():
     built, _, missing = part.partition("Not built:")
     assert "Built as libraries that no court run calls yet:" in built and missing
     assert "Some of these libraries use each other, and `replication.py` has a command line of its own." in missing
-    for name in ("orchestrator.py", "registry.py", "rods.py", "crossexam.py", "closure.py", "strategies.py", "proof.py", "prooflog.py", "replication.py"):
+    for name in ("orchestrator.py", "registry.py", "packages.py", "rods.py", "crossexam.py", "closure.py", "strategies.py", "proof.py", "prooflog.py", "replication.py"):
         assert "`%s`" % name in built, name
     missing = missing.split(". ")[0]
-    for name in ("work packages (#1924)", "fusion (#1925)", "the court run (#1836)", "any model call"):
+    for name in ("fusion (#1925)", "the court run (#1836)", "any model call"):
         assert name in missing, name
+    assert "work packages" in built and "work packages" not in missing
 
 
 def test_the_table_of_what_is_built_fits_the_files_and_the_top_of_the_page_points_to_it():
     court = pathlib.Path(__file__).resolve().parent.parent / "core" / "court"
     built, _, _ = _method().partition("Not built:")
     names = re.findall(r"`([a-z_]+\.py)`", built)
-    assert len(names) == 9 and all((court / name).is_file() for name in names), names
-    assert not (court / "packages.py").exists() and not (court / "fusion.py").exists()       # the plans of #1924 and #1925
+    assert len(names) == 10 and all((court / name).is_file() for name in names), names
+    assert "packages.py" in names and not (court / "fusion.py").exists()       # fusion is the plan of #1925
     top = DOC.split("## What it is for")[0]
     assert "Nothing else on this page is built yet" not in top
     assert 'the table of what is built and what is not is in the section "The n-agent method".' in top
@@ -113,9 +114,12 @@ def test_the_method_names_the_five_closure_conditions_of_the_code():
 def test_the_method_marks_the_rules_that_no_code_enforces():
     part = _method()
     for sentence in ("A package that cannot close within its budget stops with \"cannot decide\" and the exact list of what is missing. "
-                     "No code records this stop in the proof log yet. `resume.run_package` keeps a state `stopped` of its own, for a package whose step failed "
+                     "Two functions return a record of this stop, and the caller writes it to the proof log. "
+                     "`packages.result` returns a result with the outcome `no_result` and the reason `budget`, without the list of what is missing. "
+                     "`package_flow.decide` returns the payload of a note with the list, at most 50 lines. Neither writes to the log. "
+                     "`resume.run_package` keeps a state `stopped` of its own, for a package whose step failed "
                      "too often, which is another rule. A stop by a person is a `human` record that `rods.py` reads.",
-                     "A closed package is never split further; no code enforces that. A package of one checker call or one citation is never split further either; no code enforces that yet (#1924).",
+                     "A closed package is never split further. A package of one checker call or one citation is never split further either. `package_flow.may_split` answers both questions; no code enforces the answer.",
                      "Fusion of a side starts when all its packages are closed or stopped. No code enforces that yet (#1925)."):
         assert sentence in part, sentence
 
