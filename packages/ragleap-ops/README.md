@@ -125,10 +125,19 @@ against the live application.
 
 ## Ingress + TLS
 
+> **Ingress controller notice (December 2026).** The community `ingress-nginx`
+> controller was retired in March 2026 and gets no further releases or security
+> fixes ([Kubernetes announcement](https://www.kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/)).
+> The Ingress API itself is not affected. The chart still defaults to
+> `ingressClassName: nginx`, and the ClusterIssuer example below uses the same
+> class: change both to the class of the controller you run. The chart has not
+> been tested with a replacement for `ingress-nginx`.
+
 The Helm chart includes an optional Ingress + cert-manager Certificate
 (disabled by default via `ingress.enabled: false`). Enabling it requires:
 
-1. An NGINX Ingress Controller installed on your cluster
+1. A maintained ingress controller installed on your cluster, with
+   `ingress.ingressClassName` set to its class
 2. cert-manager installed, with a real ClusterIssuer configured (Let's
    Encrypt for production, or a self-signed issuer for local testing)
 3. A real hostname you own, set via `ingress.hostname` in values.yaml
@@ -164,7 +173,8 @@ helm install ragleap-ops ./ragleap-ops \
   --set ingress.clusterIssuer=letsencrypt-prod
 ```
 
-Verification performed: the full Ingress + TLS chain was live-tested end to
+Verification performed (recorded with 0.3.0, 2026-09-06; run by hand, not
+part of CI): the full Ingress + TLS chain was live-tested end to
 end on a real kind cluster with a genuine NGINX Ingress Controller and
 cert-manager, using a self-signed ClusterIssuer (Let's Encrypt itself
 requires public DNS and internet-reachable ports, which a local kind
