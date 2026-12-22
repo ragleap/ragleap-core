@@ -47,10 +47,11 @@ A question is `open`, `answered`, `admitted` or `unanswered`.
 
 ## state
 
-`state(records)` says what happened so far: `round`, `limit` (`None` before the first round), `closed`, `reason` (`None` while it is not closed), `questions` in the order asked, `open` (ids), `effects`, `missing`, `skipped` and `ignored`.
+`state(records)` says what happened so far: `round`, `limit` (`None` before the first round), `closed`, `reason` (`None` while it is not closed), `questions` in the order asked, `open` (ids), `effects`, `missing`, `cited`, `skipped` and `ignored`.
 
 - `effects` holds the claims that count for less now, for example `{"C3": {"status": "unsupported", "questions": [ids]}}`. The status is `assumption` or `unsupported`; `unsupported` wins when a claim has both. Nothing here makes a claim stronger.
 - `missing` holds the texts of the `not_in_file` admissions.
+- `cited` holds, for each question that was answered by a citation, the evidence item and its hash: `{question id: {"evidence": "E3", "sha256": "..."}}`. Only the first valid answer counts.
 - `skipped` counts records that are malformed, or that claim to belong to a cross-examination and are not valid at their place in the log. They change nothing. Ordinary records of the log are passed over and not counted.
 - `ignored` counts valid records that came too late to count: a second answer (the first one in the log counts), a repeated question, a question over the maximum, or an `unanswered` record for a question that was already settled.
 

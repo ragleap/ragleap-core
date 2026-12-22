@@ -1,6 +1,6 @@
 # AI court (design)
 
-Status: **design, plus stages C1, C2 and C3, the proof gates, the typed messages and the proof log (the case file and ledger, the forensic checkers, the token budget, the three proof rules, the message format and the proof log, see court-ledger.md, court-forensics.md, court-tokens.md, court-proof.md, court-messages.md and court-prooflog.md), and C6, the experiment kit (court-experiments.md)**. Nothing else on this page is built yet except the review panel and the sub-agent runner it extends. The ledger, the checkers, the budget code, the gates, the message format and the proof log are plain functions that call each other but that nothing else calls yet. The rest, when built, is off by default (`COURT_ENABLED`), built in small stages, and each stage is a reviewed pull request. This page is not a security, legal or compliance claim, and it does not say the court solves cases.
+Status: **design, plus stages C1, C2 and C3, the proof gates, the typed messages and the proof log (the case file and ledger, the forensic checkers, the token budget, the three proof rules, the message format and the proof log, see court-ledger.md, court-forensics.md, court-tokens.md, court-proof.md, court-messages.md and court-prooflog.md), and C6, the experiment kit (court-experiments.md)**. The review panel and the sub-agent runner it extends are built too. More of the court is built as libraries, most of them with a page of their own; for the n-agent method, the table of what is built and what is not is in the section "The n-agent method". The ledger, the checkers, the budget code, the gates, the message format and the proof log are plain functions that call each other but that nothing else calls yet. The rest, when built, is off by default (`COURT_ENABLED`), built in small stages, and each stage is a reviewed pull request. This page is not a security, legal or compliance claim, and it does not say the court solves cases.
 
 ## What it is for
 
@@ -51,6 +51,57 @@ A case file holds: the question; the rules of proof (what counts as established)
 5. The bench judges from the ledger only.
 6. If the bench cannot decide, the court writes the list of missing evidence (what would change the verdict, why, where it might be obtained), stops, and waits for the user.
 7. The chief judge writes the verdict. The trace is stored.
+
+## The n-agent method
+
+How many agents work on one case, and when they stop (#2058). The rules below are the design; the table says which parts exist in code.
+
+1. **Fission.** The orchestrator splits the question into small work packages, each with one job for one specialist or worker. A small calculation is a job of its own, so that it is not skipped inside a bigger step.
+2. **Three sides.** The advocates, the critics and the bench of judges each split and join their own work. The critics and the bench are outside the tree of the advocates, so no leader of the advocates can steer them.
+3. **Cross-examination.** Critics ask typed questions about claims, and advocates must answer each one (see below).
+4. **Fusion.** Results are joined, first within a side and then all together, only through the proof gates. Verdicts are not averaged; disagreement and dissent are kept.
+5. **When splitting stops.** A package is split until it is closed, that is, until its work is checked and cited (see below).
+
+| State | Parts |
+|---|---|
+| Built as libraries that no court run calls yet: | plans (`orchestrator.py`, `registry.py`), the control rods (`rods.py`), cross-examination (`crossexam.py`), the closure criteria (`closure.py`), the strategy ladder (`strategies.py`), the proof gates (`proof.py`) and the proof log (`prooflog.py`), replication (`replication.py`) |
+| Not built: | work packages (#1924), fusion (#1925), the court run (#1836), any model call |
+
+Some of these libraries use each other, and `replication.py` has a command line of its own.
+
+**Cross-examination** (court-crossexam.md). A question names one claim and one of nine words such as `why` or `where`. The answer is exactly one of a citation with a locator, a calculation that checks out, or an admission. A question that is still open at the end makes its claim count as unsupported. "Advocates may answer once" means one answer for each question; the number of rounds is limited.
+
+**Closed** (court-closure.md). A package is closed only when these five conditions hold. `closure.evaluate` reads them from the case file and the proof log, and gives every reason why a package is open:
+
+| Condition | What it asks | The record that shows it |
+|---|---|---|
+| `figures` | every figure is in cited evidence or was computed | a `numbers` check of the proof gate with the count of the claim text |
+| `citations` | every claim cites evidence with a locator | for each cited item a `quote` check, or a citation answer of the cross-examination |
+| `questions` | no question of a critic is open | the question and answer records |
+| `claims` | the conclusion follows from claims that passed the gates | the claim row is `supported` and no record downgrades it or asks for missing evidence |
+| `replication` | an independent replication agrees, where the case requires one | the report of `replication.agreement`, passed by the caller; it is not in the log |
+
+**Stop, split and join.** `closure.evaluate` only answers whether a package is closed. What follows from the answer is up to the caller:
+
+- A closed package is never split further; no code enforces that. A package of one checker call or one citation is never split further either; no code enforces that yet (#1924).
+- A package that cannot close within its budget stops with "cannot decide" and the exact list of what is missing. No code records this stop in the proof log yet. `resume.run_package` keeps a state `stopped` of its own, for a package whose step failed too often, which is another rule. A stop by a person is a `human` record that `rods.py` reads.
+- Fusion of a side starts when all its packages are closed or stopped. No code enforces that yet (#1925).
+- Fusion of the whole court starts when all three sides are done. No code enforces that either (#1925).
+
+**Not accuracy.** On a real case nobody knows the true answer. Verification coverage and replication agreement are not accuracy. Accuracy is measured only on known-answer cases (#1838).
+
+The word "closed" has several meanings in the code:
+
+| Where | What "closed" means there |
+|---|---|
+| `closure.evaluate` | the five conditions hold for the log as read |
+| `resume.run_package` | every step of the package ran and was saved; it is announced as `package.closed` |
+| `observe.py` | nothing of its own: `Bus.resume_listener` passes `package.closed` on as a checkpoint event |
+| `reuse.measures` | the event `package.closed` was seen, so this is not a count of verified packages |
+| `orchestrator.next_step` | says `done`, not closed: a `check` or `message` record names each package |
+| `crossexam.state` | the cross-examination ended |
+| `ledger.close_case` | the case was closed without a verdict |
+| `evidence_stop.py` | the search for missing evidence ended: all of it was admitted, the caller ended it, or a limit or an error did |
 
 ## Verdicts
 
@@ -131,4 +182,4 @@ Solving cases; replacing investigators, courts or experts; access to real forens
 
 ## Stages
 
-Epic #1831. C0 design (this page) #1832; C1 case file and ledger #1833 (built); C2 forensic checkers #1834 (built); C3 token budget and escalation #1835 (built); C4 court run on the runner #1836; C5 observability #1837; C6 experiment kit #1838 (built, court-experiments.md); C7 real small-model runs #1839; C8 dashboard Court tab #1840; C9 audio, image and video #1844; C10 web research #1845; C11 missing evidence #1846; C12 location and timeline #1847; C13 chain of custody #1848. The three proof rules #1883 (built). Typed messages #1880 (built, court-messages.md). Proof log #1882 (built, court-prooflog.md). Safety rules #1841 and #1849; decisions for the maintainers #1842; target #1843.
+Epic #1831. C0 design (this page) #1832; C1 case file and ledger #1833 (built); C2 forensic checkers #1834 (built); C3 token budget and escalation #1835 (built); C4 court run on the runner #1836; C5 observability #1837; C6 experiment kit #1838 (built, court-experiments.md); C7 real small-model runs #1839; C8 dashboard Court tab #1840; C9 audio, image and video #1844; C10 web research #1845; C11 missing evidence #1846; C12 location and timeline #1847; C13 chain of custody #1848. The three proof rules #1883 (built). Typed messages #1880 (built, court-messages.md). Proof log #1882 (built, court-prooflog.md). The n-agent method #2058 (cross-examination and closure criteria built, court-crossexam.md and court-closure.md). Safety rules #1841 and #1849; decisions for the maintainers #1842; target #1843.
