@@ -640,11 +640,13 @@ def test_a_request_outside_a_call_has_no_budget_and_the_general_purpose(monkeypa
     ({"content": "{"}, "MCP call demo.lookup failed: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"),
     ({"responses": {INITIALIZE: _answer(b"", 503)}}, "MCP call demo.lookup failed: HTTP 503"),
     ({"responses": {TOOLS_CALL: _raises(hc.Failed("tls"))}}, "MCP call demo.lookup failed: the secure connection could not be set up or verified"),
+    ({"seconds": {TOOLS_CALL: 20.0}, "responses": {TOOLS_CALL: _raises(hc.Failed("timeout"))}},
+     "MCP call demo.lookup failed: the destination was too slow (budget left 40.00 s; this request ran 20.00 s)"),
     ({"responses": {TOOLS_CALL: _answer([1])}}, "MCP call demo.lookup failed: no JSON-RPC response"),
     ({"responses": {TOOLS_CALL: _answer({"id": 2, "result": [1]})}}, "MCP call demo.lookup failed: no result object"),
     ({"responses": {TOOLS_CALL: _answer({"id": 2, "error": "e" * 201})}}, "MCP call demo.lookup failed: server error: " + "e" * 200),
 ], ids=["tenant", "allow list", "refused", "budget before a request", "budget overrun before a request", "budget during a request",
-        "arguments", "status", "client failure", "no response", "no result", "JSON-RPC error"])
+        "arguments", "status", "client failure", "timeout with budget left", "no response", "no result", "JSON-RPC error"])
 def test_a_call_that_did_not_work_writes_one_log_line_with_the_target_and_the_cause(monkeypatch, caplog, case, line):
     caplog.set_level(logging.DEBUG)
     _call(monkeypatch, **case)
