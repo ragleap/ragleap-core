@@ -2,8 +2,15 @@
 
 This is a review-only extension of the C6 experiment kit, not a corpus, a
 model comparison result or a publication decision. The maintainer decides
-which cases are approved for use and publication (#1842). No proposed case
-catalogue is bundled here.
+which cases are approved for use and publication (#1842).
+
+The scorer bundles no case file and has no default. Proposed case files, none
+of them approved, have their own pages:
+
+- [general weak-evidence cases](court-weak-evidence-cases.md)
+- [agent-claim cases](court-agent-claim-fixtures.md)
+- [synthetic science cases](court-synthetic-science-fixtures.md). The scorer
+  refuses this file, because it also holds a `proven` case.
 
 Given an approved C6 JSON case file, run the offline fixture:
 
