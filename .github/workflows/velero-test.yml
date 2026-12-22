@@ -71,6 +71,7 @@ jobs:
           helm version --short
           kind version || echo "kind is not preinstalled; the test script downloads v0.24.0"
       - name: Back up, delete and restore with Velero
+        timeout-minutes: 20
         env:
           VELERO_VERSION: ${{ inputs.velero_version || 'v1.19.0' }}
           AWS_PLUGIN_VERSION: ${{ inputs.aws_plugin_version || 'v1.15.0' }}
@@ -96,6 +97,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Back up, delete and restore with Velero
+        timeout-minutes: 20
         env:
           VELERO_VERSION: ${{ inputs.velero_version || 'v1.19.0' }}
           AWS_PLUGIN_VERSION: ${{ inputs.aws_plugin_version || 'v1.15.0' }}
