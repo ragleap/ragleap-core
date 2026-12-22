@@ -186,7 +186,7 @@ PRIVATE = [
     ("write to someone@example.com", "email"), ("SOMEONE.ELSE+tag@mail.example.org", "email"),
     ("api_key = abcd1234efgh5678", "api_key"), ("password: correcthorse99", "api_key"), ("Bearer abcdefghijklmnop1234", "api_key"),
     ("ghp_" + "a1" * 15, "api_key"), ("sk-" + "x9" * 12, "api_key"), ("AKIA" + "ABCDEFGHIJ123456", "api_key"), ("Ab1" * 12, "api_key"),
-    ("-----BEGIN RSA PRIVATE KEY-----", "api_key"),
+    ("-----BEGIN RSA " + "PRIVATE KEY-----", "api_key"),
     ("pay GB82 WEST 1234 5698 7654 32 today", "iban"), ("DE89370400440532013000", "iban"),
     ("card 4111 1111 1111 1111", "card"), ("5500-0000-0000-0004", "card"),
     ("host 192.0.2.10", "ip"), ("v6 2001:db8::1 here", "ip"), ("fe80::1", "ip"),
