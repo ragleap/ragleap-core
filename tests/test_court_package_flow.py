@@ -1,11 +1,11 @@
-"""Closure (#2058): when splitting stops and joining starts. Pure code over ledger claims and proof log records."""
+"""Package flow (#2058): when a package may be split, when it must stop, when fusion may start. Pure code over ledger claims and proof log records."""
 import copy
 import inspect
 import random
 
 import pytest
 
-from core.court import closure as C
+from core.court import package_flow as C
 
 PKG = {"id": "p1", "claims": ["C1", "C2"]}
 

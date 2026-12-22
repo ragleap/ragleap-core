@@ -1,11 +1,11 @@
-"""docs/court-closure.md says what core/court/closure.py does."""
+"""docs/court-package-flow.md says what core/court/package_flow.py does."""
 import inspect
 import pathlib
 import re
 
-from core.court import closure as C
+from core.court import package_flow as C
 
-DOC = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "court-closure.md").read_text()
+DOC = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "court-package-flow.md").read_text()
 SRC = inspect.getsource(C)
 
 
