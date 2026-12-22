@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Helm Ingress no longer requests a second Certificate for the TLS Secret already owned by the explicit Certificate. The issuer, Secret name, and opt-in ingress values are unchanged. The competing-Certificate warning was observed in ingress-tls-test run 51068376247.
+
 ### Changed
 
 - README, Ingress + TLS: added a notice that the community `ingress-nginx` controller is retired, and dated the Ingress test recorded with 0.3.0. Chart defaults are unchanged.
