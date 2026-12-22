@@ -475,6 +475,12 @@ def test_each_exit_says_what_became_of_the_tool_call(monkeypatch, name, case, ef
         assert MARK not in r                                 # the run is not tainted then, so nothing the server chose may be in the text
 
 
+@pytest.mark.parametrize("code", ["timeout", "budget", "too_large", "protocol", "redirect_not_followed"])
+def test_a_failure_that_can_follow_a_written_request_is_not_in_the_never_written_list(code):
+    # _rpc turns the budget into its own exception first, so the result alone would not show a wrong entry in this list
+    assert code in hc.REASONS and code not in mcp_client._NEVER_WRITTEN
+
+
 def test_a_budget_too_small_for_the_first_request_sends_nothing(monkeypatch):
     monkeypatch.setattr(mcp_client, "CALL_BUDGET", 0.5)
     r, seen = _call(monkeypatch)
