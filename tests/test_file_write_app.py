@@ -2,15 +2,24 @@
 approval always (even in full mode), the human display, what is logged, and the exact call to the runner.
 The runner and the database are replaced; nothing here touches a disk, Docker or the network."""
 import datetime
+import importlib.util
 import json
 import pathlib
+import re
+import time
 
 import pytest
+import requests as real_requests
 
 from core import agent_loop, autonomy, file_access
+from core.action_result import ActionResult
 from core.employees import actions
+from tests.test_action_result import listener, no_proxy, refused_connection  # noqa: F401
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+_spec = importlib.util.spec_from_file_location("sandbox_runner_write_app", ROOT / "sandbox" / "runner.py")
+sandbox_runner = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sandbox_runner)
 A, B, C = "a" * 64, "b" * 64, "c" * 64
 
 
@@ -19,6 +28,8 @@ class Resp:
         self.status_code, self._b = code, body
 
     def json(self):
+        if isinstance(self._b, Exception):
+            raise self._b
         return self._b
 
 
@@ -261,7 +272,7 @@ def test_a_new_file_is_reported_as_created(on, monkeypatch):
     ((403, {"error": "writing is off"}), "writing is off"),
     ((403, {"error": "this grant is read-only"}), "read-only"),
     ((200, {"ok": False, "error": "the file changed since the preview"}), "changed since the preview"),
-    ((200, {"ok": False, "error": "the trash is full"}), "trash is full"),
+    ((200, {"ok": False, "error": "the trash is full; the owner must empty it"}), "trash is full"),
     ((429, {}), "busy"),
 ])
 def test_runner_refusals_are_plain_and_say_nothing_was_written(on, monkeypatch, reply, want):
@@ -290,4 +301,230 @@ def test_a_runner_crash_never_raises(on, monkeypatch):
     def crash(*a, **k):
         raise RuntimeError("down")
     monkeypatch.setattr(file_access.requests, "post", crash)
-    assert "nothing was written" in file_access.write_file("notes", BOUND)
+    out = file_access.write_file("notes", BOUND)
+    assert "may or may not have been written" in out and "nothing was written" not in out
+
+
+# ---------------- what became of the file: typed results ----------------
+
+FAILED = "failed; see server logs"
+
+
+def answering(monkeypatch, answer):
+    """The runner gives this answer to every call: a response, or an exception to raise. Returns the list of calls."""
+    seen = []
+
+    def fake_post(url, json=None, **kwargs):
+        seen.append(json)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(file_access.requests, "post", fake_post)
+    return seen
+
+
+@pytest.fixture
+def audited(monkeypatch):
+    """The audit events a write or a delete emits itself (file_write, file_delete)."""
+    from core import audit
+    events = []
+    monkeypatch.setattr(audit, "emit", lambda event, **fields: events.append((event, fields)))
+    return events
+
+
+def said(error, **extra):
+    """The runner ran its script, and the script stopped with this error."""
+    return Resp(200, {"ok": False, "error": error, **extra})
+
+
+def not_json():
+    return ValueError("Expecting value: line 1 column 1 (char 0)")
+
+
+# name, answer of the runner to a call that changes a file, effect, reason, what is said about it
+CHANGE_ANSWERS = [
+    # refused before the runner touched anything
+    ("429", Resp(429, {}), "not_run", "sandbox_busy", "the sandbox is busy, try again"),
+    ("400", Resp(400, {"error": "body must be JSON"}), "not_run", "sandbox_rejected", "body must be JSON"),
+    ("403", Resp(403, {"error": "writing is off"}), "not_run", "sandbox_rejected", "writing is off"),
+    ("404", Resp(404, {"error": "unknown or expired grant"}), "not_run", "sandbox_rejected", "unknown or expired grant"),
+    ("403 without a reason", Resp(403, {}), "not_run", "sandbox_rejected", "refused"),
+    ("403 with a long reason", Resp(403, {"error": "x" * 200}), "not_run", "sandbox_rejected", "x" * 120),
+    ("401", Resp(401, {"error": "unauthorized"}), "not_run", "sandbox_rejected", FAILED),
+    ("413", Resp(413, {"error": "bad body size"}), "not_run", "sandbox_rejected", FAILED),
+    ("connect timeout", real_requests.exceptions.ConnectTimeout("no answer"), "not_run", "sandbox_unreachable", FAILED),
+    # the request was received, or may have been, and no answer says that nothing changed
+    ("read timeout", real_requests.exceptions.ReadTimeout("no answer"), "unknown", "outcome_unknown", FAILED),
+    ("connection lost", real_requests.exceptions.ConnectionError("reset by peer"), "unknown", "outcome_unknown", FAILED),
+    ("builtin connection error", ConnectionError("down"), "unknown", "outcome_unknown", FAILED),
+    ("any other exception", RuntimeError("boom"), "unknown", "outcome_unknown", FAILED),
+    ("500", Resp(500, {"error": "sandbox error"}), "unknown", "outcome_unknown", FAILED),
+    ("503", Resp(503, {}), "unknown", "outcome_unknown", FAILED),
+    ("302", Resp(302, {}), "unknown", "outcome_unknown", FAILED),
+    ("403, not JSON", Resp(403, not_json()), "unknown", "outcome_unknown", FAILED),
+    ("200, not JSON", Resp(200, not_json()), "unknown", "outcome_unknown", FAILED),
+    ("200, a list", Resp(200, [1]), "unknown", "outcome_unknown", FAILED),
+    ("200, null", Resp(200, None), "unknown", "outcome_unknown", FAILED),
+    ("200, an empty object", Resp(200, {}), "unknown", "outcome_unknown", "could not do it"),
+    ("container timeout", said("timed out"), "unknown", "timed_out", "timed out"),
+    ("out of memory", said("out of memory"), "unknown", "outcome_unknown", "out of memory"),
+    ("script crash", said("could not read (exit 1)"), "unknown", "outcome_unknown", "could not read (exit 1)"),
+    ("an error that is not on the list", said("something new"), "unknown", "outcome_unknown", "something new"),
+    ("a listed error with more text", said("the file changed since the preview, perhaps"), "unknown", "outcome_unknown",
+     "the file changed since the preview, perhaps"),
+    ("a long error", said("y" * 200), "unknown", "outcome_unknown", "y" * 150),
+]
+ANSWER_IDS = [a[0] for a in CHANGE_ANSWERS]
+
+
+def check_outcome(r, label, done, effect, reason, why):
+    """r is the typed result of a change that is not known to have happened, and its text claims no more than that."""
+    assert autonomy.result_failed(r) == reason
+    assert isinstance(r, ActionResult) and r.effect == effect
+    assert r == label + {"not_run": f": nothing was {done} ({why})",
+                         "unknown": f": outcome unknown; the file may or may not have been {done} ({why})"}[effect]
+
+
+@pytest.mark.parametrize("name,answer,effect,reason,why", CHANGE_ANSWERS, ids=ANSWER_IDS)
+def test_each_answer_of_the_runner_says_what_became_of_a_write(on, monkeypatch, caplog, audited, name, answer, effect, reason, why):
+    seen = answering(monkeypatch, answer)
+    check_outcome(file_access.write_file("notes", BOUND), "File write", "written", effect, reason, why)
+    assert len(seen) == 1 and audited == []
+    assert bool([r for r in caplog.records if r.name == "core.file_access"]) is (why == FAILED)      # "see server logs" is true
+
+
+@pytest.mark.parametrize("name,answer,_effect,_reason,why", CHANGE_ANSWERS, ids=ANSWER_IDS)
+def test_preview_raw_keeps_its_plain_reasons(on, monkeypatch, name, answer, _effect, _reason, why):
+    answering(monkeypatch, answer)
+    assert file_access.preview_raw("notes", "a.txt", "x") == (None, why)
+
+
+# What the writer script (sandbox/runner.py) says when it stopped before it replaced the file, and what it says after, or at a point that
+# does not show which.
+BEFORE_THE_WRITE = [
+    "not a file", "that path is not allowed", "a symbolic link is in that path", "that path is outside the granted folder",
+    "the folder does not exist", "that file is too large to change (limit 200000 bytes)", "that is a binary file",
+    "that file is not UTF-8 text", "the file exists now; preview again", "the file changed since the preview",
+    "the file is gone; preview again", "the text is not the text that was previewed", "the trash folder is not usable",
+    "the trash is full; the owner must empty it", "the file changed while writing; nothing was replaced"]
+NOT_BEFORE_THE_WRITE = ["the file does not match after writing; check the trash", "could not write: PermissionError"]
+
+
+def script_errors(script):
+    """Every error text in a runner script, with its size limit filled in. The class name after a colon is left out."""
+    return {t.replace("%d", str(sandbox_runner.PREVIEW_OLD_MAX)) for t in re.findall(r'"error": "([^"]+)"', script)}
+
+
+def check_every_error_is_classed(script, before, not_before, change):
+    """`before` and `not_before` are all the errors of the script, the script raises nothing after `change`, and only `before` is certain."""
+    assert script_errors(script) == set(before) | {re.sub(r"(could not \w+: ).*", r"\1", t) for t in not_before}
+    assert script.count(change) == 1 and script.rindex("raise RuntimeError") < script.index(change)
+    certain = getattr(file_access, "UNCHANGED_ERRORS", frozenset())
+    assert set(before) <= certain
+    assert not set(not_before) & certain
+
+
+def test_every_error_of_the_writer_is_on_the_right_side_of_the_change():
+    check_every_error_is_classed(sandbox_runner.FILE_WRITER, BEFORE_THE_WRITE, NOT_BEFORE_THE_WRITE, "os.replace(tmp, target)")
+
+
+@pytest.mark.parametrize("error", BEFORE_THE_WRITE)
+def test_an_error_before_the_file_is_replaced_says_nothing_was_written(on, monkeypatch, audited, error):
+    answering(monkeypatch, said(error))
+    check_outcome(file_access.write_file("notes", BOUND), "File write", "written", "not_run", "sandbox_rejected", error)
+    assert audited == []
+
+
+@pytest.mark.parametrize("error", NOT_BEFORE_THE_WRITE)
+def test_an_error_that_can_follow_the_replace_does_not_say_that_nothing_was_written(on, monkeypatch, audited, error):
+    answering(monkeypatch, said(error))
+    check_outcome(file_access.write_file("notes", BOUND), "File write", "written", "unknown", "outcome_unknown", error)
+    assert audited == []
+
+
+@pytest.mark.parametrize("result", [None, [1], {}, {"op": "write", "created": True}, {"op": "write", "changed": "yes"}],
+                         ids=["none", "a list", "empty", "no changed field", "changed is not a yes or no"])
+def test_an_answer_that_does_not_say_whether_the_file_changed_is_unknown(on, monkeypatch, caplog, audited, result):
+    answering(monkeypatch, Resp(200, {"ok": True, "result": result}))
+    check_outcome(file_access.write_file("notes", BOUND), "File write", "written", "unknown", "outcome_unknown", FAILED)
+    assert audited == [] and [r for r in caplog.records if r.name == "core.file_access"]
+
+
+# ---- real errors of the HTTP library, over loopback ----
+
+def not_answered(monkeypatch, listener, hold, call):  # noqa: F811
+    """Make the call to a server that reads the whole request and then closes the connection, or holds it until the call times out.
+    Returns the result and the request."""
+    if hold:
+        monkeypatch.setattr(file_access, "HTTP_TIMEOUT", 0.5)
+    seen = listener(hold=hold)
+    r = call()
+    deadline = time.monotonic() + 10
+    while not seen and time.monotonic() < deadline:                    # on a busy machine the server can read after the call gave up
+        time.sleep(0.01)
+    return r, b"".join(seen)
+
+
+def test_a_refused_connection_is_a_write_that_did_not_happen(on, monkeypatch):
+    answering(monkeypatch, refused_connection())
+    check_outcome(file_access.write_file("notes", BOUND), "File write", "written", "not_run", "sandbox_unreachable", FAILED)
+
+
+@pytest.mark.parametrize("hold", [False, True], ids=["connection closed", "read timeout"])
+def test_a_write_whose_request_was_received_and_not_answered_is_unknown(on, monkeypatch, listener, hold):  # noqa: F811
+    r, request = not_answered(monkeypatch, listener, hold, lambda: file_access.write_file("notes", BOUND))
+    assert b"SECRET-NEW-TEXT" in request
+    check_outcome(r, "File write", "written", "unknown", "outcome_unknown", FAILED)
+
+
+# ---- refused in the app ----
+
+INVALID = "refused (the approved action is not valid)"
+NO_GRANT = "refused (unknown grant or the grant is read-only)"
+
+
+def changed_bound(bound, **fields):
+    return json.dumps(dict(json.loads(bound), **fields))
+
+
+@pytest.mark.parametrize("grant,content,reason,text", [
+    ("notes", "nope", "refused_input", INVALID),
+    ("notes", "[]", "refused_input", INVALID),
+    ("notes", changed_bound(BOUND, path=None), "refused_input", INVALID),
+    ("notes", changed_bound(BOUND, path="../x"), "refused_input", INVALID),
+    ("notes", changed_bound(BOUND, text=5), "refused_input", INVALID),
+    ("notes", changed_bound(BOUND, base="zz"), "refused_input", INVALID),
+    ("notes", changed_bound(BOUND, new="1"), "refused_input", INVALID),
+    ("ro", BOUND, "refused_target", NO_GRANT),
+    ("nope", BOUND, "refused_target", NO_GRANT),
+    (None, BOUND, "refused_target", NO_GRANT),
+], ids=["not JSON", "not an object", "no path", "bad path", "text", "base", "new", "read grant", "unknown grant", "no grant"])
+def test_a_write_refused_in_the_app_is_typed_and_makes_no_call(on, monkeypatch, audited, grant, content, reason, text):
+    seen = answering(monkeypatch, RuntimeError("not expected"))
+    r = file_access.write_file(grant, content)
+    assert autonomy.result_failed(r) == reason and r.effect == "not_run"
+    assert r == "File write: " + text and seen == [] and audited == []
+
+
+def test_a_write_with_the_switch_off_is_typed(on, monkeypatch):
+    seen = answering(monkeypatch, RuntimeError("not expected"))
+    monkeypatch.delenv("FILE_WRITE_ENABLED")
+    r = file_access.write_file("notes", BOUND)
+    assert autonomy.result_failed(r) == "not_enabled" and r.effect == "not_run"
+    assert r == "File write: refused (writing files is not enabled)" and seen == []
+
+
+# ---- done ----
+
+@pytest.mark.parametrize("result,first,events", [
+    ({"changed": True, "created": False, "old_sha256": A, "new_sha256": B, "trash": ".ragleap-trash/x/build: failed"},
+     "File written: file replaced", 1),
+    ({"changed": True, "created": True, "old_sha256": None, "new_sha256": B}, "File written: new file created", 1),
+    ({"changed": False, "created": False}, "File write: no change, the file already had this text", 0),
+], ids=["replaced", "created", "no change"])
+def test_a_write_that_worked_is_done_whatever_the_file_is_called(on, monkeypatch, audited, result, first, events):
+    answering(monkeypatch, Resp(200, {"ok": True, "result": result}))
+    r = file_access.write_file("notes", changed_bound(BOUND, path="build: failed"))
+    assert autonomy.result_failed(r) is None
+    assert isinstance(r, ActionResult) and r.effect == "done"
+    assert r.splitlines()[0] == first and len(audited) == events
