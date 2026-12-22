@@ -256,9 +256,20 @@ route_test() { # namespace, ingress, host, marker
   # at the original route, not a network failure or an unrelated TLS error.
   kubectl -n "$ns" patch ingress "$ingress" --type=json \
     -p='[{"op":"replace","path":"/spec/rules/0/http/paths/0/path","value":"/broken-ci-path"}]'
-  wait_probe "$host" /broken-ci-path "$marker" || stop "$host never reconciled the negative-control route"
-  code=$(request "$host" /) || stop "$host TLS failed during negative control"
-  [[ "$code" == 404 ]] || stop "$host broken Ingress should return 404, got $code"
+  # The old Prefix / would also match /broken-ci-path, so seeing that path
+  # work alone does NOT prove reconciliation. Poll for both the old route's
+  # verified 404 and the replacement route's correct 200, on the same CA.
+  local reconciled=0
+  for _ in {1..45}; do
+    if code=$(request "$host" / 2> "$work/probe-error") && [[ "$code" == 404 ]] && \
+       probe "$host" /broken-ci-path "$marker"; then
+      reconciled=1
+      break
+    fi
+    sleep 2
+  done
+  [[ "$reconciled" == 1 ]] || stop "$host failed to reconcile negative control (last original-route HTTP: ${code:-unavailable})"
+  check_fingerprint "$host"
   if probe "$host" / "$marker"; then stop "$host positive probe falsely passed with the broken Ingress"; fi
   echo "PASS: $host positive probe rejects deliberately broken Ingress (trusted HTTP 404)"
   kubectl -n "$ns" patch ingress "$ingress" --type=json \
