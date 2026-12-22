@@ -337,6 +337,8 @@ class Bridge:
     @_locked
     def approve(self, proposal: Proposal, approver: str) -> str:
         """Record an approval bound to the exact proposal shown. Returns its digest."""
+        if type(proposal) is not Proposal:
+            raise ApprovalError("proposal must be the validated Proposal instance")
         rec = self._ledger.get(proposal.proposal_id)
         if rec is None or rec["state"] != "validated":
             raise ApprovalError("proposal is unknown or not waiting for approval")
@@ -344,8 +346,12 @@ class Bridge:
             actor(approver, "approver")
         except ValidationError:
             raise ApprovalError("approver must be a named person id") from None
-        if proposal.digest() != rec["digest"]:
+        validated = rec["proposal"]
+        if (type(validated) is not Proposal
+                or Proposal.digest(proposal) != rec["digest"]
+                or Proposal.digest(validated) != rec["digest"]):
             raise ApprovalError("proposal differs from the validated one")
+        proposal = validated
         if _same_identity(approver, proposal.requested_by):
             self._log("rejected", proposal_id=proposal.proposal_id, code="self_approval")
             raise ApprovalError("the requester cannot approve its own proposal")
@@ -362,6 +368,9 @@ class Bridge:
     def apply(self, proposal: Proposal) -> ApplyResult:
         """Apply an approved proposal in simulation, then verify the expected outcome."""
         self._need(Capability.CONTROL)
+        if type(proposal) is not Proposal:
+            self._log("rejected", code="invalid_proposal")
+            raise ApprovalError("proposal must be the approved Proposal instance")
         if self._stop_flag.is_set():
             self._log("rejected", proposal_id=proposal.proposal_id, code="stopped")
             raise SafetyStop("the bridge is stopped")
@@ -374,10 +383,15 @@ class Bridge:
             state = "unknown" if rec is None else rec["state"]
             self._log("rejected", proposal_id=proposal.proposal_id, code="no_valid_approval")
             raise ApprovalError(f"no valid approval (state: {state})")
-        digest = proposal.digest()
-        if digest != rec["approval"]["digest"] or digest != rec["digest"]:
+        approved = rec["proposal"]
+        digest = rec["digest"]
+        if (type(approved) is not Proposal
+                or Proposal.digest(proposal) != digest
+                or Proposal.digest(approved) != digest
+                or digest != rec["approval"]["digest"]):
             self._log("rejected", proposal_id=proposal.proposal_id, code="changed_after_approval")
             raise ApprovalError("proposal changed after approval")
+        proposal = approved
         if self._clock() > proposal.expires_at:
             rec["state"] = "expired"
             self._log("rejected", proposal_id=proposal.proposal_id, code="expired")
