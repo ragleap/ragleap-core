@@ -7,7 +7,8 @@
 set -euo pipefail
 # Upper bound for each Velero command that waits (install, backup, restore). A hang then fails with its own message
 # and the EXIT trap prints the diagnostics, instead of the job being cancelled without a log (issue 2201).
-VELERO_WAIT_S="${VELERO_WAIT_S:-900}"
+# A whole normal run takes about 5 minutes, and 600 keeps one hang inside the workflow's 20 minute step limit.
+VELERO_WAIT_S="${VELERO_WAIT_S:-600}"
 
 CL=velero-test
 NS=ragleap-ops-test
