@@ -14,8 +14,8 @@ Log conventions (a record is a dict with "kind" and "payload"):
 - `check` {"claim": "C1", "kind": "numbers" | "locator", "ok": bool, "unverified": n, "ref": "E1"}: what the proof gates reported (a `numbers` check says how
   many figures were not verified; a `locator` check names the evidence item whose locator was checked);
 - the cross-examination records of core/court/crossexam.py (questions, answers, admissions, `unanswered` notes);
-- `note` {"package": id, "conclusion": text, "basis": [claim refs]}: the conclusion of a package;
-- `note` {"package": id, "replication": "agree" | "disagree"}: the result of an independent replication;
+- `note` {"package": id, "conclusion": text, "basis": [claim refs]}: the conclusion of a package (the latest of that package counts);
+- `note` {"package": id, "replication": "agree" | "disagree"}: the result of an independent replication (the latest of that package counts);
 - `note` {"package": id, "closure": "closed" | "stopped", "missing": [...]}: written by the orchestrator from `decide`.
 """
 import re
@@ -97,8 +97,8 @@ def _in(value, group):
     return isinstance(value, str) and value in group
 
 
-def _read_log(recs, wanted):
-    """What the log says about the claims in `wanted` and about the questions asked on them."""
+def _read_log(recs, wanted, package_id):
+    """What the log says about the claims in `wanted`, the questions asked on them, and the conclusion and replication notes of the package `package_id`."""
     numbers, locators, questions, answered, unanswered, assumed, missing = {}, {}, {}, set(), {}, set(), {}
     conclusion, replication = None, None
     for rec in recs:
@@ -124,9 +124,9 @@ def _read_log(recs, wanted):
                     missing[pay["question"]] = (pay["claim"], [str(m)[:MAX_TEXT] for m in items[:MAX_MISSING]] if isinstance(items, list) else [])
         elif kind == "note" and pay.get("crossexam") == "unanswered" and isinstance(pay.get("question"), str):
             unanswered[pay["question"]] = pay["claim"] if isinstance(pay.get("claim"), str) else ""
-        elif kind == "note" and "conclusion" in pay and "package" in pay:
+        elif kind == "note" and "conclusion" in pay and _in(pay.get("package"), (package_id,)):
             conclusion = pay
-        elif kind == "note" and "replication" in pay and "package" in pay:
+        elif kind == "note" and "replication" in pay and _in(pay.get("package"), (package_id,)):
             replication = pay
     return {"numbers": numbers, "locators": locators, "questions": questions, "answered": answered, "unanswered": unanswered, "assumed": assumed,
             "missing": missing, "conclusion": conclusion, "replication": replication}
@@ -168,7 +168,7 @@ def _reasons(pkg, table, log):
         if claim in mine:
             add("missing_evidence", claim, detail="; ".join(items) if items else qid)
     con = log["conclusion"]
-    if con is None or con.get("package") != pkg["id"]:
+    if con is None:
         add("no_conclusion")
     else:
         basis = con.get("basis")
@@ -182,7 +182,7 @@ def _reasons(pkg, table, log):
                     add("conclusion_rests_on_assumption", b)
     if pkg["replication"] == "required":
         rep = log["replication"]
-        if rep is None or rep.get("package") != pkg["id"]:
+        if rep is None:
             add("replication_missing")
         elif rep["replication"] != "agree":
             add("replication_disagrees")
@@ -212,7 +212,7 @@ def package_closure(package, claims, records):
     pkg, table, recs, err = _prepare(package, claims, records)
     if err:
         return err
-    log = _read_log(recs, set(pkg["claims"]))
+    log = _read_log(recs, set(pkg["claims"]), pkg["id"])
     reasons = _reasons(pkg, table, log)
     mine = [r for r in pkg["claims"] if r in table]
     return {"ok": True, "closed": not reasons, "reasons": reasons,
@@ -227,7 +227,7 @@ def may_split(package, claims, records):
         return err
     if pkg["unit"] != "work":
         return {"ok": True, "split": False, "reason": "atomic_unit"}
-    if not _reasons(pkg, table, _read_log(recs, set(pkg["claims"]))):
+    if not _reasons(pkg, table, _read_log(recs, set(pkg["claims"]), pkg["id"])):
         return {"ok": True, "split": False, "reason": "already_closed"}
     return {"ok": True, "split": True, "reason": "open"}
 
@@ -245,7 +245,7 @@ def decide(package, claims, records, budget_left):
         return err
     if not _whole(budget_left, 0, 10 ** 12):
         return _fail("bad_budget")
-    reasons = _reasons(pkg, table, _read_log(recs, set(pkg["claims"])))
+    reasons = _reasons(pkg, table, _read_log(recs, set(pkg["claims"]), pkg["id"]))
     if not reasons:
         return {"ok": True, "state": "closed", "reasons": [], "payload": {"package": pkg["id"], "closure": "closed", "missing": []}}
     if budget_left > 0:
