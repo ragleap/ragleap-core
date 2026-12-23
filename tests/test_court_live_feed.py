@@ -226,6 +226,21 @@ def test_a_package_that_is_open_and_quiet_is_stalled_but_a_closed_one_is_not():
     assert lf.alerts(events, last_p1 + 10)["alerts"] == []
 
 
+@pytest.mark.parametrize("status", ["package.closed", "package.stopped", "package.failed"])
+def test_terminal_packages_are_not_reported_as_stalled(status):
+    b = bus()
+    def publish(kind, **kw):
+        return b.publish("t", "c", kind, **kw)
+
+    publish("spawn", agent="worker", package="p1")
+    publish("model_call_end", agent="worker", package="p1", tokens_in=10, tokens_out=0)
+    publish("checkpoint", package="p1", status=status)
+    events = b.events("t", "c")
+    last_p1 = max(e["at"] for e in events if e.get("package") == "p1")
+
+    assert lf.alerts(events, last_p1 + 10, stall_after=10)["alerts"] == []
+
+
 @pytest.mark.parametrize("kw", [{"case_budget": 0}, {"case_budget": True}, {"package_budgets": {"p": 0}}, {"warn_at": 1},
                                 {"warn_at": 0}, {"stall_after": 0}, {"package_budgets": []}])
 def test_bad_alert_settings_are_refused(kw):
