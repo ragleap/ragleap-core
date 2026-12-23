@@ -5,6 +5,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- The MuJoCo adapter refuses every attribute of caller-supplied XML whose name starts with `file`, including the six cube-texture face attributes.
 - `Bridge.approve()` and `Bridge.apply()` accept only a `Proposal` of that exact type and act on the copy held in the ledger; a subclass is refused with an `ApprovalError` (#2199).
 - A stop requested while `clear_stop()` is running is no longer lost (#2181).
 - Proposals and expected outcomes accept only the units that an observation reports after its units are normalised (`rad`, `rad/s`, `m`, `m/s`, `N`, `N*m`, `s`, `kg`, `1`, `um`, `W`, `kWh`, `Pa`, `K`); an expected outcome in `deg`, `mm` or `bar` is refused with a `ValidationError` instead of being accepted and never verifying.
@@ -40,6 +41,8 @@ All notable changes are listed here. Format: Keep a Changelog.
 - The OPC UA replay adapter now provides explicit value types for mypy.
 
 - Observation inputs using `mm`, `mm/s`, `deg`, `deg/s`, or `bar` are normalized to canonical SI units; `Pa` and `K` are also accepted.
+- Caller-supplied MuJoCo MJCF is limited to 1 MiB and rejects external file references before parsing.
+- OPC UA replay values now have explicit mypy types.
 - The MCP server ignores spaces and tabs around the values of the MCP-Protocol-Version, Mcp-Method and Mcp-Name headers, and it refuses a stateless request that lacks the protocol version or the client capabilities in its `_meta` with error -32602 and HTTP 400 (a request is stateless if its `_meta` carries the protocol version, if its MCP-Protocol-Version header names 2026-07-28, or if it is a server/discover request). Requests of the handshake versions are answered exactly as before.
 
 ## [0.0.7] - 2026-12-13
