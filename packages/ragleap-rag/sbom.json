@@ -1,7 +1,7 @@
 {
   "components": [
     {
-      "bom-ref": "Authlib==1.9.12",
+      "bom-ref": "Authlib==1.10.0",
       "description": "The ultimate Python library in building OAuth and OpenID Connect servers and clients.",
       "externalReferences": [
         {
@@ -41,18 +41,12 @@
             "acknowledgement": "declared",
             "id": "BSD-3-Clause"
           }
-        },
-        {
-          "license": {
-            "acknowledgement": "declared",
-            "name": "License :: OSI Approved :: BSD License"
-          }
         }
       ],
       "name": "Authlib",
-      "purl": "pkg:pypi/authlib@1.9.12",
+      "purl": "pkg:pypi/authlib@1.10.0",
       "type": "library",
-      "version": "1.9.12"
+      "version": "1.10.0"
     },
     {
       "bom-ref": "EbookLib==0.21",
@@ -179,7 +173,7 @@
       "version": "0.8.0"
     },
     {
-      "bom-ref": "anthropic==2.23.0",
+      "bom-ref": "anthropic==2.25.0",
       "description": "The official Python library for the anthropic API",
       "externalReferences": [
         {
@@ -208,9 +202,9 @@
         }
       ],
       "name": "anthropic",
-      "purl": "pkg:pypi/anthropic@2.23.0",
+      "purl": "pkg:pypi/anthropic@2.25.0",
       "type": "library",
-      "version": "2.23.0"
+      "version": "2.25.0"
     },
     {
       "bom-ref": "anyio==4.16.0",
@@ -1639,7 +1633,7 @@
       "version": "2.8.0"
     },
     {
-      "bom-ref": "hyperframe==6.2.0",
+      "bom-ref": "hyperframe==6.2.1",
       "description": "Pure-Python HTTP/2 framing",
       "externalReferences": [
         {
@@ -1672,9 +1666,9 @@
         }
       ],
       "name": "hyperframe",
-      "purl": "pkg:pypi/hyperframe@6.2.0",
+      "purl": "pkg:pypi/hyperframe@6.2.1",
       "type": "library",
-      "version": "6.2.0"
+      "version": "6.2.1"
     },
     {
       "bom-ref": "idna==3.22",
@@ -2214,7 +2208,7 @@
       "version": "1.32.0"
     },
     {
-      "bom-ref": "openai==3.74.1",
+      "bom-ref": "openai==3.76.0",
       "description": "The official Python library for the openai API",
       "externalReferences": [
         {
@@ -2237,9 +2231,9 @@
         }
       ],
       "name": "openai",
-      "purl": "pkg:pypi/openai@3.74.1",
+      "purl": "pkg:pypi/openai@3.76.0",
       "type": "library",
-      "version": "3.74.1"
+      "version": "3.76.0"
     },
     {
       "bom-ref": "openpyxl==3.1.5",
@@ -3259,7 +3253,7 @@
       "version": "2026.6"
     },
     {
-      "bom-ref": "qdrant-client==1.20.1",
+      "bom-ref": "qdrant-client==1.21.0",
       "description": "Client library for the Qdrant vector search engine",
       "externalReferences": [
         {
@@ -3288,9 +3282,9 @@
         }
       ],
       "name": "qdrant-client",
-      "purl": "pkg:pypi/qdrant-client@1.20.1",
+      "purl": "pkg:pypi/qdrant-client@1.21.0",
       "type": "library",
-      "version": "1.20.1"
+      "version": "1.21.0"
     },
     {
       "bom-ref": "redis==8.2.1",
@@ -4361,9 +4355,10 @@
     {
       "dependsOn": [
         "cryptography==51.0.1",
-        "joserfc==1.8.0"
+        "joserfc==1.8.0",
+        "typing_extensions==4.16.0"
       ],
-      "ref": "Authlib==1.9.12"
+      "ref": "Authlib==1.10.0"
     },
     {
       "dependsOn": [
@@ -4390,7 +4385,7 @@
         "truststore==0.10.5",
         "typing_extensions==4.16.0"
       ],
-      "ref": "anthropic==2.23.0"
+      "ref": "anthropic==2.25.0"
     },
     {
       "dependsOn": [
@@ -4580,7 +4575,7 @@
     {
       "dependsOn": [
         "hpack==4.2.0",
-        "hyperframe==6.2.0"
+        "hyperframe==6.2.1"
       ],
       "ref": "h2==4.4.1"
     },
@@ -4643,7 +4638,7 @@
     },
     {
       "dependsOn": [
-        "Authlib==1.9.12",
+        "Authlib==1.10.0",
         "PyYAML==6.0.5",
         "click==8.5.1",
         "filelock==4.7.0",
@@ -4660,7 +4655,7 @@
       "ref": "huggingface_hub==2.8.0"
     },
     {
-      "ref": "hyperframe==6.2.0"
+      "ref": "hyperframe==6.2.1"
     },
     {
       "ref": "idna==3.22"
@@ -4770,7 +4765,7 @@
         "urllib3==2.8.1",
         "websockets==17.4"
       ],
-      "ref": "openai==3.74.1"
+      "ref": "openai==3.76.0"
     },
     {
       "dependsOn": [
@@ -4953,6 +4948,7 @@
     },
     {
       "dependsOn": [
+        "certifi==2026.11.20",
         "grpcio==1.86.1",
         "httpx==0.28.1",
         "numpy==2.4.6",
@@ -4961,7 +4957,7 @@
         "pydantic==2.14.4",
         "urllib3==2.8.1"
       ],
-      "ref": "qdrant-client==1.20.1"
+      "ref": "qdrant-client==1.21.0"
     },
     {
       "dependsOn": [
@@ -5011,7 +5007,7 @@
       "dependsOn": [
         "EbookLib==0.21",
         "PyYAML==6.0.5",
-        "anthropic==2.23.0",
+        "anthropic==2.25.0",
         "beautifulsoup4==4.15.0",
         "faiss-cpu==1.16.1",
         "google-genai==3.12.0",
@@ -5020,7 +5016,7 @@
         "lxml_html_clean==0.4.8",
         "odfpy==1.4.1",
         "onnxruntime==1.32.0",
-        "openai==3.74.1",
+        "openai==3.76.0",
         "openpyxl==3.1.5",
         "pandas==3.1.2",
         "pillow==13.0.0",
@@ -5032,7 +5028,7 @@
         "pytesseract==0.3.13",
         "python-docx==1.2.0",
         "python-pptx==1.0.2",
-        "qdrant-client==1.20.1",
+        "qdrant-client==1.21.0",
         "redis==8.2.1",
         "requests==2.34.2",
         "striprtf==0.0.35",
@@ -5141,7 +5137,7 @@
     },
     {
       "dependsOn": [
-        "Authlib==1.9.12",
+        "Authlib==1.10.0",
         "certifi==2026.11.20",
         "grpcio==1.86.1",
         "httpx==0.28.1",
@@ -5203,7 +5199,7 @@
       "type": "library",
       "version": "0.16.0"
     },
-    "timestamp": "2026-12-21T12:30:17.340088+00:00",
+    "timestamp": "2026-12-23T02:20:11.088192+00:00",
     "tools": {
       "components": [
         {
@@ -5307,7 +5303,7 @@
       ]
     }
   },
-  "serialNumber": "urn:uuid:1ac7b1a5-396d-40fc-b12e-3ce49fdc2173",
+  "serialNumber": "urn:uuid:42cbe505-85ca-4cf2-a58f-824ace5f1d93",
   "version": 1,
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
