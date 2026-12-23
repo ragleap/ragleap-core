@@ -13,8 +13,9 @@ Every function returns a dict with "ok" and never raises.
 Log conventions (a record is a dict with "kind" and "payload"):
 - `check` {"claim": "C1", "kind": "numbers" | "locator", "ok": bool, "unverified": n, "ref": "E1"}: what the proof gates reported (a `numbers` check says how
   many figures were not verified; a `locator` check names the evidence item whose locator was checked);
-- the cross-examination records of core/court/crossexam.py (questions, answers, admissions, `unanswered` notes): an answer, an admission or an
-  `unanswered` note counts only with a claim of the package, and it settles only the question with the same id and claim that comes before it in the log;
+- the cross-examination records of core/court/crossexam.py (questions, answers, admissions, `unanswered` notes): the id of a question is the
+  `digest` of its message; an answer, an admission or an `unanswered` note counts only with a claim of the package, and it settles only the question
+  with the same id and claim that comes before it in the log;
 - `note` {"package": id, "conclusion": text, "basis": [claim refs]}: the conclusion of a package (the latest of that package counts);
 - `note` {"package": id, "replication": "agree" | "disagree"}: the result of an independent replication (the latest of that package counts);
 - `note` {"package": id, "closure": "closed" | "stopped", "missing": [...]}: written by the orchestrator from `decide`.
@@ -115,8 +116,8 @@ def _read_log(recs, wanted, package_id):
                 locators[(pay["claim"], pay["ref"])] = ok
         elif kind == "message" and pay.get("crossexam") == "question" and isinstance(pay.get("message"), dict):
             msg = pay["message"]
-            if _in(msg.get("claim"), wanted) and isinstance(msg.get("id"), str):
-                questions.setdefault((msg["id"], msg["claim"]), False)                         # False: open; asking it again changes nothing
+            if _in(msg.get("claim"), wanted) and isinstance(msg.get("digest"), str):
+                questions.setdefault((msg["digest"], msg["claim"]), False)                     # False: open; asking it again changes nothing
         elif kind == "message" and pay.get("crossexam") in ("answer", "admission") and isinstance(pay.get("question"), str):
             if not _in(pay.get("claim"), wanted):
                 continue
