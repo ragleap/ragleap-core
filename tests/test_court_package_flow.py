@@ -5,6 +5,7 @@ import random
 
 import pytest
 
+from core.court import crossexam as X
 from core.court import package_flow as C
 
 PKG = {"id": "p1", "claims": ["C1", "C2"]}
@@ -533,3 +534,122 @@ def test_decide_answers_ok_for_every_state():
     log = Log()
     assert C.decide(PKG, claims(), log.records, 1)["ok"] is True and C.decide(PKG, claims(), log.records, 0)["ok"] is True
     assert C.decide(PKG, claims(), good().records, 0)["ok"] is True
+
+
+# ---------------------------------------------------------------- a question is its id and its claim: a record about another claim does not settle it (#2267)
+
+OPEN = ("question_open", "C1", "", "q1")
+KINDS = ["answer", "unanswered", "not_in_file", "assumption"]
+MISSING = object()                                                                         # the record has no claim at all
+
+
+def tell(log, kind, claim):
+    """Add a record of this kind about q1 and this claim."""
+    if kind in ("answer", "unanswered"):
+        getattr(log, kind)("q1", claim)
+    else:
+        log.admission("q1", claim, kind, ["m"] if kind == "not_in_file" else None)
+    if claim is MISSING:
+        del log.records[-1]["payload"]["claim"]
+    return log
+
+
+def said(kind, claim):
+    """The reasons that such a record gives when it counts."""
+    return {"answer": [], "unanswered": [("unsupported_after_round_limit", claim, "", "q1")], "not_in_file": [("missing_evidence", claim, "", "m")],
+            "assumption": [("conclusion_rests_on_assumption", claim, "", "")]}[kind]
+
+
+def assert_says(log, reasons, *assumptions):
+    out = closure(log)
+    assert codes(out) == reasons and out["assumptions"] == list(assumptions) and out["closed"] is (not reasons)
+
+
+def assumed(kind, claim):
+    return [claim] if kind == "assumption" else []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("claim", ["C3", MISSING, "", None, ["C1"], {"C1": 1}, 1], ids=["C3", "missing", "empty", "None", "list", "dict", "number"])
+def test_a_record_without_a_claim_of_the_package_changes_nothing(kind, claim):
+    assert_says(tell(good().question("q1", "C1"), kind, claim), [OPEN])
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_record_about_another_claim_of_the_package_counts_for_that_claim_only(kind):
+    assert_says(tell(good().question("q1", "C1"), kind, "C2"), [OPEN] + said(kind, "C2"), *assumed(kind, "C2"))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_record_that_fits_settles_the_question_even_when_the_question_is_recorded_again(kind):
+    log = tell(good().question("q1", "C1"), kind, "C1")
+    assert_says(log, said(kind, "C1"), *assumed(kind, "C1"))
+    assert_says(log.question("q1", "C1"), said(kind, "C1"), *assumed(kind, "C1"))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("wrong", [("answer", "C3"), ("unanswered", "C3"), ("unanswered", MISSING), ("not_in_file", "C3"), ("assumption", "C3")],
+                         ids=["answer", "unanswered", "unanswered-no-claim", "not_in_file", "assumption"])
+def test_a_wrong_record_never_removes_what_a_right_one_said(kind, wrong):
+    right = (kind, "C1")
+    for first, second in ((right, wrong), (wrong, right)):
+        assert_says(tell(tell(good().question("q1", "C1"), *first), *second), said(*right), *assumed(*right))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("order", [("C1", "C2"), ("C2", "C1")], ids=["C1-first", "C2-first"])
+def test_one_id_asked_on_two_claims_is_two_questions(kind, order):
+    log = good().question("q1", order[0]).question("q1", order[1])
+    assert_says(log, [OPEN, ("question_open", "C2", "", "q1")])
+    assert_says(tell(log, kind, "C2"), [OPEN] + said(kind, "C2"), *assumed(kind, "C2"))
+    assert_says(tell(log, kind, "C1"), said(kind, "C1") + said(kind, "C2"), *assumed(kind, "C1") + assumed(kind, "C2"))
+
+
+@pytest.mark.parametrize("order", [("C1", "C3"), ("C3", "C1")], ids=["C1-first", "C3-first"])
+def test_the_same_id_asked_on_a_claim_outside_the_package_changes_nothing(order):
+    log = good().question("q1", order[0]).question("q1", order[1])
+    assert_says(log, [OPEN])
+    assert_says(tell(log, "answer", "C3"), [OPEN])
+    assert_says(tell(log, "answer", "C1"), [])
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_record_before_its_question_keeps_its_reason_but_does_not_settle_the_question(kind):
+    log = tell(good(), kind, "C1")
+    assert_says(log, said(kind, "C1"), *assumed(kind, "C1"))                               # a reason needs no question in the log
+    assert_says(log.question("q1", "C1"), [OPEN] + said(kind, "C1"), *assumed(kind, "C1"))
+
+
+def test_an_unanswered_note_is_never_read_as_a_conclusion():
+    log = good().add("note", {"crossexam": "unanswered", "question": "q1", "claim": "C3", "package": "p1", "conclusion": "x", "basis": ["C9"]})
+    assert_says(log, [])
+
+
+@pytest.mark.parametrize("reply,code,detail", [({"calculation": {"expression": "2 * 3", "claimed": "6"}}, None, ""),
+                                               ({"admission": {"type": "not_in_file", "text": "the invoice"}}, "missing_evidence", "the invoice"),
+                                               ({"admission": {"type": "assumption", "text": "we assume it"}}, "conclusion_rests_on_assumption", ""),
+                                               (None, "unsupported_after_round_limit", "the id")], ids=["calculation", "not_in_file", "assumption", "expired"])
+def test_the_records_that_the_cross_examination_writes_count(reply, code, detail):
+    evidence, log = {"E1": {"sha256": "a" * 64, "bounds": None}}, good()
+
+    def write(out):
+        assert out["ok"] is True, out
+        log.records += out["entries"]                                                      # as written: Log.add would drop the agent
+        return out
+    write(X.next_round(log.records, 1))
+    qid = write(X.ask(log.records, claims(), evidence, case="3f2b8c1a-5d4e-4f6a-8b7c-9d0e1f2a3b4c", seq=1, critic="crit1", role="critic", to="adv1", claim="C1",
+                      ask="why"))["question"]
+    write(X.answer(log.records, evidence, question=qid, agent="adv1", role="advocate", **reply) if reply else X.expire(log.records))
+    assert_says(log, [(code, "C1", "", qid if detail == "the id" else detail)] if code else [], *(["C1"] if code == "conclusion_rests_on_assumption" else []))
+    state = X.state(log.records)
+    assert state["skipped"] == 0 and state["open"] == []                                   # the cross-examination reads the same records as settled
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("claim", ["C3", "C2"])
+def test_decide_and_may_split_see_the_question_that_is_still_open(kind, claim):
+    records = tell(good().question("q1", "C1"), kind, claim).records
+    assert C.may_split(PKG, claims(), records) == {"ok": True, "split": True, "reason": "open"}
+    assert C.decide(PKG, claims(), records, 1)["state"] == "open"
+    stop = C.decide(PKG, claims(), records, 0)
+    assert stop["state"] == "stop" and "C1: question open (q1)" in stop["report"]["missing"]
