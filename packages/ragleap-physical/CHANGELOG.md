@@ -22,6 +22,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 - `FakeGearedJointAdapter` models a reduction gear with motor-side torque/speed and output-side torque/speed reported separately. Its equations are `T_out = T_motor × ratio × efficiency` and `ω_out = ω_motor ÷ ratio`; the Bridge envelope's `force_max` is compared with output torque in N·m. The adapter, regression and conformance tests, guide, and public API snapshot are updated. The parameters are invented, and efficiency must be below one.
 - `FakeBacklashComplianceAxisAdapter` models an invented rotary axis with a backlash gap, finite torsional stiffness and a resisting load. Its observed joint position and peak transmitted torque are checked by the existing output-side envelope. Includes conformance tests, a model guide and API snapshot.
 - `FakeGripperAdapter` models open and close jaw-angle targets with an invented contact spring. It predicts force without clamping, so the existing Bridge envelope can reject an over-limit close before it reaches the adapter. Includes conformance tests, a model note and API snapshot.
+- An end-to-end test of RagLeap's own HTTPS MCP client against the physical MCP server, including the explicit private-address allowlist required for local testing.
 - Conformance measurement, not a conformance claim: the official MCP conformance suite (@modelcontextprotocol/conformance 0.1.16, and 0.2.0-alpha.12 as an informative run) was run against the server at the observe level on 2026-12-14. The stable version exits with code 0 in 7 of 32 server scenarios and the alpha in 18 of 65. The other scenarios test features the server does not implement (resources, prompts, sampling, elicitation, logging, completion, progress, tasks, input_required) or are listed here. Some scenarios pass only because they check the shape of a tool result (an unknown tool gives a well-formed error result). Differences that are not defects: the server refuses any request that carries an Origin header unless it is in allowed_origins (the suite expects a loopback origin to be accepted), and its -32022 list names the handshake versions as well as 2026-07-28 (one alpha check on that list fails and the reason is not understood).
 
 - An invented six-axis MuJoCo arm model with joint limits and workspace-envelope tests, using the existing generic servo adapter.
@@ -29,6 +30,8 @@ All notable changes are listed here. Format: Keep a Changelog.
 ### Fixed
 - The MCP server and operator console now route standard-library HTTP errors through the bounded lingering-close path, including unsupported methods with request bodies.
 - The simulated machine-tool adapter has a default-off `thermal_drift_um_per_part` parameter for the invented drift study; the public API snapshot is updated.
+- The OPC UA replay adapter now provides explicit value types for mypy.
+
 - The MCP server ignores spaces and tabs around the values of the MCP-Protocol-Version, Mcp-Method and Mcp-Name headers, and it refuses a stateless request that lacks the protocol version or the client capabilities in its `_meta` with error -32602 and HTTP 400 (a request is stateless if its `_meta` carries the protocol version, if its MCP-Protocol-Version header names 2026-07-28, or if it is a server/discover request). Requests of the handshake versions are answered exactly as before.
 
 ## [0.0.7] - 2026-12-13
