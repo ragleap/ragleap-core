@@ -13,7 +13,8 @@ Every function returns a dict with "ok" and never raises.
 Log conventions (a record is a dict with "kind" and "payload"):
 - `check` {"claim": "C1", "kind": "numbers" | "locator", "ok": bool, "unverified": n, "ref": "E1"}: what the proof gates reported (a `numbers` check says how
   many figures were not verified; a `locator` check names the evidence item whose locator was checked);
-- the cross-examination records of core/court/crossexam.py (questions, answers, admissions, `unanswered` notes);
+- the cross-examination records of core/court/crossexam.py (questions, answers, admissions, `unanswered` notes): an answer, an admission or an
+  `unanswered` note counts only with a claim of the package, and it settles only the question with the same id and claim that comes before it in the log;
 - `note` {"package": id, "conclusion": text, "basis": [claim refs]}: the conclusion of a package (the latest of that package counts);
 - `note` {"package": id, "replication": "agree" | "disagree"}: the result of an independent replication (the latest of that package counts);
 - `note` {"package": id, "closure": "closed" | "stopped", "missing": [...]}: written by the orchestrator from `decide`.
@@ -98,8 +99,10 @@ def _in(value, group):
 
 
 def _read_log(recs, wanted, package_id):
-    """What the log says about the claims in `wanted`, the questions asked on them, and the conclusion and replication notes of the package `package_id`."""
-    numbers, locators, questions, answered, unanswered, assumed, missing = {}, {}, {}, set(), {}, set(), {}
+    """What the log says about the claims in `wanted`, the questions asked on them, and the conclusion and replication notes of the package `package_id`.
+    A question is the pair (id, claim). An answer, an admission or an `unanswered` note counts only with a claim in `wanted`, and it settles only
+    the question with its id and its claim that the log has already shown."""
+    numbers, locators, questions, unanswered, assumed, missing = {}, {}, {}, set(), set(), {}
     conclusion, replication = None, None
     for rec in recs:
         pay, kind = _payload(rec), rec.get("kind")
@@ -113,22 +116,30 @@ def _read_log(recs, wanted, package_id):
         elif kind == "message" and pay.get("crossexam") == "question" and isinstance(pay.get("message"), dict):
             msg = pay["message"]
             if _in(msg.get("claim"), wanted) and isinstance(msg.get("id"), str):
-                questions[msg["id"]] = msg["claim"]
+                questions.setdefault((msg["id"], msg["claim"]), False)                         # False: open; asking it again changes nothing
         elif kind == "message" and pay.get("crossexam") in ("answer", "admission") and isinstance(pay.get("question"), str):
-            answered.add(pay["question"])
-            if pay["crossexam"] == "admission" and _in(pay.get("claim"), wanted):
+            if not _in(pay.get("claim"), wanted):
+                continue
+            key = (pay["question"], pay["claim"])
+            if key in questions:
+                questions[key] = True
+            if pay["crossexam"] == "admission":
                 if pay.get("type") == "assumption":
                     assumed.add(pay["claim"])
                 elif pay.get("type") == "not_in_file":
                     items = pay.get("missing")
-                    missing[pay["question"]] = (pay["claim"], [str(m)[:MAX_TEXT] for m in items[:MAX_MISSING]] if isinstance(items, list) else [])
+                    missing[key] = [str(m)[:MAX_TEXT] for m in items[:MAX_MISSING]] if isinstance(items, list) else []
         elif kind == "note" and pay.get("crossexam") == "unanswered" and isinstance(pay.get("question"), str):
-            unanswered[pay["question"]] = pay["claim"] if isinstance(pay.get("claim"), str) else ""
+            if _in(pay.get("claim"), wanted):
+                key = (pay["question"], pay["claim"])
+                if key in questions:
+                    questions[key] = True
+                unanswered.add(key)
         elif kind == "note" and "conclusion" in pay and _in(pay.get("package"), (package_id,)):
             conclusion = pay
         elif kind == "note" and "replication" in pay and _in(pay.get("package"), (package_id,)):
             replication = pay
-    return {"numbers": numbers, "locators": locators, "questions": questions, "answered": answered, "unanswered": unanswered, "assumed": assumed,
+    return {"numbers": numbers, "locators": locators, "questions": questions, "unanswered": unanswered, "assumed": assumed,
             "missing": missing, "conclusion": conclusion, "replication": replication}
 
 
@@ -158,15 +169,13 @@ def _reasons(pkg, table, log):
             if log["locators"].get((ref, ev)) is not True:
                 add("no_locator", ref, ev)
     mine = set(pkg["claims"])
-    for qid, claim in sorted(log["questions"].items()):
-        if claim in mine and qid not in log["answered"] and qid not in log["unanswered"]:
+    for (qid, claim), settled in sorted(log["questions"].items()):
+        if not settled:
             add("question_open", claim, detail=qid)
-    for qid, claim in sorted(log["unanswered"].items()):
-        if claim in mine:
-            add("unsupported_after_round_limit", claim, detail=qid)
-    for qid, (claim, items) in sorted(log["missing"].items()):
-        if claim in mine:
-            add("missing_evidence", claim, detail="; ".join(items) if items else qid)
+    for qid, claim in sorted(log["unanswered"]):
+        add("unsupported_after_round_limit", claim, detail=qid)
+    for (qid, claim), items in sorted(log["missing"].items()):
+        add("missing_evidence", claim, detail="; ".join(items) if items else qid)
     con = log["conclusion"]
     if con is None:
         add("no_conclusion")
