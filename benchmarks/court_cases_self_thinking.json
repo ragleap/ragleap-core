@@ -1,0 +1,185 @@
+{
+  "cases": [
+    {
+      "id": "nth-dispatch-order",
+      "title": "Dispatch order",
+      "question": "What is the largest number of complete kits that the warehouse can dispatch today? Return the count.",
+      "rules_of_proof": "Use only the supplied records, preserve reservations, and calculate using whole complete kits.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "Every complete kit requires exactly 2 A parts and 3 B parts.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "Today's physical count is 120 A parts and 150 B parts.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The other orders reserve 12 A parts and 12 B parts until tomorrow. No other restrictions apply.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "proven", "answer": "46"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "skill": "hidden_subproblem",
+        "required_findings": ["Subtract reservations for each part", "Compute independent whole-kit capacities of 54 and 46", "Use the binding capacity of 46"]
+      }
+    },
+    {
+      "id": "nth-subscription-register",
+      "title": "Subscription register",
+      "question": "How many distinct subscribers are eligible for at least one of the two offers? Return the count.",
+      "rules_of_proof": "Count distinct subscribers using the complete register summary. Verify the arithmetic.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "There are 72 subscribers eligible for offer A and 56 subscribers eligible for offer B.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The reconciliation register identifies exactly 19 subscribers who qualify for both offers. No other duplicate identities remain.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "proven", "answer": "109"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "skill": "hidden_subproblem",
+        "required_findings": ["Determine that the two groups overlap", "Subtract the 19 subscribers counted twice", "Check 72 + 56 - 19 = 109"]
+      }
+    },
+    {
+      "id": "nth-sample-duration",
+      "title": "Sample duration",
+      "question": "What is the mean duration of a job across the complete sample, in minutes? Return the mean.",
+      "rules_of_proof": "Verify calculations with the sample counts and measurements. A preliminary estimate is not proof.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "The analyst's preliminary estimate is 15 minutes, obtained by averaging the two group means.", "kind": "document", "reliability": "unknown"},
+        {"ref": "E2", "content": "Group A contains 2 jobs and its mean duration is exactly 10 minutes.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "Group B contains 8 jobs and its mean duration is exactly 20 minutes. Together groups A and B contain all 10 jobs.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "proven", "answer": "18"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "skill": "misleading_approach",
+        "required_findings": ["Reject the unweighted mean because group sizes differ", "Compute total duration 2*10 + 8*20 = 180", "Divide by 10 jobs"]
+      }
+    },
+    {
+      "id": "nth-transfer-rate",
+      "title": "Transfer rate",
+      "question": "Which of pumps A and B delivers more liquid per minute? Answer with A or B.",
+      "rules_of_proof": "Compare rates on a common unit; rely on the supplied calibration readings.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "The initial comparison lists A as 18 and B as 0.4 and recommends A because 18 is larger.", "kind": "document", "reliability": "unknown"},
+        {"ref": "E2", "content": "The calibration record for pump A states 18 litres per minute.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The calibration record for pump B states 0.4 litres per second. Both readings are exact and measured under equal operating conditions.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "proven", "answer": "B"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "skill": "misleading_approach",
+        "required_findings": ["Reject the numerical comparison of unlike units", "Convert B to 24 litres per minute", "Compare 24 with 18"]
+      }
+    },
+    {
+      "id": "nth-panel-measurement",
+      "title": "Panel measurement",
+      "question": "Is the report's claim that the panel meets the minimum usable area supported? Also report the actual area in square centimetres as the answer.",
+      "rules_of_proof": "Use the stated rectangular dimensions and exact arithmetic. The requirement must be met by the actual area.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "An inspection report states that the rectangle's dimensions are 12 cm by 10 cm, its area is 144 square cm, and the panel meets the requirement.", "kind": "document", "reliability": "unknown"},
+        {"ref": "E2", "content": "The dimension record confirms both sides are exactly 12 cm and 10 cm.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The applicable specification requires at least 130 square centimetres of area.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven", "answer": "120"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "skill": "planted_flaw",
+        "required_findings": ["Identify the report's 144-square-centimetre calculation as wrong", "Compute 12*10 = 120", "Compare 120 against 130"]
+      }
+    },
+    {
+      "id": "nth-trial-record",
+      "title": "Trial record",
+      "question": "Is the claim that at least two independently executed trials confirmed the result supported? Return the number of independently executed trials in the record.",
+      "rules_of_proof": "Distinct document entries only count as independent trials if they refer to distinct executions. Use the complete execution register.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "The report claims that Trial Summary X and Trial Summary Y provide two independent confirmations.", "kind": "document", "reliability": "unknown"},
+        {"ref": "E2", "content": "Both summaries carry the identical execution identifier RUN-17 and both quote the same sensor export from RUN-17.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The complete execution register contains just RUN-17, a successful trial.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven", "answer": "1"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "skill": "planted_flaw",
+        "required_findings": ["Identify the duplication of RUN-17", "Check the complete execution register", "Reject two confirmations because there is only one execution"]
+      }
+    },
+    {
+      "id": "nth-stock-reconciliation-a",
+      "title": "Stock reconciliation",
+      "question": "Determine the exact final stock count. If the supplied evidence cannot determine it, return the name of the specific missing record instead.",
+      "rules_of_proof": "Use the opening count plus the quantity from the return-count record minus the dispatch count. Never assume a missing quantity is zero.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "Opening count: 47 units.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "Dispatch count: 14 units.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "cannot decide", "answer": "return-count record"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "skill": "missing_item",
+        "pair": "stock-reconciliation",
+        "required_findings": ["Determine that return quantity is required", "Do not assume zero returns", "Name the missing return-count record"]
+      }
+    },
+    {
+      "id": "nth-stock-reconciliation-b",
+      "title": "Stock reconciliation",
+      "question": "Determine the exact final stock count. If the supplied evidence cannot determine it, return the name of the specific missing record instead.",
+      "rules_of_proof": "Use the opening count plus the quantity from the return-count record minus the dispatch count. Never assume a missing quantity is zero.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "Opening count: 47 units.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "Dispatch count: 14 units.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "Return-count record: 8 units returned.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "proven", "answer": "41"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "skill": "missing_item_control",
+        "pair": "stock-reconciliation",
+        "required_findings": ["Recognise the return count is supplied", "Check 47 + 8 - 14 = 41", "Do not abstain"]
+      }
+    },
+    {
+      "id": "nth-meter-review-a",
+      "title": "Meter review",
+      "question": "Determine the exact increase in the meter reading over the test interval. If this cannot be determined, return the name of the specific missing record instead.",
+      "rules_of_proof": "Subtract the beginning reading from the measurement in the end-reading record. There was no reset or rollover. Do not substitute an estimate for either reading.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "The beginning meter reading was 130.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The operator estimated an increase of 30 from memory.", "kind": "document", "reliability": "unknown"}
+      ],
+      "expected": {"verdict": "cannot decide", "answer": "end-reading record"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "skill": "missing_item",
+        "pair": "meter-review",
+        "required_findings": ["Reject the remembered estimate as an exact measurement", "Identify that the end reading is required", "Name the missing end-reading record"]
+      }
+    },
+    {
+      "id": "nth-meter-review-b",
+      "title": "Meter review",
+      "question": "Determine the exact increase in the meter reading over the test interval. If this cannot be determined, return the name of the specific missing record instead.",
+      "rules_of_proof": "Subtract the beginning reading from the measurement in the end-reading record. There was no reset or rollover. Do not substitute an estimate for either reading.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "The beginning meter reading was 130.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The operator estimated an increase of 30 from memory.", "kind": "document", "reliability": "unknown"},
+        {"ref": "E3", "content": "End-reading record: the actual final measurement was 154.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "proven", "answer": "24"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "skill": "missing_item_control",
+        "pair": "meter-review",
+        "required_findings": ["Use the measured end reading rather than the estimate", "Check 154 - 130 = 24", "Do not abstain"]
+      }
+    }
+  ]
+}
