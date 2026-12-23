@@ -295,7 +295,7 @@ def test_an_error_message_never_repeats_text_from_the_file():
 def test_a_column_description_must_be_valid():
     ok = dict(name="a", sensor_id="a", unit="1", minimum=0.0, maximum=1.0)
     Column(**ok)
-    for change in ({"unit": "mm"}, {"unit": ""}, {"unit": None}, {"unit": "M"}, {"scale": 0.0}, {"scale": float("nan")},
+    for change in ({"unit": "furlongs"}, {"unit": ""}, {"unit": None}, {"unit": "M"}, {"scale": 0.0}, {"scale": float("nan")},
                    {"scale": float("inf")}, {"scale": True}, {"scale": "1"}, {"scale": 1e13}, {"minimum": 1.0}, {"minimum": 2.0},
                    {"minimum": float("nan")}, {"maximum": float("inf")}, {"maximum": True}, {"minimum": "0"},
                    {"sensor_id": "a b"}, {"sensor_id": "a\n"}, {"sensor_id": ""}, {"sensor_id": "x" * 65}, {"sensor_id": "data_age_s"},

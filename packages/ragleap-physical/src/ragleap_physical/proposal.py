@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .errors import ValidationError
-from .observation import actor, finite, ident, unit
+from .observation import actor, canonical_unit, finite, ident
 
 SCHEMA = "ragleap.physical.proposal/0"
 MAX_REASON = 500
@@ -40,7 +40,7 @@ class ExpectedOutcome:
         lo, hi = finite(self.lo, "outcome.lo"), finite(self.hi, "outcome.hi")
         if lo > hi:
             raise ValidationError("outcome.lo must not exceed outcome.hi")
-        unit(self.unit)
+        canonical_unit(self.unit)
         if finite(self.by_sim_time_s, "outcome.by_sim_time_s") <= 0:
             raise ValidationError("outcome.by_sim_time_s must be positive")
 
@@ -69,7 +69,7 @@ class Proposal:
             ident(getattr(self, name), name)
         actor(self.requested_by, "requested_by")
         finite(self.value, "value")
-        unit(self.value_unit)
+        canonical_unit(self.value_unit)
         if not isinstance(self.reason, str) or len(self.reason) > MAX_REASON or not _printable(self.reason):
             raise ValidationError("reason must be printable single-line text of at most 500 characters")
         if finite(self.expires_at, "expires_at") <= finite(self.created_at, "created_at"):

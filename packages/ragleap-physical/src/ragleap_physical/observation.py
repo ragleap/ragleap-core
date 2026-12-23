@@ -12,11 +12,21 @@ from .errors import ValidationError
 SCHEMA = "ragleap.physical.observation/0"
 ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 ACTOR_RE = re.compile(r"^[A-Za-z0-9_.@:-]{1,64}$")  # like ID_RE plus @ and :, for people and roles
-UNITS = frozenset({"rad", "rad/s", "m", "m/s", "N", "N*m", "s", "kg", "1", "um", "W", "kWh"})
 MAX_ENTITIES = 256
 MAX_SENSORS = 256
 READ_LIMIT = 1024  # at most this many raw items are even looked at, accepted or not
 SOURCE_KEYS = ("adapter", "adapter_version", "engine_version", "model_id", "model_sha256")
+UNIT_CONVERSIONS = {
+    "mm": ("m", 1e-3),
+    "mm/s": ("m/s", 1e-3),
+    "deg": ("rad", math.pi / 180.0),
+    "deg/s": ("rad/s", math.pi / 180.0),
+    "bar": ("Pa", 100_000.0),
+}
+UNITS = frozenset({
+    "rad", "rad/s", "m", "m/s", "N", "N*m", "s", "kg", "1", "um", "W", "kWh",
+    "mm", "mm/s", "deg", "deg/s", "bar", "Pa", "K",
+})
 
 
 def ident(value: Any, what: str = "id") -> str:
@@ -51,6 +61,17 @@ def unit(value: Any) -> str:
     if not isinstance(value, str) or value not in UNITS:
         raise ValidationError("unit is not allowed")
     return value
+
+
+def normalize_measurement(value: Any, unit_symbol: Any) -> tuple[float, str]:
+    """Convert supported non-canonical input units to SI values and symbols."""
+    number = finite(value)
+    symbol = unit(unit_symbol)
+    canonical, factor = UNIT_CONVERSIONS.get(symbol, (symbol, 1.0))
+    converted = number * factor
+    if not math.isfinite(converted):
+        raise ValidationError("converted value is not finite")
+    return converted, canonical
 
 
 def _bounded(items: Any):
@@ -136,8 +157,9 @@ class Observation:
                 truncated = True
                 break
             try:
-                entities.append(Entity(ident(item["id"]), ident(item["kind"]), finite(item["pos"]),
-                                       finite(item["vel"]), unit(item["pos_unit"]), unit(item["vel_unit"])))
+                pos, pos_unit = normalize_measurement(item["pos"], item["pos_unit"])
+                vel, vel_unit = normalize_measurement(item["vel"], item["vel_unit"])
+                entities.append(Entity(ident(item["id"]), ident(item["kind"]), pos, vel, pos_unit, vel_unit))
             except (ValidationError, KeyError, TypeError):
                 dropped += 1
         for item in sen_items:
@@ -145,7 +167,8 @@ class Observation:
                 truncated = True
                 break
             try:
-                sensors.append(Sensor(ident(item["id"]), ident(item["kind"]), finite(item["value"]), unit(item["unit"])))
+                value, symbol = normalize_measurement(item["value"], item["unit"])
+                sensors.append(Sensor(ident(item["id"]), ident(item["kind"]), value, symbol))
             except (ValidationError, KeyError, TypeError):
                 dropped += 1
         entities, lost_e = _drop_duplicates(entities)
@@ -171,3 +194,13 @@ class Observation:
             "sensors": [dict(id=s.id, kind=s.kind, value=s.value, unit=s.unit) for s in self.sensors],
             "truncated": self.truncated, "dropped": self.dropped, "trust": self.trust,
         }
+
+
+CANONICAL_UNITS = frozenset({"rad", "rad/s", "m", "m/s", "N", "N*m", "s", "kg", "1", "um", "W", "kWh", "Pa", "K"})
+
+
+def canonical_unit(value: Any) -> str:
+    """A unit that a proposal or an expected outcome may use: only the units an observation reports after normalisation."""
+    if not isinstance(value, str) or value not in CANONICAL_UNITS:
+        raise ValidationError("unit is not one that an observation reports")
+    return value
