@@ -130,11 +130,16 @@ def alerts(events, now, case_budget=None, package_budgets=None, stall_after=None
         p = totals["packages"].get(package)
         check(package, p["tokens_in"] + p["tokens_out"] if p else 0, package_budgets[package])
     if stall_after is not None:
-        closed = {e["package"] for e in events if e["kind"] == "checkpoint" and e.get("status") == "package.closed"
-                  and "package" in e}
+        finished = {
+            e["package"]
+            for e in events
+            if e["kind"] == "checkpoint"
+            and e.get("status") in {"package.closed", "package.stopped", "package.failed"}
+            and "package" in e
+        }
         for package in sorted(totals["packages"]):
             idle = now - totals["packages"][package]["last_at"]
-            if package not in closed and idle >= stall_after:
+            if package not in finished and idle >= stall_after:
                 out.append({"alert": "package_stalled", "scope": package, "idle": idle})
     return {"ok": True, "alerts": out}
 
