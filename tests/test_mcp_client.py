@@ -145,6 +145,19 @@ def test_event_stream_reply_is_parsed(fake):
     assert mcp_client.call_tool("demo.lookup", "{}") == "MCP demo.lookup: ok\nstreamed"
 
 
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\u0085"])
+@pytest.mark.parametrize("line_ending", ["\n", "\r", "\r\n"])
+def test_event_stream_preserves_unicode_separators_inside_json(fake, separator, line_ending):
+    response = {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {"content": [{"type": "text", "text": f"before{separator}after"}]},
+    }
+    sse = f"data: {json.dumps(response, ensure_ascii=False)}{line_ending}{line_ending}".encode("utf-8")
+    fake({"tools/call": FakeResp(body=sse, ctype="text/event-stream")})
+    assert mcp_client.call_tool("demo.lookup", "{}") == f"MCP demo.lookup: ok\nbefore{separator}after"
+
+
 def test_tool_reported_error_is_flagged(fake):
     fake({"tools/call": FakeResp(body=_json({"jsonrpc": "2.0", "id": 2, "result": {
         "isError": True, "content": [{"type": "text", "text": "no such invoice"}]}}))})
