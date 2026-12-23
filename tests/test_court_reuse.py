@@ -166,3 +166,104 @@ def test_erasing_a_case_erases_its_counts():
     s.get_or_call("t", "c", "k", Fake())
     s.forget("t", "c")
     assert s.stats("t", "c") == {"calls": 0, "reused": 0, "tokens_spent": 0, "tokens_saved": 0}
+
+
+@pytest.mark.parametrize("outcome", ["accepted", "rejected", "failed"])
+def test_a_call_finishing_after_forget_cannot_restore_answers_or_counts(outcome):
+    s, entered, release, results = reuse.ReuseStore(), threading.Event(), threading.Event(), []
+
+    def call():
+        entered.set()
+        assert release.wait(5)
+        if outcome == "failed":
+            raise RuntimeError("old case")
+        return Fake("old case")()
+
+    worker = threading.Thread(
+        target=lambda: results.append(s.get_or_call("t", "c", "k", call,
+                                                    lambda text: (outcome != "rejected", ""))),
+        daemon=True)
+    worker.start()
+    try:
+        assert entered.wait(5)
+        s.forget("t", "c")
+    finally:
+        release.set()
+        worker.join(5)
+    assert not worker.is_alive()
+    assert s.stats("t", "c") == {"calls": 0, "reused": 0, "tokens_spent": 0, "tokens_saved": 0}
+    assert results == [{"ok": False, "error": "case_erased"}]
+
+    fresh = Fake("new case")
+    assert s.get_or_call("t", "c", "k", fresh)["text"] == "new case"
+    assert fresh.calls == 1
+
+
+def test_forget_releases_waiters_without_retrying_and_new_calls_do_not_join_old_ones(monkeypatch):
+    s, entered, release, waiting = reuse.ReuseStore(), threading.Event(), threading.Event(), threading.Event()
+    old_results, waiter_results = [], []
+    stale = Fake("stale waiter")
+    fresh = Fake("new case")
+
+    def old_call():
+        entered.set()
+        assert release.wait(15)
+        return Fake("old case")()
+
+    old = threading.Thread(target=lambda: old_results.append(s.get_or_call("t", "c", "k", old_call)),
+                           daemon=True)
+    waiter = threading.Thread(target=lambda: waiter_results.append(s.get_or_call("t", "c", "k", stale)),
+                              daemon=True)
+    old.start()
+    try:
+        assert entered.wait(5)
+        # Observe the wait on the running call without assuming a scheduling delay.
+        original_wait = threading.Event.wait
+
+        def observed_wait(event, timeout=None):
+            if threading.current_thread() is waiter:
+                waiting.set()
+            return original_wait(event, timeout)
+
+        monkeypatch.setattr(threading.Event, "wait", observed_wait)
+        waiter.start()
+        assert waiting.wait(5)
+        s.get_or_call("other", "c", "k", Fake("other tenant"))
+        s.get_or_call("t", "another", "k", Fake("other case"))
+
+        s.forget("t", "c")
+        waiter.join(5)
+        assert not waiter.is_alive() and waiter_results == [{"ok": False, "error": "case_erased"}]
+        assert stale.calls == 0
+        assert s.stats("t", "c")["calls"] == 0
+        # The forgotten owner is still blocked. A fresh request must not wait for it.
+        assert old.is_alive()
+        assert s.get_or_call("t", "c", "k", fresh) == {
+            "ok": True, "text": "new case", "reused": False, "tokens": 1100}
+    finally:
+        release.set()
+        old.join(5)
+        if waiter.ident is not None:
+            waiter.join(5)
+
+    assert not old.is_alive()
+    assert old_results == [{"ok": False, "error": "case_erased"}]
+    assert s.get_or_call("t", "c", "k", fresh)["text"] == "new case" and fresh.calls == 1
+    assert s.stats("t", "c") == {"calls": 1, "reused": 1, "tokens_spent": 1100, "tokens_saved": 1100}
+    assert s.get_or_call("other", "c", "k", fresh)["text"] == "other tenant"
+    assert s.get_or_call("t", "another", "k", fresh)["text"] == "other case"
+    # Tracking active requests does not keep tombstones for erased or completed cases.
+    assert not s._active
+
+
+def test_forget_during_answer_acceptance_discards_the_result():
+    s = reuse.ReuseStore()
+
+    def accept(text):
+        s.forget("t", "c")
+        return True, ""
+
+    assert s.get_or_call("t", "c", "k", Fake("old case"), accept) == {
+        "ok": False, "error": "case_erased"}
+    assert s.stats("t", "c") == {"calls": 0, "reused": 0, "tokens_spent": 0, "tokens_saved": 0}
+    assert s.get_or_call("t", "c", "k", Fake("new case"))["text"] == "new case"
