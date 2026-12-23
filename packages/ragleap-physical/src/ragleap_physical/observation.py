@@ -194,3 +194,13 @@ class Observation:
             "sensors": [dict(id=s.id, kind=s.kind, value=s.value, unit=s.unit) for s in self.sensors],
             "truncated": self.truncated, "dropped": self.dropped, "trust": self.trust,
         }
+
+
+CANONICAL_UNITS = frozenset({"rad", "rad/s", "m", "m/s", "N", "N*m", "s", "kg", "1", "um", "W", "kWh", "Pa", "K"})
+
+
+def canonical_unit(value: Any) -> str:
+    """A unit that a proposal or an expected outcome may use: only the units an observation reports after normalisation."""
+    if not isinstance(value, str) or value not in CANONICAL_UNITS:
+        raise ValidationError("unit is not one that an observation reports")
+    return value
