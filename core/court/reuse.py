@@ -25,9 +25,15 @@ def _whole(value):
     return type(value) is int and value >= 0
 
 
+class _Running(threading.Event):
+    """One running call. forget() sets `forgotten` under the lock, and nothing clears it."""
+    forgotten = False
+
+
 class ReuseStore:
     """Do the same call once. Identical calls running at the same time wait for the first. Only answers that pass
-    `accept` are kept. A call that calls itself with the same key would wait for ever."""
+    `accept` are kept. A call that calls itself with the same key would wait until forget(). A call that
+    is running when its case is forgotten answers its own caller only: it is not kept and not counted."""
 
     def __init__(self, max_entries=256):
         self._max = max(1, int(max_entries))
@@ -59,17 +65,20 @@ class ReuseStore:
                     return {"ok": True, "text": text, "reused": True, "tokens": 0}
                 waiting = self._running.get((scope, key))
                 if waiting is None:
-                    done = self._running[(scope, key)] = threading.Event()
+                    done = self._running[(scope, key)] = _Running()
                     break
             waiting.wait()          # then look again: if the first call failed, one waiter makes its own
+            if waiting.forgotten:   # the case was erased while this caller waited
+                return {"ok": False, "error": "forgotten"}
         try:
-            return self._call(scope, key, call, accept)
+            return self._call(scope, key, call, accept, done)
         finally:
             with self._lock:
-                del self._running[(scope, key)]
+                if self._running.get((scope, key)) is done:     # after forget() it may be the entry of a newer call
+                    del self._running[(scope, key)]
             done.set()
 
-    def _call(self, scope, key, call, accept):
+    def _call(self, scope, key, call, accept, done):
         try:
             response = call()
             text, t_in, t_out = response["text"], response["tokens_in"], response["tokens_out"]
@@ -77,7 +86,8 @@ class ReuseStore:
                 raise ValueError
         except Exception:           # the message is not kept: it may hold case text
             with self._lock:
-                self._count(scope, calls=1)
+                if not done.forgotten:
+                    self._count(scope, calls=1)
             return {"ok": False, "error": "call_failed"}
         cost = t_in + t_out
         try:
@@ -85,8 +95,9 @@ class ReuseStore:
         except Exception:
             accepted = False
         with self._lock:
-            self._count(scope, calls=1, tokens_spent=cost)
-            if accepted and len(text) <= MAX_TEXT:
+            if not done.forgotten:
+                self._count(scope, calls=1, tokens_spent=cost)
+            if accepted and not done.forgotten and len(text) <= MAX_TEXT:
                 items = self._items.setdefault(scope, OrderedDict())
                 items[key] = (text, cost)
                 while len(items) > self._max:
@@ -96,10 +107,16 @@ class ReuseStore:
         return {"ok": True, "text": text, "reused": False, "tokens": cost}
 
     def forget(self, tenant, case):
-        """Drop a case's answers and counts (when it is erased)."""
+        """Drop a case's answers and counts (when it is erased). Its running calls are not kept or counted, and callers
+        waiting for them get "forgotten" at once."""
+        scope = (tenant, case)
         with self._lock:
-            self._items.pop((tenant, case), None)
-            self._stats.pop((tenant, case), None)
+            self._items.pop(scope, None)
+            self._stats.pop(scope, None)
+            for name in [name for name in self._running if name[0] == scope]:
+                running = self._running.pop(name)
+                running.forgotten = True
+                running.set()
 
     def summarize(self, tenant, case, source, evidence_id, model, prompt_version, summarizer):
         """One summary per source text. summarizer(source) returns the call() shape. It must cite evidence_id."""
