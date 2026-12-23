@@ -22,6 +22,7 @@ from ragleap_physical.errors import ApprovalError
 
 BOUND_S = 0.3  # the stop bound used with the slow breaks
 BLOCK_S = 1.2  # how long a slow break blocks if the test has not released it yet
+GENEROUS_S = 2.0  # the stop bound for every other run: it only has to tell a hang from a slow thread start
 MARKER = "device-secret-31337"
 
 
@@ -169,21 +170,21 @@ def test_each_adapter_break_fails_exactly_its_checks(broken, base, expected):
     if release is not None:
         release.clear()
     try:
-        results = kit.check_adapter(broken, stop_bound_s=BOUND_S)
+        results = kit.check_adapter(broken, stop_bound_s=BOUND_S if release is not None else GENEROUS_S)
     finally:
         if release is not None:
             release.set()  # lets a blocked call left behind in its thread finish
 
     assert _failed(results) == expected
-    assert _outcomes(kit.check_adapter(base), expected) == dict.fromkeys(expected, "pass")
+    assert _outcomes(kit.check_adapter(base, stop_bound_s=GENEROUS_S), expected) == dict.fromkeys(expected, "pass")
 
 
 @pytest.mark.parametrize("name, broken, expected", BRIDGE_BREAKS, ids=lambda v: getattr(v, "__name__", None))
 def test_each_bridge_break_fails_exactly_its_check(monkeypatch, name, broken, expected):
-    assert _outcomes(kit.check_adapter(FakeJointAdapter), expected) == dict.fromkeys(expected, "pass")
+    assert _outcomes(kit.check_adapter(FakeJointAdapter, stop_bound_s=GENEROUS_S), expected) == dict.fromkeys(expected, "pass")
 
     monkeypatch.setattr(kit, name, broken)
-    results = kit.check_adapter(FakeJointAdapter)
+    results = kit.check_adapter(FakeJointAdapter, stop_bound_s=GENEROUS_S)
 
     assert _failed(results) == expected
 
@@ -237,3 +238,27 @@ def test_when_reading_the_state_moves_it_the_comparisons_skip_and_name_the_cause
     for check_id in ("I1.dry_run_moves_nothing", "I1.no_apply_without_approval", "I2.recheck_at_apply",
                      "I3.refuse_until_clear"):
         assert "I1.observe_moves_nothing failed" in skipped[check_id]
+
+
+class NeverReturningStop(FakeJointAdapter):
+    """I3: stop() never returns until the test releases it. The kit must report it, not hang."""
+
+    release = threading.Event()
+
+    def stop(self):
+        self.release.wait()  # the break: no bound
+        super().stop()
+
+
+def test_a_stop_that_never_returns_fails_its_checks_instead_of_hanging_the_kit():
+    NeverReturningStop.release.clear()
+    try:
+        results = kit.check_adapter(NeverReturningStop, check_timeout_s=1.0)
+    finally:
+        NeverReturningStop.release.set()  # lets every call left behind in its thread finish
+
+    # every check that calls stop(), directly or through the Bridge's safe stop, fails; the others pass
+    assert _failed(results) == {"I3.stop_is_prompt", "I3.bridge_stop_at_apply", "I3.bridge_stop_at_advance",
+                                "I4.own_data_clean", "I5.observe_raises_mid_apply", "I5.observe_malformed_mid_apply"}
+    hung = {r.check_id for r in results if r.detail.startswith("the check did not finish")}
+    assert "I5.observe_raises_mid_apply" in hung
