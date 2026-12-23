@@ -1,0 +1,156 @@
+name: ragleap voice and phone cross-platform tests
+
+on:
+  pull_request:
+    paths:
+      - 'packages/ragleap-voice/**'
+      - 'packages/ragleap-phone/**'
+      - '.github/workflows/ragleap-voice-phone-cross-platform.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/ragleap-voice/**'
+      - 'packages/ragleap-phone/**'
+      - '.github/workflows/ragleap-voice-phone-cross-platform.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ragleap-voice-phone-cross-platform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: voice and phone (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            python-version: '3.11'
+          - os: windows-latest
+            python-version: '3.12'
+          - os: windows-latest
+            python-version: '3.13'
+          - os: macos-latest
+            python-version: '3.11'
+          - os: macos-latest
+            python-version: '3.12'
+          - os: macos-latest
+            python-version: '3.13'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Record runner details
+        run: |
+          python -c "import platform; print(platform.platform()); print(platform.machine())"
+          python --version
+          python -m pip --version
+
+      - name: Install ragleap-voice test dependencies
+        working-directory: packages/ragleap-voice
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[test]"
+
+      - name: Run ragleap-voice tests
+        id: voice
+        continue-on-error: true
+        working-directory: packages/ragleap-voice
+        run: |
+          python -m pytest -q tests/ -rfEs \
+            --junitxml="${RUNNER_TEMP}/voice-tests.xml"
+
+      - name: Install ragleap-phone test dependencies
+        working-directory: packages/ragleap-phone
+        run: |
+          python -m pip install -e ".[test]"
+
+      - name: Run ragleap-phone tests
+        id: phone
+        continue-on-error: true
+        working-directory: packages/ragleap-phone
+        run: |
+          python -m pytest -q tests/ -rfEs \
+            --junitxml="${RUNNER_TEMP}/phone-tests.xml"
+
+      - name: Check resampling against ragleap-voice
+        id: parity
+        continue-on-error: true
+        working-directory: packages/ragleap-phone
+        run: |
+          python -m pip install -e ../ragleap-voice
+          python -m pytest -q tests/test_resample.py \
+            -k matches_ragleap_voice -rfEs \
+            --junitxml="${RUNNER_TEMP}/resampling-parity.xml"
+
+      - name: Add test counts to the run summary
+        if: always()
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+          RUNNER_NAME: ${{ matrix.os }}
+          VOICE_OUTCOME: ${{ steps.voice.outcome }}
+          PHONE_OUTCOME: ${{ steps.phone.outcome }}
+          PARITY_OUTCOME: ${{ steps.parity.outcome }}
+        run: |
+          python - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          reports = (
+              ("ragleap-voice", "voice-tests.xml", os.environ["VOICE_OUTCOME"]),
+              ("ragleap-phone", "phone-tests.xml", os.environ["PHONE_OUTCOME"]),
+              ("resampling parity", "resampling-parity.xml", os.environ["PARITY_OUTCOME"]),
+          )
+          lines = [
+              f"## Cross-platform tests: {os.environ['RUNNER_NAME']} / Python {os.environ['PYTHON_VERSION']}",
+              "",
+              "| Suite | Result | Tests | Failures | Errors | Skipped |",
+              "|---|---:|---:|---:|---:|---:|",
+          ]
+          for suite, filename, outcome in reports:
+              report = Path(os.environ["RUNNER_TEMP"]) / filename
+              if report.exists():
+                  root = ET.parse(report).getroot()
+                  counts = [
+                      root.attrib.get(key, "0")
+                      for key in ("tests", "failures", "errors", "skipped")
+                  ]
+              else:
+                  counts = ["—"] * 4
+              lines.append(f"| {suite} | {outcome} | " + " | ".join(counts) + " |")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Upload JUnit reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: voice-phone-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: ${{ runner.temp }}/*.xml
+          if-no-files-found: warn
+
+      - name: Report matrix test failures
+        if: always()
+        env:
+          VOICE_OUTCOME: ${{ steps.voice.outcome }}
+          PHONE_OUTCOME: ${{ steps.phone.outcome }}
+          PARITY_OUTCOME: ${{ steps.parity.outcome }}
+        run: |
+          if [[ "$VOICE_OUTCOME" != "success" || "$PHONE_OUTCOME" != "success" || "$PARITY_OUTCOME" != "success" ]]; then
+            echo "One or more test suites failed; see the uploaded JUnit reports." >&2
+            exit 1
+          fi
