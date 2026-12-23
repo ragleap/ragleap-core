@@ -188,9 +188,9 @@ def start():
     At the end every held call is released, also when the test has failed."""
     calls, threads = [], []
 
-    def run(s, call, accept=None, case="c"):
+    def run(s, call, accept=None, case="c", key="k"):
         results = []
-        thread = threading.Thread(target=lambda: results.append(s.get_or_call("t", case, "k", call, accept)), daemon=True)
+        thread = threading.Thread(target=lambda: results.append(s.get_or_call("t", case, key, call, accept)), daemon=True)
         calls.append(call)
         threads.append(thread)
         thread.start()
@@ -246,6 +246,17 @@ def test_a_call_running_when_its_case_is_erased_answers_its_caller_and_leaves_no
     assert s.stats("t", "c") == NOTHING and kept(s) == {}
     assert s.get_or_call("t", "c", "k", Fake("new", 2, 2)) == NEW
     assert s.stats("t", "c") == {"calls": 1, "reused": 0, "tokens_spent": 4, "tokens_saved": 0}
+
+
+def test_every_running_call_of_an_erased_case_leaves_nothing(start):
+    s, first, second = reuse.ReuseStore(), Held(), Held("new", 2)
+    first_thread, first_results = start(s, first, key="k")
+    second_thread, second_results = start(s, second, key="other key")
+    s.forget("t", "c")
+    finish(first_thread, first)
+    finish(second_thread, second)
+    assert first_results == [OLD] and second_results == [NEW]
+    assert s.stats("t", "c") == NOTHING and kept(s) == {}
 
 
 def test_a_case_erased_while_its_answer_is_checked_leaves_nothing():
