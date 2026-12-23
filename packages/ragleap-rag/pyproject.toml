@@ -27,7 +27,7 @@ classifiers = [
 dependencies = [
     "psycopg2-binary>=2.9.0",
     "requests>=2.31.0",
-    "pypdf>=6.15.0",
+    "pypdf>=7.2.0",
     "python-docx>=1.1.0",
     "tiktoken>=0.12.0",
 ]
