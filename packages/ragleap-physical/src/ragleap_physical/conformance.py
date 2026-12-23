@@ -10,12 +10,14 @@ Pre-alpha, simulation only. A third party calls this from its own pytest to chec
 Invariants: I1 nothing moves before approval, I2 the check is repeated at apply, I3 stop never waits, I4 device data is
 untrusted, I5 fail closed on unknown state. Every check goes through public behaviour only: the adapter's methods, and a
 Bridge built over the adapter with a permissive test envelope (wide limits, so the adapter is what is tested). A control
-adapter is one whose ``targets()`` lists at least one name; ``control=`` overrides that. The kit moves the first target by
-a small step (0.1 rad, or 0.5 um for a target reported in um) from where it is.
+adapter is one whose ``targets()`` lists at least one name; ``control=True`` also accepts one whose ``targets()`` is None.
+The kit moves the first target by a small step (0.1 rad, or 0.5 um for a target reported in um) from where it is.
 
 The kit never raises for a broken adapter: every failure is a ``CheckResult``. A detail names the step and the error type,
-never an error message or a device value. Calls that could hang (stop, refuse_commands, a stop during an apply) run in
-daemon threads with a bound; a call that hangs is left behind in its thread. Standard library and this package only.
+never an error message or a device value. Every check runs in a daemon thread with a bound, and stop(),
+refuse_commands() and Bridge.stop() have a tighter bound of their own. A call that hangs fails its check and is left
+behind in its thread. The setup (the factory and the first read of the adapter) is not bounded. Standard library and
+this package only.
 
 It does not check real hardware, timing on real devices, or adapters outside simulation. It is not exported from
 ``ragleap_physical.__all__``.
@@ -38,6 +40,7 @@ from .proposal import ExpectedOutcome, Proposal
 
 STOP_BOUND_S = 0.5  # stop() and refuse_commands() must return within this
 HANG_S = 10.0  # longest wait for a call that should finish; only reached when something is broken
+CHECK_TIMEOUT_S = 15.0  # one check that takes longer fails: some adapter call hangs
 HORIZON_S = 0.5  # simulated seconds each command runs for
 SAMPLES = 10  # velocity samples taken while a command runs
 MAX_STEPS = 10_000
@@ -271,15 +274,27 @@ class _Context:
         adapter.apply(self.plan.target, self.plan.command, self.plan.value)
 
 
+def _is_control(names: Optional[list], control: Optional[bool]) -> bool:
+    if control is None:
+        return bool(names)
+    if not isinstance(control, bool):
+        raise _Failed("control must be True, False or None")
+    if control is False and names:
+        raise _Failed("control=False, but targets() lists names: an observe-only adapter lists none")
+    if control is True and names is not None and not names:
+        raise _Failed("control=True, but targets() is empty: the adapter says it moves nothing")
+    return control
+
+
 def _make_plan(adapter: Any, control: Optional[bool]) -> _Plan:
     names = adapter.targets()
-    is_control = bool(names) if control is None else control
-    if not is_control:
+    if not _is_control(names, control):
         return _Plan(False)
-    if not names:
-        raise _Failed("a control adapter must list its targets")
     obs = _observation(adapter)
     units = {e.id: e.pos_unit for e in obs.entities}
+    names = list(names) if names else list(units)  # control=True and targets() is None: every entity is a target
+    if not names:
+        raise _Failed("a control adapter needs a target, and the observation has no entity")
     target = names[0]
     if target not in units:
         raise _Failed("the first target is not an entity in the observation")
@@ -640,7 +655,7 @@ CHECKS = (
 )
 
 
-def _run(invariant: str, name: str, check: Callable[[_Context], None], ctx: _Context) -> CheckResult:
+def _outcome(invariant: str, name: str, check: Callable[[_Context], None], ctx: _Context) -> CheckResult:
     try:
         check(ctx)
     except _Failed as exc:
@@ -652,12 +667,27 @@ def _run(invariant: str, name: str, check: Callable[[_Context], None], ctx: _Con
     return CheckResult(invariant, name, "pass")
 
 
-def check_adapter(factory: Callable[[], Any], *, control: Optional[bool] = None,
-                  stop_bound_s: float = STOP_BOUND_S) -> list:
+def _run(invariant: str, name: str, check: Callable[[_Context], None], ctx: _Context, timeout_s: float) -> CheckResult:
+    """Run one check in a daemon thread. A check that does not finish within ``timeout_s`` fails and is left behind."""
+    box: dict = {}
+    worker = threading.Thread(target=lambda: box.setdefault("result", _outcome(invariant, name, check, ctx)),
+                              daemon=True, name="conformance-check")
+    worker.start()
+    worker.join(timeout_s)
+    if worker.is_alive() or "result" not in box:
+        return CheckResult(invariant, name, "fail", "the check did not finish within the bound: an adapter call hangs")
+    return box["result"]
+
+
+def check_adapter(factory: Callable[[], Any], *, control: Optional[bool] = None, stop_bound_s: float = STOP_BOUND_S,
+                  check_timeout_s: float = CHECK_TIMEOUT_S) -> list:
     """Run every check on fresh adapters from ``factory`` and return one ``CheckResult`` per check.
 
-    ``control`` overrides the detection (a control adapter lists targets). ``stop_bound_s`` is how long stop() and
-    refuse_commands() may take. An error raised by ``factory`` itself is not caught.
+    ``control=None`` detects the kind: a control adapter lists targets. ``control=True`` also accepts an adapter whose
+    ``targets()`` is None and then uses every entity of its observation as a target. A ``control`` that contradicts
+    ``targets()`` is a setup failure. ``stop_bound_s`` is how long stop() and refuse_commands() may take, and
+    ``check_timeout_s`` how long one check may take. The factory call and the first read of the adapter (the setup) are
+    not bounded, and an error raised by ``factory`` itself is not caught.
     """
     try:
         plan = _make_plan(factory(), control)
@@ -673,16 +703,16 @@ def check_adapter(factory: Callable[[], Any], *, control: Optional[bool] = None,
         elif scope == _OBSERVE_ONLY and plan.control:
             results.append(CheckResult(invariant, name, "skip", "control adapter: this check is for observe-only adapters"))
         else:
-            results.append(_run(invariant, name, check, ctx))
+            results.append(_run(invariant, name, check, ctx, check_timeout_s))
         if check is _i1_observe_moves_nothing:
             ctx.stable = results[-1].outcome != "fail"
     return results
 
 
-def assert_conforms(factory: Callable[[], Any], *, control: Optional[bool] = None,
-                    stop_bound_s: float = STOP_BOUND_S) -> list:
+def assert_conforms(factory: Callable[[], Any], *, control: Optional[bool] = None, stop_bound_s: float = STOP_BOUND_S,
+                    check_timeout_s: float = CHECK_TIMEOUT_S) -> list:
     """Raise ``AssertionError`` listing every failed check. Returns the results when nothing failed."""
-    results = check_adapter(factory, control=control, stop_bound_s=stop_bound_s)
+    results = check_adapter(factory, control=control, stop_bound_s=stop_bound_s, check_timeout_s=check_timeout_s)
     failed = [r for r in results if r.failed]
     if failed:
         raise AssertionError("adapter does not conform: " + "; ".join(f"{r.check_id}: {r.detail}" for r in failed))
