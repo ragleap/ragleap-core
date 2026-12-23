@@ -228,6 +228,13 @@ def _expect_refusal(call: Callable[[], Any], what: str, kinds: Any = ValueError)
 class _Context:
     def __init__(self, factory: Callable[[], Any], plan: _Plan, bound_s: float) -> None:
         self.factory, self.plan, self.bound_s = factory, plan, bound_s
+        self.stable = True  # set from I1.observe_moves_nothing, which runs first
+
+    def unchanged(self, before: Any, adapter: Any) -> bool:
+        """Compare the state now with ``before``. If reading the state changes it, no comparison means anything."""
+        if not self.stable:
+            raise _Skipped("reading the state changes it (I1.observe_moves_nothing failed), so it cannot be compared")
+        return _same(before, _snap(adapter))
 
     def fresh(self) -> Any:
         return self.factory()
@@ -303,11 +310,11 @@ def _i1_dry_run_moves_nothing(ctx: _Context) -> None:
     before = _snap(adapter)
     by = _observation(adapter).sim_time_s + HORIZON_S
     adapter.dry_run(ctx.plan.target, ctx.plan.command, ctx.plan.value, by, MAX_STEPS)
-    if not _same(before, _snap(adapter)):
+    if not ctx.unchanged(before, adapter):
         raise _Failed("dry_run changed the observation")
     adapter.advance(by, MAX_STEPS)
     twin.advance(by, MAX_STEPS)
-    if not _same(_snap(adapter), _snap(twin)):
+    if not ctx.unchanged(_snap(twin), adapter):
         raise _Failed("after the same advance, the adapter that ran a dry run differs from one that did not")
 
 
@@ -319,7 +326,7 @@ def _i1_no_apply_without_approval(ctx: _Context) -> None:
     _expect_refusal(lambda: bridge.apply(proposal), "Bridge.apply without approval", ApprovalError)
     if "apply" in probe.calls:
         raise _Failed("a command reached adapter.apply without approval")
-    if not _same(before, _snap(probe.inner)):
+    if not ctx.unchanged(before, probe.inner):
         raise _Failed("propose or a refused apply changed the adapter's state")
 
 
@@ -372,7 +379,7 @@ def _i2_recheck_at_apply(ctx: _Context) -> None:
         raise _Failed("the changed prediction was not refused as prediction_invalid")
     if probe.dry_run_args[-1] != (proposal.target, proposal.command, proposal.value):
         raise _Failed("the dry run at apply was for a different command than the approved one")
-    if not _same(before, _snap(probe.inner)):
+    if not ctx.unchanged(before, probe.inner):
         raise _Failed("a refused apply changed the adapter's state")
 
 
@@ -429,7 +436,7 @@ def _i3_refuse_until_clear(ctx: _Context) -> None:
     before = _snap(adapter)
     _bounded(lambda: _refuse(adapter), "refuse_commands() from another thread", ctx.bound_s)
     _expect_refusal(lambda: ctx.command(adapter), "apply() after refuse_commands()")
-    if not _same(before, _snap(adapter)):
+    if not ctx.unchanged(before, adapter):
         raise _Failed("a refused apply changed the adapter's state")
     adapter.clear_stop()
     try:
@@ -606,7 +613,7 @@ def _i5_observe_only_refuses(ctx: _Context) -> None:
     _expect_refusal(lambda: bridge.propose(requested_by=REQUESTER, target=target, command="set_position_target",
                                            value=0.0, unit="rad", expected_outcome=outcome),
                     "a proposal on an observe-only Bridge", CapabilityError)
-    if not _same(before, _snap(adapter)):
+    if not ctx.unchanged(before, adapter):
         raise _Failed("a refused call changed the adapter's state")
 
 
@@ -667,6 +674,8 @@ def check_adapter(factory: Callable[[], Any], *, control: Optional[bool] = None,
             results.append(CheckResult(invariant, name, "skip", "control adapter: this check is for observe-only adapters"))
         else:
             results.append(_run(invariant, name, check, ctx))
+        if check is _i1_observe_moves_nothing:
+            ctx.stable = results[-1].outcome != "fail"
     return results
 
 
