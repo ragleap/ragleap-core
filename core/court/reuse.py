@@ -25,6 +25,15 @@ def _whole(value):
     return type(value) is int and value >= 0
 
 
+class _ActiveCalls:
+    """One case's in-flight generation; kept only while requests are active."""
+
+    def __init__(self):
+        self.users = 0
+        self.erased = False
+        self.running = {}
+
+
 class ReuseStore:
     """Do the same call once. Identical calls running at the same time wait for the first. Only answers that pass
     `accept` are kept. A call that calls itself with the same key would wait for ever."""
@@ -32,7 +41,7 @@ class ReuseStore:
     def __init__(self, max_entries=256):
         self._max = max(1, int(max_entries))
         self._lock = threading.Lock()
-        self._items, self._running, self._stats = {}, {}, {}
+        self._items, self._active, self._stats = {}, {}, {}
 
     def stats(self, tenant, case):
         with self._lock:
@@ -45,31 +54,49 @@ class ReuseStore:
             row[name] += value
 
     def get_or_call(self, tenant, case, key, call, accept=None):
-        """call() returns {"text", "tokens_in", "tokens_out"}. Returns {"ok", "text", "reused", "tokens"}."""
+        """call() returns {"text", "tokens_in", "tokens_out"}. Returns {"ok", "text", "reused", "tokens"} on success.
+        If the case is erased before a request commits its result, it returns {"ok": False, "error": "case_erased"}."""
         if not all(isinstance(v, str) and v for v in (tenant, case, key)):
             return {"ok": False, "error": "bad_request"}
         scope = (tenant, case)
+        with self._lock:
+            active = self._active.get(scope)
+            if active is None:
+                active = self._active[scope] = _ActiveCalls()
+            active.users += 1
+        try:
+            return self._get_or_call(scope, active, key, call, accept)
+        finally:
+            with self._lock:
+                active.users -= 1
+                if not active.users and self._active.get(scope) is active:
+                    del self._active[scope]
+
+    def _get_or_call(self, scope, active, key, call, accept):
+        """Work only within the request's original generation, even after waiting."""
         while True:
             with self._lock:
+                if active.erased:
+                    return {"ok": False, "error": "case_erased"}
                 items = self._items.get(scope, {})
                 if key in items:
                     items.move_to_end(key)
                     text, cost = items[key]
                     self._count(scope, reused=1, tokens_saved=cost)
                     return {"ok": True, "text": text, "reused": True, "tokens": 0}
-                waiting = self._running.get((scope, key))
+                waiting = active.running.get(key)
                 if waiting is None:
-                    done = self._running[(scope, key)] = threading.Event()
+                    done = active.running[key] = threading.Event()
                     break
             waiting.wait()          # then look again: if the first call failed, one waiter makes its own
         try:
-            return self._call(scope, key, call, accept)
+            return self._call(scope, active, key, call, accept)
         finally:
             with self._lock:
-                del self._running[(scope, key)]
-            done.set()
+                del active.running[key]
+                done.set()
 
-    def _call(self, scope, key, call, accept):
+    def _call(self, scope, active, key, call, accept):
         try:
             response = call()
             text, t_in, t_out = response["text"], response["tokens_in"], response["tokens_out"]
@@ -77,14 +104,21 @@ class ReuseStore:
                 raise ValueError
         except Exception:           # the message is not kept: it may hold case text
             with self._lock:
+                if active.erased:
+                    return {"ok": False, "error": "case_erased"}
                 self._count(scope, calls=1)
             return {"ok": False, "error": "call_failed"}
+        with self._lock:
+            if active.erased:
+                return {"ok": False, "error": "case_erased"}
         cost = t_in + t_out
         try:
             accepted = accept is None or accept(text)[0] is True
         except Exception:
             accepted = False
         with self._lock:
+            if active.erased:
+                return {"ok": False, "error": "case_erased"}
             self._count(scope, calls=1, tokens_spent=cost)
             if accepted and len(text) <= MAX_TEXT:
                 items = self._items.setdefault(scope, OrderedDict())
@@ -96,10 +130,16 @@ class ReuseStore:
         return {"ok": True, "text": text, "reused": False, "tokens": cost}
 
     def forget(self, tenant, case):
-        """Drop a case's answers and counts (when it is erased)."""
+        """Drop answers and counts and invalidate in-flight requests for this case."""
+        scope = (tenant, case)
         with self._lock:
-            self._items.pop((tenant, case), None)
-            self._stats.pop((tenant, case), None)
+            self._items.pop(scope, None)
+            self._stats.pop(scope, None)
+            active = self._active.pop(scope, None)
+            if active is not None:
+                active.erased = True
+                for done in active.running.values():
+                    done.set()  # old waiters stop; new requests use a new generation
 
     def summarize(self, tenant, case, source, evidence_id, model, prompt_version, summarizer):
         """One summary per source text. summarizer(source) returns the call() shape. It must cite evidence_id."""
