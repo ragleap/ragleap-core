@@ -3228,6 +3228,11 @@
          "has_default": true,
          "kind": "KEYWORD_ONLY",
          "name": "thermal_drift_um_per_part"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "taylor_wear"
         }
        ]
       },

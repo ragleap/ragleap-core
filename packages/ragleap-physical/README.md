@@ -25,6 +25,9 @@ lives in the bridge, in one place. The model cannot change the limits.
 - A simulated machine tool (tool wear): the AI can only adjust a tool offset, in micrometres, inside an envelope (range,
   step size, minimum gap between changes). Changing the tool is a human action and is not a command. It is a model with
   invented numbers and says nothing about a real machine. See the [tool offset glossary](docs/industry/tool-offset-glossary.md).
+  An opt-in Taylor-style wear model accepts explicit `V`, `C`, `n` and `t_cut_min`; the wear curve, flank-wear limit,
+  clearance angle and scatter are assumptions, not a real process fit. Example values are illustrative only. The original
+  wear law remains the default, and the Bridge envelope still controls offsets.
 - Hardened after independent review (see the CHANGELOG): stricter input and prediction checks, no self-approval.
 - A three-joint arm model (MuJoCo XML in `examples/robots/`, plus a built-in stand-in), an offline ROS 2 observe-only mock that
   needs no ROS install, and a repeatability experiment in `benchmarks/` (exact replay within one installed environment;
