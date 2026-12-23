@@ -7,6 +7,7 @@ replayed. Who may read a case is the caller's job.
 """
 import re
 import threading
+from uuid import uuid4
 from collections import OrderedDict, deque
 
 KINDS = ("spawn", "assignment", "model_call_start", "model_call_end", "checker_call", "question", "answer",
@@ -27,7 +28,7 @@ class Bus:
         self._clock, self.enabled = clock, enabled is True
         self._max_events, self._max_cases, self._max_subscribers = max_events, max_cases, max_subscribers
         self._lock = threading.Lock()
-        self._tenants = {}          # tenant -> OrderedDict(case -> {"seq", "events", "listeners"})
+        self._tenants = {}          # tenant -> OrderedDict(case -> {"generation", "seq", "events", "listeners"})
         self.listener_errors = 0
 
     def _case(self, tenant, case):
@@ -36,7 +37,7 @@ class Bus:
         if case not in cases:
             while len(cases) >= self._max_cases:
                 cases.popitem(last=False)
-            cases[case] = {"seq": 0, "events": deque(maxlen=self._max_events), "listeners": []}
+            cases[case] = {"generation": uuid4().hex, "seq": 0, "events": deque(maxlen=self._max_events), "listeners": []}
         return cases[case]
 
     def publish(self, tenant, case, kind, **fields):
@@ -68,10 +69,16 @@ class Bus:
                 self.listener_errors += 1
         return {"ok": True, "id": event["id"]}
 
-    def events(self, tenant, case, after=0, agent=None, package=None, side=None):
+    def feed_snapshot(self, tenant, case):
+        """The generation, newest id and retained events, read atomically; no case is created."""
         with self._lock:
             box = self._tenants.get(tenant, {}).get(case)
-            found = [dict(e) for e in box["events"]] if box else []
+            if box is None:
+                return None, 0, []
+            return box["generation"], box["seq"], [dict(e) for e in box["events"]]
+
+    def events(self, tenant, case, after=0, agent=None, package=None, side=None):
+        _, _, found = self.feed_snapshot(tenant, case)
         wanted = {"agent": agent, "package": package, "side": side}
         return [e for e in found if e["id"] > after and all(v is None or e.get(k) == v for k, v in wanted.items())]
 
