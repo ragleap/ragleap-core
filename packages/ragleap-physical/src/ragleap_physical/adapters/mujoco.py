@@ -54,7 +54,7 @@ class MujocoAdapter(Adapter):
             xml_root = ET.fromstring(model_xml)
         except ET.ParseError:
             raise ValueError("model_xml must be valid XML") from None
-        if any("file" in element.attrib for element in xml_root.iter()):
+        if any(name.startswith("file") for element in xml_root.iter() for name in element.attrib):
             raise ValueError("model_xml must be self-contained; external file references are unsupported")
         self._model_id, self._seed = model_id, int(seed)
         self._sha = hashlib.sha256(model_bytes).hexdigest()

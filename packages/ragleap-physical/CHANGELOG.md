@@ -5,6 +5,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- The MuJoCo adapter refuses every attribute of caller-supplied XML whose name starts with `file`, including the six cube-texture face attributes.
 - `Bridge.approve()` and `Bridge.apply()` accept only a `Proposal` of that exact type and act on the copy held in the ledger; a subclass is refused with an `ApprovalError` (#2199).
 - A stop requested while `clear_stop()` is running is no longer lost (#2181).
 - Proposals and expected outcomes accept only the units that an observation reports after its units are normalised (`rad`, `rad/s`, `m`, `m/s`, `N`, `N*m`, `s`, `kg`, `1`, `um`, `W`, `kWh`, `Pa`, `K`); an expected outcome in `deg`, `mm` or `bar` is refused with a `ValidationError` instead of being accepted and never verifying.
