@@ -283,10 +283,6 @@ def test_apply_racing_approve_from_another_thread_never_runs_on_a_half_made_appr
     assert ("rejected", "no_valid_approval") not in codes(bridge)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: Bridge.apply trusts the digest() of the object it is given and sends that object's fields to the "
-    "adapter. Only reachable by code that calls Bridge.apply directly; the four tools, the MCP server and the "
-    "console cannot reach it (the console applies the stored proposal)."))
 def test_apply_acts_only_on_the_proposal_the_person_approved():
     bridge, adapter, _ = make()
     p = propose(bridge)
@@ -298,12 +294,24 @@ def test_apply_acts_only_on_the_proposal_the_person_approved():
 
     other = SameDigest(**{**{f.name: getattr(p, f.name) for f in dataclasses.fields(Proposal)},
                           "value": 0.9, "expected_outcome": outcome(lo=0.85, hi=0.95)})
-    try:
+    with pytest.raises(ApprovalError, match="approved Proposal instance"):
         bridge.apply(other)
-    except ApprovalError:
-        pass
-    assert adapter.applied in ([], [("joint_1", "set_position_target", 0.5)]), (
-        f"the adapter got a value no person approved: {adapter.applied!r}; audit says digest {bridge.audit[-1].get('digest')}")
+    assert adapter.applied == []
+
+
+def test_approve_rejects_a_proposal_subclass_with_a_matching_digest():
+    bridge, _adapter, _ = make()
+    p = propose(bridge)
+
+    class SameDigest(Proposal):
+        def digest(self):
+            return p.digest()
+
+    other = SameDigest(**{**{f.name: getattr(p, f.name) for f in dataclasses.fields(Proposal)},
+                          "value": 0.9, "expected_outcome": outcome(lo=0.85, hi=0.95)})
+    with pytest.raises(ApprovalError, match="validated Proposal instance"):
+        bridge.approve(other, PERSON)
+    assert bridge._ledger[p.proposal_id]["state"] == "validated"
 
 
 # ---- the four tools and the MCP server
