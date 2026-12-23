@@ -42,9 +42,9 @@ I5.observe_only_refuses skip
 
 Replace `FakeJointAdapter` with your adapter class, or with a `lambda` that builds it with arguments.
 
-- An adapter whose `targets()` lists at least one name is a control adapter. Anything else is observe-only. Pass `control=True` or `control=False` to override.
+- An adapter whose `targets()` lists at least one name is a control adapter. Anything else is observe-only. If your control adapter keeps the default `targets()` (None), pass `control=True`: the kit then uses every entity of the observation as a target. A `control` value that contradicts `targets()` is reported as a `setup.plan` failure.
 - Some checks are for control adapters only and some for observe-only adapters only. The others are skipped, with the reason in `detail`.
-- `stop_bound_s` (default 0.5) is how long `stop()` and `refuse_commands()` may take.
+- `stop_bound_s` (default 0.5) is how long `stop()`, `refuse_commands()` and `Bridge.stop()` may take. `check_timeout_s` (default 15) is how long one check may take. A check that runs longer fails, because some adapter call hangs.
 - Each result has `invariant`, `name`, `outcome` (`pass`, `fail` or `skip`) and `detail`. A detail names the step and the error type. It never repeats an error message or a device value, so you can publish it.
 - The kit is `ragleap_physical.conformance`. It is not in `ragleap_physical.__all__`.
 
@@ -93,7 +93,7 @@ Every check has at least one deliberate break in `tests/test_conformance_kit_bre
 - Real hardware, timing on real devices, or adapters outside simulation. The Bridge refuses an adapter that does not say it is simulated.
 - A real race inside your adapter. The kit never runs two adapter methods at the same time. It holds the Bridge at the boundary of an adapter call, so a stop that lands inside a running `apply()` or `advance()` is not tested.
 - Every target, command or value. It moves the first target one small step. A target whose range does not include that step fails.
-- A hang in `observe_raw()`, `dry_run()`, `apply()` or `advance()` called directly. Only `stop()`, `refuse_commands()`, `Bridge.stop()` and a stopped Bridge apply run with a bound. A call that hangs is left in a daemon thread.
+- A hang during setup. The factory call and the first read of the adapter are not bounded. Inside a check, a call that hangs fails the check and is left in a daemon thread.
 - A factory that does not build the same start state each time. `I1.dry_run_moves_nothing` is then skipped.
 
 ## Where it was run
