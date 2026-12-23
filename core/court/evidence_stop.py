@@ -38,6 +38,50 @@ class MissingEvidence:
             raise ValueError("invalid missing evidence declaration")
 
 
+def plan_missing_evidence(requirements, *, approved_sources=None):
+    """Classify outstanding requirements for a trusted case controller; do not dispatch anything.
+
+    Each requirement is a dict with MissingEvidence's three fields. The controller supplies current, case-specific
+    approved source candidates, each bound to the exact same three fields plus channel (web or connector) and a
+    registered source id. Provider hints alone never authorize a search. The plan does not reserve tokens, check
+    the source's permissions or replace the outward-action gate.
+    """
+    def parse(records, *, source=False):
+        fields = {"key", "description", "provider"} | ({"channel", "source"} if source else set())
+        if type(records) is not list or len(records) > _MAX_REQUIREMENTS:
+            return None
+        parsed = {}
+        for row in records:
+            if (type(row) is not dict or any(type(k) is not str for k in row)
+                    or row.keys() != fields or any(type(v) is not str for v in row.values())):
+                return None
+            try:
+                requirement = MissingEvidence(row["key"], row["description"], row["provider"])
+            except ValueError:
+                return None
+            if requirement.key in parsed:
+                return None
+            if source and (row["channel"] not in ("web", "connector") or not _valid(row["source"], _KEY)):
+                return None
+            parsed[requirement.key] = (requirement, dict(row))
+        return parsed
+
+    needed = parse(requirements)
+    allowed = parse([] if approved_sources is None else approved_sources, source=True)
+    if needed is None:
+        return {"ok": False, "error": "bad_requirements"}
+    if allowed is None:
+        return {"ok": False, "error": "bad_approved_sources"}
+    search, human = [], []
+    for key, (requirement, _) in needed.items():
+        match = allowed.get(key)
+        if match and match[0] == requirement:
+            search.append({**match[1], "requires_approval": True})
+        else:
+            human.append({**vars(requirement), "channel": "manual", "requires_approval": True})
+    return {"ok": True, "search_proposals": search, "human_requests": human}
+
+
 class EvidenceStop:
     """One in-memory case guard. Call before dispatch and after admission, never to dispatch."""
 
