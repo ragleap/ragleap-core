@@ -11,7 +11,7 @@ from ragleap_flows.flow import (DEADLINE_SECONDS, MAX_AGENT_STEPS, MAX_CHOICES, 
                                 from_dict, from_json)
 from ragleap_flows.runner import FlowResult, FlowRunner
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 __all__ = [
     "DEADLINE_SECONDS", "Flow", "FlowError", "FlowResult", "FlowRunner", "MAX_AGENT_STEPS", "MAX_CHOICES", "MAX_DATA_BYTES",

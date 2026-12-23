@@ -3,6 +3,29 @@
 All notable changes to `ragleap-flows` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.1] - 2026-12-23
+
+Design: #2228. When a `ragleap-agents` agent refuses to resume because it changed, the flow now stays paused and says why.
+
+### Behaviour changes (read first)
+- **A flow whose agent step meets a changed agent is no longer closed.** Before (0.2.0 with ragleap-agents 0.8.1), `resume()` finished the flow as `failed` (`agent_unavailable:<step>`) and raised the generic `ResumeError("unknown run")`; restoring the old agent did not help. Now `resume()` puts the flow run back exactly as it was paused (`awaiting_approval`, same pending step) and raises `ResumeError("the agent changed since the run was paused")`. Restoring the old agent lets the same run resume. A rejection is handled the same way.
+- Only the run's owner sees the new message: the ownership check still comes first, so another tenant, an unknown run and a damaged state still get `unknown run`.
+- Every other agent refusal (agent removed, damaged pointer, any other `ResumeError`) behaves as before: the flow fails and the caller gets `unknown run`.
+- **New dependency minimum:** `ragleap-agents>=0.8.1` (was 0.8.0), the release that raises this error.
+- New audit event `resume.refused` with `step` and `reason: "agent_changed"`: no tool names, no values.
+
+### Does not defend
+- The case is recognised by the exact text of the agents error; a test pins it to the installed agents release and fails if the wording changes. A dedicated exception in ragleap-agents would remove this.
+- The restore is a second write after the claim: a crash between the claim and the restore leaves the run `running`, like any crash during a resume.
+- If the audit write fails the error reaches the caller, but the flow run has already been restored.
+- A swapped model or changed tool code is still not detected (ragleap-agents does not cover them either).
+
+### Verified
+- 278 tests (264 older + 14 new); 191 of 191 deliberate breaks caught (176 older + 15 new), on Python 3.12, 3.10 and with the lowest dependency versions.
+
+### Not verified
+- A real model provider, Windows and macOS.
+
 ## [0.2.0] - 2026-12-07
 
 Design: #1698 (refines the AgentStep sketch in #794). A flow can now run a `ragleap-agents` `Agent` as a step, for the run's scope.
