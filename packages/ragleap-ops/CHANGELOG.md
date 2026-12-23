@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-23
+
+### Upgrading
+
+- From 0.6.4 with `ingress.enabled: true`: the old Certificate `ragleap-app-tls-secret` stays after `helm upgrade`. Delete it once: `kubectl delete certificate ragleap-app-tls-secret -n <namespace>`. Observed in run 51295086244 (kind, cert-manager v1.22.0, Ingress, Certificate and Service templates only): HTTPS worked before and after the delete.
+
 ### Fixed
 
 - Helm Ingress no longer requests a second Certificate for the TLS Secret already owned by the explicit Certificate. The issuer, Secret name, and opt-in ingress values are unchanged. The competing-Certificate warning was observed in ingress-tls-test run 51068376247.

@@ -134,6 +134,13 @@ against the live application.
 > CI tests Ingress and TLS on kind with Traefik and a private test CA
 > (`ingress-tls-test`). Other controllers and Let's Encrypt are not tested.
 
+**Upgrading from 0.6.4 with Ingress enabled:** the old Certificate stays after
+`helm upgrade`. Delete it once:
+
+```bash
+kubectl delete certificate ragleap-app-tls-secret -n <namespace>
+```
+
 The Helm chart includes an optional Ingress + cert-manager Certificate
 (disabled by default via `ingress.enabled: false`). Enabling it requires:
 
