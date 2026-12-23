@@ -6,7 +6,7 @@ import re
 from core.court import messages as M
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-FUNCTIONS = ["answer", "ask", "expire", "next_round", "round_limit", "state"]
+FUNCTIONS = ["answer", "ask", "expire", "missing_requests", "next_round", "round_limit", "state"]
 CODES = {"bad_records", "too_many_records", "bad_budget", "bad_round_tokens", "bad_limit", "limit_changed", "round_limit", "round_not_started",
          "rounds_left", "bad_budget_spent", "closed", "bad_claims", "bad_evidence", "not_a_critic", "unknown_claim", "bad_evidence_ref",
          "unknown_evidence", "duplicate_question", "too_many_questions", "unknown_question", "already_answered", "late_answer",
