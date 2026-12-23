@@ -5,7 +5,7 @@ import re
 from core import subagents
 
 DOC = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "ai-court.md").read_text()
-SECTIONS = ["What it is for", "Target levels", "The case file", "The evidence ledger", "Roles", "How a case runs", "Verdicts",
+SECTIONS = ["What it is for", "Target levels", "The case file", "The evidence ledger", "Roles", "How a case runs", "The n-agent method", "Verdicts",
             "Mathematics and other checks in code", "Tokens", "How many agents", "Observability", "Threats and answers",
             "Responsible use", "Not promised", "Stages"]
 
@@ -54,5 +54,79 @@ def test_the_checkers_are_code_and_the_ledger_rules_are_stated():
 def test_the_stage_issues_named_in_the_page_are_the_ones_filed():
     stages = DOC.split("## Stages")[1]
     for ref in ("#1831", "#1832", "#1833", "#1834", "#1835", "#1836", "#1837", "#1838", "#1839", "#1840", "#1841", "#1842", "#1843",
-                "#1844", "#1845", "#1846", "#1847", "#1848", "#1849"):
+                "#1844", "#1845", "#1846", "#1847", "#1848", "#1849", "#2058"):
         assert ref in stages, ref
+
+
+# ---------------------------------------------------------------- the n-agent method (#2058)
+
+def _method():
+    found = re.search(r"^## The n-agent method\n(.*?)(?=^## )", DOC, re.S | re.M)
+    assert found, "no section The n-agent method"
+    return " ".join(found.group(1).split())
+
+
+def test_the_method_has_its_five_steps_in_order():
+    part = _method()
+    steps = ["**Fission.**", "**Three sides.**", "**Cross-examination.**", "**Fusion.**", "**When splitting stops.**"]
+    places = [part.find(step) for step in steps]
+    assert -1 not in places and places == sorted(places), dict(zip(steps, places))
+
+
+def test_the_method_says_what_is_built_and_what_is_not():
+    part = _method()
+    built, _, missing = part.partition("Not built:")
+    assert "Built as libraries that no court run calls yet:" in built and missing
+    assert "Some of these libraries use each other, and `replication.py` has a command line of its own." in missing
+    for name in ("orchestrator.py", "registry.py", "rods.py", "crossexam.py", "closure.py", "strategies.py", "proof.py", "prooflog.py", "replication.py"):
+        assert "`%s`" % name in built, name
+    missing = missing.split(". ")[0]
+    for name in ("work packages (#1924)", "fusion (#1925)", "the court run (#1836)", "any model call"):
+        assert name in missing, name
+
+
+def test_the_table_of_what_is_built_fits_the_files_and_the_top_of_the_page_points_to_it():
+    court = pathlib.Path(__file__).resolve().parent.parent / "core" / "court"
+    built, _, _ = _method().partition("Not built:")
+    names = re.findall(r"`([a-z_]+\.py)`", built)
+    assert len(names) == 9 and all((court / name).is_file() for name in names), names
+    assert not (court / "packages.py").exists() and not (court / "fusion.py").exists()       # the plans of #1924 and #1925
+    top = DOC.split("## What it is for")[0]
+    assert "Nothing else on this page is built yet" not in top
+    assert 'the table of what is built and what is not is in the section "The n-agent method".' in top
+
+
+def test_the_method_links_to_the_two_pages_and_explains_one_answer():
+    part = _method()
+    assert "court-crossexam.md" in part and "court-closure.md" in part
+    assert '"Advocates may answer once" means one answer for each question; the number of rounds is limited.' in part
+    assert "Critics attack; advocates may answer once." in DOC           # step 4 of "How a case runs" is as it was
+
+
+def test_the_method_names_the_five_closure_conditions_of_the_code():
+    from core.court import closure
+    part = _method()
+    places = [part.find("| `%s` |" % name) for name in closure.CONDITIONS]
+    assert len(places) == 5 and -1 not in places and places == sorted(places), dict(zip(closure.CONDITIONS, places))
+
+
+def test_the_method_marks_the_rules_that_no_code_enforces():
+    part = _method()
+    for sentence in ("A package that cannot close within its budget stops with \"cannot decide\" and the exact list of what is missing. "
+                     "No code records this stop in the proof log yet. `resume.run_package` keeps a state `stopped` of its own, for a package whose step failed "
+                     "too often, which is another rule. A stop by a person is a `human` record that `rods.py` reads.",
+                     "A closed package is never split further; no code enforces that. A package of one checker call or one citation is never split further either; no code enforces that yet (#1924).",
+                     "Fusion of a side starts when all its packages are closed or stopped. No code enforces that yet (#1925)."):
+        assert sentence in part, sentence
+
+
+def test_the_method_does_not_call_coverage_or_agreement_accuracy():
+    assert "Verification coverage and replication agreement are not accuracy." in _method()
+
+
+def test_the_method_tells_the_meanings_of_closed_apart():
+    part = _method()
+    for name in ("closure.evaluate", "package.closed", "reuse.measures", "orchestrator.next_step", "crossexam.state", "ledger.close_case", "observe.py", "evidence_stop.py"):
+        assert "`%s`" % name in part, name
+    assert "| `observe.py` | nothing of its own: `Bus.resume_listener` passes `package.closed` on as a checkpoint event |" in part
+    assert "| `evidence_stop.py` | the search for missing evidence ended: all of it was admitted, the caller ended it, or a limit or an error did |" in part

@@ -54,6 +54,7 @@ A container cannot run systemd, sshd or a firewall, so those parts can only be p
 | Chart install, chart upgrade and the neo4j backup cronjob on kind with Kubernetes v1.35.8, v1.36.4 and v1.37.0 (single node, node images pinned by digest) | tested (`chart-install-test`, `chart-upgrade-test`, `ops-neo4j-backup-test`) |
 | PostgreSQL backup with NetworkPolicy enforced, and restore into a fresh database; neo4j restore into a fresh instance (single node) | tested (`ops-pg-backup-test`, `ops-neo4j-backup-test`) |
 | A release installed with Helm 3 and upgraded with Helm 4, and the reverse (single node, Kubernetes v1.37.0) | tested (`chart-upgrade-test`) |
+| Ingress with TLS | tested with Traefik (`ingress-tls-test`, weekly and on chart changes): both charts on kind with Kubernetes v1.35.8, a private test CA and echo backends instead of the app. `ragleap-app-chart` needs an added NetworkPolicy allow rule for the controller. Other controllers, Let's Encrypt and an upgrade from 0.6.4 are not tested |
 | Velero backup, disaster and restore on kind and k3d, weekly | tested (`velero-test`): kind, and k3s in Docker (k3d) on v1.35.12, v1.36.8, v1.37.3 and v1.37.4, each with static and with default storage (runs 50654369381, 50654406254, 50654482938, 50654445597); the weekly drill uses v1.37.4. Single node, one Velero version (v1.19.0), no systemd k3s install |
 | Kubernetes 1.34 and older | no longer tested (1.34 reached end of life on 2026-10-27) |
 | Managed Kubernetes (EKS, GKE, AKS), OpenShift, other distributions | not tested |

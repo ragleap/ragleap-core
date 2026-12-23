@@ -19,7 +19,7 @@ Simulation is not reality. Every observation says `simulated: true`. [verified: 
 - **The adapter contract** (`adapters/base.py`). A control adapter says `simulated`, lists its `targets()`, refuses a value that is not a finite number and an unknown target or command (`ValueError`), changes nothing when it refuses, refuses `apply()` while stopped, and never raises from `stop()` or `clear_stop()`. An observe-only adapter has no target and refuses `apply()` and `dry_run()`. [verified]
 - **Control adapters:** the arms and the simulated machine tool (`adapters/machine.py`). **Observe-only adapters:** the energy site, the MTConnect replay and the ROS 2 mock. The CSV replay adapter (`adapters/csv_replay.py`) is observe-only as well. So is the simulator recording replay (`adapters/sim_recording.py`, [guide](../industry/sim-recording-replay.md)). [verified]
 - **The envelope** (`envelope.py`). It knows two commands, `set_position_target` and `set_tool_offset`, and two limit shapes: a joint (`pos_min`, `pos_max`, `vel_max`, `force_max`) and a tool offset (`offset_min`, `offset_max`, `step_max`, `min_gap_s`). Any other command or key is refused. Violations are rejected, never clamped. [verified]
-- **The observation** (`observation.py`). Units are a fixed set: `rad`, `rad/s`, `m`, `m/s`, `N`, `N*m`, `s`, `kg`, `1`, `um`, `W`, `kWh`. There is no unit for temperature. [verified]
+- **The observation** (`observation.py`). The fixed input set adds `mm`, `mm/s`, `deg`, `deg/s`, `bar`, `Pa` and `K`. Ingestion converts `mm`/`mm/s` to `m`/`m/s` by `10^-3`, `deg`/`deg/s` to `rad`/`rad/s` by `π/180`, and `bar` to `Pa` by `100,000`; `Pa` and `K` are unchanged. Conversion occurs when `Observation.from_raw` runs, after adapter scaling and range checks. Other previously accepted units keep their existing representation. Celsius and Fahrenheit are excluded because their conversions are affine. The exact factors follow the [BIPM SI Brochure, Tables 6 and 8](https://www.bipm.org/documents/20126/41483022/SI-brochure-9-EN.pdf) and [NIST SP 811, Appendix B.8](https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b8). [verified]
 - **The rules** (`docs/safety-invariants.md`): the agent never moves a device (S1); an approval binds to the exact change, once, with a named person (S2); limits live only in the bridge and the envelope (S3); reject, never clamp (S4); checks run at propose and again at apply (S5); fail closed (S7); stop needs no approval and never waits (S8); device data is untrusted (S9); only simulated adapters are accepted (S13). [verified]
 
 ## 3. The stages
@@ -57,6 +57,7 @@ Rules for every command: absolute only (no toggle, no "raise by"), because a com
 | non-finite value, unknown target or command: `ValueError`, nothing changes | same checks as `adapters/machine.py` |
 | `apply()` while stopped: `ValueError`, nothing changes | same |
 | `stop()` and `clear_stop()` never raise; the observation keeps its entities | same |
+| `refuse_commands()` from any thread: `apply()` refuses until `clear_stop()`; the check and the write share one lock (#1339) | same |
 | `dry_run()` predicts on a copy | the model is stepped on a copy with the faults of the real run switched off, and says it did so |
 | the observation is sanitised by the bridge | same; device text and numbers are untrusted (S9) |
 
@@ -123,7 +124,7 @@ This note changes no code. If it is accepted, the work splits like this:
 
 1. **Q1. S13.** Keep it, or replace it by a gated rule? (Section 7.1.) Maintainer.
 2. **Q2. How are a switch and a setpoint expressed in the envelope?** New commands with their own limit shapes, or the existing offset shape for setpoints and a new shape for switches? Maintainers.
-3. **Q3. Temperature.** The unit list has no temperature. Add one, and which? Maintainers.
+3. **Q3. Temperature.** `K` is accepted as the thermodynamic-temperature unit; Celsius and Fahrenheit are excluded because their conversions are affine. [resolved by #1150]
 4. **Q4. What does "stop" mean for a device?** Hold the last state and refuse further commands, or go to a safe state? The safe state depends on what is plugged in (off is not safe for everything), so the answer cannot be one rule. It may have to be declared per device and per load. Maintainer.
 5. **Q5. Outcome by sensor.** [unverified] whether the current outcome check can name a sensor, not only an entity, and use its age. If it cannot, that is a change in the bridge. Maintainers.
 6. **Q6. Freshness bounds.** Where does the bound on a reading's age live: in the envelope (so only the operator sets it) or in the adapter? The first fits S3. Maintainers.

@@ -312,22 +312,45 @@ def tree(run_id: str) -> Optional[Dict]:
     return node(rows[top["id"]])
 
 
-def _end_cancelled(run_id: str, expected_status: str) -> bool:
-    """Mark a run cancelled only if it still has the status we saw (a decision made at the same moment wins)."""
+def _end_cancelled(run_id: str, expected_status: str, action_id: Optional[str] = None,
+                   decided_by: Optional[Dict] = None) -> bool:
+    """Mark a run cancelled only if it still has the status we saw (a decision made at the same moment wins).
+
+    Its pending action is removed in the same transaction: either both happen or neither does. If it fails the run keeps
+    waiting with cancel_requested set, and an approval of that action is refused."""
     conn = get_connection()
     try:
+        if getattr(conn, "autocommit", False) is True:
+            conn.autocommit = False
         cur = conn.cursor()
+        row = None
+        if action_id:
+            # The pending row first, then the run: the same lock order as an approval.
+            cur.execute("DELETE FROM autonomy_pending WHERE action_id = %s "
+                        "RETURNING action_type, channel, target, content, role", (action_id,))
+            row = cur.fetchone()
         cur.execute(
             "UPDATE agent_runs SET status = 'cancelled', pending_action_id = NULL, summary = %s, updated_at = now() "
             "WHERE id = %s AND status = %s",
             ("Stopped: cancelled by the owner.", str(run_id), expected_status),
         )
         done = cur.rowcount == 1
-        conn.commit()
+        if done:
+            conn.commit()
+        else:
+            conn.rollback()
         cur.close()
-        return done
     finally:
         conn.close()
+    if done and row:
+        try:
+            from core import autonomy
+            autonomy.record_cancel_rejection(action_id, *row, decided_by=decided_by)
+        except Exception as e:
+            logger.warning("Cancelled run %s: its pending action was removed but not logged (%s)", run_id, type(e).__name__)
+    elif done and action_id:
+        logger.warning("The pending action of cancelled run %s was not found (already decided, expired or removed)", run_id)
+    return done
 
 
 def _flag_cancel(run_id: str) -> None:
@@ -438,15 +461,8 @@ def cancel_run(run_id: str, decided_by: Optional[Dict] = None) -> Optional[Dict]
         try:
             _flag_cancel(rid)
             if r["status"] == "waiting_approval" or _is_stale(r):
-                if _end_cancelled(rid, r["status"]):
+                if _end_cancelled(rid, r["status"], r.get("pending_action_id"), decided_by):
                     cancelled.append(rid)
-                    if r.get("pending_action_id"):
-                        try:
-                            from core import autonomy
-                            if autonomy.resolve_pending(r["pending_action_id"], approve=False, decided_by=decided_by) is None:
-                                logger.warning("The pending action of cancelled run %s was not found (already decided, expired or removed)", rid)
-                        except Exception as e:
-                            logger.warning("Could not reject the pending action of a cancelled run (non-fatal): %s", e)
                     continue
             stopping.append(rid)
         except Exception as e:
@@ -538,12 +554,14 @@ def _fallback_summary(run: Dict, note: str) -> str:
     return " ".join(bits)
 
 
-def _taints(tool: str, status: str) -> bool:
-    """Whether a finished step taints the run. Decided from the tool and the gate's status ONLY, never from the text of the result: the first
-    line of a result can carry what the outside world chose (the final URL of a fetched page, the name of an MCP tool), and a text rule that looks
-    for "refused" or "failed" there lets a page or a tool name switch the taint off. Every executed call of a tainting tool taints the run, even one
-    whose result reads like a refusal: that can only add approvals. (A typed refusal from the tool module could narrow this later; none exists yet.)"""
-    return status == "executed" and tool in TAINTING_TOOLS
+def _taints(tool: str, status: str, effect: Optional[str] = None) -> bool:
+    """Whether a finished step taints the run. Decided from the tool, the gate's status and the typed effect of the result ONLY, never from the
+    text of the result: the first line of a result can carry what the outside world chose (the final URL of a fetched page, the content type a
+    server sent, the name of an MCP tool), and a text rule that looks for "refused" or "failed" there lets a page or a tool name switch the taint
+    off. A step of a tainting tool taints the run when it executed, even one whose result reads like a refusal, and when it ended in an error
+    unless its typed result says that it certainly did not run (effect "not_run"): an unknown outcome or a free-text error can still carry
+    outside content. That can only add approvals."""
+    return tool in TAINTING_TOOLS and (status == "executed" or (status == "error" and effect != "not_run"))
 
 
 # ---------------- the loop ----------------
@@ -668,7 +686,7 @@ def _drive(run: Dict, service, role: Optional[str]) -> Optional[Dict]:
             return _outcome(run)
         obs = str(res.get("result", "") or "")
         step["observation"] = obs[:OBS_CAP]
-        if _taints(valid["tool"], status):
+        if _taints(valid["tool"], status, res.get("effect")):
             run["tainted"] = True
         _save(run)
         if status != "executed":
@@ -723,21 +741,22 @@ def on_resolved(action_id: str, approved: bool, result: str, action_type: Option
         return
     from core import autonomy as _au
     why = _au.result_failed(result)      # before str(), which loses the type
+    effect = getattr(result, "effect", None)
     obs = str(result or "")
+    if _taints(step.get("tool"), "error" if why else "executed", effect):
+        run_["tainted"] = True
     if why:
         # Approved, but the effect did not happen or is not certain: do not record it as executed or plan on from it.
         stopped = {
             "not_run": f"Stopped: the approved step was not run ({why}).",
             "unknown": f"Stopped: the outcome of the approved step is unknown ({why}); it may have run.",
-        }.get(getattr(result, "effect", None), f"Stopped: the approved step did not go through ({why}).")
+        }.get(effect, f"Stopped: the approved step did not go through ({why}).")
         step["status"] = "failed"
         step["observation"] = obs[:OBS_CAP]
         _finish(run_, None, run_.get("role"), "failed", stopped)
         return
     step["status"] = "executed"
     step["observation"] = obs[:OBS_CAP]
-    if _taints(step.get("tool"), "executed"):
-        run_["tainted"] = True
     run_["status"] = "running"
     _save(run_)
     role = run_.get("role")

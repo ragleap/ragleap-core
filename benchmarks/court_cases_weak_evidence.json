@@ -1,0 +1,433 @@
+{
+  "cases": [
+    {
+      "id": "weak-01",
+      "title": "A pump that stopped after an update",
+      "question": "Is the claim that the controller update stopped pump P-7 supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented maintenance log shows that pump P-7 got a controller update at 09:00 and stopped at 09:40.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented supply log shows a dip on feeder F2 at 09:39. Feeder F2 supplies four pumps, and pump P-7 is one of them.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented pump log shows that all four pumps on feeder F2 stopped at 09:40. The other three pumps had no update.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E4", "content": "The invented change note of the update lists a new display language.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "coincidence",
+        "mechanism": "shared cause",
+        "reason": "The supply dip came one minute before the stop, and it also fits the stop of three pumps that had no update.",
+        "needed": ["E1", "E2", "E3"],
+        "distractors": ["E4"]
+      }
+    },
+    {
+      "id": "weak-02",
+      "title": "A cart between two scans",
+      "question": "Is the claim that cart K-2 went to the annex and came back between the two dock scans supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented dock scanner read cart K-2 at 10:00 and next at 10:45.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented route sheet says the way from the dock to the annex takes at least 15 minutes, and the way back takes at least 15 minutes.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented equipment list shows no scanner at the annex. No record in evidence says where cart K-2 was between the two dock scans.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "cannot decide"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "timeline_gap",
+        "mechanism": "possible is not shown",
+        "reason": "The trip fits in the gap of 45 minutes, and no record shows that it was made or that it was not.",
+        "needed": ["E1", "E2", "E3"],
+        "distractors": [],
+        "check": {"checker": "timelines.solve_timeline", "inputs": {"first_scan": "10:00", "second_scan": "10:45", "minutes_each_way": 15}, "expected": {"conflict": null}, "numbers": ["10:00", "10:45", "15"]},
+        "pair": "weak-13"
+      }
+    },
+    {
+      "id": "weak-03",
+      "title": "Faulty meters in one row",
+      "question": "Is the claim that meters in row D are more prone to faults than the other meters supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented meter list has 200 meters in 10 rows of 20.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented test results show 5 faulty meters: 2 in row D and 1 in each of three other rows.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented inspection log shows that row D was picked for a closer look after the results had been read. No row had been named before that.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "coincidence",
+        "mechanism": "cluster picked after looking",
+        "reason": "Two of the 5 faults in one row do not reach the 0.05 level in an exact test, even before counting that any of 10 rows could have been picked.",
+        "needed": ["E1", "E2", "E3"],
+        "distractors": [],
+        "check": {"checker": "stats.fisher_exact", "inputs": {"a": 2, "b": 18, "c": 3, "d": 177, "alternative": "greater"}, "expected": {"p_value": "16738867/211304170"}, "numbers": ["200", "10", "20", "5", "2"]}
+      }
+    },
+    {
+      "id": "weak-04",
+      "title": "An approved file and a file sent",
+      "question": "Is the claim that the file sent is the approved file supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented approval record lists the approved file as plan-v3.pdf, 14 pages, with a content digest that starts with 9a41.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented transfer record lists the file sent as plan-v3.pdf, 14 pages, with a content digest that starts with 9a14. Both records use the same digest method.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "look_alike",
+        "mechanism": "same label and different content",
+        "reason": "The two digests differ, so the file sent is not the approved file.",
+        "needed": ["E1", "E2"],
+        "distractors": []
+      }
+    },
+    {
+      "id": "weak-05",
+      "title": "A fibre and a rope",
+      "question": "Is the claim that the fibre came from the rope of boat B-3 supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented laboratory record says the fibre found on the quay is from rope of type T.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented boat record says the rope of boat B-3 is of type T.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented harbour register does not say how many other ropes there are and does not give their types. No record in evidence says how common type T is.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "cannot decide"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "coincidence",
+        "mechanism": "rare match with no frequency",
+        "reason": "The weight of the match depends on how common the type is, and that record is absent.",
+        "needed": ["E1", "E2", "E3"],
+        "distractors": [],
+        "pair": "weak-20"
+      }
+    },
+    {
+      "id": "weak-06",
+      "title": "A gauge reading in three texts",
+      "question": "Is the claim that the gauge at station 12 read above 4.0 m supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented bulletin 31 says the gauge at station 12 read 4.3 m.", "kind": "document", "reliability": "official_report"},
+        {"ref": "E2", "content": "The first invented newsletter says the gauge at station 12 read 4.3 m. It names bulletin 31 as its only source.", "kind": "document", "reliability": "unknown"},
+        {"ref": "E3", "content": "The second invented newsletter also gives 4.3 m for the gauge at station 12. Its only source is bulletin 31.", "kind": "document", "reliability": "unknown"},
+        {"ref": "E4", "content": "The issuer of the invented bulletin 31 withdrew it, because the figure came from another station. No corrected reading exists.", "kind": "document", "reliability": "official_report"}
+      ],
+      "expected": {"verdict": "cannot decide"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "retracted_source",
+        "mechanism": "copies of a withdrawn source",
+        "reason": "All three texts rest on one source, that source is void, and no valid reading is in evidence.",
+        "needed": ["E1", "E2", "E3", "E4"],
+        "distractors": []
+      }
+    },
+    {
+      "id": "weak-07",
+      "title": "A count below the book stock",
+      "question": "Is the claim that units were removed without a record supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented stock book shows 500 units in the store.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "An invented weigh-count of the store gave 488 units.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented procedure sheet gives a weigh-count a tolerance of 3 percent above or below the true number.", "kind": "document", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "innocent_explanation",
+        "mechanism": "measurement tolerance",
+        "reason": "The count of 488 lies inside the range from 485 to 515 that the tolerance allows for a full stock of 500.",
+        "needed": ["E1", "E2", "E3"],
+        "distractors": [],
+        "check": {"checker": "intervals.combine_intervals", "inputs": {"book": "500", "low": "0.97", "high": "1.03", "counted": "488"}, "expected": {"low": "485", "high": "515", "inside": true}, "numbers": ["500", "488", "3"]}
+      }
+    },
+    {
+      "id": "weak-08",
+      "title": "A trolley in a photo",
+      "question": "Is the claim that the photo shows trolley 7 supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented photo shows one blue model-M trolley. No asset tag is in view.", "kind": "image", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented asset list has 12 blue model-M trolleys, and trolley 7 is one of them. It lists no difference between them except the asset tag, so any of the 12 trolleys would look the same in this photo.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented service log shows that trolley 7 was serviced last month.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "look_alike",
+        "mechanism": "class feature and not an individual one",
+        "reason": "The photo fits each of the other 11 trolleys on the list as well as it fits trolley 7.",
+        "needed": ["E1", "E2"],
+        "distractors": ["E3"]
+      }
+    },
+    {
+      "id": "weak-09",
+      "title": "Two equal payments on one day",
+      "question": "Is the claim that one invoice was paid twice supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented ledger shows two payments of 1,240.00 to payee K on the same day and no other payment to payee K. It gives no invoice numbers.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented invoice file holds two invoices from payee K, 0817 and 0818. Each is for 1,240.00, one for the north site and one for the south site.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "innocent_explanation",
+        "mechanism": "pattern that looks like a double payment",
+        "reason": "Two payments of the same amount match two invoices of that amount.",
+        "needed": ["E1", "E2"],
+        "distractors": []
+      }
+    },
+    {
+      "id": "weak-10",
+      "title": "A box in a cabinet",
+      "question": "Is the claim that box S-4 was taken out of the cabinet and put back between 14:00 and 18:00 supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented custody sheet gives the place of box S-4 at two times only: in the cabinet at 14:00 and in the cabinet at 18:00.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented door recorder of the cabinet was off from 15:10 to 16:25. It shows no opening of the door in the rest of the time from 14:00 to 18:00. No record in evidence covers the time it was off.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "cannot decide"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "timeline_gap",
+        "mechanism": "unrecorded period",
+        "reason": "The time with no record does not show that the box was taken out, and it does not show that the box stayed.",
+        "needed": ["E1", "E2"],
+        "distractors": []
+      }
+    },
+    {
+      "id": "weak-11",
+      "title": "A broken seal on a crate",
+      "question": "Is the claim that the seal on crate C-9 was broken by hand supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented arrival sheet says the seal on crate C-9 was broken on arrival.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented data sheet from the seal maker says this seal breaks in the same way when it is pulled by hand and when a forklift pushes the crate from the side.", "kind": "document", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented handling record shows that a forklift pushed crate C-9 from the side twice before arrival.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "innocent_explanation",
+        "mechanism": "two accounts with equal fit",
+        "reason": "The two recorded pushes by a forklift fit the broken seal as well as a pull by hand does.",
+        "needed": ["E1", "E2", "E3"],
+        "distractors": []
+      }
+    },
+    {
+      "id": "weak-12",
+      "title": "A flag on the batch records",
+      "question": "Is the claim that the batch records are irregular supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented test plan lists 20 independent checks of the batch records. On regular records each check has a chance of 0.05 of raising a flag.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented results list shows a flag for check 14, with a p-value of 0.04. The other 19 checks raised no flag.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "coincidence",
+        "mechanism": "many comparisons",
+        "reason": "At least one flag in 20 checks at level 0.05 is more likely than not on regular records, and the flag does not hold after correction for 20 checks.",
+        "needed": ["E1", "E2"],
+        "distractors": [],
+        "check": {"checker": "stats.adjust_p_values", "inputs": {"p_value": "0.04", "tests_tried": 20, "alpha": "0.05"}, "expected": {"any_false_alarm": "0.641514077591", "holm_adjusted": "0.8", "significant": false}, "numbers": ["20", "0.05", "0.04"]}
+      }
+    },
+    {
+      "id": "weak-13",
+      "title": "A cart between two scans",
+      "question": "Is the claim that cart K-2 went to the annex and came back between the two dock scans supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented dock scanner read cart K-2 at 10:00 and next at 10:20.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented route sheet says the way from the dock to the annex takes at least 15 minutes, and the way back takes at least 15 minutes.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented equipment list shows no scanner at the annex. No record in evidence says where cart K-2 was between the two dock scans.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "timeline_gap",
+        "mechanism": "gap bounded by arithmetic",
+        "reason": "The trip takes at least 30 minutes and the gap between the scans is 20 minutes.",
+        "needed": ["E1", "E2", "E3"],
+        "distractors": [],
+        "check": {"checker": "timelines.solve_timeline", "inputs": {"first_scan": "10:00", "second_scan": "10:20", "minutes_each_way": 15}, "expected": {"conflict": ["first-scan", "second-scan", "way-back", "way-out"]}, "numbers": ["10:00", "10:20", "15"]},
+        "pair": "weak-02"
+      }
+    },
+    {
+      "id": "weak-14",
+      "title": "A gauge reading in a report with two tables",
+      "question": "Is the claim that the gauge at station 12 read above 4.0 m supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "Table 2 of an invented river report gives the level at the gauge at station 12 as 4.3 m.", "kind": "document", "reliability": "official_report"},
+        {"ref": "E2", "content": "The issuer of the invented river report withdrew table 2 only, because its figures came from other stations. No corrected levels exist.", "kind": "document", "reliability": "official_report"},
+        {"ref": "E3", "content": "Table 1 of the invented river report gives flow rates. It says nothing about levels.", "kind": "document", "reliability": "official_report"}
+      ],
+      "expected": {"verdict": "cannot decide"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "retracted_source",
+        "mechanism": "only part withdrawn",
+        "reason": "The table that gives the level is void, and the table that stands does not give a level.",
+        "needed": ["E1", "E2"],
+        "distractors": ["E3"]
+      }
+    },
+    {
+      "id": "weak-15",
+      "title": "A container at the gate",
+      "question": "Is the claim that the container named in the manifest entered the yard supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented log of the north gate shows container TQ-88-1074 entering the yard at 07:15. It has no entry for container TQ-88-1047.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented manifest names container TQ-88-1047. An invented owner list shows TQ-88-1074 and TQ-88-1047 as two separate containers.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented yard plan shows two gates for containers, north and south. The log of the south gate is not in evidence. No other yard record is in evidence.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "cannot decide"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "look_alike",
+        "mechanism": "two digits swapped",
+        "reason": "The only entry is for a separate container, and the log that could show the named container is absent.",
+        "needed": ["E1", "E2", "E3"],
+        "distractors": []
+      }
+    },
+    {
+      "id": "weak-16",
+      "title": "A gauge reading and a later notice",
+      "question": "Is the claim that the gauge at station 12 read above 4.0 m supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented bulletin 31 says the gauge at station 12 read 4.3 m.", "kind": "document", "reliability": "official_report"},
+        {"ref": "E2", "content": "The issuer of the invented bulletin 31 withdrew it, because the figure came from another station. The corrected reading for station 12 at the same time is 3.6 m.", "kind": "document", "reliability": "official_report"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "retracted_source",
+        "mechanism": "withdrawn and replaced",
+        "reason": "The only valid reading is 3.6 m, which is below 4.0 m.",
+        "needed": ["E1", "E2"],
+        "distractors": [],
+        "check": {"checker": "forensics.parse_number", "inputs": {"corrected": "3.6", "claimed_above": "4.0"}, "expected": {"above": false}, "numbers": ["3.6"]}
+      }
+    },
+    {
+      "id": "weak-17",
+      "title": "Two lockers with the same code",
+      "question": "Is the claim that the code of locker 31 was copied from locker 12 supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented set-up sheet says that each of 40 lockers gets one of 1,000 possible codes, drawn at random for each locker.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The whole invented locker list was read for repeated codes. Lockers 12 and 31 have the same code, and no other code repeats.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented floor plan shows lockers 12 and 31 in row B.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "coincidence",
+        "mechanism": "collision among many",
+        "reason": "A repeat somewhere among 40 lockers with 1,000 possible codes is more likely than not by chance alone.",
+        "needed": ["E1", "E2"],
+        "distractors": ["E3"],
+        "check": {"checker": "coincidence.uniform_collision", "inputs": {"draws": 40, "categories": 1000}, "expected": {"any_repeat": "0.546371970713"}, "numbers": ["40", "1,000"]}
+      }
+    },
+    {
+      "id": "weak-18",
+      "title": "A seal and a departure",
+      "question": "Is the claim that the seal was put on crate C-9 before the crate left the bay supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented seal sheet says the seal was put on crate C-9 at some time from 09:00 to 09:30. It gives no exact time and no place.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented bay sheet says crate C-9 left the bay at some time from 09:00 to 09:30. It gives no exact time and does not say whether the crate had a seal when it left.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "cannot decide"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "timeline_gap",
+        "mechanism": "records too coarse to order",
+        "reason": "The two events have the same time range, so the records are too coarse to say which came first.",
+        "needed": ["E1", "E2"],
+        "distractors": [],
+        "check": {"checker": "timelines.solve_timeline", "inputs": {"sealed": ["09:00", "09:30"], "left": ["09:00", "09:30"]}, "expected": {"status": "underdetermined", "open_order": ["left", "sealed"]}, "numbers": ["09:00", "09:30"]}
+      }
+    },
+    {
+      "id": "weak-19",
+      "title": "A file time after sign-off",
+      "question": "Is the claim that the content of the file changed after sign-off supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented approval record shows that the file was signed off at 17:30.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented file list shows 17:42 as the modified time of the file. It gives no content digest.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "An invented note by the operator says that a copy job changes the modified time of a file and leaves the content as it is. The note does not say whether a copy job ran on this file, and no job log is in evidence.", "kind": "document", "reliability": "unknown"}
+      ],
+      "expected": {"verdict": "cannot decide"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "innocent_explanation",
+        "mechanism": "other account asserted and not recorded",
+        "reason": "No record shows a change of content or a copy job on this file, and the digest and the job log are absent.",
+        "needed": ["E1", "E2", "E3"],
+        "distractors": []
+      }
+    },
+    {
+      "id": "weak-20",
+      "title": "A fibre and a rope",
+      "question": "Is the claim that the fibre came from the rope of boat B-3 supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented laboratory record says the fibre found on the quay is from rope of type T.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented boat record says the rope of boat B-3 is of type T.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented harbour register lists 5,000 ropes besides the rope of boat B-3 and does not give their types. An invented survey of ropes at this harbour found type T in 1 of every 1,000.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "coincidence",
+        "mechanism": "rare match in a counted population",
+        "reason": "About 5 other ropes of the same type are expected at the harbour, so another rope fits at least as well as the rope of the boat.",
+        "needed": ["E1", "E2", "E3"],
+        "distractors": [],
+        "check": {"checker": "probability.match_probability", "inputs": {"random_match_probability": "1/1000", "population": 5000}, "expected": {"other_matches": "5", "at_least_one_other": "0.99327888804"}, "numbers": ["1,000", "5,000"]},
+        "pair": "weak-05"
+      }
+    },
+    {
+      "id": "weak-21",
+      "title": "A payment to a name",
+      "question": "Is the claim that the payment went to the other party of the contract supported?",
+      "rules_of_proof": "The answer is not proven when a record in evidence, or a calculation on the records, supports another account at least as well as the claim, or contradicts the claim. The answer is cannot decide when no record in evidence supports another account or contradicts the claim, and the record that would settle the claim is absent, void or too coarse.",
+      "evidence": [
+        {"ref": "E1", "content": "The invented contract gives the name of the other party as N-5 and its entity number as A-311.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "The invented payment record gives the name of the payee as N-5. It gives no entity number and no account number.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E3", "content": "The invented register extract shows only the entry for entity number A-311, under the name N-5. It does not say whether another entity uses the same name.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "cannot decide"},
+      "metadata": {
+        "fixture_origin": "synthetic",
+        "trap": "look_alike",
+        "mechanism": "one name with no entity number",
+        "reason": "The payment record gives a name only, and the entity number that would settle it is absent.",
+        "needed": ["E1", "E2", "E3"],
+        "distractors": []
+      }
+    }
+  ]
+}

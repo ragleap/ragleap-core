@@ -84,6 +84,8 @@ class _FakeCursor:
             # P1-H-b: the claim restarts the clock of the run that waits on this action (same transaction as the delete)
             self._conn.db.__dict__.setdefault("refreshed", []).append(params[0])
             self._result = None
+        elif sql.lstrip().upper().startswith("SELECT 1 FROM AGENT_RUNS"):
+            self._result = None          # no cancelled run waits on the action
         else:
             raise AssertionError(f"Unexpected SQL in fake DB: {sql}")
 

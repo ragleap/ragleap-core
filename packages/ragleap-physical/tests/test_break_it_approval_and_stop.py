@@ -283,10 +283,6 @@ def test_apply_racing_approve_from_another_thread_never_runs_on_a_half_made_appr
     assert ("rejected", "no_valid_approval") not in codes(bridge)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: Bridge.apply trusts the digest() of the object it is given and sends that object's fields to the "
-    "adapter. Only reachable by code that calls Bridge.apply directly; the four tools, the MCP server and the "
-    "console cannot reach it (the console applies the stored proposal)."))
 def test_apply_acts_only_on_the_proposal_the_person_approved():
     bridge, adapter, _ = make()
     p = propose(bridge)
@@ -298,12 +294,24 @@ def test_apply_acts_only_on_the_proposal_the_person_approved():
 
     other = SameDigest(**{**{f.name: getattr(p, f.name) for f in dataclasses.fields(Proposal)},
                           "value": 0.9, "expected_outcome": outcome(lo=0.85, hi=0.95)})
-    try:
+    with pytest.raises(ApprovalError, match="approved Proposal instance"):
         bridge.apply(other)
-    except ApprovalError:
-        pass
-    assert adapter.applied in ([], [("joint_1", "set_position_target", 0.5)]), (
-        f"the adapter got a value no person approved: {adapter.applied!r}; audit says digest {bridge.audit[-1].get('digest')}")
+    assert adapter.applied == []
+
+
+def test_approve_rejects_a_proposal_subclass_with_a_matching_digest():
+    bridge, _adapter, _ = make()
+    p = propose(bridge)
+
+    class SameDigest(Proposal):
+        def digest(self):
+            return p.digest()
+
+    other = SameDigest(**{**{f.name: getattr(p, f.name) for f in dataclasses.fields(Proposal)},
+                          "value": 0.9, "expected_outcome": outcome(lo=0.85, hi=0.95)})
+    with pytest.raises(ApprovalError, match="validated Proposal instance"):
+        bridge.approve(other, PERSON)
+    assert bridge._ledger[p.proposal_id]["state"] == "validated"
 
 
 # ---- the four tools and the MCP server
@@ -578,11 +586,8 @@ def test_a_stuck_audit_sink_does_not_delay_holding_the_device():
     assert seen == [True]
 
 
-# ---- findings
+# ---- findings and regressions
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: a stop() that lands while clear_stop() holds the lock is only logged, then clear_stop() clears the "
-    "flag, so the stop is lost and a later approved apply moves the device"))
 def test_a_stop_that_overlaps_clear_stop_is_not_lost():
     adapter = Gate("clear_stop")
     bridge, _, _ = make(adapter=adapter)
@@ -678,11 +683,6 @@ def test_a_stop_inside_a_slice_is_recorded_as_a_stop():
     assert not isinstance(box[0][1], EnvelopeViolation)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: when an adapter error ends an apply after the command was sent (here adapter.stop() raises during a "
-    "stop from another thread), the audit has no record naming the proposal, only safe_stop entries with why= the "
-    "error type; the adapter contract says stop() never raises, and the same audit gap applies to any unexpected "
-    "adapter error during apply"))
 def test_an_apply_ended_by_an_adapter_error_during_stop_is_named_in_the_audit():
     bridge, adapter, p, _ = _stop_while_stop_raises()
     assert len(adapter.applied) == 1, "the command reached the adapter"
@@ -697,9 +697,6 @@ class AdvanceRaises(FakeJointAdapter):
         raise RuntimeError("adapter fault during a slice")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: when advance() raises after the command was sent, apply ends in the generic error branch, which "
-    "logs only safe_stop with why=RuntimeError; no audit record names the proposal"))
 def test_an_apply_ended_by_an_adapter_error_in_a_slice_is_named_in_the_audit():
     adapter = AdvanceRaises()
     bridge, _, _ = make(adapter=adapter)
@@ -710,3 +707,19 @@ def test_an_apply_ended_by_an_adapter_error_in_a_slice_is_named_in_the_audit():
     after = bridge.audit[[e["event"] for e in bridge.audit].index("approved") + 1:]
     named = [e["event"] for e in after if e.get("proposal_id") == p.proposal_id]
     assert named, f"no audit record names {p.proposal_id} after its approval: {codes(bridge)!r}"
+
+
+def test_an_apply_ended_by_an_adapter_error_holds_the_device_before_it_is_logged():
+    adapter = AdvanceRaises()
+    seen = []
+
+    def sink(rec):
+        if rec["event"] == "failed":
+            seen.append(adapter.stopped)
+
+    bridge = Bridge(adapter, Envelope(BASE), org_id="org_demo", max_capability=Capability.CONTROL, clock=Clock(),
+                    audit_sink=sink)
+    p = approved(bridge)
+    with pytest.raises(RuntimeError):
+        bridge.apply(p)
+    assert seen == [True], f"adapter held when the failed record was logged: {seen!r}"

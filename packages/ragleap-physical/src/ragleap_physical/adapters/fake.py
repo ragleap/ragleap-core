@@ -8,6 +8,7 @@ from typing import Any, Mapping
 import hashlib
 import json
 import math
+import threading
 
 from .base import Adapter, DryRun
 
@@ -50,6 +51,7 @@ class FakeJointAdapter(Adapter):
         self.target = pos
         self.stopped = False
         self.applied: list = []
+        self._command_lock, self._commands_refused = threading.RLock(), False
 
     @property
     def simulated(self) -> bool:
@@ -87,13 +89,14 @@ class FakeJointAdapter(Adapter):
         return DryRun(pos, max_vel, max_force, step * self.dt >= until_sim_time_s - 1e-9)
 
     def apply(self, target: str, command: str, value: float) -> None:
-        if self.stopped:
-            raise ValueError("the adapter is stopped: clear the stop first")
-        if target != "joint_1" or command != "set_position_target":
-            raise ValueError("unsupported target or command")
-        value = _finite_value(value)
-        self.target = value
-        self.applied.append((target, command, value))
+        with self._command_lock:  # check and write under one lock, so a stop cannot land in between (#1339)
+            if self.stopped or self._commands_refused:
+                raise ValueError("the adapter is stopped: clear the stop first")
+            if target != "joint_1" or command != "set_position_target":
+                raise ValueError("unsupported target or command")
+            value = _finite_value(value)
+            self.target = value
+            self.applied.append((target, command, value))
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
         to_sim_time_s = _checked_time_target(to_sim_time_s)
@@ -106,8 +109,13 @@ class FakeJointAdapter(Adapter):
     def stop(self) -> None:
         self.stopped, self.target, self.vel = True, self.pos, 0.0
 
+    def refuse_commands(self) -> None:
+        with self._command_lock:
+            self._commands_refused = True
+
     def clear_stop(self) -> None:
-        self.stopped = False
+        with self._command_lock:
+            self.stopped = self._commands_refused = False
 
 
 class FakeArmAdapter(Adapter):
@@ -125,6 +133,7 @@ class FakeArmAdapter(Adapter):
         self.seed, self.dt, self.kp, self.kd, self.amax, self.inertia = seed, dt, kp, kd, amax, inertia
         self.pos, self.vel, self.target = list(pos), [0.0, 0.0], list(pos)
         self.step, self.t, self.stopped = 0, 0.0, False; self.applied: list = []
+        self._command_lock, self._commands_refused = threading.RLock(), False
 
     @property
     def simulated(self) -> bool:
@@ -184,13 +193,14 @@ class FakeArmAdapter(Adapter):
                       site_min=tuple(lo), site_max=tuple(hi))
 
     def apply(self, target: str, command: str, value: float) -> None:
-        if self.stopped:
-            raise ValueError("the adapter is stopped: clear the stop first")
-        if target not in self.NAMES or command != "set_position_target":
-            raise ValueError("unsupported target or command")
-        value = _finite_value(value)
-        self.target[self.NAMES.index(target)] = value
-        self.applied.append((target, command, value))
+        with self._command_lock:  # check and write under one lock, so a stop cannot land in between (#1339)
+            if self.stopped or self._commands_refused:
+                raise ValueError("the adapter is stopped: clear the stop first")
+            if target not in self.NAMES or command != "set_position_target":
+                raise ValueError("unsupported target or command")
+            value = _finite_value(value)
+            self.target[self.NAMES.index(target)] = value
+            self.applied.append((target, command, value))
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
         to_sim_time_s = _checked_time_target(to_sim_time_s)
@@ -204,8 +214,13 @@ class FakeArmAdapter(Adapter):
     def stop(self) -> None:
         self.stopped, self.target, self.vel = True, list(self.pos), [0.0, 0.0]
 
+    def refuse_commands(self) -> None:
+        with self._command_lock:
+            self._commands_refused = True
+
     def clear_stop(self) -> None:
-        self.stopped = False
+        with self._command_lock:
+            self.stopped = self._commands_refused = False
 
 class FakeArm3Adapter(FakeArmAdapter):
     """Three-hinge planar stand-in; deterministic PD, not a physics engine.
@@ -313,11 +328,12 @@ class FakeArm3Adapter(FakeArmAdapter):
                       site_min=tuple(lo), site_max=tuple(hi))
 
     def apply(self, target: str, command: str, value: float) -> None:
-        if self.stopped:
-            raise ValueError("the adapter is stopped: clear the stop first")
-        idx, numeric = self._validated_command(target, command, value)
-        self.target[idx] = numeric
-        self.applied.append((target, command, numeric))
+        with self._command_lock:  # check and write under one lock, so a stop cannot land in between (#1339)
+            if self.stopped or self._commands_refused:
+                raise ValueError("the adapter is stopped: clear the stop first")
+            idx, numeric = self._validated_command(target, command, value)
+            self.target[idx] = numeric
+            self.applied.append((target, command, numeric))
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
         to_sim_time_s = self._time_target(to_sim_time_s, "to_sim_time_s")

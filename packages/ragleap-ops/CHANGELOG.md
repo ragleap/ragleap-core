@@ -5,8 +5,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Helm Ingress no longer requests a second Certificate for the TLS Secret already owned by the explicit Certificate. The issuer, Secret name, and opt-in ingress values are unchanged. The competing-Certificate warning was observed in ingress-tls-test run 51068376247.
+
 ### Changed
 
+- README and platform support: record that CI tests Ingress and TLS with Traefik.
+- README, Ingress + TLS: added a notice that the community `ingress-nginx` controller is retired, and dated the Ingress test recorded with 0.3.0. Chart defaults are unchanged.
 - RUNBOOK appendix A: the Velero drill is documented as passing on k3s v1.35.12, v1.36.8, v1.37.3 and v1.37.4 in all three combinations (runs 50654369381, 50654406254, 50654482938, 50654445597). The earlier "one k3s version" limit is replaced by "other k3s releases".
 
 ## [0.6.4] - 2026-12-17

@@ -21,7 +21,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.11"
+      # CVE-2026-137940 (Pillow ImageMath) has no fixed release. The app does not use ImageMath
+      # (tests/test_lock_security_pins.py checks that). Remove the ignore when a fixed Pillow exists.
       - name: pip-audit on requirements.lock
         run: |
           pip install pip-audit==2.10.1
-          pip-audit -r requirements.lock --no-deps --disable-pip
+          pip-audit -r requirements.lock --no-deps --disable-pip --ignore-vuln CVE-2026-137940

@@ -107,3 +107,10 @@ def test_the_page_explains_how_a_cross_examination_closes():
     assert "`budget_spent` is the caller's word." in part
     assert "If writing was cut off, call `expire` again." in part
     assert "A limit of 0 means no cross-examination can start." in _flat()
+
+
+def test_the_page_says_what_state_reports_about_a_citation_answer():
+    part = " ".join(_section("state").split())
+    assert ("`cited` holds, for each question that was answered by a citation, the evidence item and its hash: "
+            '`{question id: {"evidence": "E3", "sha256": "..."}}`.') in part
+    assert "Only the first valid answer counts." in part

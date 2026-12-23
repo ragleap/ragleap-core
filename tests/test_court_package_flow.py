@@ -1,0 +1,462 @@
+"""Package flow (#2058): when a package may be split, when it must stop, when fusion may start. Pure code over ledger claims and proof log records."""
+import copy
+import inspect
+import random
+
+import pytest
+
+from core.court import package_flow as C
+
+PKG = {"id": "p1", "claims": ["C1", "C2"]}
+
+
+def claims(**kw):
+    base = [{"ref": "C1", "status": "supported", "evidence": ["E1", "E2"]}, {"ref": "C2", "status": "supported", "evidence": ["E1"]}]
+    return base
+
+
+class Log:
+    def __init__(self):
+        self.records = []
+
+    def add(self, kind, payload):
+        self.records.append({"seq": len(self.records) + 1, "kind": kind, "agent": "", "payload": payload, "tokens": 0})
+        return self
+
+    def numbers(self, claim, ok=True, unverified=0):
+        return self.add("check", {"claim": claim, "kind": "numbers", "ok": ok, "unverified": unverified})
+
+    def locator(self, claim, ref, ok=True):
+        return self.add("check", {"claim": claim, "kind": "locator", "ref": ref, "ok": ok})
+
+    def question(self, qid, claim):
+        return self.add("message", {"crossexam": "question", "round": 1, "message": {"id": qid, "claim": claim}})
+
+    def answer(self, qid, claim="C1", **more):
+        return self.add("message", dict({"crossexam": "answer", "question": qid, "claim": claim}, **more))
+
+    def admission(self, qid, claim, kind, missing=None):
+        pay = {"crossexam": "admission", "question": qid, "claim": claim, "type": kind}
+        if missing is not None:
+            pay["missing"] = missing
+        return self.add("message", pay)
+
+    def unanswered(self, qid, claim):
+        return self.add("note", {"crossexam": "unanswered", "question": qid, "claim": claim, "status": "unsupported"})
+
+    def conclusion(self, basis, package="p1"):
+        return self.add("note", {"package": package, "conclusion": "the conclusion", "basis": basis})
+
+    def replication(self, result, package="p1"):
+        return self.add("note", {"package": package, "replication": result})
+
+    def done(self, package, how):
+        return self.add("note", {"package": package, "closure": how, "missing": []})
+
+
+def good():
+    log = Log()
+    for c in ("C1", "C2"):
+        log.numbers(c)
+    for c, e in (("C1", "E1"), ("C1", "E2"), ("C2", "E1")):
+        log.locator(c, e)
+    log.conclusion(["C1", "C2"])
+    return log
+
+
+def codes(out):
+    return [(r["code"], r["claim"], r["ref"], r["detail"]) for r in out["reasons"]]
+
+
+def closure(log, package=PKG, cl=None):
+    return C.package_closure(package, cl if cl is not None else claims(), log.records)
+
+
+# ---------------------------------------------------------------- closed
+
+def test_a_package_is_closed_when_every_criterion_holds():
+    out = closure(good())
+    assert out == {"ok": True, "closed": True, "reasons": [], "assumptions": [], "supported": ["C1", "C2"]}
+
+
+def test_nothing_in_the_log_means_open_for_every_reason_that_applies():
+    out = closure(Log())
+    assert out["closed"] is False
+    assert codes(out) == [("figures_not_checked", "C1", "", ""), ("figures_not_checked", "C2", "", ""), ("no_locator", "C1", "E1", ""), ("no_locator", "C1", "E2", ""),
+                          ("no_locator", "C2", "E1", ""), ("no_conclusion", "", "", "")]
+
+
+# ---------------------------------------------------------------- criterion 1: figures
+
+def test_every_figure_must_be_verified():
+    log = good()
+    log.numbers("C1", ok=True, unverified=2)
+    assert codes(closure(log)) == [("unverified_figures", "C1", "", "2")]
+    log.numbers("C1", ok=False, unverified=0)
+    assert codes(closure(log)) == [("unverified_figures", "C1", "", "0")]                  # a failed check is not a pass even with a zero count
+    log.numbers("C1", ok=True, unverified="many")
+    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]                  # an unreadable count counts as one
+    log.numbers("C1", ok=True, unverified=-1)
+    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]
+    log.numbers("C1", ok=True, unverified=0)
+    assert closure(log)["closed"] is True                                                 # the latest check wins
+    log.numbers("C1", ok="yes", unverified=0)
+    assert codes(closure(log)) == [("unverified_figures", "C1", "", "0")]               # only an exact true passes
+    log.numbers("C1", ok=True, unverified=True)
+    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]
+    log.numbers("C3", ok=False)
+    assert closure(log)["closed"] is False and all(r["claim"] == "C1" for r in closure(log)["reasons"])    # a claim of another package changes nothing
+
+
+# ---------------------------------------------------------------- criterion 2: evidence and locators
+
+def test_every_claim_must_cite_evidence_with_a_checked_locator():
+    log = good()
+    log.locator("C1", "E2", ok=False)
+    assert codes(closure(log)) == [("no_locator", "C1", "E2", "")]
+    log.locator("C1", "E2", ok=True)
+    assert closure(log)["closed"] is True
+    log.locator("C1", "E2", ok=1)
+    assert codes(closure(log)) == [("no_locator", "C1", "E2", "")]
+    log.locator("C1", "E2", ok=True)
+    cl = claims()
+    cl[1]["evidence"] = ["E1", "E3"]
+    assert codes(closure(log, cl=cl)) == [("no_locator", "C2", "E3", "")]
+    cl[1]["evidence"] = []
+    assert codes(closure(log, cl=cl)) == [("no_evidence", "C2", "", "")]
+    log.add("check", {"claim": "C1", "kind": "locator", "ref": "bad", "ok": True})
+    log.add("check", {"claim": "C1", "kind": "quote", "ref": "E9", "ok": False})
+    assert closure(log)["closed"] is True and codes(closure(log, cl=claims())) == []
+
+
+# ---------------------------------------------------------------- claims and assumptions
+
+def test_unsupported_unknown_and_assumed_claims():
+    cl = claims()
+    cl[0]["status"] = "unsupported"
+    out = closure(good(), cl=cl)
+    assert ("claim_unsupported", "C1", "", "") in codes(out) and out["supported"] == ["C2"] and out["closed"] is False
+    cl[0]["status"] = "assumption"
+    out = closure(good(), cl=cl)
+    assert out["assumptions"] == ["C1"] and out["supported"] == ["C2"] and codes(out) == [("conclusion_rests_on_assumption", "C1", "", "")]
+    log = good()
+    log.records[-1]["payload"]["basis"] = ["C2"]
+    assert closure(log, cl=cl) == {"ok": True, "closed": True, "reasons": [], "assumptions": ["C1"], "supported": ["C2"]}        # listed, not hidden, and not the basis
+    out = closure(good(), cl=claims()[:1])
+    assert ("unknown_claim", "C2", "", "") in codes(out) and out["supported"] == ["C1"]
+    assert codes(closure(Log(), {"id": "p", "claims": []}, ))[0][0] == "no_claims"
+
+
+def test_an_admission_of_an_assumption_removes_the_claim_from_the_checks_and_from_the_basis():
+    log = good()
+    log.question("q1", "C1")
+    log.admission("q1", "C1", "assumption")
+    out = closure(log)
+    assert out["assumptions"] == ["C1"] and codes(out) == [("conclusion_rests_on_assumption", "C1", "", "")]
+    bare = Log()
+    bare.numbers("C2").locator("C2", "E1").question("q1", "C1").admission("q1", "C1", "assumption").conclusion(["C2"])
+    assert closure(bare)["closed"] is True and closure(bare)["assumptions"] == ["C1"]
+
+
+# ---------------------------------------------------------------- criterion 3: critic questions
+
+def test_no_critic_question_may_be_open():
+    log = good()
+    log.question("q1", "C1")
+    assert codes(closure(log)) == [("question_open", "C1", "", "q1")]
+    log.answer("q1")
+    assert closure(log)["closed"] is True
+    log.question("q2", "C2")
+    log.question("q3", "C3")                                                                # another package's claim
+    log.question("q4", "C1")
+    log.answer("q4", "C1")
+    assert codes(closure(log)) == [("question_open", "C2", "", "q2")]
+    log.add("message", {"crossexam": "question", "message": "not a dict"})
+    log.add("message", {"crossexam": "question", "message": {"id": 5, "claim": "C1"}})
+    log.add("message", {"crossexam": "answer", "question": 5})
+    assert codes(closure(log)) == [("question_open", "C2", "", "q2")]
+
+
+def test_a_question_left_unanswered_at_the_round_limit_leaves_its_claim_unsupported():
+    log = good()
+    log.question("q1", "C1")
+    log.unanswered("q1", "C1")
+    assert codes(closure(log)) == [("unsupported_after_round_limit", "C1", "", "q1")]
+    other = good()
+    other.unanswered("q9", "C3")
+    other.add("note", {"crossexam": "unanswered", "question": 7, "claim": "C1"})
+    assert closure(other)["closed"] is True
+
+
+def test_an_admission_that_the_file_lacks_something_keeps_the_package_open_and_names_it():
+    log = good()
+    log.question("q1", "C1")
+    log.admission("q1", "C1", "not_in_file", ["the original recording", "the date of the copy"])
+    assert codes(closure(log)) == [("missing_evidence", "C1", "", "the original recording; the date of the copy")]
+    log2 = good()
+    log2.question("q1", "C1").admission("q1", "C1", "not_in_file")
+    log2.question("q2", "C2").admission("q2", "C2", "not_in_file", ["x" * 500] + ["y"] * 60)
+    out = codes(closure(log2))
+    assert out[0] == ("missing_evidence", "C1", "", "q1") and out[1][3].startswith("x" * 400 + "; y") and len(out[1][3].split("; ")) == 50
+    log3 = good()
+    log3.question("q1", "C3").admission("q1", "C3", "not_in_file", ["other package"])
+    assert closure(log3)["closed"] is True
+
+
+# ---------------------------------------------------------------- criterion 4: the conclusion
+
+def test_the_conclusion_must_exist_belong_to_the_package_and_rest_on_its_claims():
+    log = good()
+    log.records.pop()
+    assert codes(closure(log)) == [("no_conclusion", "", "", "")]
+    for bad in ([], "C1", None, ["bad"], [5]):
+        log.conclusion(bad)
+        assert codes(closure(log)) == [("no_conclusion", "", "", "")], bad
+    log.conclusion(["C1"], package="other")
+    assert codes(closure(log)) == [("no_conclusion", "", "", "")]
+    log.conclusion(["C1", "C9"])
+    assert codes(closure(log)) == [("conclusion_outside_package", "C9", "", "")]
+    log.conclusion(["C2"])
+    assert closure(log)["closed"] is True                                                 # the latest conclusion wins, and may use only some claims
+    log.add("note", {"conclusion": "no package"})
+    assert closure(log)["closed"] is True
+
+
+# ---------------------------------------------------------------- criterion 5: replication
+
+def test_an_independent_replication_where_the_case_requires_it():
+    pkg = dict(PKG, replication="required")
+    log = good()
+    assert codes(closure(log, pkg)) == [("replication_missing", "", "", "")] and closure(log)["closed"] is True
+    log.replication("disagree")
+    assert codes(closure(log, pkg)) == [("replication_disagrees", "", "", "")]
+    log.replication("agree", package="other")
+    assert codes(closure(log, pkg)) == [("replication_missing", "", "", "")]
+    log.replication("agree")
+    assert closure(log, pkg)["closed"] is True
+    log.replication("maybe")
+    assert codes(closure(log, pkg)) == [("replication_disagrees", "", "", "")]
+
+
+# ---------------------------------------------------------------- a package closes step by step
+
+def test_a_package_closes_step_by_step_as_the_log_grows():
+    log, seen = Log(), []
+    steps = [lambda: log.numbers("C1"), lambda: log.numbers("C2"), lambda: log.locator("C1", "E1"), lambda: log.locator("C1", "E2"), lambda: log.locator("C2", "E1"),
+             lambda: log.question("q1", "C2"), lambda: log.conclusion(["C1", "C2"]), lambda: log.answer("q1", "C2")]
+    for step in steps:
+        step()
+        seen.append(len(closure(log)["reasons"]))
+    assert seen == [5, 4, 3, 2, 1, 2, 1, 0]               # each step removes one reason; the open question adds one; the answer and the conclusion remove theirs
+    assert closure(log)["closed"] is True
+
+
+# ---------------------------------------------------------------- never split what is atomic or closed
+
+def test_a_package_is_split_only_while_it_is_open_work():
+    assert C.may_split(PKG, claims(), Log().records) == {"ok": True, "split": True, "reason": "open"}
+    assert C.may_split(PKG, claims(), good().records) == {"ok": True, "split": False, "reason": "already_closed"}
+    for unit in ("checker_call", "citation"):
+        assert C.may_split(dict(PKG, unit=unit), claims(), Log().records) == {"ok": True, "split": False, "reason": "atomic_unit"}
+    assert C.may_split(dict(PKG, unit="work"), claims(), Log().records)["split"] is True
+    assert C.may_split({"id": "p"}, claims(), [])["error"] == "bad_package"
+
+
+# ---------------------------------------------------------------- stop: cannot decide, with the exact list
+
+def test_decide_closed_open_or_stop():
+    done = C.decide(PKG, claims(), good().records, 0)
+    assert done == {"ok": True, "state": "closed", "reasons": [], "payload": {"package": "p1", "closure": "closed", "missing": []}}
+    log = Log()
+    log.numbers("C1", unverified=2).numbers("C2").locator("C1", "E1").locator("C2", "E1").question("q1", "C1").conclusion(["C1", "C2"])
+    still = C.decide(PKG, claims(), log.records, 1)
+    assert still["state"] == "open" and still["payload"] is None and len(still["reasons"]) == 3
+    stop = C.decide(PKG, claims(), log.records, 0)
+    assert stop["state"] == "stop" and stop["report"]["verdict"] == "cannot decide"
+    assert stop["report"]["missing"] == ["C1: unverified figures (2)", "C1: no locator E2", "C1: question open (q1)"]
+    assert stop["payload"] == {"package": "p1", "closure": "stopped", "missing": stop["report"]["missing"]}
+    for bad in (-1, True, 1.5, "1", None, 10 ** 12 + 1):
+        assert C.decide(PKG, claims(), log.records, bad) == {"ok": False, "error": "bad_budget"}
+    assert C.decide(PKG, claims(), log.records, 10 ** 12)["state"] == "open"
+
+
+def test_the_stop_report_lists_at_most_fifty_things_and_never_says_guilty_or_proven():
+    many = [{"ref": "C%d" % i, "status": "unsupported", "evidence": []} for i in range(1, 61)]
+    pkg = {"id": "big", "claims": [c["ref"] for c in many]}
+    stop = C.decide(pkg, many, [], 0)
+    assert stop["state"] == "stop" and len(stop["report"]["missing"]) == 50 and len(stop["reasons"]) > 60
+    text = " ".join(stop["report"]["missing"]).lower() + stop["report"]["verdict"]
+    assert "guilty" not in text and "proven" not in text.replace("cannot decide", "")
+    assert C.decide(dict(pkg, claims=[]), [], [], 0)["report"]["missing"] == ["no claims", "no conclusion"]
+
+
+def test_a_stop_is_recorded_and_fusion_then_counts_the_package_as_done():
+    log = Log()
+    stop = C.decide(PKG, claims(), log.records, 0)
+    log.add("note", stop["payload"])
+    status = C.fusion_status({"advocates": ["p1"], "critics": ["k1"], "bench": ["b1"]}, log.records)
+    assert status["sides"]["advocates"] == {"ready": True, "closed": [], "stopped": ["p1"], "waiting": []} and status["court_ready"] is False
+
+
+# ---------------------------------------------------------------- fusion
+
+def test_fusion_starts_for_a_side_when_all_its_packages_are_closed_or_stopped_and_for_the_court_when_all_three_are():
+    sides = {"advocates": ["a1", "a2"], "critics": ["c1"], "bench": ["b1"]}
+    log = Log()
+    out = C.fusion_status(sides, log.records)
+    assert out["court_ready"] is False and out["sides"]["advocates"] == {"ready": False, "closed": [], "stopped": [], "waiting": ["a1", "a2"]}
+    log.done("a1", "closed")
+    assert C.fusion_status(sides, log.records)["sides"]["advocates"] == {"ready": False, "closed": ["a1"], "stopped": [], "waiting": ["a2"]}
+    log.done("a2", "stopped").done("c1", "closed")
+    out = C.fusion_status(sides, log.records)
+    assert [out["sides"][s]["ready"] for s in C.SIDES] == [True, True, False] and out["court_ready"] is False
+    log.done("b1", "closed")
+    assert C.fusion_status(sides, log.records)["court_ready"] is True
+    log.done("a1", "stopped")
+    assert C.fusion_status(sides, log.records)["sides"]["advocates"]["stopped"] == ["a1", "a2"]            # the latest note wins
+    log.add("note", {"package": "b1", "closure": "maybe"})
+    log.add("note", {"package": 5, "closure": "closed"})
+    log.add("check", {"package": "c1", "closure": "stopped"})
+    assert C.fusion_status(sides, log.records)["court_ready"] is True
+
+
+@pytest.mark.parametrize("sides", [None, [], {}, {"advocates": ["a"], "critics": ["c"]}, {"advocates": ["a"], "critics": ["c"], "bench": ["b"], "extra": ["x"]},
+                                   {"advocates": [], "critics": ["c"], "bench": ["b"]}, {"advocates": "a", "critics": ["c"], "bench": ["b"]},
+                                   {"advocates": ["a", "a"], "critics": ["c"], "bench": ["b"]}, {"advocates": ["a"], "critics": ["a"], "bench": ["b"]},
+                                   {"advocates": ["bad id"], "critics": ["c"], "bench": ["b"]}, {"advocates": [5], "critics": ["c"], "bench": ["b"]},
+                                   {"advocates": ["a%d" % i for i in range(201)], "critics": ["c"], "bench": ["b"]}])
+def test_bad_sides_are_refused(sides):
+    assert C.fusion_status(sides, [])["error"] == "bad_sides"
+
+
+def test_the_edges_of_the_sides():
+    big = {"advocates": ["a%d" % i for i in range(200)], "critics": ["c"], "bench": ["b"]}
+    assert C.fusion_status(big, [])["ok"] is True
+    assert C.fusion_status({"advocates": ["a" * 64], "critics": ["c"], "bench": ["b"]}, [])["ok"] is True
+    assert C.fusion_status({"advocates": ["a" * 65], "critics": ["c"], "bench": ["b"]}, [])["ok"] is False
+
+
+# ---------------------------------------------------------------- inputs
+
+@pytest.mark.parametrize("bad", [None, "p", [], {}, {"id": "p"}, {"claims": []}, {"id": "bad id", "claims": []}, {"id": "p", "claims": "C1"}, {"id": "p", "claims": ["x"]},
+                                 {"id": "p", "claims": ["C1", "C1"]}, {"id": "p", "claims": ["C%d" % i for i in range(1, 202)]}, {"id": "p", "claims": [], "unit": "big"},
+                                 {"id": "p", "claims": [], "replication": "maybe"}, {"id": "p", "claims": [], "extra": 1}, {"id": 5, "claims": []}, {"id": "p", "claims": ["C1234567890"]}])
+def test_a_bad_package_is_refused(bad):
+    assert C.package_closure(bad, [], []) == {"ok": False, "error": "bad_package"}
+
+
+def test_the_edges_of_the_package_and_the_claims():
+    refs = ["C%d" % i for i in range(1, 201)]
+    cl = [{"ref": r, "status": "unsupported"} for r in refs]
+    assert C.package_closure({"id": "p", "claims": refs}, cl, [])["ok"] is True
+    assert C.package_closure({"id": "p" * 64, "claims": ["C123456789"]}, [], [])["ok"] is True
+    assert C.package_closure({"id": "p" * 65, "claims": []}, [], [])["ok"] is False
+    assert C.package_closure(PKG, cl + [{"ref": "C201", "status": "unsupported"}], [])["error"] == "bad_claims"
+    assert C.package_closure({"id": "p", "claims": ["C2", "C10", "C1"]}, [], [])["reasons"][0] == {"code": "unknown_claim", "claim": "C1", "ref": "", "detail": ""}
+
+
+@pytest.mark.parametrize("bad", [None, "x", {}, [1], [{}], [{"ref": "C1"}], [{"ref": "C1", "status": "maybe"}], [{"ref": "x", "status": "supported"}],
+                                 [{"ref": "C1", "status": "supported"}, {"ref": "C1", "status": "supported"}], [{"ref": "C1", "status": "supported", "evidence": "E1"}],
+                                 [{"ref": "C1", "status": "supported", "evidence": ["x"]}], [{"ref": "C1", "status": "supported", "evidence": ["E%d" % i for i in range(201)]}]])
+def test_bad_claims_are_refused(bad):
+    assert C.package_closure(PKG, bad, []) == {"ok": False, "error": "bad_claims"}
+
+
+def test_bad_records_and_their_limits():
+    for bad in (None, "x", {}, [1], [None]):
+        assert C.package_closure(PKG, claims(), bad) == {"ok": False, "error": "bad_records"}
+        assert C.fusion_status({"advocates": ["a"], "critics": ["c"], "bench": ["b"]}, bad)["error"] == "bad_records"
+    assert C.package_closure(PKG, claims(), [{}] * 10001)["error"] == "too_many_records" and C.package_closure(PKG, claims(), [{}] * 10000)["ok"] is True
+    assert C.package_closure(PKG, claims(), ({"kind": "note"},))["ok"] is True
+    assert C.package_closure(PKG, claims(), [{"kind": "check", "payload": "x"}, {"kind": "note", "payload": [1]}, {"kind": 5}])["ok"] is True
+
+
+def test_a_replay_after_a_restart_gives_the_same_answer_and_the_input_is_not_changed():
+    log = good()
+    log.question("q1", "C1")
+    before = copy.deepcopy(log.records)
+    a, b = closure(log), C.package_closure(PKG, claims(), tuple(copy.deepcopy(log.records)))
+    assert a == b and log.records == before
+
+
+# ---------------------------------------------------------------- no names, never raises
+
+def test_the_code_names_no_subject_and_no_model():
+    src = inspect.getsource(C).lower()
+    for word in ("gpt", "claude", "gemini", "anthropic", "openai", "llama", "mistral", "ollama", "medic", "physic", "chemi", "ballist", "forensic", "finance", "biolog",
+                 "xenobotany", "lawyer", "detective", "guilty"):
+        assert word not in src.replace("never says guilty", ""), word
+
+
+def test_nothing_raises_on_odd_input():
+    rnd = random.Random(3)
+    log = good()
+    pool = [None, "", "x", "\ud800", 0, 1, -1, 10 ** 400, 2.5, float("nan"), True, [], [1], {}, {"a": 1}, [{}], (1,), object(), PKG, claims(), log.records,
+            {"advocates": ["a"], "critics": ["c"], "bench": ["b"]}, [{"kind": "check", "payload": {"claim": "C1", "kind": "numbers", "ok": True, "unverified": 10 ** 400}}],
+            [{"kind": "note", "payload": {"package": "p1", "conclusion": 5, "basis": [["C1"]]}}], [{"kind": "message", "payload": {"crossexam": "admission", "question": "q", "claim": "C1",
+                                                                                                                               "type": "not_in_file", "missing": [object(), 5]}}]]
+    for _ in range(1500):
+        assert isinstance(C.package_closure(rnd.choice(pool), rnd.choice(pool), rnd.choice(pool)), dict)
+        assert isinstance(C.may_split(rnd.choice(pool), rnd.choice(pool), rnd.choice(pool)), dict)
+        assert isinstance(C.decide(rnd.choice(pool), rnd.choice(pool), rnd.choice(pool), rnd.choice(pool)), dict)
+        assert isinstance(C.fusion_status(rnd.choice(pool), rnd.choice(pool)), dict)
+    for _ in range(300):
+        recs = copy.deepcopy(log.records)
+        r = rnd.choice(recs)
+        r[rnd.choice(["kind", "payload", "agent"])] = copy.deepcopy(rnd.choice(pool))          # a copy: never change the shared test data
+        if isinstance(r.get("payload"), dict) and r["payload"]:
+            r["payload"][rnd.choice(sorted(r["payload"], key=str))] = copy.deepcopy(rnd.choice(pool))
+        assert isinstance(C.package_closure(PKG, claims(), recs), dict)
+
+
+def test_every_public_function_is_covered_here():
+    public = sorted(n for n, f in inspect.getmembers(C, inspect.isfunction) if not n.startswith("_") and f.__module__ == C.__name__)
+    assert public == ["decide", "fusion_status", "may_split", "package_closure"]
+
+
+# ---------------------------------------------------------------- gaps found by the mutation run
+
+def test_only_a_note_can_carry_a_replication_and_a_note_about_something_else_is_not_one():
+    pkg = dict(PKG, replication="required")
+    log = good()
+    log.add("note", {"package": "p1", "closure": "closed", "missing": []})            # a note with a package but no replication
+    log.add("check", {"package": "p1", "replication": "agree"})                        # not a note
+    log.add("message", {"package": "p1", "replication": "agree"})
+    assert codes(closure(log, pkg)) == [("replication_missing", "", "", "")]
+    log.add("note", {"replication": "agree"})                                          # no package
+    assert codes(closure(log, pkg)) == [("replication_missing", "", "", "")]
+    log.add("note", {"package": "p1", "replication": "agree"})
+    assert closure(log, pkg)["closed"] is True
+
+
+def test_an_admission_counts_only_for_a_claim_of_this_package_whatever_the_type_of_the_claim_field():
+    log = good()
+    log.question("q8", "C3").admission("q8", "C3", "assumption")
+    log.add("message", {"crossexam": "admission", "question": "q9", "claim": ["C1"], "type": "assumption"})
+    log.add("message", {"crossexam": "admission", "question": "q10", "claim": {"a": 1}, "type": "not_in_file", "missing": ["x"]})
+    log.add("message", {"crossexam": "answer", "question": "q11", "claim": "C1", "type": "assumption"})          # an answer is not an admission
+    assert closure(log)["closed"] is True and closure(log)["assumptions"] == []
+
+
+def test_the_count_of_unverified_figures_is_shown_up_to_a_billion_and_one_beyond():
+    log = good()
+    log.numbers("C1", ok=True, unverified=10 ** 9)
+    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1000000000")]
+    log.numbers("C1", ok=True, unverified=10 ** 9 + 1)
+    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]
+
+
+def test_a_claim_may_cite_two_hundred_evidence_items_and_a_package_may_carry_all_its_keys():
+    cl = claims()
+    cl[0]["evidence"] = ["E%d" % i for i in range(1, 201)]
+    assert C.package_closure(PKG, cl, [])["ok"] is True
+    cl[0]["evidence"] = ["E%d" % i for i in range(1, 202)]
+    assert C.package_closure(PKG, cl, [])["ok"] is False
+    full = {"id": "p1", "claims": ["C1", "C2"], "unit": "work", "replication": "none"}
+    assert closure(good(), full)["closed"] is True and C.may_split(full, claims(), [])["split"] is True
+
+
+def test_decide_answers_ok_for_every_state():
+    log = Log()
+    assert C.decide(PKG, claims(), log.records, 1)["ok"] is True and C.decide(PKG, claims(), log.records, 0)["ok"] is True
+    assert C.decide(PKG, claims(), good().records, 0)["ok"] is True

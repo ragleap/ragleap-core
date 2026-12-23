@@ -1,6 +1,6 @@
 # Safety invariants of ragleap-physical
 
-Pre-alpha, simulation only. Nothing here controls real hardware. This page is a list of what the bridge is meant to guarantee, where the code enforces it, and which tests check it today. It is **not** a safety certification, and a passing test is an example, not a proof. The approval model in `benchmarks/approval_model.py` is a hand-written abstract model, not a proof about the code either.
+Pre-alpha, simulation only. Nothing here controls real hardware. This page is a list of what the bridge is meant to guarantee, where the code enforces it, and which tests check it today. It is **not** a safety certification, and a passing test is an example, not a proof. The approval model in `benchmarks/approval_model.py` and the lifecycle model in `benchmarks/approval_lifecycle_model.py` (see `docs/design/approval-model.md`) are hand-written abstract models, not proofs about the code either.
 
 Every test named below is checked by `tests/test_safety_invariants.py`: if a test is renamed or removed, that test fails until this page is updated. Open gaps are listed with their issue number; a gap that is marked as an expected failure in the tests says so.
 
@@ -21,6 +21,8 @@ An approval is tied to the digest of the exact proposal, can be used once, expir
 - `tests/test_known_gaps.py::test_self_approval_with_other_letter_case_is_refused`
 - `tests/test_console.py::test_the_approver_comes_from_the_token_never_from_the_request`
 - `tests/test_console.py::test_a_wrong_digest_is_refused_and_nothing_is_applied`
+- `tests/test_approval_lifecycle_model.py::test_every_invariant_holds_at_the_default_bounds` (abstract model, bounded)
+- `tests/test_approval_lifecycle_model.py::test_removing_one_guard_breaks_the_named_invariant`
 
 **A stop invalidates earlier approvals (#1338).** Ending a stop revokes every approval given before the clear; after `clear_stop()` the action needs a fresh approval by a named person, and a clear when nothing was stopped changes nothing.
 - `tests/test_known_gaps.py::test_stop_invalidates_an_approval_given_before_it`
@@ -53,24 +55,29 @@ The dry run reports every joint and the path extremes without changing the devic
 - `tests/test_adapter_conformance.py::test_dry_run_does_not_change_observation`
 
 ### S7 Fail closed
-If something needed for a check is missing or unexpected, the answer is no, and an unexpected error goes to the safe state. Enforced in `bridge.py` and `envelope.py`.
+If something needed for a check is missing or unexpected, the answer is no, and an unexpected error goes to the safe state. When an unexpected error ends an apply, the safe stop runs first. Then the audit gets a `failed` record that names the proposal, with the error type in `code` and `actuated` set to whether the adapter accepted the command. This record is logged even when the adapter's `stop()` raises. The error message is not logged. Enforced in `bridge.py` and `envelope.py`.
 - `tests/test_workspace.py::test_unknown_workspace_fails_closed`
 - `tests/test_workspace.py::test_dry_run_that_reports_no_positions_fails_closed`
 - `tests/test_bridge.py::test_adapter_error_goes_to_safe_state`
 
 ### S8 Stop needs no approval and never waits for a running command
-`stop()` sets its flag at once, needs no capability and no approval, and a running apply notices it between slices. An adapter refuses a command while it is stopped. Enforced in `bridge.py` and in the simulated adapters.
+`stop()` sets its flag at once, needs no capability and no approval, and a running apply notices it between slices. An adapter refuses a command while it is stopped. A stop that finds the bridge busy calls `adapter.refuse_commands()` at once, without the bridge lock, so a command the running apply has not sent yet is refused. If `refuse_commands()` raises, `stop()` logs `refuse_commands_failed` with the error type and still returns. Enforced in `bridge.py` and in the simulated adapters.
 - `tests/test_bridge.py::test_stop_needs_no_approval_and_blocks_apply`
 - `tests/test_bridge_limits.py::test_stop_during_apply_returns_at_once_and_halts_after_the_current_slice`
 - `tests/test_bridge_limits.py::test_stop_does_not_depend_on_capability`
 - `tests/test_known_gaps.py::test_no_adapter_command_when_stop_lands_during_the_dry_run`
 - `tests/test_adapter_stop_refusal.py::test_apply_refuses_while_stopped`
+- `tests/test_stop_at_adapter_call.py::test_no_command_reaches_the_adapter_when_a_stop_from_another_thread_lands_at_the_call`
+- `tests/test_stop_at_adapter_call.py::test_every_one_joint_control_adapter_refuses_a_command_a_stop_overtook`
+- `tests/test_stop_at_adapter_call.py::test_apply_checks_the_stop_under_the_lock_that_refuse_commands_takes`
+- `tests/test_stop_at_adapter_call.py::test_every_control_adapter_class_overrides_refuse_commands`
+- `tests/test_stop_at_adapter_call.py::test_an_adapter_whose_refuse_commands_raises_does_not_make_stop_raise`
 - `tests/test_console_threaded.py::test_a_stop_is_answered_while_an_apply_is_running`
 - `tests/test_lingering_close_review.py::test_f2_the_console_stop_is_not_held_up_by_a_client_that_never_sends_its_body`
 
 **Console (#1367, fixed):** the operator console serves each connection in its own thread, at most 32 at once. A stop request is answered while an apply is still running and behind a client that never finishes its request. A local client that holds every slot can still delay a stop for up to the read timeout (5 s); the next connection beyond the cap is refused with 503 at once. The MCP server still serves one request at a time; it has no stop tool.
 
-**Open gaps:** a stop from another thread can still land between the bridge's last check and the adapter call; the adapter refusal narrows this for the simulated adapters (#1339). Real devices are out of scope.
+**Open gaps:** an adapter that keeps the default `Adapter.refuse_commands()`, which does nothing, can still receive a command that a stop from another thread overtook. Every control adapter in this package overrides it (#1339). A busy stop waits for an adapter call that is setting a command at that moment. That wait is fine for the in-memory simulated adapters, but it must not become a wait on device I/O: an implementation of `refuse_commands()` must never block on a device. It only sets an in-memory flag under a short lock. The lifecycle model leaves `refuse_commands()` out, so it still shows the window as a trace: `tests/test_approval_lifecycle_model.py::test_known_gap_k1_is_the_stop_between_the_dry_run_check_and_the_adapter_call`. Real devices are out of scope.
 
 ### S9 Device data is untrusted
 Text from a device is never trusted: unknown units are dropped, sizes are capped, duplicate ids are dropped, control and bidirectional characters are refused, and results are marked untrusted. Enforced in `observation.py` and `tools.py`.

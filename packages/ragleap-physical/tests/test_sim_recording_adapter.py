@@ -385,7 +385,7 @@ def test_every_refusal_is_a_recording_error_and_so_a_csv_error_and_a_value_error
 # ---- the description of the recording
 def test_a_channel_description_must_be_valid():
     for args in (("bad name", "rad", 0, 1), ("x" * (NAME + 1), "rad", 0, 1), ("data_age_s", "s", 0, 1),
-                 ("recording_ended", "1", 0, 1), ("data_stale", "1", 0, 1), ("a", "deg", 0, 1), ("a", "rad", 1, 1),
+                 ("recording_ended", "1", 0, 1), ("data_stale", "1", 0, 1), ("a", "furlongs", 0, 1), ("a", "rad", 1, 1),
                  ("a", "rad", 0, float("nan")), ("a", "rad", True, 1), ("a", "rad", 0, 10**400)):
         with pytest.raises(RecordingError):
             Channel(*args)

@@ -1194,6 +1194,114 @@
    "status": "limitation",
    "evidence": [],
    "note": "The export route in docs/industry/sim-recording-replay.md is marked [unverified]."
+  },
+  {
+   "id": "C71",
+   "claim": "Each invariant has a deliberate break (one guard removed, the checker finds a trace)",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_every_invariant_holds_at_the_default_bounds"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_removing_one_guard_breaks_the_named_invariant"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_every_short_sequence_gives_the_same_answers_on_the_model_and_the_bridge"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_the_bridge_refuses_the_last_step_of_each_counterexample"
+    }
+   ],
+   "note": "A hand-written abstract model, not a proof about the code."
+  },
+  {
+   "id": "C72",
+   "claim": "The lifecycle model is bounded (two proposals, a clock of three values, four approver ids), runs only `stop()` beside an apply, treats the adapter and the envelope checks as free choices",
+   "where": "CHANGELOG.md",
+   "status": "limitation",
+   "evidence": [],
+   "note": ""
+  },
+  {
+   "id": "C73",
+   "claim": "Negative result: the random policy was refused in 495 of its 800 steps, all with code step, and its mean return was no better than holding still.",
+   "where": "benchmarks/machine_tool_learning/BASELINES.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_a_fresh_run_reproduces_the_committed_results"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_counts_are_pinned"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_negative_results_are_true"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_table_in_the_report_matches_the_results"
+    }
+   ],
+   "note": "REAL, CPython 3.12.13 and 3.10.20, macOS 26.6.2 arm64, ragleap-physical 0.0.7 (this branch): both runs gave identical results apart from the environment block; test_learning_baselines.py reruns the experiment and compares it with baselines.json (integers exact, floats to a relative 1e-9); breakcheck_learning.py caught 18 of 18 one-line breaks. Scope: the invented FakeMachineToolAdapter with default parameters, one envelope, seeds 0 to 19, 20 episodes of 40 steps per policy; fixed policies, nothing learned; the approver is a named person's standing approval for the run, given with --approver and not stored in the results; no claim about real machines. Not yet run on Linux or Windows outside CI."
+  },
+  {
+   "id": "C74",
+   "claim": "Negative result: the proportional policy was refused with code range 281 times, in all 20 episodes.",
+   "where": "benchmarks/machine_tool_learning/BASELINES.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_a_fresh_run_reproduces_the_committed_results"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_counts_are_pinned"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_negative_results_are_true"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_table_in_the_report_matches_the_results"
+    }
+   ],
+   "note": "REAL, same runs as C73. The tool wears past what the 60 um offset range can correct; changing the tool is a human action the wrapper does not offer; the policy is copied from benchmarks/thermal_drift_study.py and not tuned. Scope: the invented FakeMachineToolAdapter with default parameters, one envelope, seeds 0 to 19, 20 episodes of 40 steps per policy; fixed policies, nothing learned; the approver is a named person's standing approval for the run, given with --approver and not stored in the results; no claim about real machines. "
+  },
+  {
+   "id": "C75",
+   "claim": "The approval is a named person's standing approval for the run.",
+   "where": "docs/design/learning-wrapper.md",
+   "status": "limitation",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_creating_the_wrapper_without_an_approver_fails"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_an_approver_that_is_not_a_person_id_is_refused"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_the_audit_records_the_given_approver_for_every_applied_command"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_the_wrapper_refuses_a_non_simulated_adapter_when_it_is_built"
+    }
+   ],
+   "note": "The learning wrapper takes a required person: approver with no default and approves every validated proposal of the run in that person's name, given once at the start, so within the run only the envelope and the stop refuse. The wrapper checks only the form of the id; it cannot know that the person agreed. The Bridge has no standing approval (an open decision). It is acceptable only because the Bridge refuses any adapter whose simulated flag is not exactly True (S13); the tests show the given approver in the audit for every applied command and the refusal of a non-simulated adapter when the wrapper is built. It stays in benchmarks/ and is not a pattern for anything that is not simulation."
   }
  ]
 }

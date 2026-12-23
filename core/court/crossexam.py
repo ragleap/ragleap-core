@@ -226,6 +226,7 @@ class _Replay:
         self.questions, self.first = {}, {}                      # id: the question as state() shows it; key: id of the first one like it
         self.askers, self.answerers = set(), set()
         self.downgraded, self.missing = {}, []                   # id of the question: the status its claim gets
+        self.cited = {}                                          # id of the question: the item its citation names, and the hash of that item
         self.skipped = self.ignored = 0
         take = {"round": self.take_round, "question": self.take_question, "answer": self.take_answer, "admission": self.take_answer,
                 "unanswered": self.take_unanswered, "closed": self.take_closed}
@@ -287,6 +288,8 @@ class _Replay:
         self.answerers.add(agent)
         if "status" in fields:
             self.downgraded[question["id"]] = fields["status"]
+        if fields.get("form") == "citation":
+            self.cited[question["id"]] = {"evidence": fields["evidence"], "sha256": fields["sha256"]}
         self.missing += fields.get("missing", [])
 
     def take_unanswered(self, record, payload):
@@ -343,13 +346,14 @@ def round_limit(budget, round_tokens) -> dict:
 
 def state(records) -> dict:
     """What happened so far, from the records of the case's log in order. "effects" holds the claims that count as an assumption or as
-    unsupported now, "skipped" counts malformed records and "ignored" valid ones that came too late to count."""
+    unsupported now, "cited" the item and the hash that each citation answer names, "skipped" counts malformed records and "ignored" valid
+    ones that came too late to count."""
     log, err = _replay(records)
     if err:
         return err
     return {"ok": True, "round": log.round, "limit": log.limit, "closed": log.reason is not None, "reason": log.reason,
             "questions": list(log.questions.values()), "open": log.open(), "effects": log.effects(), "missing": log.missing,
-            "skipped": log.skipped, "ignored": log.ignored}
+            "cited": log.cited, "skipped": log.skipped, "ignored": log.ignored}
 
 
 def next_round(records, limit) -> dict:

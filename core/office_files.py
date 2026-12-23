@@ -25,6 +25,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import time
 import uuid
@@ -373,17 +374,44 @@ def create_office_file(content: str) -> ActionResult:
         if path is None:
             return not_run("Office file: failed", "unsafe_path")
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        build_dir = None
         try:
+            # A timed-out Python thread cannot be stopped, so it must not write
+            # directly to a path that the download endpoint can serve.
+            build_dir = tempfile.TemporaryDirectory(prefix="ragleap-office-build-")
+            build_path = os.path.join(build_dir.name, name)
             from core import tenant
-            fut = pool.submit(tenant.bind(_BUILDERS[spec["kind"]]), spec, path)
-            fut.result(timeout=TIME_CAP_SECONDS)
-        except concurrent.futures.TimeoutError:
-            _remove(path)   # the worker thread keeps running and can still write the file
-            return unknown("Office file: refused (took too long)", "timed_out")
+            fut = pool.submit(tenant.bind(_BUILDERS[spec["kind"]]), spec, build_path)
+            try:
+                fut.result(timeout=TIME_CAP_SECONDS)
+            except concurrent.futures.TimeoutError:
+                # Transfer cleanup ownership to the callback; the worker may
+                # still be writing to its private directory.
+                fut.add_done_callback(
+                    lambda _future, directory=build_dir: _cleanup_build_dir(directory))
+                build_dir = None
+                return unknown("Office file: refused (took too long)", "timed_out")
+
+            size = os.path.getsize(build_path)
+            if size > MAX_FILE_BYTES or _folder_bytes() + size > MAX_TOTAL_BYTES:
+                return not_run("Office file: refused (too large)", "too_large")
+
+            # Stage in the destination directory so the final rename remains
+            # atomic even when OFFICE_FILES_DIR is on a different filesystem.
+            fd, staging_path = tempfile.mkstemp(prefix=".office-publish-", dir=out_dir())
+            os.close(fd)
+            try:
+                shutil.copyfile(build_path, staging_path)
+                os.replace(staging_path, path)
+            finally:
+                _remove(staging_path)
         finally:
             pool.shutdown(wait=False)
-        size = os.path.getsize(path)
-        if size > MAX_FILE_BYTES or _folder_bytes() > MAX_TOTAL_BYTES:
+
+            if build_dir is not None:
+                _cleanup_build_dir(build_dir)
+
+        if _folder_bytes() > MAX_TOTAL_BYTES:
             _remove(path)
             if os.path.lexists(path):
                 return unknown("Office file: refused (too large)", "too_large")
@@ -401,3 +429,11 @@ def _remove(path):
         os.remove(path)
     except OSError:
         pass
+
+
+def _cleanup_build_dir(directory):
+    """Remove a build's private temporary directory without surfacing cleanup errors."""
+    try:
+        directory.cleanup()
+    except OSError:
+        logger.warning("office file temporary build cleanup failed")

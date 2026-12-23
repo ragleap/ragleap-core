@@ -24,7 +24,7 @@ Optional: `OFFICE_FILES_DIR` sets the folder for the files. The default is a pri
 - The outline is at most 3500 characters of JSON, so a v1 file is short: an outline, small tables, a few slides. Long reports need a later step.
 - At most 200 blocks, 10 tables, 500 rows, 20 columns, 10 sheets, 30 slides, 12 bullets per slide and 2000 characters per text.
 - 16 MB per file and 100 MB for the whole folder. Files older than 7 days are deleted. A redeploy also removes them, so download a file you want to keep.
-- A build that takes more than 20 seconds is stopped.
+- A build that takes more than 20 seconds is refused and its output is never published. Python cannot stop a running worker thread, so it may finish in private temporary storage; that storage is removed when the worker exits.
 
 ## What it never does
 

@@ -5,6 +5,7 @@ import re
 
 import pytest
 
+from core.court import hypotheses as H
 from core.court import ledger as L
 from core.court import prooflog as G
 
@@ -60,7 +61,8 @@ def test_the_numbers_in_the_page_are_the_numbers_in_the_code():
 
 def test_the_page_says_what_the_chain_does_not_show():
     status = next(line for line in DOC.splitlines() if line.startswith("Status:"))
-    assert "nothing calls it yet" not in DOC and "`proof.admit_verdict`" in status and "is the only caller" in status and "no court run calls either yet" in status
+    assert "nothing calls it yet" not in DOC and "`proof.admit_verdict`" in status and "`grades.set_grade`" in status
+    assert "is the only caller" not in DOC and "no court run calls" in status and "yet" in status
     assert "unless someone who controls the database recomputes every digest after the change" in DOC
     assert "only be shown to be missing against a head digest and a length that were written down somewhere else" in DOC
     assert "The log does not show that a record is true." in DOC
@@ -171,3 +173,95 @@ def test_gate_log_ac15_the_page_says_who_writes_the_verdict_record():
     for text in ("`proof.admit_verdict`", "written by the gate", "`ledger.record_verdict`", "writes no log record", "comes from the case file (`case_file`)"):
         assert text in part, text
     assert "must not append a second `verdict` record" in DOC
+
+
+# ---------------------------------------------------------------- #1926: the grades and the matrix in the report
+
+def _sentences(text):
+    return re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", text.replace("`", "")).lower())
+
+
+def _says(text, *parts):
+    return any(all(p.lower() in s for p in parts) for s in _sentences(text))
+
+
+def test_matrix_ac44_the_page_describes_the_two_sections_of_the_report():
+    part = section("report")
+    assert "GRADES" in part and "COMPETING HYPOTHESES" in part
+    for parts in [("grades", "grades table", "not cover"),                      # "not covered by the chain" or "the chain does not cover"
+                  ("matrix", "from the log"),
+                  ("last matrix record",),
+                  ("does not go back", "matrix record"),
+                  ("matrix record", "cannot be read"),
+                  ("graded", "after", "matrix"),
+                  ("not in the matrix",),
+                  ("not in the case file",),
+                  ("matrix", "after the verdict record"),
+                  ("grades", "could not be read"),
+                  ("match", "log record", "grade"),
+                  ("hypothesis text", "wording check"),
+                  ("closed", "cannot tell")]:
+        assert _says(part, *parts), parts
+    for key in ("matrix_seq", "matrix_records", "grades_read"):
+        assert "`%s`" % key in part, key
+
+
+def test_matrix_ac44_the_record_conventions_name_the_matrix_payload():
+    paragraph = next(line for line in section("The record").splitlines() if line.startswith("Payload conventions"))
+    for key in ("hypotheses", "list", "evidence", "marks"):
+        assert "`%s`" % key in paragraph, key
+    assert "matrix" in paragraph and "`note`" in paragraph
+
+
+def test_matrix_ac44_the_report_docstring_names_the_sections_and_the_keys():
+    doc = " ".join(G.report.__doc__.split())
+    for text in ("grades", "matrix", '"matrix_seq"', '"matrix_records"', '"grades_read"'):
+        assert text in doc, text
+
+
+def test_matrix_ac45_the_status_line_names_both_writers():
+    status = next(line for line in DOC.splitlines() if line.startswith("Status:"))
+    assert "`proof.admit_verdict`" in status and "`grades.set_grade`" in status and "only caller" not in status
+
+
+def test_matrix_the_numbers_of_the_notes_are_the_numbers_in_the_code():
+    assert G.MAX_NAMED == 50 and "A note or a claim line names at most %d items and then gives the total." % G.MAX_NAMED in section("report")
+    assert H.MAX_SEQS == 50 and "(the last %d numbers)" % H.MAX_SEQS in section("report")
+
+
+def test_matrix_the_page_says_what_a_matching_grade_means():
+    part = section("report")
+    for text in ("the same item with the same two values and the same giver", "With a broken chain no grade is compared with its log record", "`DOES NOT MATCH LOG RECORD`"):
+        assert text in part, text
+
+
+def test_matrix_the_page_says_what_a_line_about_the_log_means_and_both_causes():
+    part = section("report")
+    for text in ("`LOG RECORD n HOLDS A LATER GRADE`", "`not graded in the table, BUT LOG RECORD n HOLDS A GRADE`", "`WITHOUT A USABLE LOG RECORD NUMBER`",
+                 "the table was changed, or the grade was given between the two reads", "The report cannot tell which", "run the report again",
+                 "exactly the form that `grades.set_grade` writes"):
+        assert text in part, text
+
+
+def test_matrix_the_page_says_how_the_notes_and_the_texts_are_limited():
+    part = section("report")
+    for text in ("A note or a claim line names at most %d items" % G.MAX_NAMED, "`%s`" % G.UNSEEN, "by the record numbers, which the log does not vouch for",
+                 "one of the four results", "A grade that does not match its log record is not named in this note", "the grade in the table cannot be read"):
+        assert text in part, text
+
+
+def test_matrix_the_messages_in_the_page_are_the_messages_in_the_code():
+    for text in ("HOLDS A LATER GRADE", "not graded", " in the table, BUT LOG RECORD", "WITHOUT A USABLE LOG RECORD NUMBER", "the grade in the table cannot be read",
+                 "by the record numbers, which the log does not vouch for", "DOES NOT MATCH LOG RECORD"):
+        assert text in SRC, text
+
+
+def test_matrix_the_page_states_the_limits_of_the_grades_and_of_the_comparison():
+    part = section("report")
+    for text in ("The fingerprint in a grade record is not compared with the fingerprint of the item.",
+                 "Anyone who can add a log record can add a record of the form of a grade, and the report cannot tell it from one that `grades.set_grade` wrote.",
+                 "The claim lines and the matrix use the grades of the table, also when the log holds a later grade, and the section says so when an item is marked.",
+                 "The note about grades given after the matrix names only grades of the table that match their log record, so a later grade that is only in the log is not named there."):
+        assert text in part, text
+    assert _says(part, "grades of items the case file does not hold", "last grade record of each") and _says(part, "deleted from the case", "added between the reads")
+    assert "The log holds grades of items the case file does not hold" in SRC and "use the grades of the table, also for the items marked above" in SRC

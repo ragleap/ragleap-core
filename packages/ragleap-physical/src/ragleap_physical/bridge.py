@@ -5,7 +5,8 @@ fresh re-check -> dry run -> apply in short slices -> outcome check. Any unexpec
 safe state. Only simulated adapters are accepted in this version.
 
 Threads: all calls take one lock, except ``stop()``. ``stop()`` sets a flag at once and never waits for a
-running apply; the apply notices the flag between slices (``chunk_s`` of simulated time) and stops.
+running apply; the apply notices the flag between slices (``chunk_s`` of simulated time) and stops. A busy
+``stop()`` also tells the adapter to refuse commands, so a stop that lands after the last check still stops the command.
 Memory: pending proposals, kept records and the in-memory audit list are all capped.
 """
 from __future__ import annotations
@@ -216,6 +217,8 @@ class Bridge:
         self._lock = threading.RLock()
         self._log_lock = threading.Lock()
         self._stop_flag = threading.Event()
+        self._stop_request_lock = threading.Lock()
+        self._stop_generation = 0
         self._adapter_held = False
         self._n_obs = self._n_prop = 0
         self._audit_seq: int = 0
@@ -337,6 +340,8 @@ class Bridge:
     @_locked
     def approve(self, proposal: Proposal, approver: str) -> str:
         """Record an approval bound to the exact proposal shown. Returns its digest."""
+        if type(proposal) is not Proposal:
+            raise ApprovalError("proposal must be the validated Proposal instance")
         rec = self._ledger.get(proposal.proposal_id)
         if rec is None or rec["state"] != "validated":
             raise ApprovalError("proposal is unknown or not waiting for approval")
@@ -344,8 +349,12 @@ class Bridge:
             actor(approver, "approver")
         except ValidationError:
             raise ApprovalError("approver must be a named person id") from None
-        if proposal.digest() != rec["digest"]:
+        validated = rec["proposal"]
+        if (type(validated) is not Proposal
+                or Proposal.digest(proposal) != rec["digest"]
+                or Proposal.digest(validated) != rec["digest"]):
             raise ApprovalError("proposal differs from the validated one")
+        proposal = validated
         if _same_identity(approver, proposal.requested_by):
             self._log("rejected", proposal_id=proposal.proposal_id, code="self_approval")
             raise ApprovalError("the requester cannot approve its own proposal")
@@ -362,6 +371,9 @@ class Bridge:
     def apply(self, proposal: Proposal) -> ApplyResult:
         """Apply an approved proposal in simulation, then verify the expected outcome."""
         self._need(Capability.CONTROL)
+        if type(proposal) is not Proposal:
+            self._log("rejected", code="invalid_proposal")
+            raise ApprovalError("proposal must be the approved Proposal instance")
         if self._stop_flag.is_set():
             self._log("rejected", proposal_id=proposal.proposal_id, code="stopped")
             raise SafetyStop("the bridge is stopped")
@@ -374,10 +386,15 @@ class Bridge:
             state = "unknown" if rec is None else rec["state"]
             self._log("rejected", proposal_id=proposal.proposal_id, code="no_valid_approval")
             raise ApprovalError(f"no valid approval (state: {state})")
-        digest = proposal.digest()
-        if digest != rec["approval"]["digest"] or digest != rec["digest"]:
+        approved = rec["proposal"]
+        digest = rec["digest"]
+        if (type(approved) is not Proposal
+                or Proposal.digest(proposal) != digest
+                or Proposal.digest(approved) != digest
+                or digest != rec["approval"]["digest"]):
             self._log("rejected", proposal_id=proposal.proposal_id, code="changed_after_approval")
             raise ApprovalError("proposal changed after approval")
+        proposal = approved
         if self._clock() > proposal.expires_at:
             rec["state"] = "expired"
             self._log("rejected", proposal_id=proposal.proposal_id, code="expired")
@@ -401,7 +418,12 @@ class Bridge:
                 raise CapabilityError("real hardware is not supported in this version")
             rec["state"] = "dry_run_ok"
             self._applied_at.append(self._clock())
-            self._adapter.apply(proposal.target, proposal.command, proposal.value)
+            try:
+                self._adapter.apply(proposal.target, proposal.command, proposal.value)
+            except ValueError:
+                if self._stop_flag.is_set():  # the adapter refused because a stop overtook the check above (#1339)
+                    raise _StopRequested() from None
+                raise
             actuated = True
             rec["state"] = "applied"
             self._run_to(o.by_sim_time_s, obs.step)
@@ -423,7 +445,11 @@ class Bridge:
             raise
         except Exception as exc:
             rec["state"] = "failed"
-            self._safe_stop(type(exc).__name__)
+            try:
+                self._safe_stop(type(exc).__name__)
+            finally:  # hold first; log even if the adapter's stop() raises
+                self._log("failed", proposal_id=proposal.proposal_id, digest=digest, code=type(exc).__name__,
+                          actuated=actuated)
             raise
 
     def _run_to(self, target_t: float, start_step: int) -> None:
@@ -466,31 +492,56 @@ class Bridge:
         """Safe state. Needs no approval, no capability and never waits for a running apply.
 
         The flag is set at once. If nothing is running we hold the adapter now; otherwise the running call
-        holds it (an apply notices within ``chunk_s``, any other call does it when it finishes).
+        holds it (an apply notices within ``chunk_s``, any other call does it when it finishes). While a call is
+        running, ``adapter.refuse_commands()`` is called at once, so a command the running apply has not sent yet
+        is refused by the adapter. It waits only for an adapter call that is setting a command at that moment;
+        ``refuse_commands()`` must never block on a device. If it raises, ``stop()`` logs ``refuse_commands_failed``
+        with the error type and returns.
         """
-        self._stop_flag.set()
+        with self._stop_request_lock:
+            self._stop_generation += 1
+            self._stop_flag.set()
         if self._lock.acquire(blocking=False):
             try:
                 self._enforce_stop()
             finally:
                 self._lock.release()
         else:
-            self._log("stop_requested_while_busy")
+            try:
+                refuse = getattr(self._adapter, "refuse_commands", None)  # a duck-typed adapter may not have it
+                if callable(refuse):
+                    refuse()  # reaches the adapter without the bridge lock, so a command not yet sent is refused (#1339)
+            except Exception as exc:  # a stop must keep working whatever the adapter does; the flag is already set
+                self._log("refuse_commands_failed", error=type(exc).__name__)
+            finally:
+                self._log("stop_requested_while_busy")
 
-    @_locked
     def clear_stop(self) -> None:
         """Operator only. Do not expose this through any model tool.
 
         Ending a stop invalidates every approval given before the clear: an action that was approved before the stop needs a fresh approval by a
         named person. The proposal itself stays valid until it expires. A clear when nothing was stopped changes no approval.
+        A stop requested after this clear begins remains active.
         """
-        was_stopped = self._stop_flag.is_set()
-        self._adapter.clear_stop()
-        self._stop_flag.clear()
-        self._adapter_held = False
-        if was_stopped:
-            for pid, rec in self._ledger.items():
-                if rec["state"] == "approved":
-                    rec["state"], rec["approval"] = "validated", None
-                    self._log("approval_revoked_by_stop", proposal_id=pid)
-        self._log("stop_cleared")
+        # Capture before waiting for the bridge lock: a stop arriving at any point
+        # after this snapshot must not be cleared by this operator action.
+        with self._stop_request_lock:
+            stop_generation = self._stop_generation
+        with self._lock:
+            try:
+                was_stopped = self._stop_flag.is_set()
+                self._adapter.clear_stop()
+                self._adapter_held = False
+                with self._stop_request_lock:
+                    if self._stop_generation == stop_generation:
+                        self._stop_flag.clear()
+                    else:
+                        self._stop_flag.set()
+                if was_stopped:
+                    for pid, rec in self._ledger.items():
+                        if rec["state"] == "approved":
+                            rec["state"], rec["approval"] = "validated", None
+                            self._log("approval_revoked_by_stop", proposal_id=pid)
+                self._log("stop_cleared")
+            finally:
+                self._enforce_stop()

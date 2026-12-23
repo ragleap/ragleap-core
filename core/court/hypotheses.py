@@ -6,10 +6,15 @@ module only reads the grades it is given. A claim is no stronger than its weakes
 marks every evidence item consistent, inconsistent or neutral for every hypothesis. An item whose marks are not all the same is diagnostic. Each
 hypothesis is counted by what contradicts it; the count is not weighted by grades and is not a result.
 
+A matrix is kept as one record of the proof log (core/court/prooflog.py). matrix_entry() makes that record and the caller appends it;
+recorded_matrix() finds the last one in the records of a case. The record comes back untrusted: it counts only when it is exactly the record
+matrix_entry() makes for the same matrix.
+
 Plain code: no database, network, files, clock, randomness or model, and nothing from the rest of the code base. The caller gives plain
 data and the module never reads the ledger. Every function returns a dict with "ok" and never raises; a refusal is {"ok": False, "error": code}.
 Ids are checked by hand (ASCII digits, no leading zero) and ordered by (length, text), so no int() runs on outside text.
 """
+import json
 import unicodedata
 
 SOURCE = ("A", "B", "C", "D", "E", "F")
@@ -20,13 +25,19 @@ INFORMATION_MEANING = {1: "confirmed by other sources", 2: "probably true", 3: "
                        6: "truth cannot be judged"}
 MARKS = ("consistent", "inconsistent", "neutral")
 LETTERS = {"consistent": "C", "inconsistent": "I", "neutral": "N"}
+MARK_OF = {letter: mark for mark, letter in LETTERS.items()}
 MIN_HYPOTHESES = 2
 MAX_HYPOTHESES = 10
 MAX_EVIDENCE = 200
 MAX_TEXT = 500
 MAX_ID = 12
+MAX_NAME = 100
+MAX_RECORD = 20000                  # characters of canonical JSON in one record, the same as prooflog.MAX_PAYLOAD
+MAX_SEQS = 50                       # how many record numbers recorded_matrix() lists
+RECORD_VERSION = 1
+RECORD_KEYS = ("hypotheses", "v", "list", "evidence", "marks")
 DIGITS = "0123456789"
-# refused in a hypothesis text besides the categories Cc (controls), Cs (surrogates), Zl and Zp (line and paragraph separators):
+# refused in a hypothesis text and in the name on a matrix besides the categories Cc (controls), Cs (surrogates), Zl and Zp (line and paragraph separators):
 # the bidi marks, embeddings, overrides and isolates
 BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 LAST_LINE = "Marks and grades are inputs. Fewest contradictions does not mean true."
@@ -47,8 +58,8 @@ def _order(ref):
     return (len(ref), ref)
 
 
-def _text_ok(s) -> bool:
-    if type(s) is not str or len(s) > MAX_TEXT or not s.strip():
+def _text_ok(s, limit=MAX_TEXT) -> bool:
+    if type(s) is not str or len(s) > limit or not s.strip():
         return False
     return not any(c in BIDI or unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in s)
 
@@ -182,6 +193,27 @@ def claim_grade(evidence_refs, grades) -> dict:
     return out
 
 
+def _layout(compared, show) -> list:
+    """The lines of render(), from an answer of compare(). `show` is applied to each hypothesis text (a report gives its own wording check)."""
+    hids = [h["id"] for h in compared["hypotheses"]]
+    wide_h = max(len(h) for h in hids)
+    wide_e = max(len("Item"), max(len(row["evidence"]) for row in compared["matrix"]))
+    lines = ["Hypotheses"]
+    lines += ["%s  %s" % (h["id"].ljust(wide_h), show(h["text"])) for h in compared["hypotheses"]]
+    lines += ["", "Matrix (C consistent, I inconsistent, N neutral, * diagnostic; grade -- means not graded)",
+              ("%s  %s  %s" % ("Item".ljust(wide_e), "Grade", "  ".join(h.ljust(wide_h) for h in hids))).rstrip()]
+    for row in compared["matrix"]:
+        g = row["grade"]
+        grade = "--" if g is None else "%s%d" % (g["source"], g["information"])
+        marks = "  ".join(LETTERS[row["marks"][h]].ljust(wide_h) for h in hids)
+        lines.append(("%s  %s  %s  %s" % (row["evidence"].ljust(wide_e), grade.ljust(5), marks, "*" if row["diagnostic"] else "")).rstrip())
+    lines += ["", "Items marked inconsistent with each hypothesis, fewest first"]
+    for x in compared["ranking"]:
+        lines.append(("%s  %d inconsistent  %s" % (x["hypothesis"].ljust(wide_h), x["inconsistent"], ", ".join(x["contradicted_by"]))).rstrip())
+    lines += ["", LAST_LINE]
+    return lines
+
+
 def render(hypotheses, evidence, cells, grades=None) -> dict:
     """The matrix as plain text for a person: a line for each hypothesis, a line for each item with its grade, one mark letter per hypothesis
     and * on a diagnostic item, then the count of contradictions of each hypothesis. A refusal of compare() comes back as it is. The hypothesis
@@ -189,20 +221,72 @@ def render(hypotheses, evidence, cells, grades=None) -> dict:
     r = compare(hypotheses, evidence, cells, grades)
     if not r["ok"]:
         return r
+    return {"ok": True, "text": "\n".join(_layout(r, lambda text: text))}
+
+
+def matrix_entry(hypotheses, evidence, cells, by) -> dict:
+    """The proof log record of a matrix whose marks were given under the name `by`: {"ok": True, "entries": [entry]}, to be written with
+    prooflog.append(case_id, **entry). It writes nothing. What compare() refuses is refused with the same answer. A matrix that does not fit
+    in one record is refused with matrix_too_big and never cut. The grades are not in the record: they have a history of their own."""
+    r = compare(hypotheses, evidence, cells)
+    if not r["ok"]:
+        return r
+    who = by.strip() if type(by) is str else None
+    if not _text_ok(who, MAX_NAME):
+        return _fail("bad_by")
     hids = [h["id"] for h in r["hypotheses"]]
-    wide_h = max(len(h) for h in hids)
-    wide_e = max(len("Item"), max(len(row["evidence"]) for row in r["matrix"]))
-    lines = ["Hypotheses"]
-    lines += ["%s  %s" % (h["id"].ljust(wide_h), h["text"]) for h in r["hypotheses"]]
-    lines += ["", "Matrix (C consistent, I inconsistent, N neutral, * diagnostic; grade -- means not graded)",
-              ("%s  %s  %s" % ("Item".ljust(wide_e), "Grade", "  ".join(h.ljust(wide_h) for h in hids))).rstrip()]
-    for row in r["matrix"]:
-        g = row["grade"]
-        grade = "--" if g is None else "%s%d" % (g["source"], g["information"])
-        marks = "  ".join(LETTERS[row["marks"][h]].ljust(wide_h) for h in hids)
-        lines.append(("%s  %s  %s  %s" % (row["evidence"].ljust(wide_e), grade.ljust(5), marks, "*" if row["diagnostic"] else "")).rstrip())
-    lines += ["", "Items marked inconsistent with each hypothesis, fewest first"]
-    for x in r["ranking"]:
-        lines.append(("%s  %d inconsistent  %s" % (x["hypothesis"].ljust(wide_h), x["inconsistent"], ", ".join(x["contradicted_by"]))).rstrip())
-    lines += ["", LAST_LINE]
-    return {"ok": True, "text": "\n".join(lines)}
+    payload = {"hypotheses": "matrix", "v": RECORD_VERSION, "list": r["hypotheses"], "evidence": [row["evidence"] for row in r["matrix"]],
+               "marks": ["".join(LETTERS[row["marks"][h]] for h in hids) for row in r["matrix"]]}
+    size = len(json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True))      # as prooflog.canonical writes it
+    if size > MAX_RECORD:
+        return _fail("matrix_too_big", size=size, limit=MAX_RECORD)
+    return {"ok": True, "entries": [{"kind": "note", "agent": who, "payload": payload, "tokens": 0}]}
+
+
+def _is_matrix(record) -> bool:
+    payload = record.get("payload") if type(record) is dict else None
+    mark = payload.get("hypotheses") if type(payload) is dict else None
+    return type(mark) is str and mark == "matrix"
+
+
+def _decode(record):
+    """(what the record holds in the form compare() takes, None) or (None, the problem). The shapes are checked first; then the record must be
+    exactly the entry matrix_entry() makes from what was read, so another order, an extra key or an unstripped name is refused too."""
+    payload = record["payload"]
+    if type(record.get("seq")) is not int or record["seq"] < 1 or type(record.get("tokens")) is not int or type(record.get("kind")) is not str:
+        return None, "bad_record"
+    if len(payload) != len(RECORD_KEYS) or not all(k in payload for k in RECORD_KEYS) or type(payload["v"]) is not int:
+        return None, "bad_record"
+    hs, err = _hypotheses(payload["list"])
+    if err:
+        return None, err["error"]
+    refs, marks = payload["evidence"], payload["marks"]
+    if _refs(refs, 1) is None:
+        return None, "bad_evidence_refs"
+    if type(marks) is not list or len(marks) != len(refs):
+        return None, "bad_record"
+    if not all(type(row) is str and len(row) == len(hs) and all(c in MARK_OF for c in row) for row in marks):
+        return None, "bad_record"
+    cells = {ref: {h["id"]: MARK_OF[c] for h, c in zip(hs, row)} for ref, row in zip(refs, marks)}
+    made = matrix_entry(hs, refs, cells, record.get("agent"))
+    if not made["ok"] or made["entries"] != [{k: record[k] for k in ("kind", "agent", "payload", "tokens")}]:
+        return None, "bad_record"
+    return {"by": record["agent"], "hypotheses": hs, "evidence": list(refs), "cells": cells}, None
+
+
+def recorded_matrix(records) -> dict:
+    """The last matrix record in a list of records as prooflog.read() returns them: "seq", "by", "hypotheses", "evidence" and "cells" (as
+    compare() takes them), with the "count" of matrix records and the numbers of the last MAX_SEQS of them in "seqs". When the last one
+    cannot be used, "problem" says why and there is no matrix: an earlier one is never used instead."""
+    if type(records) is not list:
+        return _fail("bad_records")
+    found = [r for r in records if _is_matrix(r)]
+    out = {"ok": True, "count": len(found), "seqs": [r["seq"] for r in found if type(r.get("seq")) is int][-MAX_SEQS:],
+           "seq": None, "by": None, "problem": None, "hypotheses": None, "evidence": None, "cells": None}
+    if not found:
+        return out
+    last = found[-1]
+    out["seq"] = last["seq"] if type(last.get("seq")) is int else None
+    matrix, out["problem"] = _decode(last)
+    out.update(matrix or {})
+    return out

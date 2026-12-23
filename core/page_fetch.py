@@ -18,7 +18,9 @@ The model supplies only a URL, and it must pass every check below, on EVERY hop:
 - redirects are followed manually and every hop is re-validated; the time budget and the byte budget are shared by all hops
 - no cookies, no auth headers, fixed User-Agent, identity encoding; text/html, text/plain and application/json only; HTML is reduced
   to visible text (stdlib parser)
-fetch_page never raises. v1: the text goes back to the owner only; it is not fed back to the model.
+fetch_page never raises: each answer is an ActionResult, which says whether the page came back (done), nothing was sent (not_run),
+or a request went out, or may have, and no page came back (unknown). v1: the text goes back to the owner only; it is not fed back
+to the model.
 """
 import html.parser
 import ipaddress
@@ -31,6 +33,7 @@ from urllib.parse import urljoin, urlsplit
 
 from core import egress_scope
 from core import http_client
+from core.action_result import ActionResult, done, not_run, unknown
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +138,10 @@ def validate_url(url: str) -> Tuple[str, str]:
         raise _Refused("length")
     if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
         raise _Refused("chars")
-    p = urlsplit(url)
+    try:
+        p = urlsplit(url)
+    except ValueError:                  # a bracketed host that is not an IP address, or an unbalanced bracket
+        raise _Refused("host")
     if p.scheme != "https":
         raise _Refused("scheme")
     if p.username or p.password or "@" in p.netloc:
@@ -234,6 +240,12 @@ def _total_seconds() -> float:
 _REFUSAL_CODES = {"private_refused": "non_public", "blocked_metadata": "non_public", "blocked_link_local": "non_public",
                   "blocked_other": "non_public", "scheme": "scheme", "creds": "creds", "host": "host", "url": "host"}
 _FAILURE_CODES = {"no_resolve": "no_resolve", "timeout": "too_slow", "too_large": "too_large", "budget": "budget"}
+# A refusal that comes before its request is sent -> its reason code (not run on the first hop, unknown after a redirect).
+# Any other refusal comes after a request went out, or may have.
+_NOT_RUN_REASONS = {"length": "refused_input", "chars": "refused_input", "tenant": "not_for_tenant", "no_resolve": "host_unreachable",
+                    "scheme": "refused_target", "creds": "refused_target", "port": "refused_target", "host": "refused_target",
+                    "ip": "refused_target", "allowlist": "refused_target", "non_public": "refused_target", "not_allowed": "refused_target"}
+_NEVER_WRITTEN = ("connect", "tls")       # client failures before the request was written
 
 
 def _hop(current: str, left: float, bytes_left: int, deadline: float, hop: int = 0, total: float = 0.0):
@@ -254,10 +266,12 @@ def _hop(current: str, left: float, bytes_left: int, deadline: float, hop: int =
         raise
 
 
-def fetch_page(url: str) -> str:
+def fetch_page(url: str) -> ActionResult:
+    """Fetch one page for the owner. Never raises; the result says what became of the fetch (see the top of this file)."""
+    sent = False                                            # a hop was answered: no later failure can say that nothing was sent
     try:
         if not enabled():
-            return "Page fetch: refused (not enabled)"
+            return not_run("Page fetch: refused (not enabled)", "not_enabled")
         if egress_scope.not_default_tenant():
             raise _Refused("tenant")
         deadline = time.monotonic() + _total_seconds()      # ONE deadline: DNS, connect, TLS and read of every hop count against it
@@ -273,6 +287,7 @@ def fetch_page(url: str) -> str:
                                total - left, total, max(0.0, left), MIN_HOP_SECONDS)
                 raise _Refused("budget")
             resp = _hop(current, left, bytes_left, deadline, hop, total)
+            sent = True
             bytes_left -= len(resp.body)
             if 300 <= resp.status < 400:
                 location = resp.headers.get("location", "").strip()
@@ -281,18 +296,23 @@ def fetch_page(url: str) -> str:
                 current = urljoin(current, location)
                 continue
             if resp.status != 200:
-                return f"Page fetch: HTTP {resp.status} from {host}"
+                return unknown(f"Page fetch: HTTP {resp.status} from {host}", "outcome_unknown")
             ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
             if ctype not in ALLOWED_TYPES:
-                return f"Page fetch: refused (content type {ctype or 'unknown'} not allowed)"
+                return unknown(f"Page fetch: refused (content type {ctype or 'unknown'} not allowed)", "outcome_unknown")
             text = resp.body.decode("utf-8", "replace")
             if ctype == "text/html":
                 text = html_to_text(text)
             head = f"Page fetch: https://{host}{path[:120]} (HTTP 200)\n"
-            return (head + text.strip())[:MAX_RESULT_CHARS]
+            return done((head + text.strip())[:MAX_RESULT_CHARS])
         raise _Refused("redirect_limit")
     except _Refused as e:
-        return "Page fetch: refused (" + _REASONS.get(e.code, "not allowed") + ")"
+        text = "Page fetch: refused (" + _REASONS.get(e.code, "not allowed") + ")"
+        if not sent and e.code in _NOT_RUN_REASONS:
+            return not_run(text, _NOT_RUN_REASONS[e.code])
+        return unknown(text, _NOT_RUN_REASONS.get(e.code, "outcome_unknown"))      # a request went out; a refusal keeps its reason
     except Exception as e:
         logger.error("Page fetch failed: %s", e)
-        return "Page fetch: failed; see server logs."
+        if not sent and isinstance(e, http_client.Failed) and e.code in _NEVER_WRITTEN:
+            return not_run("Page fetch: failed; see server logs.", "host_unreachable")
+        return unknown("Page fetch: failed; see server logs.", "outcome_unknown")
