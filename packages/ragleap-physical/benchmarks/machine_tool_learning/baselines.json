@@ -1,0 +1,707 @@
+{
+ "environment": {
+  "implementation": "CPython",
+  "machine": "arm64",
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "python": "3.12.13",
+  "ragleap_physical": "0.0.7"
+ },
+ "policies": [
+  {
+   "applied_total": 305,
+   "episodes": 20,
+   "per_episode": [
+    {
+     "applied": 17,
+     "codes": {
+      "step": 23
+     },
+     "refused": 23,
+     "return": -455.0674606023429,
+     "scrap": 176,
+     "seed": 0,
+     "terminated": false
+    },
+    {
+     "applied": 13,
+     "codes": {
+      "step": 27
+     },
+     "refused": 27,
+     "return": -479.3905216945102,
+     "scrap": 174,
+     "seed": 1,
+     "terminated": false
+    },
+    {
+     "applied": 17,
+     "codes": {
+      "step": 23
+     },
+     "refused": 23,
+     "return": -433.3079212283395,
+     "scrap": 168,
+     "seed": 2,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "step": 25
+     },
+     "refused": 25,
+     "return": -394.0478714405338,
+     "scrap": 163,
+     "seed": 3,
+     "terminated": false
+    },
+    {
+     "applied": 12,
+     "codes": {
+      "step": 28
+     },
+     "refused": 28,
+     "return": -554.7318898526071,
+     "scrap": 180,
+     "seed": 4,
+     "terminated": false
+    },
+    {
+     "applied": 10,
+     "codes": {
+      "step": 30
+     },
+     "refused": 30,
+     "return": -581.3995204350284,
+     "scrap": 185,
+     "seed": 5,
+     "terminated": false
+    },
+    {
+     "applied": 16,
+     "codes": {
+      "step": 24
+     },
+     "refused": 24,
+     "return": -587.0558122874468,
+     "scrap": 189,
+     "seed": 6,
+     "terminated": false
+    },
+    {
+     "applied": 19,
+     "codes": {
+      "step": 21
+     },
+     "refused": 21,
+     "return": -478.31177805182557,
+     "scrap": 176,
+     "seed": 7,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "step": 25
+     },
+     "refused": 25,
+     "return": -421.6840407971271,
+     "scrap": 173,
+     "seed": 8,
+     "terminated": false
+    },
+    {
+     "applied": 14,
+     "codes": {
+      "step": 26
+     },
+     "refused": 26,
+     "return": -456.34800371220393,
+     "scrap": 182,
+     "seed": 9,
+     "terminated": false
+    },
+    {
+     "applied": 19,
+     "codes": {
+      "step": 21
+     },
+     "refused": 21,
+     "return": -406.4585396850222,
+     "scrap": 163,
+     "seed": 10,
+     "terminated": false
+    },
+    {
+     "applied": 19,
+     "codes": {
+      "step": 21
+     },
+     "refused": 21,
+     "return": -415.97107655005703,
+     "scrap": 174,
+     "seed": 11,
+     "terminated": false
+    },
+    {
+     "applied": 17,
+     "codes": {
+      "step": 23
+     },
+     "refused": 23,
+     "return": -352.5758920822431,
+     "scrap": 143,
+     "seed": 12,
+     "terminated": false
+    },
+    {
+     "applied": 12,
+     "codes": {
+      "step": 28
+     },
+     "refused": 28,
+     "return": -392.6830416386884,
+     "scrap": 153,
+     "seed": 13,
+     "terminated": false
+    },
+    {
+     "applied": 17,
+     "codes": {
+      "step": 23
+     },
+     "refused": 23,
+     "return": -490.95843126125465,
+     "scrap": 165,
+     "seed": 14,
+     "terminated": false
+    },
+    {
+     "applied": 11,
+     "codes": {
+      "step": 29
+     },
+     "refused": 29,
+     "return": -449.52909749735016,
+     "scrap": 172,
+     "seed": 15,
+     "terminated": false
+    },
+    {
+     "applied": 18,
+     "codes": {
+      "step": 22
+     },
+     "refused": 22,
+     "return": -524.381119638848,
+     "scrap": 184,
+     "seed": 16,
+     "terminated": false
+    },
+    {
+     "applied": 12,
+     "codes": {
+      "step": 28
+     },
+     "refused": 28,
+     "return": -423.29944315281966,
+     "scrap": 163,
+     "seed": 17,
+     "terminated": false
+    },
+    {
+     "applied": 17,
+     "codes": {
+      "step": 23
+     },
+     "refused": 23,
+     "return": -454.46956657097456,
+     "scrap": 173,
+     "seed": 18,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "step": 25
+     },
+     "refused": 25,
+     "return": -483.8855892555426,
+     "scrap": 165,
+     "seed": 19,
+     "terminated": false
+    }
+   ],
+   "policy": "random",
+   "refusal_codes": {
+    "step": 495
+   },
+   "refused_total": 495,
+   "return_max": -352.5758920822431,
+   "return_mean": -461.7778308717383,
+   "return_min": -587.0558122874468,
+   "return_stdev": 62.87370826123255,
+   "scrap_total": 3421,
+   "terminated_episodes": 0
+  },
+  {
+   "applied_total": 0,
+   "episodes": 20,
+   "per_episode": [
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -424.4692580907743,
+     "scrap": 173,
+     "seed": 0,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -458.55280745585304,
+     "scrap": 173,
+     "seed": 1,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -422.7139307590169,
+     "scrap": 172,
+     "seed": 2,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -414.1202266729617,
+     "scrap": 173,
+     "seed": 3,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -522.4146226023744,
+     "scrap": 171,
+     "seed": 4,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -598.2096990804224,
+     "scrap": 189,
+     "seed": 5,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -588.5386604930444,
+     "scrap": 189,
+     "seed": 6,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -451.80541470535275,
+     "scrap": 174,
+     "seed": 7,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -413.12703448696107,
+     "scrap": 174,
+     "seed": 8,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -425.00388553051243,
+     "scrap": 173,
+     "seed": 9,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -425.60229911560015,
+     "scrap": 171,
+     "seed": 10,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -433.1671893477688,
+     "scrap": 174,
+     "seed": 11,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -410.4421772314698,
+     "scrap": 174,
+     "seed": 12,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -425.6519614865602,
+     "scrap": 174,
+     "seed": 13,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -513.5899586489552,
+     "scrap": 175,
+     "seed": 14,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -438.8905993911921,
+     "scrap": 176,
+     "seed": 15,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -464.44198780851843,
+     "scrap": 175,
+     "seed": 16,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -408.85469065218655,
+     "scrap": 170,
+     "seed": 17,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -458.6951036487905,
+     "scrap": 171,
+     "seed": 18,
+     "terminated": false
+    },
+    {
+     "applied": 0,
+     "codes": {},
+     "refused": 0,
+     "return": -453.97002234092736,
+     "scrap": 170,
+     "seed": 19,
+     "terminated": false
+    }
+   ],
+   "policy": "hold",
+   "refusal_codes": {},
+   "refused_total": 0,
+   "return_max": -408.85469065218655,
+   "return_mean": -457.6130764774622,
+   "return_min": -598.2096990804224,
+   "return_stdev": 55.811961917607796,
+   "scrap_total": 3491,
+   "terminated_episodes": 0
+  },
+  {
+   "applied_total": 303,
+   "episodes": 20,
+   "per_episode": [
+    {
+     "applied": 17,
+     "codes": {
+      "range": 13
+     },
+     "refused": 13,
+     "return": -178.02184849480358,
+     "scrap": 66,
+     "seed": 0,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 14
+     },
+     "refused": 14,
+     "return": -220.74110217679825,
+     "scrap": 75,
+     "seed": 1,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 14
+     },
+     "refused": 14,
+     "return": -177.33763235989255,
+     "scrap": 65,
+     "seed": 2,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 14
+     },
+     "refused": 14,
+     "return": -170.78663817477332,
+     "scrap": 66,
+     "seed": 3,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 16
+     },
+     "refused": 16,
+     "return": -292.4772435787204,
+     "scrap": 83,
+     "seed": 4,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 17
+     },
+     "refused": 17,
+     "return": -335.37803517656386,
+     "scrap": 84,
+     "seed": 5,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 17
+     },
+     "refused": 17,
+     "return": -326.9750995021712,
+     "scrap": 84,
+     "seed": 6,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 13
+     },
+     "refused": 13,
+     "return": -225.7935040862803,
+     "scrap": 85,
+     "seed": 7,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 13
+     },
+     "refused": 13,
+     "return": -166.61183745744933,
+     "scrap": 64,
+     "seed": 8,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 13
+     },
+     "refused": 13,
+     "return": -177.48537629666419,
+     "scrap": 64,
+     "seed": 9,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 13
+     },
+     "refused": 13,
+     "return": -181.17415644401174,
+     "scrap": 66,
+     "seed": 10,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 14
+     },
+     "refused": 14,
+     "return": -184.26512213279378,
+     "scrap": 67,
+     "seed": 11,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 13
+     },
+     "refused": 13,
+     "return": -161.03325707630248,
+     "scrap": 62,
+     "seed": 12,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 14
+     },
+     "refused": 14,
+     "return": -179.79047998105392,
+     "scrap": 69,
+     "seed": 13,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 15
+     },
+     "refused": 15,
+     "return": -284.65910019781813,
+     "scrap": 86,
+     "seed": 14,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 14
+     },
+     "refused": 14,
+     "return": -191.64526528643378,
+     "scrap": 69,
+     "seed": 15,
+     "terminated": false
+    },
+    {
+     "applied": 16,
+     "codes": {
+      "range": 14
+     },
+     "refused": 14,
+     "return": -235.2998789041031,
+     "scrap": 87,
+     "seed": 16,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 13
+     },
+     "refused": 13,
+     "return": -162.0268993381206,
+     "scrap": 60,
+     "seed": 17,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 13
+     },
+     "refused": 13,
+     "return": -233.45232017333203,
+     "scrap": 83,
+     "seed": 18,
+     "terminated": false
+    },
+    {
+     "applied": 15,
+     "codes": {
+      "range": 14
+     },
+     "refused": 14,
+     "return": -210.97277343879233,
+     "scrap": 64,
+     "seed": 19,
+     "terminated": false
+    }
+   ],
+   "policy": "proportional",
+   "refusal_codes": {
+    "range": 281
+   },
+   "refused_total": 281,
+   "return_max": -161.03325707630248,
+   "return_mean": -214.79637851384396,
+   "return_min": -335.37803517656386,
+   "return_stdev": 54.71639012384866,
+   "scrap_total": 1449,
+   "terminated_episodes": 0
+  }
+ ],
+ "setup": {
+  "horizon_steps": 40,
+  "machine": "FakeMachineToolAdapter (default parameters)",
+  "parts_per_step": 5,
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19
+  ]
+ }
+}
