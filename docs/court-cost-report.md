@@ -16,7 +16,7 @@ A **supported** claim is one that cites at least one evidence item. Whether the 
 
 ## Before and after
 
-`compare(before, after)` needs the same cases with the same expected verdicts. It shows the token change next to the change in supported claims, correct verdicts and correct answers, and gives one verdict:
+`compare(before, after)` needs the same cases with the same expected verdicts. Comparisons are valid only when the same case ids were scored on both sides. If the scored sets differ, every delta is `None` and the verdict is `unmeasurable`, while each report's totals and errors remain visible in `before` and `after`. Errors in the same cases on both sides leave the shared scored subset comparable. The result includes token and coverage deltas and one verdict:
 
 | Verdict | Meaning |
 |---|---|
@@ -25,7 +25,7 @@ A **supported** claim is one that cites at least one evidence item. Whether the 
 | `saving_coverage_unknown` | fewer tokens, but coverage was not reported on one side, so no saving is claimed |
 | `cost_increase` | more tokens |
 | `no_change` | the same tokens |
-| `unmeasurable` | tokens were not reported on one side |
+| `unmeasurable` | tokens were not reported on one side, or the scored cases differ |
 
 ## Numbers (fake executors, from `tests/test_court_cost_report.py`)
 

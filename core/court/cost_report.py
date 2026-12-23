@@ -87,7 +87,12 @@ def compare(before, after):
     amap = {c["case_id"]: c["expected_verdict"] for c in after["cases"]}
     if bmap != amap:
         return {"ok": False, "error": "case_mismatch"}
-    deltas = {k: (a[k] - b[k] if a[k] is not None and b[k] is not None else None) for k in ("tokens",) + _COVERAGE}
+    # Totals from different scored cases have no comparable denominator. Keep the single-report measures
+    # for diagnosis, but do not turn a missing case into a saving (or a recovered case into an increase).
+    bscored = {c["case_id"] for c in before["cases"] if c["status"] == "scored"}
+    ascored = {c["case_id"] for c in after["cases"] if c["status"] == "scored"}
+    deltas = {k: (a[k] - b[k] if bscored == ascored and a[k] is not None and b[k] is not None else None)
+              for k in ("tokens",) + _COVERAGE}
     lost = [k for k in _COVERAGE if deltas[k] is not None and deltas[k] < 0]
     unknown = [k for k in _COVERAGE if deltas[k] is None]
     if deltas["tokens"] is None:
