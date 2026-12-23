@@ -16,7 +16,7 @@ Status: **library only, no web route and no page yet** (issue #2081 part 2, part
 
 ## Alerts
 
-`alerts(events, now, case_budget, package_budgets, stall_after, warn_at=0.8)`: `budget_nearly_spent` at the warning line, `budget_spent` at the limit, for the case and for each named package (tokens in and out). `package_stalled` for a package that is not closed and has had no event for `stall_after`. `now` uses the same unit as the event times.
+`alerts(events, now, case_budget, package_budgets, stall_after, warn_at=0.8)`: `budget_nearly_spent` at the warning line, `budget_spent` at the limit, for the case and for each named package (tokens in and out). `package_stalled` for an active package that has had no event for `stall_after`; packages that are closed, stopped, or failed are excluded. `now` uses the same unit as the event times.
 
 ## Replay
 
