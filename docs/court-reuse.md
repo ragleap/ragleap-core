@@ -9,7 +9,7 @@ Status: **library only, nothing calls it yet** (issue #2083 part 1, part of #207
 - `get_or_call(tenant, case, key, call, accept)` makes a call once. Identical calls at the same time wait for the first. Failed and rejected answers are not kept.
 - `summarize(tenant, case, source, evidence_id, model, prompt_version, summarizer)` summarizes a source once. The summary must cite the evidence id. A changed source, model or prompt version is a new summary.
 - `key_of(...)` is exact: no lower-casing or space folding.
-- `forget(tenant, case)` drops a case. `stats(tenant, case)` shows calls, reuses, tokens spent and saved.
+- `forget(tenant, case)` drops a case's answers and counts. Requests whose completion is overtaken by erasure return `case_erased` without caching an answer or updating counts; waiting requests stop without retrying. New requests do not join old ones. Erasure cannot stop a model function that is already running; its late result is discarded. `stats(tenant, case)` shows calls, reuses, tokens spent and saved.
 
 ## Measures
 
