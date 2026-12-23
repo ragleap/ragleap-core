@@ -40,3 +40,53 @@ even after this point. A future controller needs a reviewed durable case-level
 journal and proof-chain integration (#1882), with restart/concurrency rules
 that preserve the caps across processes. These in-memory tests do not verify
 an external service or authorize acquisition.
+
+## Missing-evidence planning for NTH (#2291, partial)
+
+`crossexam.missing_requests(records)` replays accepted `not_in_file`
+admissions in the supplied case log and returns their exact requirement
+`key`, `description` and `provider` hint in admission order. Assumptions,
+malformed entries, repeated and late answers do not add requests. Its
+`skipped` and `ignored` counts follow the cross-examination replay. The
+caller must first verify the chain and scope of the **complete log for one
+case**. The result is historical, not proof that an item is still missing:
+the trusted controller must reconcile it against current case evidence and
+recorded acquisition outcomes.
+
+Pass the outstanding requirements (e.g. the `missing` list from
+`EvidenceStop.snapshot()`) to `plan_missing_evidence(requirements,
+approved_sources=...)`. The requirements are lists of exact
+`MissingEvidence` dictionaries. The optional case-specific source
+configuration is a list of dictionaries with those same three fields plus
+`channel` (`web` or `connector`) and `source` (the registered source ID).
+Each key may appear once in each list, and configurations and requirements
+are bounded just as the guard is. A malformed list is a refusal; a valid
+source candidate with a mismatching key, description or provider never
+matches a requirement.
+
+- Matching candidates produce a `search_proposals` list. The provider
+  hint alone, even one naming a registered source, cannot create a match.
+- Other outstanding items produce a `human_requests` list, naming the
+  exact missing evidence and its provider hint with channel `manual`.
+- Both lists carry `requires_approval: true`. They are **plans, not
+  authority**; the host supplies and checks source permissions in the
+  current case, reserves the trusted budget with the existing shared guard,
+  and uses the central outward-action approval gate before dispatching
+  anything. A plan cannot do a search, ask a person, admit evidence,
+  change budgets, or close a package.
+
+The synthetic integration test can be repeated with:
+
+```sh
+python -m pytest -q tests/test_court_missing_evidence.py tests/test_court_crossexam.py tests/test_court_evidence_stop.py
+```
+
+The test simulates one admissible archive reading and a missing calibration
+certificate; the guard ends with `cannot decide` and names the certificate.
+No actual source, provider or model is contacted. This covers the
+structured replay/partition seam only. The full NTH loop (#2277),
+durable evidence acquisition and resumption (#1846), correct discovery
+of the missing item by a model, resolution of the package's open
+`not_in_file` admission, and measured known-answer results still need
+implementation and verification. Do not describe this helper as a working
+autonomous search capability.
