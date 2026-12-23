@@ -5,7 +5,10 @@ import random
 
 import pytest
 
+import json
+
 from core.court import crossexam as X
+from core.court import ledger, prooflog
 from core.court import package_flow as C
 
 PKG = {"id": "p1", "claims": ["C1", "C2"]}
@@ -24,11 +27,11 @@ class Log:
         self.records.append({"seq": len(self.records) + 1, "kind": kind, "agent": "", "payload": payload, "tokens": 0})
         return self
 
-    def numbers(self, claim, ok=True, unverified=0):
-        return self.add("check", {"claim": claim, "kind": "numbers", "ok": ok, "unverified": unverified})
+    def numbers(self, claim, ok=True, checked=0):
+        return self.add("check", {"checker": "numbers", "subject": claim, "ok": ok, "detail": {"checked": checked}})
 
     def locator(self, claim, ref, ok=True):
-        return self.add("check", {"claim": claim, "kind": "locator", "ref": ref, "ok": ok})
+        return self.add("check", {"checker": "quote", "subject": claim, "ok": ok, "detail": {"ref": ref, "start": 0, "end": 5}})
 
     def question(self, qid, claim):
         return self.add("message", {"crossexam": "question", "round": 1, "message": {"digest": qid, "claim": claim}})
@@ -91,35 +94,40 @@ def test_nothing_in_the_log_means_open_for_every_reason_that_applies():
 
 def test_every_figure_must_be_verified():
     log = good()
-    log.numbers("C1", ok=True, unverified=2)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "2")]
-    log.numbers("C1", ok=False, unverified=0)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "0")]                  # a failed check is not a pass even with a zero count
-    log.numbers("C1", ok=True, unverified="many")
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]                  # an unreadable count counts as one
-    log.numbers("C1", ok=True, unverified=-1)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]
-    log.numbers("C1", ok=True, unverified=0)
-    assert closure(log)["closed"] is True                                                 # the latest check wins
-    log.numbers("C1", ok="yes", unverified=0)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "0")]               # only an exact true passes
-    log.numbers("C1", ok=True, unverified=True)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]
     log.numbers("C3", ok=False)
-    assert closure(log)["closed"] is False and all(r["claim"] == "C1" for r in closure(log)["reasons"])    # a claim of another package changes nothing
+    assert closure(log)["closed"] is True                                                 # a claim of another package changes nothing
+    log.numbers("C1", ok="yes")
+    assert codes(closure(log)) == [("check_not_passed", "C1", "", "")]                   # only an exact true passes
+    log.numbers("C1")
+    assert codes(closure(log)) == [("check_not_passed", "C1", "", "")]                   # a later pass does not undo it, as in closure.py
+
+
+def test_only_the_form_of_the_gate_counts():
+    good_detail = {"checked": 1}
+    for detail, tokens, extra in (({"checked": -1}, 0, {}), ({"checked": True}, 0, {}), ({}, 0, {}), (good_detail, 5, {}),
+                                  (good_detail, 0, {"more": 1})):
+        log = Log().add("check", {"checker": "numbers", "subject": "C1", "ok": True, "detail": detail, **extra})
+        log.records[-1]["tokens"] = tokens
+        log.numbers("C2").locator("C1", "E1").locator("C1", "E2").locator("C2", "E1").conclusion(["C1"])
+        assert ("figures_not_checked", "C1", "", "") in codes(closure(log)), (detail, tokens, extra)
+    for bad in ({"ref": "E2", "start": 5, "end": 5}, {"ref": "E2", "start": -1, "end": 5}, {"ref": "x", "start": 0, "end": 5},
+                {"ref": "E2"}):
+        log = Log().numbers("C1").numbers("C2").locator("C1", "E1").locator("C2", "E1").conclusion(["C1"])
+        log.add("check", {"checker": "quote", "subject": "C1", "ok": True, "detail": bad})
+        assert ("no_locator", "C1", "E2", "") in codes(closure(log)), bad
 
 
 # ---------------------------------------------------------------- criterion 2: evidence and locators
 
 def test_every_claim_must_cite_evidence_with_a_checked_locator():
     log = good()
-    log.locator("C1", "E2", ok=False)
+    log.records = [r for r in log.records if r["payload"].get("detail", {}).get("ref") != "E2"]
     assert codes(closure(log)) == [("no_locator", "C1", "E2", "")]
-    log.locator("C1", "E2", ok=True)
+    log.locator("C1", "E2")
     assert closure(log)["closed"] is True
     log.locator("C1", "E2", ok=1)
-    assert codes(closure(log)) == [("no_locator", "C1", "E2", "")]
-    log.locator("C1", "E2", ok=True)
+    assert codes(closure(log)) == [("check_not_passed", "C1", "", "")]
+    log = good()
     cl = claims()
     cl[1]["evidence"] = ["E1", "E3"]
     assert codes(closure(log, cl=cl)) == [("no_locator", "C2", "E3", "")]
@@ -342,12 +350,12 @@ def test_decide_closed_open_or_stop():
     done = C.decide(PKG, claims(), good().records, 0)
     assert done == {"ok": True, "state": "closed", "reasons": [], "payload": {"package": "p1", "closure": "closed", "missing": []}}
     log = Log()
-    log.numbers("C1", unverified=2).numbers("C2").locator("C1", "E1").locator("C2", "E1").question("q1", "C1").conclusion(["C1", "C2"])
+    log.numbers("C1").numbers("C1", ok=False).numbers("C2").locator("C1", "E1").locator("C2", "E1").question("q1", "C1").conclusion(["C1", "C2"])
     still = C.decide(PKG, claims(), log.records, 1)
     assert still["state"] == "open" and still["payload"] is None and len(still["reasons"]) == 3
     stop = C.decide(PKG, claims(), log.records, 0)
     assert stop["state"] == "stop" and stop["report"]["verdict"] == "cannot decide"
-    assert stop["report"]["missing"] == ["C1: unverified figures (2)", "C1: no locator E2", "C1: question open (q1)"]
+    assert stop["report"]["missing"] == ["C1: check not passed", "C1: no locator E2", "C1: question open (q1)"]
     assert stop["payload"] == {"package": "p1", "closure": "stopped", "missing": stop["report"]["missing"]}
     for bad in (-1, True, 1.5, "1", None, 10 ** 12 + 1):
         assert C.decide(PKG, claims(), log.records, bad) == {"ok": False, "error": "bad_budget"}
@@ -466,7 +474,7 @@ def test_nothing_raises_on_odd_input():
     rnd = random.Random(3)
     log = good()
     pool = [None, "", "x", "\ud800", 0, 1, -1, 10 ** 400, 2.5, float("nan"), True, [], [1], {}, {"a": 1}, [{}], (1,), object(), PKG, claims(), log.records,
-            {"advocates": ["a"], "critics": ["c"], "bench": ["b"]}, [{"kind": "check", "payload": {"claim": "C1", "kind": "numbers", "ok": True, "unverified": 10 ** 400}}],
+            {"advocates": ["a"], "critics": ["c"], "bench": ["b"]}, [{"kind": "check", "payload": {"checker": "numbers", "subject": "C1", "ok": True, "detail": {"checked": 10 ** 400}}}],
             [{"kind": "note", "payload": {"package": "p1", "conclusion": 5, "basis": [["C1"]]}}], [{"kind": "message", "payload": {"crossexam": "admission", "question": "q", "claim": "C1",
                                                                                                                                "type": "not_in_file", "missing": [object(), 5]}}]]
     for _ in range(1500):
@@ -510,14 +518,6 @@ def test_an_admission_counts_only_for_a_claim_of_this_package_whatever_the_type_
     log.add("message", {"crossexam": "admission", "question": "q10", "claim": {"a": 1}, "type": "not_in_file", "missing": ["x"]})
     log.add("message", {"crossexam": "answer", "question": "q11", "claim": "C1", "type": "assumption"})          # an answer is not an admission
     assert closure(log)["closed"] is True and closure(log)["assumptions"] == []
-
-
-def test_the_count_of_unverified_figures_is_shown_up_to_a_billion_and_one_beyond():
-    log = good()
-    log.numbers("C1", ok=True, unverified=10 ** 9)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1000000000")]
-    log.numbers("C1", ok=True, unverified=10 ** 9 + 1)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]
 
 
 def test_a_claim_may_cite_two_hundred_evidence_items_and_a_package_may_carry_all_its_keys():
@@ -786,3 +786,25 @@ def test_guard_real_records_are_not_changed():
     before = copy.deepcopy(log.records)
     closure(log, cl=THREE), C.may_split(PKG, THREE, log.records), C.decide(PKG, THREE, log.records, 0)
     assert log.records == before
+
+
+def test_the_records_that_the_gate_writes_close_a_package(monkeypatch):
+    """Issue #2270: the real writer, with the database replaced by a list."""
+    written = []
+    monkeypatch.setattr(ledger, "_run", lambda work: work(None))
+    monkeypatch.setattr(prooflog, "_write", lambda cur, case, items: (
+        written.extend({"kind": k, "payload": json.loads(text), "tokens": t} for k, agent, text, t in items), {"ok": True, "records": []})[1])
+    gate = {"ok": True, "checks": [{"kind": "quote", "ref": "E1", "start": 0, "end": 5}, {"kind": "numbers", "checked": 1}]}
+    prooflog.log_gate_result("3f2b8c1a-5d4e-4f6a-8b7c-9d0e1f2a3b4c", "agent1", "C1", gate)
+    written.append({"kind": "note", "payload": {"package": "p1", "conclusion": "x", "basis": ["C1"]}})
+    claim = {"ref": "C1", "status": "supported", "evidence": ["E1"]}
+    package = {"id": "p1", "claims": ["C1"]}
+    assert C.package_closure(package, [claim], written)["closed"] is True
+
+
+def test_only_the_numbers_and_quote_checkers_count():
+    log = Log().add("check", {"checker": "other", "subject": "C1", "ok": True, "detail": {"checked": 1}})
+    log.add("check", {"checker": "other", "subject": "C1", "ok": True, "detail": {"ref": "E1", "start": 0, "end": 5}})
+    log.add("check", {"checker": "quote", "subject": "C1", "ok": True, "detail": {"ref": [], "start": 0, "end": 5}})
+    got = codes(closure(log.conclusion(["C1"])))
+    assert ("figures_not_checked", "C1", "", "") in got and ("no_locator", "C1", "E1", "") in got

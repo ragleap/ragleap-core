@@ -11,8 +11,8 @@ A package that cannot close inside its budget STOPS with `cannot decide` and the
 Every function returns a dict with "ok" and never raises.
 
 Log conventions (a record is a dict with "kind" and "payload"):
-- `check` {"claim": "C1", "kind": "numbers" | "locator", "ok": bool, "unverified": n, "ref": "E1"}: what the proof gates reported (a `numbers` check says how
-  many figures were not verified; a `locator` check names the evidence item whose locator was checked);
+- `check` {"checker": "numbers" | "quote", "subject": "C1", "ok": true, "detail": {...}} with no tokens: what prooflog.log_gate_result writes for an answer
+  of the proof gate. `numbers` has `checked`, the count of figures; `quote` has `ref`, `start` and `end`, and is the locator of that evidence item;
 - the cross-examination records of core/court/crossexam.py (questions, answers, admissions, `unanswered` notes): the id of a question is the
   `digest` of its message; an answer, an admission or an `unanswered` note counts only with a claim of the package, and it settles only the question
   with the same id and claim that comes before it in the log;
@@ -29,7 +29,7 @@ MAX_TEXT = 400
 MAX_MISSING = 50
 SIDES = ("advocates", "critics", "bench")
 UNITS = ("checker_call", "citation", "work")
-REASONS = ("no_claims", "unknown_claim", "claim_unsupported", "no_evidence", "figures_not_checked", "unverified_figures", "no_locator", "question_open",
+REASONS = ("no_claims", "unknown_claim", "claim_unsupported", "no_evidence", "figures_not_checked", "check_not_passed", "no_locator", "question_open",
            "unsupported_after_round_limit", "missing_evidence", "no_conclusion", "conclusion_outside_package", "conclusion_rests_on_assumption",
            "replication_missing", "replication_disagrees")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", re.ASCII)
@@ -99,21 +99,29 @@ def _in(value, group):
     return isinstance(value, str) and value in group
 
 
+def _take_check(pay, tokens, numbers, locators, failed):
+    """A check counts only in the form that prooflog.log_gate_result writes, read as closure.py reads it."""
+    claim, checker, detail = pay["subject"], pay.get("checker"), pay.get("detail")
+    if pay.get("ok") is not True:
+        failed.add(claim)
+    elif tokens == 0 and pay.keys() == {"checker", "subject", "ok", "detail"} and isinstance(detail, dict):
+        if checker == "numbers" and detail.keys() == {"checked"} and _whole(detail["checked"], 0, 10 ** 9):
+            numbers.setdefault(claim, set()).add(detail["checked"])
+        elif (checker == "quote" and detail.keys() == {"ref", "start", "end"} and _is(_EVIDENCE, detail["ref"])
+                and _whole(detail["start"], 0, 10 ** 9) and _whole(detail["end"], detail["start"] + 1, 10 ** 9)):
+            locators.add((claim, detail["ref"]))
+
+
 def _read_log(recs, wanted, package_id):
     """What the log says about the claims in `wanted`, the questions asked on them, and the conclusion and replication notes of the package `package_id`.
     A question is the pair (id, claim). An answer, an admission or an `unanswered` note counts only with a claim in `wanted`, and it settles only
     the question with its id and its claim that the log has already shown."""
-    numbers, locators, questions, unanswered, assumed, missing = {}, {}, {}, set(), set(), {}
+    numbers, locators, failed, questions, unanswered, assumed, missing = {}, set(), set(), {}, set(), set(), {}
     conclusion, replication = None, None
     for rec in recs:
         pay, kind = _payload(rec), rec.get("kind")
-        if kind == "check" and _in(pay.get("claim"), wanted):
-            ok = pay.get("ok") is True
-            if pay.get("kind") == "numbers":
-                lost = pay.get("unverified", 0)
-                numbers[pay["claim"]] = (ok, lost if _whole(lost, 0, 10 ** 9) else 1)
-            elif pay.get("kind") == "locator" and _is(_EVIDENCE, pay.get("ref")):
-                locators[(pay["claim"], pay["ref"])] = ok
+        if kind == "check" and _in(pay.get("subject"), wanted):
+            _take_check(pay, rec.get("tokens", 0), numbers, locators, failed)
         elif kind == "message" and pay.get("crossexam") == "question" and isinstance(pay.get("message"), dict):
             msg = pay["message"]
             if _in(msg.get("claim"), wanted) and isinstance(msg.get("digest"), str):
@@ -140,7 +148,7 @@ def _read_log(recs, wanted, package_id):
             conclusion = pay
         elif kind == "note" and "replication" in pay and _in(pay.get("package"), (package_id,)):
             replication = pay
-    return {"numbers": numbers, "locators": locators, "questions": questions, "unanswered": unanswered, "assumed": assumed,
+    return {"numbers": numbers, "locators": locators, "failed": failed, "questions": questions, "unanswered": unanswered, "assumed": assumed,
             "missing": missing, "conclusion": conclusion, "replication": replication}
 
 
@@ -162,12 +170,12 @@ def _reasons(pkg, table, log):
             continue
         if not claim["evidence"]:
             add("no_evidence", ref)
+        if ref in log["failed"]:
+            add("check_not_passed", ref)
         if ref not in log["numbers"]:
             add("figures_not_checked", ref)
-        elif log["numbers"][ref] != (True, 0):
-            add("unverified_figures", ref, detail=str(log["numbers"][ref][1]))
         for ev in claim["evidence"]:
-            if log["locators"].get((ref, ev)) is not True:
+            if (ref, ev) not in log["locators"]:
                 add("no_locator", ref, ev)
     mine = set(pkg["claims"])
     for (qid, claim), settled in sorted(log["questions"].items()):
@@ -216,7 +224,7 @@ def _prepare(package, claims, records):
 def package_closure(package, claims, records):
     """Is one work package closed? {"ok": True, "closed": bool, "reasons": [...], "assumptions": [...], "supported": [...]}.
     `package` is {"id", "claims": [refs], "unit": "work" | "checker_call" | "citation", "replication": "none" | "required"}.
-    A package is closed only when all of these hold: every supported claim has its figures checked with none unverified and cites evidence with a
+    A package is closed only when all of these hold: every supported claim has its figures checked with no check that did not pass, and cites evidence with a
     checked locator; no critic question on its claims is open, unanswered or admitted as missing; its conclusion rests only on its own supported claims
     (an assumption is listed and may not be the basis); and, if required, an independent replication agrees. Each reason names the claim."""
     pkg, table, recs, err = _prepare(package, claims, records)
