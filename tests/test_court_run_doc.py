@@ -1,0 +1,18 @@
+"""docs/court-run.md names only functions that exist, and says that the loop is not built."""
+import importlib
+import pathlib
+import re
+
+PAGE = (pathlib.Path(__file__).resolve().parents[1] / "docs" / "court-run.md").read_text(encoding="utf-8")
+MODULES = "registry|rods|packages|proof|prooflog|crossexam|strategies|closure|package_flow|orchestrator"
+
+
+def test_every_named_function_exists():
+    names = re.findall(r"`(%s)\.([a-z_]+)`" % MODULES, PAGE)
+    assert len(names) >= 14
+    for module, function in names:
+        assert callable(getattr(importlib.import_module("core.court." + module), function, None)), (module, function)
+
+
+def test_the_page_claims_no_running_loop():
+    assert "design only, not built" in PAGE and "nothing connects them yet" in PAGE
