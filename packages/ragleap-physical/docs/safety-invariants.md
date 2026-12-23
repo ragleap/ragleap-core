@@ -1,6 +1,6 @@
 # Safety invariants of ragleap-physical
 
-Pre-alpha, simulation only. Nothing here controls real hardware. This page is a list of what the bridge is meant to guarantee, where the code enforces it, and which tests check it today. It is **not** a safety certification, and a passing test is an example, not a proof. The approval model in `benchmarks/approval_model.py` is a hand-written abstract model, not a proof about the code either.
+Pre-alpha, simulation only. Nothing here controls real hardware. This page is a list of what the bridge is meant to guarantee, where the code enforces it, and which tests check it today. It is **not** a safety certification, and a passing test is an example, not a proof. The approval model in `benchmarks/approval_model.py` and the lifecycle model in `benchmarks/approval_lifecycle_model.py` (see `docs/design/approval-model.md`) are hand-written abstract models, not proofs about the code either.
 
 Every test named below is checked by `tests/test_safety_invariants.py`: if a test is renamed or removed, that test fails until this page is updated. Open gaps are listed with their issue number; a gap that is marked as an expected failure in the tests says so.
 
@@ -21,6 +21,8 @@ An approval is tied to the digest of the exact proposal, can be used once, expir
 - `tests/test_known_gaps.py::test_self_approval_with_other_letter_case_is_refused`
 - `tests/test_console.py::test_the_approver_comes_from_the_token_never_from_the_request`
 - `tests/test_console.py::test_a_wrong_digest_is_refused_and_nothing_is_applied`
+- `tests/test_approval_lifecycle_model.py::test_every_invariant_holds_at_the_default_bounds` (abstract model, bounded)
+- `tests/test_approval_lifecycle_model.py::test_removing_one_guard_breaks_the_named_invariant`
 
 **A stop invalidates earlier approvals (#1338).** Ending a stop revokes every approval given before the clear; after `clear_stop()` the action needs a fresh approval by a named person, and a clear when nothing was stopped changes nothing.
 - `tests/test_known_gaps.py::test_stop_invalidates_an_approval_given_before_it`
@@ -75,7 +77,7 @@ If something needed for a check is missing or unexpected, the answer is no, and 
 
 **Console (#1367, fixed):** the operator console serves each connection in its own thread, at most 32 at once. A stop request is answered while an apply is still running and behind a client that never finishes its request. A local client that holds every slot can still delay a stop for up to the read timeout (5 s); the next connection beyond the cap is refused with 503 at once. The MCP server still serves one request at a time; it has no stop tool.
 
-**Open gaps:** an adapter that keeps the default `Adapter.refuse_commands()`, which does nothing, can still receive a command that a stop from another thread overtook. Every control adapter in this package overrides it (#1339). A busy stop waits for an adapter call that is setting a command at that moment. That wait is fine for the in-memory simulated adapters, but it must not become a wait on device I/O: an implementation of `refuse_commands()` must never block on a device. It only sets an in-memory flag under a short lock. Real devices are out of scope.
+**Open gaps:** an adapter that keeps the default `Adapter.refuse_commands()`, which does nothing, can still receive a command that a stop from another thread overtook. Every control adapter in this package overrides it (#1339). A busy stop waits for an adapter call that is setting a command at that moment. That wait is fine for the in-memory simulated adapters, but it must not become a wait on device I/O: an implementation of `refuse_commands()` must never block on a device. It only sets an in-memory flag under a short lock. The lifecycle model leaves `refuse_commands()` out, so it still shows the window as a trace: `tests/test_approval_lifecycle_model.py::test_known_gap_k1_is_the_stop_between_the_dry_run_check_and_the_adapter_call`. Real devices are out of scope.
 
 ### S9 Device data is untrusted
 Text from a device is never trusted: unknown units are dropped, sizes are capped, duplicate ids are dropped, control and bidirectional characters are refused, and results are marked untrusted. Enforced in `observation.py` and `tools.py`.
