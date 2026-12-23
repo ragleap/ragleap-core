@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import random
+import threading
 from typing import Any, Mapping
 
 from .base import Adapter, DryRun
@@ -57,6 +58,7 @@ class FakeMachineToolAdapter(Adapter):
         self.thermal_drift_um = 0.0
         self.last_measurement, self.measurement_age, self.since_change = 0.0, 0, 1.0e6
         self.stopped = False; self.applied: list = []
+        self._command_lock, self._commands_refused = threading.RLock(), False
 
     @property
     def simulated(self) -> bool:
@@ -106,13 +108,14 @@ class FakeMachineToolAdapter(Adapter):
         return DryRun(value, 0.0, 0.0, True, per_joint={})
 
     def apply(self, target: str, command: str, value: float) -> None:
-        if self.stopped:
-            raise ValueError("the adapter is stopped: clear the stop first")
-        if target != self.TARGET or command != "set_tool_offset":
-            raise ValueError("unsupported target or command")
-        value = _finite_value(value)  # checked before anything changes: a refused value leaves the adapter untouched
-        self.offset, self.since_change = value, 0.0
-        self.applied.append((target, command, value))
+        with self._command_lock:  # check and write under one lock, so a stop cannot land in between (#1339)
+            if self.stopped or self._commands_refused:
+                raise ValueError("the adapter is stopped: clear the stop first")
+            if target != self.TARGET or command != "set_tool_offset":
+                raise ValueError("unsupported target or command")
+            value = _finite_value(value)  # checked before anything changes: a refused value leaves the adapter untouched
+            self.offset, self.since_change = value, 0.0
+            self.applied.append((target, command, value))
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
         to_sim_time_s = _checked_time_target(to_sim_time_s)
@@ -125,8 +128,13 @@ class FakeMachineToolAdapter(Adapter):
     def stop(self) -> None:
         self.stopped = True
 
+    def refuse_commands(self) -> None:
+        with self._command_lock:
+            self._commands_refused = True
+
     def clear_stop(self) -> None:
-        self.stopped = False
+        with self._command_lock:
+            self.stopped = self._commands_refused = False
 
     def replace_tool(self) -> None:
         """Operator side (a human changes the tool). Machine thermal bias persists; this is not a bridge command."""

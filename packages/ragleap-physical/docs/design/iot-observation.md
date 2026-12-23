@@ -57,6 +57,7 @@ Rules for every command: absolute only (no toggle, no "raise by"), because a com
 | non-finite value, unknown target or command: `ValueError`, nothing changes | same checks as `adapters/machine.py` |
 | `apply()` while stopped: `ValueError`, nothing changes | same |
 | `stop()` and `clear_stop()` never raise; the observation keeps its entities | same |
+| `refuse_commands()` from any thread: `apply()` refuses until `clear_stop()`; the check and the write share one lock (#1339) | same |
 | `dry_run()` predicts on a copy | the model is stepped on a copy with the faults of the real run switched off, and says it did so |
 | the observation is sanitised by the bridge | same; device text and numbers are untrusted (S9) |
 
