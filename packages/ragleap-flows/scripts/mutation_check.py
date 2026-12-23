@@ -165,7 +165,7 @@ MUTATIONS = [
     ('resume-call-id-type-not-checked', R, 'or not isinstance(call.get("call_id"), str)', 'or False'),
     ('resume-child-type-not-checked', R, 'or not isinstance(child, str)):', 'or False):'),
     ('resume-agent-not-checked', R, 'if (agent is None or not isinstance(call, dict)', 'if (False or not isinstance(call, dict)'),
-    ('resume-agent-error-gives-another-error', R, '        except ResumeError:\n            raise _AgentGone() from None\n        except Exception as e:  # noqa: BLE001\n            logger.warning("agent resume raised', '        except KeyError:\n            raise _AgentGone() from None\n        except Exception as e:  # noqa: BLE001\n            logger.warning("agent resume raised'),
+    ('resume-agent-error-gives-another-error', R, '        except ResumeError as e:\n            if str(e) == AGENT_CHANGED:\n                raise _AgentChanged() from None\n            raise _AgentGone() from None\n        except Exception as e:  # noqa: BLE001\n            logger.warning("agent resume raised', '        except KeyError as e:\n            if str(e) == AGENT_CHANGED:\n                raise _AgentChanged() from None\n            raise _AgentGone() from None\n        except Exception as e:  # noqa: BLE001\n            logger.warning("agent resume raised'),
     ('resume-error-text-kept', R, 'logger.warning("agent resume raised %s", type(e).__name__)\n            return self._agent_stop(state, store, sid, "agent_failed", "agent raised " + type(e).__name__)', 'logger.warning("agent resume raised %s", type(e).__name__)\n            return self._agent_stop(state, store, sid, "agent_failed", "agent raised " + str(e))'),
     ('resume-exception-propagates', R, 'except Exception as e:  # noqa: BLE001\n            logger.warning("agent resume raised', 'except KeyError as e:  # noqa: BLE001\n            logger.warning("agent resume raised'),
     ('agent-call-not-cleared', R, 'state["agent_call"] = None\n        return self._agent_apply(', 'return self._agent_apply('),
@@ -199,6 +199,22 @@ MUTATIONS = [
     ('agent-next-not-followed', R, 'state["steps"].append({"step": sid, "type": "agent", "status": "ok"})\n        state["current"] = step.get("next")', 'state["steps"].append({"step": sid, "type": "agent", "status": "ok"})'),
     ('stop-error-uncapped', R, 'rec["error"] = error[:_ERROR_CAP]', 'rec["error"] = error'),
     ('stop-reason-without-step', R, 'return self._finish(state, store, "failed", reason + ":" + sid)', 'return self._finish(state, store, "failed", reason)'),
+    # --- agent changed (0.2.1, design #2228)
+    ('agent-changed-closes-flow', R, 'except _AgentChanged:\n            self._keep_paused(state, store, pending, step_id)', 'except _AgentChanged:\n            self._finish(state, store, "failed", "agent_unavailable:" + step_id)\n            raise ResumeError("unknown run") from None'),
+    ('agent-changed-never-detected', R, 'if str(e) == AGENT_CHANGED:\n                raise _AgentChanged() from None\n            raise _AgentGone() from None', 'raise _AgentGone() from None'),
+    ('agent-changed-any-refusal-matches', R, 'if str(e) == AGENT_CHANGED:', 'if True:'),
+    ('agent-changed-case-folded', R, 'if str(e) == AGENT_CHANGED:', 'if str(e).lower() == AGENT_CHANGED.lower():'),
+    ('agent-changed-space-stripped', R, 'if str(e) == AGENT_CHANGED:', 'if str(e).strip() == AGENT_CHANGED:'),
+    ('agent-changed-prefix-match', R, 'if str(e) == AGENT_CHANGED:', 'if str(e).startswith(AGENT_CHANGED):'),
+    ('agent-changed-constant-edited', R, 'AGENT_CHANGED = "the agent changed since the run was paused"', 'AGENT_CHANGED = "the agent changed"'),
+    ('agent-changed-status-not-restored', R, 'state["status"] = "awaiting_approval"\n        state["pending"] = pending\n        self._save(state, store)  # restored first', 'state["status"] = "running"\n        state["pending"] = pending\n        self._save(state, store)  # restored first'),
+    ('agent-changed-pending-not-restored', R, 'state["pending"] = pending\n        self._save(state, store)  # restored first', 'state["pending"] = None\n        self._save(state, store)  # restored first'),
+    ('agent-changed-not-saved', R, 'self._save(state, store)  # restored first', 'pass  # restored first'),
+    ('agent-changed-audit-removed', R, 'self._audit(state, "resume.refused", step=sid, reason="agent_changed")', 'pass'),
+    ('agent-changed-audit-reason', R, 'reason="agent_changed")', 'reason="other")'),
+    ('agent-changed-audit-holds-agent', R, 'step=sid, reason="agent_changed")', 'step=sid, reason="agent_changed", agent=state["agent_call"]["call_id"])'),
+    ('agent-changed-audit-before-save', R, 'self._save(state, store)  # restored first: the run is safe even if the audit write below fails\n        self._audit(state, "resume.refused", step=sid, reason="agent_changed")', 'self._audit(state, "resume.refused", step=sid, reason="agent_changed")\n        self._save(state, store)  # restored first: the run is safe even if the audit write below fails'),
+    ('agent-changed-message-hidden', R, 'raise ResumeError(AGENT_CHANGED)\n', 'raise ResumeError("unknown run")\n'),
 ]
 
 

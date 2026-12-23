@@ -3,7 +3,7 @@
 Multi-tenant flows as plain JSON data: **tool steps**, **agent steps**, **approval checkpoints** and **branches**. Every run belongs
 to a `ragleap_security.Scope`; a paused run survives a restart and is resumed later, only by the tenant that owns it.
 
-Alpha (0.2.0). MIT. Python 3.10+. Not independently audited.
+Alpha (0.2.1). MIT. Python 3.10+. Not independently audited.
 
     pip install ragleap-flows
 
@@ -71,6 +71,10 @@ tool in `require_approval` is still refused when no hook says yes.
 A refused step ends the run as `failed` with the stop reason `tool_failed:<step id>`, and the tool does not run.
 Not covered: the owner's hook decides who may approve; the flow does not check who the approver is.
 
+## A changed agent (0.2.1)
+
+If an agent step is paused for approval and the agent's tools, policies or run options change before you resume, `ragleap-agents` 0.8.1 refuses. The flow then stays paused as it was, and `resume()` raises `ResumeError("the agent changed since the run was paused")` for the run's owner. Restore the old agent and resume again. Any other agent refusal still fails the flow with `unknown run`.
+
 ## Agent steps (0.2.0)
 
 A step of type `agent` runs one `ragleap-agents` `Agent` for the run's scope. The agent keeps its own tools, policy, skills and store; the flow decides when it runs, what it is asked, and what happens with the answer.
@@ -122,11 +126,11 @@ always runs before it. Each limit is refused or stopped with a named reason, nev
 - A run that crashes while `running` stays `running`; 0.1.0 does not recover it automatically.
 - One shared store file shows every tenant to whoever can read it; the state is not encrypted.
 - Not tested on Windows or macOS, network file systems, or several processes sharing one store beyond the atomic claim.
-- Agent steps: a steered agent can still write a wrong answer or choose a wrong choice (taint forces approval before an outbound action, it does not make an answer right); a tool result is only treated as untrusted if its step is marked `external`; swapping an agent's tools or policy while a run is paused is not detected; the worst-case run time is the flow deadline plus one agent deadline.
+- Agent steps: a steered agent can still write a wrong answer or choose a wrong choice (taint forces approval before an outbound action, it does not make an answer right); a tool result is only treated as untrusted if its step is marked `external`; an agent whose tools or policy changed while a run was paused is refused by ragleap-agents 0.8.1 or newer (see below), but a swapped model or changed tool code is not detected; the worst-case run time is the flow deadline plus one agent deadline.
 - No independent security review.
 
 ## Tests
 
-264 tests; `scripts/mutation_check.py` breaks 176 protections one at a time and requires a test to fail. All 176 are caught.
+278 tests; `scripts/mutation_check.py` breaks 191 protections one at a time and requires a test to fail. All 191 are caught.
 One more candidate was dropped as an equivalent mutant (the `$$` check in `parse_path` is also enforced by the segment
 rule).

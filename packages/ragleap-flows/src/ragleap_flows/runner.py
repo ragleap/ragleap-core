@@ -51,6 +51,13 @@ class _TooLarge(Exception):
     pass
 
 
+AGENT_CHANGED = "the agent changed since the run was paused"  # exactly the ragleap-agents 0.8.1 message; a test pins it
+
+
+class _AgentChanged(Exception):
+    """The agent refused the resume because its configuration changed since the pause (internal; the flow stays paused)."""
+
+
 class _AgentGone(Exception):
     """The agent run a paused agent step points at cannot be continued (internal; resume() turns it into 'unknown run')."""
 
@@ -221,6 +228,8 @@ class FlowRunner:
                 return self._finish(state, store, "rejected", "rejected")
             state["approved"].append(step_id)
             return self._drive(state, store, scope, self._deadline())
+        except _AgentChanged:
+            self._keep_paused(state, store, pending, step_id)
         except _AgentGone:
             self._finish(state, store, "failed", "agent_unavailable:" + step_id)
             raise ResumeError("unknown run") from None
@@ -229,6 +238,14 @@ class FlowRunner:
         except Exception as e:  # noqa: BLE001
             logger.error("flow resume failed unexpectedly: %s", type(e).__name__)
             return self._finish(state, store, "failed", "internal_error")
+
+    def _keep_paused(self, state: Dict[str, Any], store: Any, pending: Dict[str, Any], sid: str) -> None:
+        """The agent changed: put the flow run back exactly as it was paused, so the old agent can still resume it."""
+        state["status"] = "awaiting_approval"
+        state["pending"] = pending
+        self._save(state, store)  # restored first: the run is safe even if the audit write below fails
+        self._audit(state, "resume.refused", step=sid, reason="agent_changed")
+        raise ResumeError(AGENT_CHANGED)
 
     # ---- loop ----
 
@@ -381,7 +398,9 @@ class FlowRunner:
             raise _AgentGone()
         try:
             res = agent.resume(child, {call["call_id"]: approved}, scope=scope)
-        except ResumeError:
+        except ResumeError as e:
+            if str(e) == AGENT_CHANGED:
+                raise _AgentChanged() from None
             raise _AgentGone() from None
         except Exception as e:  # noqa: BLE001
             logger.warning("agent resume raised %s", type(e).__name__)
