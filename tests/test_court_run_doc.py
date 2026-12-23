@@ -4,7 +4,7 @@ import pathlib
 import re
 
 PAGE = (pathlib.Path(__file__).resolve().parents[1] / "docs" / "court-run.md").read_text(encoding="utf-8")
-MODULES = "registry|rods|packages|proof|prooflog|crossexam|strategies|closure|package_flow|orchestrator"
+MODULES = "run|registry|rods|packages|proof|prooflog|crossexam|strategies|closure|package_flow|orchestrator"
 
 
 def test_every_named_function_exists():
@@ -14,5 +14,5 @@ def test_every_named_function_exists():
         assert callable(getattr(importlib.import_module("core.court." + module), function, None)), (module, function)
 
 
-def test_the_page_claims_no_running_loop():
-    assert "design only, not built" in PAGE and "nothing connects them yet" in PAGE
+def test_the_page_says_what_is_not_connected():
+    assert "nothing calls it" in PAGE and "It does **not** yet use" in PAGE

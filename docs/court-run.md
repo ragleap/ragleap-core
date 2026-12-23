@@ -1,6 +1,6 @@
 # AI court: the run loop (design)
 
-Status: **design only, not built** (issue #2277). The parts below exist as library code; nothing connects them yet.
+Status: **first slice built, library only, nothing calls it** (issue #2277). `run.run_case` connects steps 3 to 4 and 7 below in part: it lets a thinker write the questions from a problem, has each answer checked by the proof gate, sends refusals back, and closes or says `cannot decide`. It does **not** yet use the team plan, the control rods, the work package records, the cross-examination, the strategies, a bench or the report. It has no token budget: it is limited to 10 rounds and 20 questions. Run it once per case.
 
 ## One turn after another
 
