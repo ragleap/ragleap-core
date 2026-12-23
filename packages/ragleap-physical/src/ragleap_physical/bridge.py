@@ -429,7 +429,11 @@ class Bridge:
             raise
         except Exception as exc:
             rec["state"] = "failed"
-            self._safe_stop(type(exc).__name__)
+            try:
+                self._safe_stop(type(exc).__name__)
+            finally:  # hold first; log even if the adapter's stop() raises
+                self._log("failed", proposal_id=proposal.proposal_id, digest=digest, code=type(exc).__name__,
+                          actuated=actuated)
             raise
 
     def _run_to(self, target_t: float, start_step: int) -> None:

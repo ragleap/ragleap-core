@@ -678,11 +678,6 @@ def test_a_stop_inside_a_slice_is_recorded_as_a_stop():
     assert not isinstance(box[0][1], EnvelopeViolation)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: when an adapter error ends an apply after the command was sent (here adapter.stop() raises during a "
-    "stop from another thread), the audit has no record naming the proposal, only safe_stop entries with why= the "
-    "error type; the adapter contract says stop() never raises, and the same audit gap applies to any unexpected "
-    "adapter error during apply"))
 def test_an_apply_ended_by_an_adapter_error_during_stop_is_named_in_the_audit():
     bridge, adapter, p, _ = _stop_while_stop_raises()
     assert len(adapter.applied) == 1, "the command reached the adapter"
@@ -697,9 +692,6 @@ class AdvanceRaises(FakeJointAdapter):
         raise RuntimeError("adapter fault during a slice")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: when advance() raises after the command was sent, apply ends in the generic error branch, which "
-    "logs only safe_stop with why=RuntimeError; no audit record names the proposal"))
 def test_an_apply_ended_by_an_adapter_error_in_a_slice_is_named_in_the_audit():
     adapter = AdvanceRaises()
     bridge, _, _ = make(adapter=adapter)
@@ -710,3 +702,19 @@ def test_an_apply_ended_by_an_adapter_error_in_a_slice_is_named_in_the_audit():
     after = bridge.audit[[e["event"] for e in bridge.audit].index("approved") + 1:]
     named = [e["event"] for e in after if e.get("proposal_id") == p.proposal_id]
     assert named, f"no audit record names {p.proposal_id} after its approval: {codes(bridge)!r}"
+
+
+def test_an_apply_ended_by_an_adapter_error_holds_the_device_before_it_is_logged():
+    adapter = AdvanceRaises()
+    seen = []
+
+    def sink(rec):
+        if rec["event"] == "failed":
+            seen.append(adapter.stopped)
+
+    bridge = Bridge(adapter, Envelope(BASE), org_id="org_demo", max_capability=Capability.CONTROL, clock=Clock(),
+                    audit_sink=sink)
+    p = approved(bridge)
+    with pytest.raises(RuntimeError):
+        bridge.apply(p)
+    assert seen == [True], f"adapter held when the failed record was logged: {seen!r}"
