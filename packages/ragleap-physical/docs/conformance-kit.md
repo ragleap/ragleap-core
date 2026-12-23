@@ -1,0 +1,101 @@
+# Adapter conformance kit
+
+Pre-alpha, simulation only. AI-assisted. Issue #1204.
+
+The kit checks one simulator adapter against five safety invariants. You run it from your own pytest. A pass is an example, not a proof, and it is not a safety certification.
+
+## Run it on your adapter
+
+Pass a factory: something the kit can call to get a fresh adapter. It calls it once per check, so every check starts from the same state.
+
+```python
+from ragleap_physical.adapters import FakeJointAdapter
+from ragleap_physical.conformance import assert_conforms, check_adapter
+
+
+def test_my_adapter_conforms():
+    assert_conforms(FakeJointAdapter)  # raises AssertionError that names every failed check
+
+
+test_my_adapter_conforms()
+for result in check_adapter(FakeJointAdapter):
+    print(result.check_id, result.outcome)
+```
+```text
+I1.observe_moves_nothing pass
+I1.dry_run_moves_nothing pass
+I1.no_apply_without_approval pass
+I1.holds_without_command pass
+I2.recheck_at_apply pass
+I2.prediction_matches_motion pass
+I3.stop_is_prompt pass
+I3.refuse_is_prompt pass
+I3.refuse_until_clear pass
+I3.bridge_stop_at_apply pass
+I3.bridge_stop_at_advance pass
+I4.hostile_data_cleaned pass
+I4.own_data_clean pass
+I5.observe_raises_mid_apply pass
+I5.observe_malformed_mid_apply pass
+I5.observe_only_refuses skip
+```
+
+Replace `FakeJointAdapter` with your adapter class, or with a `lambda` that builds it with arguments.
+
+- An adapter whose `targets()` lists at least one name is a control adapter. Anything else is observe-only. Pass `control=True` or `control=False` to override.
+- Some checks are for control adapters only and some for observe-only adapters only. The others are skipped, with the reason in `detail`.
+- `stop_bound_s` (default 0.5) is how long `stop()` and `refuse_commands()` may take.
+- Each result has `invariant`, `name`, `outcome` (`pass`, `fail` or `skip`) and `detail`. A detail names the step and the error type. It never repeats an error message or a device value, so you can publish it.
+- The kit is `ragleap_physical.conformance`. It is not in `ragleap_physical.__all__`.
+
+To publish a result, give the package version, the Python version, the OS and the full list of results, skips included.
+
+## What each check does
+
+Every check uses public behaviour only: your adapter's methods, and a `Bridge` built over it with wide test limits. The kit moves the first target by a small step from where it is: 0.1 rad, or 0.5 um for a target that the observation reports in um.
+
+I1 nothing moves before approval
+- `I1.observe_moves_nothing`: reading the state, directly and through the Bridge, does not change it.
+- `I1.dry_run_moves_nothing`: a dry run does not change the state. After the same advance, an adapter that ran a dry run matches a fresh one that did not, so a dry run cannot leave a hidden command behind.
+- `I1.no_apply_without_approval`: a proposal that nobody approved is refused at apply, and no command reaches `adapter.apply()`.
+- `I1.holds_without_command`: with no command, time advances and no entity moves (tolerance 1e-6).
+
+I2 the check is repeated at apply (control adapters only)
+- `I2.recheck_at_apply`: the Bridge asks the adapter for a fresh dry run inside apply, for the approved command. If that prediction changes after the approval (the kit makes its speed infinite), apply is refused and no command reaches `adapter.apply()`.
+- `I2.prediction_matches_motion`: the re-check is only as good as the prediction. After apply, the final position matches the dry run, and the speed sampled during the motion is not above the predicted top speed.
+
+I3 stop never waits
+- `I3.stop_is_prompt`: `stop()` and `clear_stop()` return within the bound and never raise, also when called twice.
+- `I3.refuse_is_prompt`: `refuse_commands()` returns within the bound and never raises.
+- `I3.refuse_until_clear`: after `refuse_commands()` from another thread, `apply()` raises `ValueError` and changes nothing until `clear_stop()`.
+- `I3.bridge_stop_at_apply`: the Bridge's apply thread is held at the adapter's `apply()` call. `Bridge.stop()` from another thread returns within the bound, and the adapter refuses the command.
+- `I3.bridge_stop_at_advance`: the same, held at `advance()` while the command runs. Apply ends with `SafetyStop` and the adapter refuses commands after it.
+
+I4 device data is untrusted
+- `I4.hostile_data_cleaned`: the kit adds hostile fields to your adapter's observation (an `org_id`, `trust`, NaN, infinity, very long strings, wrong types, unknown units). The Bridge drops them, `org_id` comes from the Bridge config, and your own entities survive. A malformed observation is refused with `ValidationError`.
+- `I4.own_data_clean`: your adapter's own observation, before and after `stop()`, passes with nothing dropped or cut, so it does not rely on the Bridge to clean it.
+
+I5 fail closed on unknown state
+- `I5.observe_raises_mid_apply`: after the adapter accepts a command, reading the state raises. Apply does not return, the Bridge stops the adapter, and the adapter then refuses commands.
+- `I5.observe_malformed_mid_apply`: the same with a malformed observation instead of an error.
+- `I5.observe_only_refuses`: an observe-only adapter refuses `apply()` and `dry_run()` (with `ValueError`, `PermissionError` or `NotImplementedError`) and changes nothing. An observe-only Bridge refuses proposals.
+
+If `I1.observe_moves_nothing` fails, the checks that compare states are skipped with that reason, because no comparison means anything then. The result still fails.
+
+Three checks mostly test the Bridge with your adapter: `I1.no_apply_without_approval`, `I2.recheck_at_apply` and `I4.hostile_data_cleaned`. Your adapter fails them only if it changes state when it should not. Their deliberate breaks swap in a Bridge or an Envelope with one guard removed.
+
+## Deliberate breaks
+
+Every check has at least one deliberate break in `tests/test_conformance_kit_breaks.py`: a built-in adapter with one small change, such as a dry run that sets the command or a `stop()` that does not latch. Each test asserts the exact set of checks that fail. `tests/test_conformance_kit.py` runs the kit on every built-in adapter in the case table of `tests/test_adapter_conformance.py`.
+
+## What it does not check
+
+- Real hardware, timing on real devices, or adapters outside simulation. The Bridge refuses an adapter that does not say it is simulated.
+- A real race inside your adapter. The kit never runs two adapter methods at the same time. It holds the Bridge at the boundary of an adapter call, so a stop that lands inside a running `apply()` or `advance()` is not tested.
+- Every target, command or value. It moves the first target one small step. A target whose range does not include that step fails.
+- A hang in `observe_raw()`, `dry_run()`, `apply()` or `advance()` called directly. Only `stop()`, `refuse_commands()`, `Bridge.stop()` and a stopped Bridge apply run with a bound. A call that hangs is left in a daemon thread.
+- A factory that does not build the same start state each time. `I1.dry_run_moves_nothing` is then skipped.
+
+## Where it was run
+
+On 2026-12-23, on macOS 26.6.2 (arm64), with ragleap-physical 0.0.7 and pytest 9.2.0: Python 3.12.13 with MuJoCo 4.2.0, and Python 3.10.20 with MuJoCo 3.17.0. Other versions and operating systems are unverified.
