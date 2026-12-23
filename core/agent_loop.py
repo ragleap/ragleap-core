@@ -312,22 +312,45 @@ def tree(run_id: str) -> Optional[Dict]:
     return node(rows[top["id"]])
 
 
-def _end_cancelled(run_id: str, expected_status: str) -> bool:
-    """Mark a run cancelled only if it still has the status we saw (a decision made at the same moment wins)."""
+def _end_cancelled(run_id: str, expected_status: str, action_id: Optional[str] = None,
+                   decided_by: Optional[Dict] = None) -> bool:
+    """Mark a run cancelled only if it still has the status we saw (a decision made at the same moment wins).
+
+    Its pending action is removed in the same transaction: either both happen or neither does. If it fails the run keeps
+    waiting with cancel_requested set, and an approval of that action is refused."""
     conn = get_connection()
     try:
+        if getattr(conn, "autocommit", False) is True:
+            conn.autocommit = False
         cur = conn.cursor()
+        row = None
+        if action_id:
+            # The pending row first, then the run: the same lock order as an approval.
+            cur.execute("DELETE FROM autonomy_pending WHERE action_id = %s "
+                        "RETURNING action_type, channel, target, content, role", (action_id,))
+            row = cur.fetchone()
         cur.execute(
             "UPDATE agent_runs SET status = 'cancelled', pending_action_id = NULL, summary = %s, updated_at = now() "
             "WHERE id = %s AND status = %s",
             ("Stopped: cancelled by the owner.", str(run_id), expected_status),
         )
         done = cur.rowcount == 1
-        conn.commit()
+        if done:
+            conn.commit()
+        else:
+            conn.rollback()
         cur.close()
-        return done
     finally:
         conn.close()
+    if done and row:
+        try:
+            from core import autonomy
+            autonomy.record_cancel_rejection(action_id, *row, decided_by=decided_by)
+        except Exception as e:
+            logger.warning("Cancelled run %s: its pending action was removed but not logged (%s)", run_id, type(e).__name__)
+    elif done and action_id:
+        logger.warning("The pending action of cancelled run %s was not found (already decided, expired or removed)", run_id)
+    return done
 
 
 def _flag_cancel(run_id: str) -> None:
@@ -438,15 +461,8 @@ def cancel_run(run_id: str, decided_by: Optional[Dict] = None) -> Optional[Dict]
         try:
             _flag_cancel(rid)
             if r["status"] == "waiting_approval" or _is_stale(r):
-                if _end_cancelled(rid, r["status"]):
+                if _end_cancelled(rid, r["status"], r.get("pending_action_id"), decided_by):
                     cancelled.append(rid)
-                    if r.get("pending_action_id"):
-                        try:
-                            from core import autonomy
-                            if autonomy.resolve_pending(r["pending_action_id"], approve=False, decided_by=decided_by) is None:
-                                logger.warning("The pending action of cancelled run %s was not found (already decided, expired or removed)", rid)
-                        except Exception as e:
-                            logger.warning("Could not reject the pending action of a cancelled run (non-fatal): %s", e)
                     continue
             stopping.append(rid)
         except Exception as e:

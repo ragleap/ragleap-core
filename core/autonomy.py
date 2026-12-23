@@ -466,6 +466,21 @@ def resolve_pending(action_id: str, approve: bool, decided_by: Optional[Dict] = 
     return process_approval_response(f"{'YES' if approve else 'NO'} {action_id}", decided_by=decided_by, expected_hash=action_hash)
 
 
+def record_cancel_rejection(action_id, action_type, channel, target, content, role, decided_by=None) -> None:
+    """Log a pending action that was removed because its run was cancelled, as an owner rejection is logged."""
+    log_autonomous_action(action_type, channel, target, content, "REJECTED by owner", approved=False, role=role,
+                          decided_by=decided_by, action_id=action_id)
+    employee_learning.learn_from_owner_approval(action_type, _log_content(channel, content), "REJECTED by owner",
+                                                approved=False)
+
+
+def _run_was_cancelled(cur, action_id: str) -> bool:
+    """True when the run that waits for this action was cancelled."""
+    cur.execute("SELECT 1 FROM agent_runs WHERE pending_action_id = %s AND (cancel_requested OR status = 'cancelled')",
+                (action_id,))
+    return cur.fetchone() is not None
+
+
 def _decision_instructions(action_id: str) -> str:
     """
     How the owner answers an approval request. APPROVAL_REPLIES=off (for deployments whose app
@@ -620,6 +635,7 @@ def verify_approval(action_id, action_type, channel, target, content, subject, r
 
 
 _REFUSAL_TEXT = {
+    "run_cancelled": "the run that asked for it was cancelled",
     "child_not_waiting_yet": "the child has not finished saving its approval request",
     "child_unavailable": "the original child is no longer available for this action",
     "child_wait_mismatch": "the child is not waiting for this action",
@@ -671,6 +687,8 @@ def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, sto
         if claim_cursor is None or before_send is None:
             return False, "check_failed"
         ok, why = _check_approval_child(claim_cursor, child_id, action_id, fields)
+    if ok and claim_cursor is not None and _run_was_cancelled(claim_cursor, action_id):
+        ok, why = False, "run_cancelled"
     if not ok:
         _audit_event("approval_mismatch", action_id=action_id, action_type=fields.get("action_type"), channel=fields.get("channel"),
                      child_run_id=child_id, reason=why)
