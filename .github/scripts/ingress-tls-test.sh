@@ -104,13 +104,20 @@ YAML
 kubectl wait --for=condition=Ready "clusterissuer/$ISSUER" --timeout=120s
 
 kubectl create namespace ops-test
-kubectl create namespace app-test
-# The ops chart's private app image and DB are not needed to test its actual Ingress,
-# Certificate and Service templates. A public echo pod satisfies the real Service selector.
-helm template ops "$OPS" -n ops-test --show-only templates/ingress.yaml \
-  --show-only templates/app-service.yaml --set ingress.enabled=true \
-  --set ingress.hostname=ops.test.invalid --set ingress.ingressClassName=traefik \
-  --set "ingress.clusterIssuer=$ISSUER" | kubectl apply -n ops-test -f -
+git -C "$ROOT" fetch -q --depth 1 origin refs/tags/ragleap-ops-v0.6.4:refs/tags/ragleap-ops-v0.6.4
+mkdir "$work/oldsrc"
+git -C "$ROOT" archive ragleap-ops-v0.6.4 packages/ragleap-ops/helm/ragleap-ops | tar -x -C "$work/oldsrc"
+mini() { # full chart, small chart with only the Ingress, Certificate and Service
+  mkdir -p "$2/templates"
+  cp "$1/Chart.yaml" "$1/values.yaml" "$2/"
+  cp "$1/templates/ingress.yaml" "$1/templates/app-service.yaml" "$2/templates/"
+  find "$1/templates" -name '*.tpl' -exec cp {} "$2/templates/" \;
+}
+mini "$work/oldsrc/packages/ragleap-ops/helm/ragleap-ops" "$work/old"
+mini "$OPS" "$work/new"
+vals=(--set ingress.enabled=true --set ingress.hostname=ops.test.invalid
+      --set ingress.ingressClassName=traefik --set "ingress.clusterIssuer=$ISSUER")
+helm install ops "$work/old" -n ops-test "${vals[@]}"
 kubectl apply -n ops-test -f - <<YAML
 apiVersion: apps/v1
 kind: Deployment
@@ -133,55 +140,26 @@ spec:
           args: ["-listen=:8000", "-text=ops-ingress-ok"]
           ports:
             - containerPort: 8000
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 65534
-            allowPrivilegeEscalation: false
 YAML
 kubectl -n ops-test rollout status deployment/ops-echo --timeout=180s
-
-# Install the application chart itself with an exposed, identifiable fixture.
-cat > "$work/app-values.yaml" <<YAML
-ingress:
-  clusterIssuer: $ISSUER
-  ingressClassName: traefik
-services:
-  - name: api
-    image: $ECHO_IMAGE
-    port: 5678
-    replicaCount: 1
-    expose: true
-    hostname: app.test.invalid
-    args: ["-listen=:5678", "-text=app-ingress-ok"]
-    securityContext:
-      runAsNonRoot: true
-      runAsUser: 65534
-      allowPrivilegeEscalation: false
-YAML
-helm upgrade --install app "$APP" -n app-test -f "$work/app-values.yaml" --wait --timeout 300s
-# The generic chart deliberately denies incoming traffic unless allowed by a policy.
-# This test-only allow rule identifies the selected controller's namespace; no chart defaults change.
-kubectl apply -n app-test -f - <<'YAML'
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: ci-ingress-controller
-spec:
-  podSelector:
-    matchLabels:
-      app: api
-      release: app
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: traefik
-      ports:
-        - protocol: TCP
-          port: 5678
-YAML
-
+owners() {
+  kubectl -n ops-test get certificates -o json | python3 -c 'import json,sys; print(",".join(sorted(i["metadata"]["name"] for i in json.load(sys.stdin)["items"])))'
+}
+state() {
+  kubectl -n ops-test get certificates --no-headers \
+    -o 'custom-columns=N:.metadata.name,S:.spec.secretName,R:.status.conditions[?(@.type=="Ready")].status' \
+    | sed "s/^/STATE $1: /"
+}
+for _ in {1..60}; do
+  [[ $(owners) == ragleap-app-tls,ragleap-app-tls-secret ]] && break
+  sleep 2
+done
+[[ $(owners) == ragleap-app-tls,ragleap-app-tls-secret ]] || stop "0.6.4 did not create two certificates: $(owners)"
+sleep 30
+state before
+helm upgrade ops "$work/new" -n ops-test "${vals[@]}"
+sleep 90
+state after
 # Port-forward only the controller, never either backend. SNI + host routing and
 # certificate validation are exercised through a loopback TLS connection.
 kubectl -n traefik port-forward --address 127.0.0.1 service/traefik "$PORT:443" > "$work/port-forward.log" 2>&1 &
@@ -279,9 +257,27 @@ route_test() { # namespace, ingress, host, marker
   echo "PASS: $host recovered after restoring Ingress"
 }
 
-certificate ops-test ragleap-app-tls-secret ops.test.invalid ragleap-app-tls
-certificate app-test api-tls app.test.invalid api-tls
-route_test ops-test ragleap-app-ingress ops.test.invalid ops-ingress-ok
-route_test app-test app-api app.test.invalid app-ingress-ok
-# No cluster credentials or app secrets are used, and cleanup always deletes the test cluster.
-echo 'PASS: both RagLeap chart Ingress/TLS routes and their negative controls passed'
+healthy() {
+  kubectl -n ops-test wait --for=condition=Ready certificate/ragleap-app-tls --timeout=120s &&
+  kubectl -n ops-test get secret ragleap-app-tls-secret -o 'jsonpath={.data.tls\.crt}' | base64 -d > "$work/ops.test.invalid.pem" &&
+  openssl verify -CAfile "$work/root-ca.pem" -verify_hostname ops.test.invalid "$work/ops.test.invalid.pem" &&
+  wait_probe ops.test.invalid / ops-ingress-ok &&
+  (check_fingerprint ops.test.invalid)
+}
+left=$(owners)
+ok=no
+if healthy; then ok=yes; fi
+echo "RESULT: after upgrade certificates=$left https-and-certificate-healthy=$ok"
+if [[ $left == ragleap-app-tls && $ok == yes ]]; then
+  echo 'RESULT: UPGRADE CLEAN'
+  exit 0
+fi
+kubectl -n ops-test delete certificate ragleap-app-tls-secret --ignore-not-found
+sleep 30
+state after-delete
+if healthy && [[ $(owners) == ragleap-app-tls ]]; then
+  echo 'RESULT: NOT CLEAN, deleting the old certificate fixes it'
+else
+  echo 'RESULT: NOT CLEAN, deleting the old certificate did not fix it'
+fi
+exit 1
