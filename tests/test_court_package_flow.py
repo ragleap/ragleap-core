@@ -31,7 +31,7 @@ class Log:
         return self.add("check", {"claim": claim, "kind": "locator", "ref": ref, "ok": ok})
 
     def question(self, qid, claim):
-        return self.add("message", {"crossexam": "question", "round": 1, "message": {"id": qid, "claim": claim}})
+        return self.add("message", {"crossexam": "question", "round": 1, "message": {"digest": qid, "claim": claim}})
 
     def answer(self, qid, claim="C1", **more):
         return self.add("message", dict({"crossexam": "answer", "question": qid, "claim": claim}, **more))
@@ -173,7 +173,7 @@ def test_no_critic_question_may_be_open():
     log.answer("q4", "C1")
     assert codes(closure(log)) == [("question_open", "C2", "", "q2")]
     log.add("message", {"crossexam": "question", "message": "not a dict"})
-    log.add("message", {"crossexam": "question", "message": {"id": 5, "claim": "C1"}})
+    log.add("message", {"crossexam": "question", "message": {"digest": 5, "claim": "C1"}})
     log.add("message", {"crossexam": "answer", "question": 5})
     assert codes(closure(log)) == [("question_open", "C2", "", "q2")]
 
@@ -653,3 +653,136 @@ def test_decide_and_may_split_see_the_question_that_is_still_open(kind, claim):
     assert C.decide(PKG, claims(), records, 1)["state"] == "open"
     stop = C.decide(PKG, claims(), records, 0)
     assert stop["state"] == "stop" and "C1: question open (q1)" in stop["report"]["missing"]
+
+
+# ---------------------------------------------------------------- questions as crossexam.py writes them: the id is the digest (#2269)
+
+THREE = claims() + [{"ref": "C3", "status": "supported", "evidence": ["E1"]}]
+OTHER = {"id": "p2", "claims": ["C3"]}
+FILE = {"E1": {"sha256": "a" * 64, "bounds": None}}
+REPLIES = {"calculation": {"calculation": {"expression": "2 * 3", "claimed": "6"}}, "not_in_file": {"admission": {"type": "not_in_file", "text": "the invoice"}},
+           "assumption": {"admission": {"type": "assumption", "text": "we assume it"}}}
+
+
+def write(log, out):
+    assert out["ok"] is True, out
+    log.records += out["entries"]                                                          # as written: Log.add would drop the agent
+    return out
+
+
+def started(limit=1):
+    """Two packages with nothing open, p1 (C1, C2) and p2 (C3), and the first round of the cross-examination."""
+    log = good().numbers("C3").locator("C3", "E1").conclusion(["C3"], "p2")
+    write(log, X.next_round(log.records, limit))
+    return log
+
+
+def ask(log, claim, seq=1):
+    return write(log, X.ask(log.records, THREE, FILE, case="3f2b8c1a-5d4e-4f6a-8b7c-9d0e1f2a3b4c", seq=seq, critic="crit1", role="critic", to="adv1", claim=claim,
+                            ask="why"))["question"]
+
+
+def reply(log, qid, kind="calculation"):
+    write(log, X.answer(log.records, FILE, question=qid, agent="adv1", role="advocate", **REPLIES[kind]))
+
+
+def is_open(claim, qid):
+    return ("question_open", claim, "", qid)
+
+
+def assert_all_say(log, reasons, package=PKG):
+    """The three functions agree: these are the reasons, and the package is closed only without one."""
+    out = closure(log, package, THREE)
+    assert codes(out) == reasons and out["closed"] is (not reasons)
+    assert C.may_split(package, THREE, log.records) == {"ok": True, "split": bool(reasons), "reason": "open" if reasons else "already_closed"}
+    assert [C.decide(package, THREE, log.records, left)["state"] for left in (1, 0)] == (["open", "stop"] if reasons else ["closed", "closed"])
+
+
+def test_a_real_open_question_keeps_the_package_open_and_is_named_in_the_stop_report():
+    log = started()
+    assert_all_say(log, [])
+    qid = ask(log, "C1")
+    state = X.state(log.records)
+    assert state["open"] == [qid] and state["skipped"] == 0
+    assert_all_say(log, [is_open("C1", qid)])
+    stop, line = C.decide(PKG, THREE, log.records, 0), "C1: question open (%s)" % qid
+    assert stop["report"]["missing"] == [line] and stop["payload"]["missing"] == [line] and len(line) == 84
+
+
+@pytest.mark.parametrize("kind,left", [("calculation", []), ("not_in_file", [("missing_evidence", "C1", "", "the invoice")]),
+                                       ("assumption", [("conclusion_rests_on_assumption", "C1", "", "")])], ids=["calculation", "not_in_file", "assumption"])
+def test_a_real_reply_settles_the_real_question(kind, left):
+    log = started()
+    qid = ask(log, "C1")
+    assert_all_say(log, [is_open("C1", qid)])
+    reply(log, qid, kind)
+    assert_all_say(log, left)
+    assert closure(log, cl=THREE)["assumptions"] == assumed(kind, "C1")
+    state = X.state(log.records)
+    assert state["open"] == [] and state["skipped"] == 0
+
+
+def test_a_real_question_that_expires_is_no_longer_open_but_unanswered():
+    log = started()
+    qid = ask(log, "C1")
+    assert_all_say(log, [is_open("C1", qid)])
+    write(log, X.expire(log.records))
+    assert_all_say(log, [("unsupported_after_round_limit", "C1", "", qid)])
+
+
+def test_a_real_question_on_the_claim_of_another_package_opens_that_package_only():
+    log = started()
+    qid = ask(log, "C3")
+    assert_all_say(log, [])
+    assert_all_say(log, [is_open("C3", qid)], OTHER)
+
+
+def test_two_real_questions_are_settled_one_by_one_also_in_a_later_round():
+    log = started(limit=2)
+    first, second = ask(log, "C1"), ask(log, "C2", seq=2)
+    assert_all_say(log, [is_open("C1", first), is_open("C2", second)])
+    reply(log, first)
+    assert_all_say(log, [is_open("C2", second)])
+    write(log, X.next_round(log.records, 2))
+    assert_all_say(log, [is_open("C2", second)])                                           # carried into the second round
+    reply(log, second)
+    assert_all_say(log, [])
+    assert X.state(log.records)["skipped"] == 0
+
+
+def test_the_id_of_a_question_is_read_from_the_digest_only():
+    log = started()
+    qid = ask(log, "C1")
+    msg = log.records[-1]["payload"]["message"]
+    msg["id"] = "q1"
+    assert_all_say(log, [is_open("C1", qid)])                                              # both keys: the digest counts
+    del msg["digest"]
+    assert_all_say(log, [])                                                                # an id alone is no question, as in crossexam.py
+
+
+@pytest.mark.parametrize("bad", [None, 5, 2.5, True, ["a" * 64], {"a": 1}], ids=["None", "int", "float", "bool", "list", "dict"])
+def test_a_digest_that_is_not_text_is_no_question_even_beside_an_id(bad):
+    log = started()
+    ask(log, "C1")
+    msg = log.records[-1]["payload"]["message"]
+    msg["digest"] = bad
+    assert_all_say(log, [])
+    msg["id"] = "q1"
+    assert_all_say(log, [])
+
+
+def test_a_question_changed_after_it_was_written_stays_open_under_its_recorded_digest():
+    log = started()
+    qid = ask(log, "C1")
+    log.records[-1]["payload"]["message"]["ask"] = "how"                                   # the text no longer fits the digest
+    state = X.state(log.records)
+    assert state["skipped"] == 1 and state["open"] == []                                   # the cross-examination does not count it
+    assert_all_say(log, [is_open("C1", qid)])
+
+
+def test_guard_real_records_are_not_changed():
+    log = started()
+    ask(log, "C1")
+    before = copy.deepcopy(log.records)
+    closure(log, cl=THREE), C.may_split(PKG, THREE, log.records), C.decide(PKG, THREE, log.records, 0)
+    assert log.records == before
