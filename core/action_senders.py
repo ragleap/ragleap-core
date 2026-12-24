@@ -123,6 +123,9 @@ SLACK_PREFIX = "https://hooks.slack.com/"
 
 def send_slack(target: str, content: str) -> bool:
     """`target` is only a label; the destination is always SLACK_WEBHOOK_URL."""
+    if egress_scope.not_default_tenant():      # one global account (core/egress_scope.py)
+        logger.error("Slack send refused: %s", egress_scope.NOT_FOR_THIS_TENANT)
+        return False
     try:
         url = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
         if not url.startswith(SLACK_PREFIX):
@@ -199,6 +202,9 @@ def _smtp_tls_context() -> ssl.SSLContext:
 
 def send_email(target: str, content: str) -> bool:
     """Optional first line 'Subject: ...' becomes the subject; rest is the body."""
+    if egress_scope.not_default_tenant():      # one global account (core/egress_scope.py)
+        logger.error("Email send refused: %s", egress_scope.NOT_FOR_THIS_TENANT)
+        return False
     try:
         host = os.environ.get("SMTP_HOST", "").strip()
         user = os.environ.get("SMTP_USER", "").strip()
@@ -331,6 +337,9 @@ def send_crm_update(target: str, content: str) -> bool:
     exists here. Returns True only on a 2xx response; never raises and never
     logs the token, the request body, any response body, or any exception
     detail."""
+    if egress_scope.not_default_tenant():      # one global account (core/egress_scope.py)
+        logger.error("CRM update refused: %s", egress_scope.NOT_FOR_THIS_TENANT)
+        return False
     try:
         cfg = _crm_config()
         if not cfg:
@@ -485,6 +494,9 @@ def send_calendar_event(target: str, content: str) -> bool:
     comes from GOOGLE_CALENDAR_ID, never from the model. Returns True only
     on a 2xx response; never raises and never logs a token, a response body
     or exception detail."""
+    if egress_scope.not_default_tenant():      # one global account (core/egress_scope.py)
+        logger.error("Calendar event refused: %s", egress_scope.NOT_FOR_THIS_TENANT)
+        return False
     try:
         cfg = _calendar_config()
         if not cfg:

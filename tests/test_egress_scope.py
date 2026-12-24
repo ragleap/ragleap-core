@@ -227,3 +227,17 @@ def test_only_the_known_modules_read_the_four_global_settings():
                         if isinstance(n, ast.Constant) and n.value in expected:
                             found.setdefault(n.value, set()).add(os.path.relpath(path, root))
     assert found == expected, "a new reader of a global outbound list must be added here AND be covered by core/egress_scope.py: %s" % found
+
+
+@pytest.mark.parametrize("name", ["send_slack", "send_email", "send_crm_update", "send_calendar_event"])
+def test_a_sender_with_a_global_account_refuses_a_resolved_non_default_tenant(monkeypatch, caplog, name):
+    from core import action_senders
+    monkeypatch.setattr(es, "not_default_tenant", lambda: True)
+    assert getattr(action_senders, name)("t", "c") is False
+    # the refusal is the ONLY thing logged: the sender did not go on to its settings
+    assert [r.getMessage().endswith(es.NOT_FOR_THIS_TENANT) for r in caplog.records] == [True]
+
+
+def test_the_sender_accounts_are_on_the_guarded_list():
+    assert {"SLACK_WEBHOOK_URL", "SMTP_HOST", "HUBSPOT_ACCESS_TOKEN",
+            "GOOGLE_CALENDAR_REFRESH_TOKEN"} <= set(es.GLOBAL_SETTINGS)
