@@ -1,4 +1,6 @@
 """Cancelling a run and removing its pending action are one step, and a cancelled run's action never runs."""
+import threading
+
 import pytest
 
 from core import agent_loop, autonomy
@@ -58,3 +60,30 @@ def test_an_approval_of_a_run_that_was_not_cancelled_still_runs(env, world, monk
     _, action_id = _waiting_run(world, monkeypatch)
     assert "approved and executed" in autonomy.resolve_pending(action_id, approve=True)
     assert len(world["sent"]) == 1
+
+
+def test_a_cancel_and_an_approval_at_the_same_moment(env, world, monkeypatch):
+    """Both orders are allowed. KNOWN GAP: when the approval wins, the action runs even though the run may then be marked
+    cancelled, because a cancel does not undo an effect. What must hold either way: at most one send, no row left behind."""
+    for _ in range(5):
+        world["sent"].clear()
+        run_id, action_id = _waiting_run(world, monkeypatch)
+        start = threading.Barrier(2)
+        replies = []
+
+        def approve():
+            start.wait()
+            replies.append(autonomy.resolve_pending(action_id, approve=True))
+
+        def cancel():
+            start.wait()
+            agent_loop.cancel_run(run_id)
+
+        threads = [threading.Thread(target=approve), threading.Thread(target=cancel)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        assert not any(t.is_alive() for t in threads)
+        assert len(world["sent"]) <= 1
+        assert _count(action_id) == 0
