@@ -67,7 +67,7 @@ How many agents work on one case, and when they stop (#2058). The rules below ar
 | Built as libraries that no court run calls yet: | plans (`orchestrator.py`, `registry.py`), work packages (`packages.py`), the control rods (`rods.py`), cross-examination (`crossexam.py`), the closure criteria (`closure.py`), the strategy ladder (`strategies.py`), the proof gates (`proof.py`) and the proof log (`prooflog.py`), replication (`replication.py`) |
 | Not built: | fusion (#1925), the court run (#1836), any model call |
 
-Some of these libraries use each other, and `replication.py` has a command line of its own. A first slice of the run loop, `run.py` (court-run.md), calls the ledger, the proof gates, the proof log, `package_flow.py`, `registry.py`, `rods.py`, `crossexam.py`, `critic_proposals.py`, `strategies.py` and `hypothesis_proposals.py`; nothing calls it yet.
+Some of these libraries use each other, and `replication.py` has a command line of its own. A first slice of the run loop, `run.py` (court-run.md), calls the ledger, the proof gates, the proof log, `package_flow.py`, `registry.py`, `rods.py`, `crossexam.py`, `critic_proposals.py`, `strategies.py` `hypothesis_proposals.py` and `packages.py`; nothing calls it yet.
 
 **Cross-examination** (court-crossexam.md). A question names one claim and one of nine words such as `why` or `where`. The answer is exactly one of a citation with a locator, a calculation that checks out, or an admission. A question that is still open at the end makes its claim count as unsupported. "Advocates may answer once" means one answer for each question; the number of rounds is limited.
 

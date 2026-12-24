@@ -4,7 +4,7 @@ import pathlib
 import re
 
 PAGE = (pathlib.Path(__file__).resolve().parents[1] / "docs" / "court-run.md").read_text(encoding="utf-8")
-MODULES = "run|hypothesis_proposals|critic_proposals|registry|rods|packages|proof|prooflog|crossexam|strategies|closure|package_flow|orchestrator"
+MODULES = "run|packages|hypothesis_proposals|critic_proposals|registry|rods|packages|proof|prooflog|crossexam|strategies|closure|package_flow|orchestrator"
 
 
 def test_every_named_function_exists():
