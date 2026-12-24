@@ -611,10 +611,8 @@ def test_a_stop_that_overlaps_clear_stop_is_not_lost():
     assert adapter.applied == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: a stop() that lands after a call's last stop check but before it releases the lock is logged as "
-    "stop_requested_while_busy and nothing holds the device; it stays unheld until some later call"))
 def test_a_stop_that_lands_as_an_apply_finishes_still_holds_the_device():
+    # Was a strict expected failure (#2182): the call now checks the flag again after it releases the lock.
     bridge, adapter, _ = make()
     p = approved(bridge)
     real_enforce, real_log = bridge._enforce_stop, bridge._log
@@ -642,6 +640,102 @@ def test_a_stop_that_lands_as_an_apply_finishes_still_holds_the_device():
         go.set()
     assert joined(worker) and box[0][0] == "ok"
     assert adapter.stopped, f"stop() returned but the adapter was never told (vel {adapter.vel!r}, target {adapter.target!r})"
+
+
+def test_a_stop_that_lands_as_clear_stop_finishes_still_holds_the_device():
+    # clear_stop() takes the lock itself, so it has the same window as a locked call (#2182).
+    bridge, adapter, _ = make()
+    bridge.stop()
+    assert adapter.stopped
+    real_enforce, real_log = bridge._enforce_stop, bridge._log
+    armed, inside, go = [False], threading.Event(), threading.Event()
+
+    def log(event, **fields):
+        real_log(event, **fields)
+        if event == "stop_cleared":
+            armed[0] = True  # the next _enforce_stop is clear_stop's last check, with the lock still held
+
+    def enforce():
+        real_enforce()
+        if armed[0]:
+            armed[0] = False
+            inside.set()
+            assert go.wait(HANG_S)
+
+    bridge._log, bridge._enforce_stop = log, enforce
+    worker, box = in_thread(bridge.clear_stop)
+    try:
+        assert inside.wait(HANG_S)
+        assert not adapter.stopped
+        stopper, _ = in_thread(bridge.stop)
+        assert joined(stopper)
+    finally:
+        go.set()
+    assert joined(worker) and box[0][0] == "ok"
+    assert adapter.stopped, "stop() returned during clear_stop() but the adapter was never told"
+    assert ("stop_requested_while_busy", None) in codes(bridge)
+
+
+class PauseInObserve(FakeJointAdapter):
+    """Once armed, the next observe_raw() pauses, so the call that made it keeps the bridge lock."""
+
+    def __init__(self):
+        super().__init__()
+        self.armed, self.inside, self.go = False, threading.Event(), threading.Event()
+
+    def observe_raw(self):
+        if self.armed:
+            self.armed = False
+            self.inside.set()
+            assert self.go.wait(HANG_S)
+        return super().observe_raw()
+
+
+def test_the_check_after_release_does_not_wait_when_another_call_has_the_lock():
+    # The other branch of #2182: when the lock is taken at the recheck, the finishing call returns at once and the
+    # call that has the lock holds the adapter in its own last check.
+    adapter = PauseInObserve()
+    bridge, _, _ = make(adapter=adapter)
+    p = approved(bridge)
+    real_enforce, real_log, real_after = bridge._enforce_stop, bridge._log, bridge._enforce_stop_after_release
+    armed, inside, go, released = [False], threading.Event(), threading.Event(), threading.Event()
+
+    def log(event, **fields):
+        real_log(event, **fields)
+        if event == "verified":
+            armed[0] = True
+
+    def enforce():
+        real_enforce()
+        if armed[0]:
+            armed[0] = False
+            inside.set()
+            assert go.wait(HANG_S)
+
+    def after():
+        if inside.is_set() and not released.is_set():  # only the outer apply's release; nested calls pass through
+            released.set()
+            assert adapter.inside.wait(HANG_S)  # the observer now has the lock
+        real_after()
+
+    bridge._log, bridge._enforce_stop, bridge._enforce_stop_after_release = log, enforce, after
+    worker, box = in_thread(lambda: bridge.apply(p))
+    observer = None
+    try:
+        assert inside.wait(HANG_S)
+        adapter.armed = True
+        observer, seen = in_thread(bridge.observe)  # waits for the lock the apply still holds
+        stopper, _ = in_thread(bridge.stop)
+        assert joined(stopper)
+        go.set()
+        assert released.wait(HANG_S)
+        assert joined(worker) and box[0][0] == "ok", "the finishing call waited for the lock another call held"
+        assert not adapter.stopped and observer.is_alive()
+    finally:
+        go.set()
+        adapter.go.set()
+    assert observer is not None and joined(observer) and seen[0][0] == "ok"
+    assert adapter.stopped, "the call that had the lock did not hold the adapter"
 
 
 class PauseInRunLoop(FakeJointAdapter):

@@ -169,11 +169,14 @@ def _same_identity(a: str, b: str) -> bool:
 def _locked(fn):
     @functools.wraps(fn)
     def wrapper(self, *args, **kwargs):
-        with self._lock:
-            try:
-                return fn(self, *args, **kwargs)
-            finally:
-                self._enforce_stop()
+        try:
+            with self._lock:
+                try:
+                    return fn(self, *args, **kwargs)
+                finally:
+                    self._enforce_stop()
+        finally:
+            self._enforce_stop_after_release()
     return wrapper
 
 
@@ -269,6 +272,16 @@ class Bridge:
         """Called with the lock held: if a stop was requested and the adapter is not yet held, hold it."""
         if self._stop_flag.is_set() and not self._adapter_held:
             self._safe_stop("stop requested")
+
+    def _enforce_stop_after_release(self) -> None:
+        """Called after a call released the lock. A stop() that found the lock busy after the call's last check
+        set the flag before it tried the lock, so it is seen here; hold the adapter unless another call has the
+        lock, which then holds it in its own finally (#2182). Never waits."""
+        if self._stop_flag.is_set() and self._lock.acquire(blocking=False):
+            try:
+                self._enforce_stop()
+            finally:
+                self._lock.release()
 
     # ---- observe / view
     @_locked
@@ -492,7 +505,8 @@ class Bridge:
         """Safe state. Needs no approval, no capability and never waits for a running apply.
 
         The flag is set at once. If nothing is running we hold the adapter now; otherwise the running call
-        holds it (an apply notices within ``chunk_s``, any other call does it when it finishes). While a call is
+        holds it (an apply notices within ``chunk_s``, any other call does it when it finishes, and a stop that
+        lands after that call's last check is held as soon as the call releases the lock). While a call is
         running, ``adapter.refuse_commands()`` is called at once, so a command the running apply has not sent yet
         is refused by the adapter. It waits only for an adapter call that is setting a command at that moment;
         ``refuse_commands()`` must never block on a device. If it raises, ``stop()`` logs ``refuse_commands_failed``
@@ -527,21 +541,24 @@ class Bridge:
         # after this snapshot must not be cleared by this operator action.
         with self._stop_request_lock:
             stop_generation = self._stop_generation
-        with self._lock:
-            try:
-                was_stopped = self._stop_flag.is_set()
-                self._adapter.clear_stop()
-                self._adapter_held = False
-                with self._stop_request_lock:
-                    if self._stop_generation == stop_generation:
-                        self._stop_flag.clear()
-                    else:
-                        self._stop_flag.set()
-                if was_stopped:
-                    for pid, rec in self._ledger.items():
-                        if rec["state"] == "approved":
-                            rec["state"], rec["approval"] = "validated", None
-                            self._log("approval_revoked_by_stop", proposal_id=pid)
-                self._log("stop_cleared")
-            finally:
-                self._enforce_stop()
+        try:
+            with self._lock:
+                try:
+                    was_stopped = self._stop_flag.is_set()
+                    self._adapter.clear_stop()
+                    self._adapter_held = False
+                    with self._stop_request_lock:
+                        if self._stop_generation == stop_generation:
+                            self._stop_flag.clear()
+                        else:
+                            self._stop_flag.set()
+                    if was_stopped:
+                        for pid, rec in self._ledger.items():
+                            if rec["state"] == "approved":
+                                rec["state"], rec["approval"] = "validated", None
+                                self._log("approval_revoked_by_stop", proposal_id=pid)
+                    self._log("stop_cleared")
+                finally:
+                    self._enforce_stop()
+        finally:
+            self._enforce_stop_after_release()
