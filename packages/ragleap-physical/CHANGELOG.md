@@ -16,6 +16,13 @@ All notable changes are listed here. Format: Keep a Changelog.
 - An integer too large for a float (for example 10**400) is refused with a ValueError, a ConfigError or an EnvelopeViolation instead of a raw OverflowError in the advance() of the joint, arm, machine-tool, energy and MuJoCo adapters, in the ROS 2 mock's fixture, in the Bridge's ttl_s and chunk_s, and in the envelope's check of an adapter's dry-run prediction; nothing an agent can send through the four tools reached these places.
 - Energy adapter inputs above the finite-float range now raise the documented validation errors instead of leaking `OverflowError`.
 - When an unexpected adapter error ends an apply, the audit now has a `failed` record that names the proposal, with the error type and whether the adapter accepted the command. It is logged after the safe stop, also when the adapter's stop() raises (#2184).
+- The MCP server and operator console now route standard-library HTTP errors through the bounded lingering-close path, including unsupported methods with request bodies.
+- The simulated machine-tool adapter has a default-off `thermal_drift_um_per_part` parameter for the invented drift study; the public API snapshot is updated.
+- The OPC UA replay adapter now provides explicit value types for mypy.
+- Observation inputs using `mm`, `mm/s`, `deg`, `deg/s`, or `bar` are normalized to canonical SI units; `Pa` and `K` are also accepted.
+- Caller-supplied MuJoCo MJCF is limited to 1 MiB and rejects external file references before parsing.
+- OPC UA replay values now have explicit mypy types.
+- The MCP server ignores spaces and tabs around the values of the MCP-Protocol-Version, Mcp-Method and Mcp-Name headers, and it refuses a stateless request that lacks the protocol version or the client capabilities in its `_meta` with error -32602 and HTTP 400 (a request is stateless if its `_meta` carries the protocol version, if its MCP-Protocol-Version header names 2026-07-28, or if it is a server/discover request). Requests of the handshake versions are answered exactly as before.
 
 ### Added
 - Simulator recording replay: `SimRecordingReplayAdapter` (`adapters/sim_recording.py`, guide `docs/industry/sim-recording-replay.md`) replays a recorded simulator run as observations, for example joint data exported from a ROS 2 or Gazebo simulation. The recording is JSON Lines: a header that names every channel and its unit, then one row per time with a number for every channel. It is observe-only (no target; `apply()` and `dry_run()` refuse with `PermissionError`), needs the standard library only, and has no ROS import and no network code. The caller's `RecordingSpec` declares each channel's unit, range and scale, and the file must match it. The observation shows the latest row at or before the replay time, `data_age_s`, `recording_ended` (1 once the clock is past the last row, where the last values hold) and `data_stale` (1 when the shown row is older than `stale_after_s`). `read_recording(directory, name)` reads a file only from inside the directory it is given. An adapter conformance case is added; nothing is exported from `ragleap_physical.adapters`, so the public API snapshot does not change.
@@ -34,18 +41,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 - `FakeGripperAdapter` models open and close jaw-angle targets with an invented contact spring. It predicts force without clamping, so the existing Bridge envelope can reject an over-limit close before it reaches the adapter. Includes conformance tests, a model note and API snapshot.
 - An end-to-end test of RagLeap's own HTTPS MCP client against the physical MCP server, including the explicit private-address allowlist required for local testing.
 - Conformance measurement, not a conformance claim: the official MCP conformance suite (@modelcontextprotocol/conformance 0.1.16, and 0.2.0-alpha.12 as an informative run) was run against the server at the observe level on 2026-12-14. The stable version exits with code 0 in 7 of 32 server scenarios and the alpha in 18 of 65. The other scenarios test features the server does not implement (resources, prompts, sampling, elicitation, logging, completion, progress, tasks, input_required) or are listed here. Some scenarios pass only because they check the shape of a tool result (an unknown tool gives a well-formed error result). Differences that are not defects: the server refuses any request that carries an Origin header unless it is in allowed_origins (the suite expects a loopback origin to be accepted), and its -32022 list names the handshake versions as well as 2026-07-28 (one alpha check on that list fails and the reason is not understood).
-
 - An invented six-axis MuJoCo arm model with joint limits and workspace-envelope tests, using the existing generic servo adapter.
-
-### Fixed
-- The MCP server and operator console now route standard-library HTTP errors through the bounded lingering-close path, including unsupported methods with request bodies.
-- The simulated machine-tool adapter has a default-off `thermal_drift_um_per_part` parameter for the invented drift study; the public API snapshot is updated.
-- The OPC UA replay adapter now provides explicit value types for mypy.
-
-- Observation inputs using `mm`, `mm/s`, `deg`, `deg/s`, or `bar` are normalized to canonical SI units; `Pa` and `K` are also accepted.
-- Caller-supplied MuJoCo MJCF is limited to 1 MiB and rejects external file references before parsing.
-- OPC UA replay values now have explicit mypy types.
-- The MCP server ignores spaces and tabs around the values of the MCP-Protocol-Version, Mcp-Method and Mcp-Name headers, and it refuses a stateless request that lacks the protocol version or the client capabilities in its `_meta` with error -32602 and HTTP 400 (a request is stateless if its `_meta` carries the protocol version, if its MCP-Protocol-Version header names 2026-07-28, or if it is a server/discover request). Requests of the handshake versions are answered exactly as before.
 
 ## [0.0.7] - 2026-12-13
 
