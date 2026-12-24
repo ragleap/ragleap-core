@@ -6,7 +6,7 @@ import pytest
 from core import document_store
 from core.court import ledger as L
 from core.court import prooflog as G
-from core.court import rods
+from core.court import crossexam, rods
 from core.court import run as R
 
 PFX = "pytest-courtrun-"
@@ -173,3 +173,33 @@ def test_no_plan_and_a_bad_registry():
     got = R.run_case(new_case(), "p", think, good, registry=team_registry(), tokens=1)
     assert got["state"] == "cannot decide" and got["open"][0]["why"] == ["no_plan: over_budget"]
     assert R.run_case(new_case(), "p", think, good, registry={})["ok"] is False
+
+
+def why(claim, evidence):
+    return [{"ask": "why", "text": "Why should this figure be trusted?"}]
+
+
+SUM = {"calculation": {"expression": "600 * 2", "claimed": "1200"}}
+
+
+@pytest.mark.parametrize("registry", [None, team_registry()])
+def test_an_answered_question_lets_the_run_close(registry):
+    cid = new_case()
+    got = R.run_case(cid, "p", think, good, registry=registry, criticise=why, defend=lambda *a: dict(SUM))
+    assert got["state"] == "closed"
+    state = crossexam.state(G.read(cid, limit=1000)["records"])
+    assert state["closed"] and [q["status"] for q in state["questions"]] == ["answered"]
+
+
+@pytest.mark.parametrize("reply", [None, {}, {"calculation": {"expression": "600 * 2", "claimed": "9"}},
+                                   {"admission": {"type": "assumption", "text": "We assume it."}}])
+def test_a_question_without_a_good_answer_keeps_the_run_open(reply):
+    got = R.run_case(new_case(), "p", think, good, criticise=why, defend=lambda *a: reply)
+    assert got["state"] == "cannot decide" and got["open"][0]["id"] == "C1"
+
+
+def test_a_critic_with_nothing_to_ask_and_a_broken_critic():
+    assert R.run_case(new_case(), "p", think, good, criticise=lambda *a: [], defend=lambda *a: None)["state"] == "closed"
+    got = R.run_case(new_case(), "p", think, good, criticise=lambda *a: 1 / 0, defend=lambda *a: None)
+    assert got == {"ok": False, "error": "critic_failed"}
+    assert R.run_case(new_case(), "p", think, good, criticise=why) == {"ok": False, "error": "bad_request"}
