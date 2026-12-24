@@ -6,10 +6,12 @@ With `criticise` and `defend`, each checked claim is cross-examined once; a ques
 With `ladder` (a strategy registry), a run that makes no progress picks a strategy when the log shows that it is stuck.
 With `imagine`, a run that cannot decide asks for new hypotheses, which stay unverified. With `report`, the plain-language report is returned.
 With `packages=True` (needs a registry), each planned question is a work package in the log, and each ends with its claim or with why it has none.
-With `fits(question, claim, evidence)`, a claim is put to the proof gate only when it returns exactly True: a true claim that does not
-answer its question is sent back. It is one more judgement that can be wrong.
-With `bench`, at least three judge functions vote on a closed run, and `proof.admit_verdict` decides whether the verdict is recorded."""
+With `fits(question, claim, evidence)`, a claim must answer its question before the proof gate.
+With a trusted `relevance` checker, remaining claim checks, rebuttals and the original problem must be addressed before closure.
+With `bench`, distinct host-configured judge families vote on a closed run, and `proof.admit_verdict` checks the verdict."""
+import re
 from collections import Counter
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
 from core.court import critic_proposals, crossexam, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
@@ -44,6 +46,34 @@ def _call(function, *args):
         return function(*args)
     except Exception:
         return None
+
+
+def _check_relevance(case_id, checker, stage, question, candidate, evidence, subject):
+    """The host, not a model's answer, supplies this check. Only literal True passes.
+
+    The check is deliberately independent of quote/number validation, which cannot establish
+    entailment. Missing or broken checks keep the question open. No raw answer is logged here.
+    """
+    try:
+        decision = checker(stage, question, deepcopy(candidate), deepcopy(evidence)) if checker is not None else None
+    except Exception:
+        decision = None
+    reason = None if decision is True else "irrelevant_answer" if decision is False else "relevance_unverified"
+    logged = prooflog.append(case_id, "note", "orchestrator",
+                             {"run": "relevance", "stage": stage, "subject": subject, "outcome": reason or "accepted"})
+    return reason, None if logged["ok"] else logged
+
+
+def _bench_families(bench, families):
+    """Canonical family labels come from the trusted host, never from a model's returned vote."""
+    if (not isinstance(families, list) or len(families) != len(bench)
+            or any(not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", name)
+                   for name in families)):
+        return None
+    normalized = [name.casefold() for name in families]
+    if len(set(normalized)) != len(bench) or len({id(judge) for judge in bench}) != len(bench):
+        return None
+    return normalized
 
 
 class _Team:
@@ -159,7 +189,7 @@ def _next_way(case_id, ladder, registered, limits):
     return got
 
 
-def _cross_examine(case_id, claims, criticise, defend):
+def _cross_examine(case_id, claims, criticise, defend, relevance):
     """One round: the critic proposes questions on each claim, the claim's agent answers, then the round is closed.
     `claims` are the ledger rows. Returns None, or the error that stopped it."""
     listed = ledger.list_evidence(case_id, include_content=True)
@@ -196,6 +226,20 @@ def _cross_examine(case_id, claims, criticise, defend):
             forms = {k: reply[k] for k in ("citation", "calculation", "admission", "text") if k in reply}
             if proposed[accepted["index"]].get("ask") not in SUM_ASKS:
                 forms.pop("calculation", None)                 # a correct sum does not answer "why": seen in a real-model run
+            # An admission can explain a gap, but it cannot settle a critic's question.
+            # A calculation/citation must also actually address the accepted critic question.
+            if forms.get("admission") is None:
+                reason, failed = _check_relevance(case_id, relevance, "defense",
+                                                  proposed[accepted["index"]]["text"],
+                                                  {"claim": claim["text"], "reply": forms}, items, accepted["question"])
+                if failed:
+                    return failed
+                if reason:
+                    noted = prooflog.append(case_id, "note", "orchestrator", {
+                        "missing": [("%s: %s" % (proposed[accepted["index"]]["text"], reason))[:300]]})
+                    if not noted["ok"]:
+                        return noted
+                    continue
             records = _records(case_id)
             if records is None:
                 return {"ok": False, "error": "unreadable_case"}
@@ -210,9 +254,14 @@ def _cross_examine(case_id, claims, criticise, defend):
 
 
 def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None, ladder=None,
-             registered=None, imagine=None, report=False, bench=None, packages=False, fits=None):
+             registered=None, imagine=None, report=False, bench=None, packages=False, fits=None, relevance=None, bench_families=None):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
+    If supplied, fits(question, claim, evidence) is the per-claim relevance check. Its existing refusal contract is unchanged.
+    The trusted host passes relevance(stage, question, candidate, evidence) -> bool. Stages are claim (when fits is absent), defense and problem.
+    True means the candidate answers that exact question on the supplied evidence; False or an unavailable check keeps it open.
+    The problem check sees the accepted question/claim pairs, not the thinker's assertion of completeness.
+    bench_families is a host-supplied list of canonical, distinct model-family identifiers in bench order.
     Returns {"ok": True, "state": "closed" | "cannot decide", "claims", "open", "rounds"}. A round that changes nothing ends the run."""
     if not (_text(problem) and callable(think) and callable(answer) and type(rounds) is int and 0 < rounds <= MAX_ROUNDS
             and (criticise is None and defend is None or callable(criticise) and callable(defend))):
@@ -220,10 +269,15 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
     if not (imagine is None or callable(imagine)) or type(report) is not bool or not (
             bench is None or type(bench) is list and MIN_BENCH <= len(bench) <= MAX_BENCH and all(map(callable, bench))):
         return {"ok": False, "error": "bad_request"}
-    if fits is not None and not callable(fits):
-        return {"ok": False, "error": "bad_request"}
     if type(packages) is not bool or packages and registry is None:
         return {"ok": False, "error": "bad_request"}
+    if fits is not None and not callable(fits):
+        return {"ok": False, "error": "bad_request"}
+    if ((relevance is not None and (not callable(relevance)
+            or any(relevance is role for role in (think, answer, criticise, defend, *(bench or [])))))
+            or (bench is None and bench_families is not None)):
+        return {"ok": False, "error": "bad_request"}
+    families = _bench_families(bench, bench_families) if bench is not None else None
     team = None
     if registry is not None:
         checked, lim = teams.validate_registry(registry), limits if limits is not None else rods.limits()["limits"]
@@ -276,12 +330,24 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
                 need = got.get("missing") if isinstance(got, dict) else None
                 reasons[qid] = ["missing: " + need.strip()] if _text(need) else ["no_answer"]
                 continue
-            if fits and _call(fits, question, got["text"], [dict(e) for e in evidence]) is not True:
-                reasons[qid] = ["does_not_answer"]
-                noted = prooflog.append(case_id, "note", agent, {"run": "does_not_answer", "question": qid})
-                if not noted["ok"]:
-                    return noted
-                continue
+            candidate = {k: got.get(k, []) for k in ("evidence", "calculations", "quotes")}
+            candidate["text"] = got["text"]
+            cited = candidate["evidence"]
+            relevant_evidence = [e for e in evidence if isinstance(cited, (list, tuple)) and e["ref"] in cited]
+            if fits is not None:
+                if _call(fits, question, got["text"], deepcopy(evidence)) is not True:
+                    reasons[qid] = ["does_not_answer"]
+                    noted = prooflog.append(case_id, "note", agent, {"run": "does_not_answer", "question": qid})
+                    if not noted["ok"]:
+                        return noted
+                    continue
+            else:
+                reason, failed = _check_relevance(case_id, relevance, "claim", question, candidate, relevant_evidence, qid)
+                if failed:
+                    return failed
+                if reason:
+                    reasons[qid] = [reason]
+                    continue
             result = proof.admit_claim(case_id, got["text"], got.get("evidence", []), got.get("calculations", []), got.get("quotes", []),
                                        agent=agent)
             logged = prooflog.log_gate_result(case_id, agent, result["ref"] if result["ok"] else qid[:100], result)
@@ -319,7 +385,7 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
             if failed:
                 return failed
         team.finish()
-    out = _finish(case_id, questions, claims, reasons, done, criticise, defend)
+    out = _finish(case_id, problem, questions, claims, reasons, done, criticise, defend, relevance, evidence)
     asked = {ref: questions[qid] for qid, ref in claims.items()}
     if out["ok"]:
         for item in out["open"]:
@@ -331,7 +397,7 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
         if failed:
             return failed
     if bench and out["ok"]:
-        failed = _judge(case_id, problem, asked, bench, out)
+        failed = _judge(case_id, problem, asked, bench, families, out)
         if failed:
             return failed
     if report and out["ok"]:
@@ -342,11 +408,19 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
     return out
 
 
-def _judge(case_id, problem, asked, bench, out):
-    """A run that is not closed is "cannot decide" without asking. A judge is only a name here: nothing proves that the judges are independent."""
+def _judge(case_id, problem, asked, bench, families, out):
+    """No vote without closure and distinct host-configured families. The host must bind labels to actual models."""
     out["verdict"] = "cannot decide"
     if out["state"] != "closed":
         return None
+    if families is None:
+        out["verdict_refused"] = ["judge_independence_unverified"]
+        logged = prooflog.append(case_id, "note", "bench", {"run": "bench", "refused": out["verdict_refused"],
+                                                             "missing": ["Judge family independence is unverified."]})
+        return None if logged["ok"] else logged
+    logged = prooflog.append(case_id, "note", "bench", {"run": "bench", "families": families})
+    if not logged["ok"]:
+        return logged
     listed = ledger.list_claims(case_id)
     if not listed["ok"]:
         return listed
@@ -354,7 +428,7 @@ def _judge(case_id, problem, asked, bench, out):
     votes = []
     for number, judge in enumerate(bench, 1):
         word = _call(judge, problem, [dict(c) for c in claims])
-        votes.append({"judge": "judge%d" % number, "verdict": word if isinstance(word, str) and word in tokens_.VERDICTS else "cannot decide"})
+        votes.append({"judge": "judge%d" % number, "family": families[number - 1], "verdict": word if isinstance(word, str) and word in tokens_.VERDICTS else "cannot decide"})
     word, count = Counter(v["verdict"] for v in votes).most_common(1)[0]
     if count * 2 <= len(votes):
         return None                                                      # no majority: nothing is put to the gate
@@ -385,10 +459,24 @@ def _hypotheses(case_id, problem, questions, evidence, imagine, out):
     return None
 
 
-def _finish(case_id, questions, claims, reasons, rounds, criticise, defend):
+def _finish(case_id, problem, questions, claims, reasons, rounds, criticise, defend, relevance, evidence):
     open_ = [{"id": q, "question": text, "why": reasons.get(q, ["no_answer"])} for q, text in questions.items() if q not in claims]
     refs = list(claims.values())
     closed = False
+    if refs and not open_:
+        listed = ledger.list_claims(case_id)
+        if not listed["ok"]:
+            return listed
+        by_ref = {row["ref"]: row for row in listed["claims"]}
+        if any(ref not in by_ref for ref in refs):
+            return {"ok": False, "error": "missing_claim"}
+        pairs = [{"question": questions[qid], "text": by_ref[ref]["text"], "evidence": by_ref[ref]["evidence"]}
+                 for qid, ref in claims.items()]
+        reason, failed = _check_relevance(case_id, relevance, "problem", problem, pairs, evidence, "problem")
+        if failed:
+            return failed
+        if reason:
+            open_.append({"id": "problem", "question": problem, "why": [reason]})
     missing = ["%s: %s" % (o["question"], "; ".join(o["why"])) for o in open_]
     if missing:
         noted = prooflog.append(case_id, "note", "orchestrator", {"missing": [m[:300] for m in missing]})
@@ -402,7 +490,7 @@ def _finish(case_id, questions, claims, reasons, rounds, criticise, defend):
         rows = ledger.list_claims(case_id)
         if not rows["ok"]:
             return rows
-        failed = _cross_examine(case_id, [c for c in rows["claims"] if c["ref"] in refs], criticise, defend)
+        failed = _cross_examine(case_id, [c for c in rows["claims"] if c["ref"] in refs], criticise, defend, relevance)
         if failed:
             return failed
     if refs and not open_:
