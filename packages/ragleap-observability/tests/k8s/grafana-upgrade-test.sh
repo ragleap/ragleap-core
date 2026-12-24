@@ -98,11 +98,26 @@ echo "== creating kind cluster $CL"
 kind create cluster --name "$CL" --wait 180s
 kubectl create namespace "$NS"
 
+echo "== turning persistence on for an existing install"
+NS_ON=$NS-enable
+kubectl create namespace "$NS_ON"
+helm install "$REL" "$CH" -n "$NS_ON" --set "grafana.admin.password=$ADMIN_PASSWORD" \
+  "${GRAFANA_ONLY_ARGS[@]}" --wait --timeout 360s
+helm upgrade "$REL" "$CH" -n "$NS_ON" --set grafana.persistence.enabled=true \
+  --set "grafana.admin.password=$ADMIN_PASSWORD" "${GRAFANA_ONLY_ARGS[@]}" --wait --timeout 360s
+[ "$(kubectl -n "$NS_ON" get deploy ragleap-grafana -o jsonpath='{.spec.strategy.type}')" = Recreate ] ||
+  stop "strategy did not change to Recreate"
+[ "$(kubectl -n "$NS_ON" get pvc ragleap-grafana-data -o jsonpath='{.status.phase}')" = Bound ] ||
+  stop "PVC is not Bound"
+pass "an existing install can turn persistence on with helm upgrade"
+helm uninstall "$REL" -n "$NS_ON" --wait
+kubectl delete namespace "$NS_ON" --wait
+
 echo "== installing the chart with Grafana 11.5.0 and a PVC"
 helm install "$REL" "$CH" -n "$NS" \
   --set grafana.persistence.enabled=true \
   --set grafana.image="$OLD_IMAGE" \
-  --set grafana.admin.password="$ADMIN_PASSWORD" \
+  --set "grafana.admin.password=$ADMIN_PASSWORD" \
   "${GRAFANA_ONLY_ARGS[@]}" \
   --wait --timeout 360s
 
@@ -160,7 +175,7 @@ echo "== upgrading to the image pinned by the chart"
 helm upgrade --reuse-values "$REL" "$CH" -n "$NS" \
   --set grafana.persistence.enabled=true \
   --set grafana.image="$TARGET_IMAGE" \
-  --set grafana.admin.password="$ADMIN_PASSWORD" \
+  --set "grafana.admin.password=$ADMIN_PASSWORD" \
   --wait --timeout 360s
 kubectl -n "$NS" rollout status deploy/ragleap-grafana --timeout=240s
 start_port_forward || stop "Grafana port-forward or health check failed after upgrade"
