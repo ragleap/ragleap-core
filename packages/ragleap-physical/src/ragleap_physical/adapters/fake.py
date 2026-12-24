@@ -30,15 +30,51 @@ def _finite_value(value) -> float:
     return float(value)
 
 
-def _checked_time_target(value: float) -> float:
-    """The target time of ``advance``: a finite, non-negative real number. An integer above the float range is refused here, not with an OverflowError."""
+def _checked_time_target(value: float, name: str = "to_sim_time_s") -> float:
+    """A target time of ``advance`` or ``dry_run``: a finite, non-negative real number. An integer above the float range is refused here, not with an OverflowError."""
     try:
         valid = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
     except (OverflowError, TypeError, ValueError):
         valid = False
     if not valid:
-        raise ValueError("to_sim_time_s must be finite and not negative")
+        raise ValueError(f"{name} must be finite and not negative")
     return float(value)
+
+
+def _setting(value, name: str, *, positive: bool) -> float:
+    """A constructor setting: a finite real number, above zero when ``positive`` and otherwise not negative.
+    Not a boolean, text, NaN, infinity or an integer above the float range."""
+    try:
+        valid = (not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+                 and (value > 0 if positive else value >= 0))
+    except (OverflowError, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise ValueError(f"{name} must be a finite number " + ("above zero" if positive else "from zero up"))
+    return float(value)
+
+
+def _finite_setting(value, name: str) -> float:
+    try:
+        valid = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+    except (OverflowError, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise ValueError(f"{name} must be a finite number")
+    return float(value)
+
+
+def _checked_seed(value) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("seed must be an integer")
+    return value
+
+
+def _checked_step_limit(value) -> int:
+    """``max_steps``: a non-negative integer, not a boolean. No upper cap: the envelope allows a very large step budget."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError("max_steps must be a non-negative integer")
+    return value
 
 
 class FakeJointAdapter(Adapter):
@@ -46,6 +82,10 @@ class FakeJointAdapter(Adapter):
 
     def __init__(self, *, seed: int = 0, pos: float = 0.0, dt: float = 0.01, kp: float = 4.0,
                  kd: float = 3.0, amax: float = 4.0, inertia: float = 1.0) -> None:
+        seed = _checked_seed(seed)  # every setting is checked before the object exists
+        pos = _finite_setting(pos, "pos")
+        dt, amax, inertia = _setting(dt, "dt", positive=True), _setting(amax, "amax", positive=True), _setting(inertia, "inertia", positive=True)
+        kp, kd = _setting(kp, "kp", positive=False), _setting(kd, "kd", positive=False)
         self.seed, self.dt, self.kp, self.kd, self.amax, self.inertia = seed, dt, kp, kd, amax, inertia
         self.pos, self.vel, self.step, self.t = pos, 0.0, 0, 0.0
         self.target = pos
@@ -80,6 +120,8 @@ class FakeJointAdapter(Adapter):
         if target != "joint_1" or command != "set_position_target":
             raise ValueError("unsupported target or command")
         value = _finite_value(value)
+        until_sim_time_s = _checked_time_target(until_sim_time_s, "until_sim_time_s")
+        max_steps = _checked_step_limit(max_steps)
         pos, vel, step = self.pos, self.vel, self.step
         max_vel = max_force = 0.0
         n = 0
@@ -100,6 +142,7 @@ class FakeJointAdapter(Adapter):
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
         to_sim_time_s = _checked_time_target(to_sim_time_s)
+        max_steps = _checked_step_limit(max_steps)
         n = 0
         while self.step * self.dt < to_sim_time_s - 1e-9 and n < max_steps and not self.stopped:
             self.pos, self.vel, self.step, _ = self._tick(self.pos, self.vel, self.step, self.target)
@@ -130,8 +173,18 @@ class FakeArmAdapter(Adapter):
 
     def __init__(self, *, seed: int = 0, pos=(0.0, 0.0), dt: float = 0.01, kp: float = 4.0, kd: float = 3.0,
                  amax: float = 4.0, inertia: float = 1.0) -> None:
+        seed = _checked_seed(seed)  # every setting is checked before the object exists
+        try:
+            values = list(pos)
+        except TypeError:
+            raise ValueError("joint positions must be a sequence of finite numbers") from None
+        if len(values) != len(self.NAMES):
+            raise ValueError(f"{len(self.NAMES)} joint positions required")
+        pos = [_finite_setting(v, "position") for v in values]
+        dt, amax, inertia = _setting(dt, "dt", positive=True), _setting(amax, "amax", positive=True), _setting(inertia, "inertia", positive=True)
+        kp, kd = _setting(kp, "kp", positive=False), _setting(kd, "kd", positive=False)
         self.seed, self.dt, self.kp, self.kd, self.amax, self.inertia = seed, dt, kp, kd, amax, inertia
-        self.pos, self.vel, self.target = list(pos), [0.0, 0.0], list(pos)
+        self.pos, self.vel, self.target = list(pos), [0.0] * len(self.NAMES), list(pos)
         self.step, self.t, self.stopped = 0, 0.0, False; self.applied: list = []
         self._command_lock, self._commands_refused = threading.RLock(), False
 
@@ -173,6 +226,8 @@ class FakeArmAdapter(Adapter):
         if target not in self.NAMES or command != "set_position_target":
             raise ValueError("unsupported target or command")
         value = _finite_value(value)
+        until_sim_time_s = _checked_time_target(until_sim_time_s, "until_sim_time_s")
+        max_steps = _checked_step_limit(max_steps)
         idx = self.NAMES.index(target)
         pos, vel, goal, step = list(self.pos), list(self.vel), list(self.target), self.step
         goal[idx] = value
@@ -204,6 +259,7 @@ class FakeArmAdapter(Adapter):
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
         to_sim_time_s = _checked_time_target(to_sim_time_s)
+        max_steps = _checked_step_limit(max_steps)
         n = 0
         while self.step * self.dt < to_sim_time_s - 1e-9 and n < max_steps and not self.stopped:
             self._tick(self.pos, self.vel, self.target)
