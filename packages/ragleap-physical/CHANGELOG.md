@@ -5,6 +5,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- The joint and arm test adapters check every constructor setting, and their `dry_run()` and `advance()` check the end time and the step budget; `FakeMTConnectAdapter.advance()` refuses a bad target time or step budget without changing its state. Simulation only.
 - The MuJoCo adapter refuses every attribute of caller-supplied XML whose name starts with `file`, including the six cube-texture face attributes.
 - `Bridge.approve()` and `Bridge.apply()` accept only a `Proposal` of that exact type and act on the copy held in the ledger; a subclass is refused with an `ApprovalError` (#2199).
 - A stop requested while `clear_stop()` is running is no longer lost (#2181).

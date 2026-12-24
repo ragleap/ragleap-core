@@ -52,6 +52,25 @@ _BAD_MARKUP = re.compile(r"<!(?!--|\[CDATA\[)")
 _LEVELS = ("Normal", "Warning", "Fault", "Unavailable")
 
 
+
+def _checked_time_target(value: float) -> float:
+    """The target time of ``advance``: a finite, non-negative real number. An integer above the float range is refused here, not with an OverflowError."""
+    try:
+        valid = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+    except (OverflowError, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise ValueError("to_sim_time_s must be finite and not negative")
+    return float(value)
+
+
+def _checked_step_limit(value: int) -> int:
+    """``max_steps`` of ``advance``: a non-negative integer, not a boolean. No upper cap: the envelope allows a very large step budget."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError("max_steps must be a non-negative integer")
+    return value
+
+
 class StreamError(ValueError):
     """The document was refused. Nothing from it was used."""
 
@@ -247,6 +266,8 @@ class FakeMTConnectAdapter(Adapter):
         raise ValueError("this adapter is observe-only: it has no command")
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
+        to_sim_time_s = _checked_time_target(to_sim_time_s)  # both checked before anything changes
+        max_steps = _checked_step_limit(max_steps)
         n = 0
         while (self.idx + 1 < len(self._times) and self._times[self.idx + 1] <= to_sim_time_s + 1e-9
                and n < max_steps and not self.stopped):
