@@ -6,6 +6,7 @@ import pytest
 from core import document_store
 from core.court import ledger as L
 from core.court import prooflog as G
+from core.court import rods
 from core.court import run as R
 
 PFX = "pytest-courtrun-"
@@ -121,3 +122,54 @@ def test_one_open_question_keeps_the_whole_run_open():
 def test_a_log_that_cannot_be_written_stops_the_run(monkeypatch):
     monkeypatch.setattr(G, "log_gate_result", lambda *a: {"ok": False, "error": "database_error"})
     assert R.run_case(new_case(), "p", think, good) == {"ok": False, "error": "database_error"}
+
+
+def team_registry():
+    return {"version": 1, "checkers": {"source_check": {"level": "B"}}, "packs": {}, "generic": "helper", "limits": {},
+            "templates": {"helper": {"name": "Helper", "role": "specialist", "fields": ["general"], "checkers": ["source_check"],
+                                     "accept": "source_check", "expected": "a cited answer", "token_cap": 2000, "level": "B"}}}
+
+
+def two_questions(problem, evidence, feedback):
+    return [{"id": "units", "question": "How many units were sold?"}, {"id": "year", "question": "In which year?"}]
+
+
+def log_of(cid, kind):
+    return [r for r in G.read(cid, limit=1000)["records"] if r["kind"] == kind]
+
+
+def test_with_a_registry_each_question_gets_an_agent_that_passed_the_rods():
+    cid = new_case()
+    got = R.run_case(cid, "p", two_questions, good, registry=team_registry())
+    assert got["state"] == "closed" and len(got["claims"]) == 2
+    names = [r["payload"]["agent"] for r in log_of(cid, "spawn")]
+    assert names == ["units.helper", "year.helper"]
+    assert [r["payload"]["done"] for r in log_of(cid, "note") if "done" in r["payload"]][:2] == names
+    assert rods.live_state(G.read(cid, limit=1000)["records"])["ok"] is True
+    assert [c["agent"] for c in L.list_claims(cid)["claims"]] == names
+
+
+def test_a_refused_agent_does_no_work_and_the_refusal_is_logged():
+    asked = []
+    cid = new_case()
+    tight = rods.limits(max_total=1)["limits"]
+    got = R.run_case(cid, "p", two_questions, lambda q, e, r: asked.append(q) or good(q, e, r), registry=team_registry(), limits=tight)
+    assert got["state"] == "cannot decide" and asked == ["How many units were sold?"]
+    assert got["open"][0]["id"] == "year" and got["open"][0]["why"][0].startswith("refused: ")
+    assert log_of(cid, "refusal")
+
+
+def test_a_retry_uses_the_same_agent():
+    cid = new_case()
+
+    def answer(question, evidence, reasons):
+        return good(question, evidence, reasons) if reasons else {"missing": "a second look"}
+
+    assert R.run_case(cid, "p", think, answer, registry=team_registry())["state"] == "closed"
+    assert len(log_of(cid, "spawn")) == 1
+
+
+def test_no_plan_and_a_bad_registry():
+    got = R.run_case(new_case(), "p", think, good, registry=team_registry(), tokens=1)
+    assert got["state"] == "cannot decide" and got["open"][0]["why"] == ["no_plan: over_budget"]
+    assert R.run_case(new_case(), "p", think, good, registry={})["ok"] is False
