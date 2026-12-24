@@ -7,6 +7,11 @@ metadata:
     app: ragleap-grafana
 spec:
   replicas: 1
+  {{- if .Values.grafana.persistence.enabled }}
+  # Grafana uses SQLite by default; avoid old and new pods writing the same database.
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       app: ragleap-grafana
@@ -48,6 +53,8 @@ spec:
               mountPath: /etc/grafana/provisioning/datasources
             - name: tmp
               mountPath: /tmp
+            - name: grafana-data
+              mountPath: /var/lib/grafana
           readinessProbe:
             httpGet:
               path: /api/health
@@ -66,6 +73,13 @@ spec:
             name: ragleap-grafana-datasources
         - name: tmp
           emptyDir: {}
+        - name: grafana-data
+          {{- if .Values.grafana.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: ragleap-grafana-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
 ---
 apiVersion: v1
 kind: Service

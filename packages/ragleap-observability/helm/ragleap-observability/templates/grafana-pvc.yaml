@@ -1,0 +1,17 @@
+{{- if and .Values.grafana.enabled .Values.grafana.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ragleap-grafana-data
+  labels:
+    app: ragleap-grafana
+spec:
+  accessModes:
+    - {{ .Values.grafana.persistence.accessMode | quote }}
+  {{ with .Values.grafana.persistence.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{ end }}
+  resources:
+    requests:
+      storage: {{ .Values.grafana.persistence.size | quote }}
+{{- end }}
