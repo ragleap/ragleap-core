@@ -1,10 +1,11 @@
 """AI court run loop, first slice (issues #2277 and #2287, docs/court-run.md). The system is given a problem, not a list of claims:
 `think` writes the questions, `answer` proposes a claim for each, the proof gate decides, and what was refused goes back to both for the next round.
 `think` and `answer` are functions passed in; nothing here calls a model or the network.
-With a `registry`, the team comes from `registry.plan` and every agent has to pass the control rods before its question is worked on."""
+With a `registry`, the team comes from `registry.plan` and every agent has to pass the control rods before its question is worked on.
+With `criticise` and `defend`, each checked claim is cross-examined once; a question left open keeps the run from closing."""
 from datetime import datetime, timezone
 
-from core.court import ledger, package_flow, proof, prooflog, rods
+from core.court import critic_proposals, crossexam, ledger, package_flow, proof, prooflog, rods
 from core.court import registry as teams
 
 MAX_ROUNDS = 10
@@ -90,11 +91,68 @@ class _Team:
             self.done(name)
 
 
-def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000):
+def _write(case_id, entries):
+    for e in entries:
+        got = prooflog.append(case_id, e["kind"], e["agent"], e["payload"], e["tokens"])
+        if not got["ok"]:
+            return got
+    return None
+
+
+def _cross_examine(case_id, claims, criticise, defend):
+    """One round: the critic proposes questions on each claim, the claim's agent answers, then the round is closed.
+    `claims` are the ledger rows. Returns None, or the error that stopped it."""
+    listed = ledger.list_evidence(case_id, include_content=True)
+    records = _records(case_id)
+    if not listed["ok"] or records is None:
+        return {"ok": False, "error": "unreadable_case"}
+    items = listed["evidence"]
+    bounds = {e["ref"]: {"sha256": e["sha256"], "bounds": None} for e in items}
+    opened = crossexam.next_round(records, 1)
+    if not opened["ok"]:
+        return opened
+    failed = _write(case_id, opened["entries"])
+    for claim in claims:
+        if failed:
+            return failed
+        records = _records(case_id)
+        if records is None:
+            return {"ok": False, "error": "unreadable_case"}
+        proposed = _call(criticise, claim["text"], [dict(e) for e in items])
+        if not isinstance(proposed, list):
+            return {"ok": False, "error": "critic_failed"}              # silence from a broken critic must not look like approval
+        proposed = [dict(q, claim=claim["ref"]) if isinstance(q, dict) else q for q in proposed[:critic_proposals.MAX_BATCH]]
+        got = critic_proposals.accept_questions(records, claims, bounds, proposed, case=case_id, seq=len(records) + 1, critic="critic",
+                                                role="critic", to=claim["agent"], limit=len(proposed))
+        if not got["ok"]:
+            return got
+        failed = _write(case_id, got["entries"])
+        for accepted in got["accepted"]:
+            if failed:
+                return failed
+            reply = _call(defend, proposed[accepted["index"]]["text"], claim["text"], [dict(e) for e in items])
+            if not isinstance(reply, dict):
+                continue
+            forms = {k: reply[k] for k in ("citation", "calculation", "admission", "text") if k in reply}
+            records = _records(case_id)
+            if records is None:
+                return {"ok": False, "error": "unreadable_case"}
+            given = crossexam.answer(records, bounds, question=accepted["question"], agent=claim["agent"], role="advocate", **forms)
+            if given["ok"]:
+                failed = _write(case_id, given["entries"])
+    records = _records(case_id)
+    if failed or records is None:
+        return failed or {"ok": False, "error": "unreadable_case"}
+    closed = crossexam.expire(records)
+    return _write(case_id, closed["entries"]) if closed["ok"] else closed
+
+
+def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     Returns {"ok": True, "state": "closed" | "cannot decide", "claims", "open", "rounds"}. A round that changes nothing ends the run."""
-    if not (_text(problem) and callable(think) and callable(answer) and type(rounds) is int and 0 < rounds <= MAX_ROUNDS):
+    if not (_text(problem) and callable(think) and callable(answer) and type(rounds) is int and 0 < rounds <= MAX_ROUNDS
+            and (criticise is None and defend is None or callable(criticise) and callable(defend))):
         return {"ok": False, "error": "bad_request"}
     team = None
     if registry is not None:
@@ -157,10 +215,10 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
         last = state
     if team:
         team.finish()
-    return _finish(case_id, questions, claims, reasons, done)
+    return _finish(case_id, questions, claims, reasons, done, criticise, defend)
 
 
-def _finish(case_id, questions, claims, reasons, rounds):
+def _finish(case_id, questions, claims, reasons, rounds, criticise, defend):
     open_ = [{"id": q, "question": text, "why": reasons.get(q, ["no_answer"])} for q, text in questions.items() if q not in claims]
     refs = list(claims.values())
     closed = False
@@ -168,6 +226,13 @@ def _finish(case_id, questions, claims, reasons, rounds):
         noted = prooflog.append(case_id, "note", "orchestrator", {"package": PACKAGE, "conclusion": "every question has a checked claim", "basis": refs})
         if not noted["ok"]:
             return noted
+        if criticise:
+            rows = ledger.list_claims(case_id)
+            if not rows["ok"]:
+                return rows
+            failed = _cross_examine(case_id, [c for c in rows["claims"] if c["ref"] in refs], criticise, defend)
+            if failed:
+                return failed
         listed, records = ledger.list_claims(case_id), _records(case_id)
         if not listed["ok"] or records is None:
             return {"ok": False, "error": "unreadable_case"}
