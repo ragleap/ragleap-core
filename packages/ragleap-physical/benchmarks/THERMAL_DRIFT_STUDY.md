@@ -35,3 +35,5 @@ Reproduce from the package directory with the package installed:
 python benchmarks/thermal_drift_study.py
 python -m pytest tests/test_machine_tool.py tests/test_thermal_drift_study.py -q
 ```
+
+Versions: the table above was reproduced on Linux with Python 3.10.12.
