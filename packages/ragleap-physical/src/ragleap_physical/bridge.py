@@ -562,7 +562,8 @@ class Bridge:
                     self._adapter.clear_stop()
                     self._adapter_held = False
                     with self._stop_request_lock:
-                        if self._stop_generation == stop_generation:
+                        overtaken = self._stop_generation != stop_generation
+                        if not overtaken:
                             self._stop_flag.clear()
                         else:
                             self._stop_flag.set()
@@ -571,7 +572,7 @@ class Bridge:
                             if rec["state"] == "approved":
                                 rec["state"], rec["approval"] = "validated", None
                                 self._log("approval_revoked_by_stop", proposal_id=pid)
-                    self._log("stop_cleared")
+                    self._log("stop_clear_overtaken" if overtaken else "stop_cleared")
                 finally:
                     self._enforce_stop()
         finally:
