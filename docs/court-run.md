@@ -1,6 +1,6 @@
 # AI court: the run loop (design)
 
-Status: **first slice built, library only, nothing calls it** (issue #2277). `run.run_case` connects steps 3 to 4 and 7 below in part: it lets a thinker write the questions from a problem, has each answer checked by the proof gate, sends refusals back, and closes or says `cannot decide`. It does **not** yet use the team plan, the control rods, the work package records, the cross-examination, the strategies, a bench or the report. It has no token budget: it is limited to 10 rounds and 20 questions. Run it once per case.
+Status: **first slice built, library only, nothing calls it** (issue #2277). `run.run_case` connects steps 3 to 4 and 7 below in part: it lets a thinker write the questions from a problem, has each answer checked by the proof gate, sends refusals back, and closes or says `cannot decide`. Given a registry, the team comes from `registry.plan` and each agent must pass `rods.admit_spawn` before its question is worked on (steps 1 and 2). An agent stays live until its claim passes, so the rods limit how many open questions are worked on; one agent works on each question, so a planned second checker is not used yet. It does **not** yet use the work package records, the cross-examination, the strategies, a bench or the report. It has no token budget: it is limited to 10 rounds and 20 questions. Run it once per case.
 
 ## One turn after another
 

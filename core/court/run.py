@@ -1,7 +1,11 @@
 """AI court run loop, first slice (issues #2277 and #2287, docs/court-run.md). The system is given a problem, not a list of claims:
 `think` writes the questions, `answer` proposes a claim for each, the proof gate decides, and what was refused goes back to both for the next round.
-`think` and `answer` are functions passed in; nothing here calls a model or the network."""
-from core.court import ledger, package_flow, proof, prooflog
+`think` and `answer` are functions passed in; nothing here calls a model or the network.
+With a `registry`, the team comes from `registry.plan` and every agent has to pass the control rods before its question is worked on."""
+from datetime import datetime, timezone
+
+from core.court import ledger, package_flow, proof, prooflog, rods
+from core.court import registry as teams
 
 MAX_ROUNDS = 10
 MAX_QUESTIONS = 20
@@ -30,12 +34,74 @@ def _call(function, *args):
         return None
 
 
-def run_case(case_id, problem, think, answer, rounds=3):
+class _Team:
+    """The planned agents of one run. An agent stays live until its claim passes, so the rods limit how many open questions are worked on."""
+
+    def __init__(self, case_id, registry, templates, limits, tokens):
+        self.case_id, self.registry, self.limits, self.tokens = case_id, registry, limits, tokens
+        self.roles = {name: t["role"] for name, t in templates.items()}
+        self.planned, self.owner, self.admitted = {}, {}, set()
+
+    def plan(self, items):
+        """Plan the new questions. Returns {question id: reason} for those that got no agent."""
+        claims = [{"id": i["id"], "question": i["question"], "fields": i.get("fields", []), "tags": i.get("tags", []),
+                   "evidence_types": i.get("evidence_types", []), "inputs": i.get("inputs", [])} for i in items]
+        made = teams.plan({"id": self.case_id, "tokens": self.tokens, "claims": claims}, self.registry)
+        if not made["ok"]:
+            return {i["id"]: ["no_plan: " + made["error"]] for i in items}
+        for entry in made["plan"]["agents"]:
+            self.planned.setdefault(entry["agent"], entry)
+        for qid in sorted((i["id"] for i in items), key=len, reverse=True):
+            mine = [a for a in self.planned if a.startswith(qid + ".") and a not in self.owner.values()]
+            if mine:
+                self.owner[qid] = mine[0]
+        return {i["id"]: ["no_agent"] for i in items if i["id"] not in self.owner}
+
+    def admit(self, name):
+        """None when the agent may work, else the reasons. A planned leader is admitted before its member."""
+        if name in self.admitted:
+            return None
+        entry = self.planned[name]
+        if entry["parent"] != rods.ORCHESTRATOR:
+            refused = self.admit(entry["parent"])
+            if refused:
+                return refused
+        records, request = _records(self.case_id), teams.spawn_request(entry)
+        if records is None:
+            return ["unreadable_case"]
+        got = rods.admit_spawn(records, request, self.limits, self.roles, datetime.now(timezone.utc))
+        if not got["ok"]:
+            codes = got.get("codes") or [got["error"]]
+            payload = rods.refusal_payload(request, codes)
+            if payload["ok"]:
+                prooflog.append(self.case_id, "refusal", "orchestrator", payload["payload"])
+            return ["refused: " + c for c in codes]
+        written = prooflog.append(self.case_id, "spawn", "orchestrator", rods.spawn_payload(request)["payload"])
+        if not written["ok"]:
+            return [written["error"]]
+        self.admitted.add(name)
+        return None
+
+    def done(self, name):
+        prooflog.append(self.case_id, "note", "orchestrator", {"done": name})
+
+    def finish(self):
+        for name in sorted(self.admitted):
+            self.done(name)
+
+
+def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     Returns {"ok": True, "state": "closed" | "cannot decide", "claims", "open", "rounds"}. A round that changes nothing ends the run."""
     if not (_text(problem) and callable(think) and callable(answer) and type(rounds) is int and 0 < rounds <= MAX_ROUNDS):
         return {"ok": False, "error": "bad_request"}
+    team = None
+    if registry is not None:
+        checked, lim = teams.validate_registry(registry), limits if limits is not None else rods.limits()["limits"]
+        if not checked["ok"]:
+            return checked
+        team = _Team(case_id, registry, checked["registry"]["templates"], lim, tokens)
     listed = ledger.list_evidence(case_id, include_content=True)
     if not listed["ok"]:
         return listed
@@ -43,12 +109,15 @@ def run_case(case_id, problem, think, answer, rounds=3):
     questions, claims, reasons, done, last = {}, {}, {}, 0, None
     for number in range(1, rounds + 1):
         proposed = _call(think, problem, [dict(e) for e in evidence], dict(reasons))
-        added = []
+        added, items = [], []
         for item in proposed if isinstance(proposed, list) else []:
             if (isinstance(item, dict) and _text(item.get("id")) and _text(item.get("question"))
                     and item["id"] not in questions and len(questions) < MAX_QUESTIONS):
                 questions[item["id"]] = item["question"]
                 added.append(item["id"])
+                items.append(item)
+        if team and items:
+            reasons.update(team.plan(items))
         noted = prooflog.append(case_id, "note", "orchestrator", {"run": "think", "round": number, "added": added})
         if not noted["ok"]:
             return noted
@@ -56,25 +125,38 @@ def run_case(case_id, problem, think, answer, rounds=3):
         for qid, question in questions.items():
             if qid in claims:
                 continue
+            agent = "advocate"
+            if team:
+                agent = team.owner.get(qid)
+                if agent is None:
+                    continue
+                refused = team.admit(agent)
+                if refused:
+                    reasons[qid] = refused
+                    continue
             got = _call(answer, question, [dict(e) for e in evidence], list(reasons.get(qid, [])))
             if not isinstance(got, dict) or not _text(got.get("text")):
                 need = got.get("missing") if isinstance(got, dict) else None
                 reasons[qid] = ["missing: " + need.strip()] if _text(need) else ["no_answer"]
                 continue
             result = proof.admit_claim(case_id, got["text"], got.get("evidence", []), got.get("calculations", []), got.get("quotes", []),
-                                       agent="advocate")
-            logged = prooflog.log_gate_result(case_id, "advocate", result["ref"] if result["ok"] else qid[:100], result)
+                                       agent=agent)
+            logged = prooflog.log_gate_result(case_id, agent, result["ref"] if result["ok"] else qid[:100], result)
             if not logged["ok"]:
                 return logged
             if result["ok"]:
                 claims[qid] = result["ref"]
                 reasons.pop(qid, None)
+                if team:
+                    team.done(agent)
             else:
                 reasons[qid] = [str(v.get("code")) for v in result.get("violations", [])] or [str(result.get("error"))]
         state = (len(questions), len(claims), repr(sorted(reasons.items())))
         if (questions and len(claims) == len(questions) and not added) or state == last:
             break
         last = state
+    if team:
+        team.finish()
     return _finish(case_id, questions, claims, reasons, done)
 
 
