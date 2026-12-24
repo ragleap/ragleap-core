@@ -159,29 +159,6 @@ services:
       allowPrivilegeEscalation: false
 YAML
 helm upgrade --install app "$APP" -n app-test -f "$work/app-values.yaml" --wait --timeout 300s
-# The generic chart deliberately denies incoming traffic unless allowed by a policy.
-# This test-only allow rule identifies the selected controller's namespace; no chart defaults change.
-kubectl apply -n app-test -f - <<'YAML'
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: ci-ingress-controller
-spec:
-  podSelector:
-    matchLabels:
-      app: api
-      release: app
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: traefik
-      ports:
-        - protocol: TCP
-          port: 5678
-YAML
-
 # Port-forward only the controller, never either backend. SNI + host routing and
 # certificate validation are exercised through a loopback TLS connection.
 kubectl -n traefik port-forward --address 127.0.0.1 service/traefik "$PORT:443" > "$work/port-forward.log" 2>&1 &
@@ -282,6 +259,30 @@ route_test() { # namespace, ingress, host, marker
 certificate ops-test ragleap-app-tls-secret ops.test.invalid ragleap-app-tls
 certificate app-test api-tls app.test.invalid api-tls
 route_test ops-test ragleap-app-ingress ops.test.invalid ops-ingress-ok
+# Default values: the chart's deny-by-default policy must keep the controller out.
+for _ in {1..8}; do
+  if probe app.test.invalid / app-ingress-ok; then stop 'app route worked with default values'; fi
+  sleep 2
+done
+echo "PASS: with default values the app route is blocked ($(cat "$work/probe-status"))"
+helm upgrade app "$APP" -n app-test -f "$work/app-values.yaml" \
+  --set ingress.controllerNamespace=traefik --wait --timeout 300s
 route_test app-test app-api app.test.invalid app-ingress-ok
+# Only the controller namespace is admitted, not every namespace.
+from_ns() {
+  local phase=''
+  kubectl -n "$1" run reach --restart=Never --image=busybox:1.36 --command -- \
+    wget -T 5 -qO- http://app-api.app-test.svc:5678 >&2
+  for _ in {1..60}; do
+    phase=$(kubectl -n "$1" get pod reach -o 'jsonpath={.status.phase}')
+    [[ $phase == Succeeded || $phase == Failed ]] && break
+    sleep 2
+  done
+  kubectl -n "$1" delete pod reach --wait=true >&2
+  echo "$phase"
+}
+[[ $(from_ns traefik) == Succeeded ]] || stop 'a pod in the controller namespace could not reach the app'
+[[ $(from_ns ops-test) == Failed ]] || stop 'a pod in another namespace was not blocked'
+echo 'PASS: only the controller namespace can reach the exposed service'
 # No cluster credentials or app secrets are used, and cleanup always deletes the test cluster.
 echo 'PASS: both RagLeap chart Ingress/TLS routes and their negative controls passed'
