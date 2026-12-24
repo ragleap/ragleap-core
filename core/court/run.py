@@ -5,12 +5,14 @@ With a `registry`, the team comes from `registry.plan` and every agent has to pa
 With `criticise` and `defend`, each checked claim is cross-examined once; a question left open keeps the run from closing.
 With `ladder` (a strategy registry), a run that makes no progress picks a strategy when the log shows that it is stuck.
 With `imagine`, a run that cannot decide asks for new hypotheses, which stay unverified. With `report`, the plain-language report is returned.
+With `packages=True` (needs a registry), each planned question is a work package in the log, and each ends with its claim or with why it has none.
 With `bench`, at least three judge functions vote on a closed run, and `proof.admit_verdict` decides whether the verdict is recorded."""
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from core.court import critic_proposals, crossexam, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
 from core.court import tokens as tokens_
+from core.court import packages as work
 from core.court import registry as teams
 
 MAX_ROUNDS = 10
@@ -47,7 +49,7 @@ class _Team:
     def __init__(self, case_id, registry, templates, limits, tokens):
         self.case_id, self.registry, self.limits, self.tokens = case_id, registry, limits, tokens
         self.roles = {name: t["role"] for name, t in templates.items()}
-        self.planned, self.owner, self.admitted = {}, {}, set()
+        self.planned, self.owner, self.admitted, self.packages = {}, {}, set(), set()
 
     def plan(self, items):
         """Plan the new questions. Returns {question id: reason} for those that got no agent."""
@@ -88,6 +90,41 @@ class _Team:
             return [written["error"]]
         self.admitted.add(name)
         return None
+
+    def define(self, items, evidence):
+        """One work package for each question that has an agent. Returns {question id: reasons} for those the package rules refused."""
+        refused = {}
+        for item in items:
+            qid, name = item["id"], self.owner.get(item["id"])
+            if name is None:
+                continue
+            records, chain = _records(self.case_id), prooflog.verify(self.case_id)
+            fields = (item.get("fields") or ["general"])
+            package = {"id": qid, "question": item["question"], "field": fields[0], "inputs": [e["ref"] for e in evidence],
+                       "budget": self.planned[name].get("token_cap", 1000), "max_depth": 2, "must_cite": True, "allowed_tools": [],
+                       "deadline": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()}
+            made = work.define(records, chain, evidence, [package], {qid: name}, case_tokens=self.tokens, fields=[fields[0]], tools=[],
+                               now=datetime.now(timezone.utc).isoformat())
+            failed = _write(self.case_id, made.get("entries", []))
+            if failed or not made["ok"] or qid not in made["defined"]:
+                codes = [str(c) for c in (made.get("codes") or [made.get("error") or (failed or {}).get("error") or "not_defined"])]
+                refused[qid] = ["package: " + c for c in codes]
+                del self.owner[qid]
+            else:
+                self.packages.add(qid)
+        return refused
+
+    def end(self, qid, claim=None, reason=None):
+        """The result record of a package. A refusal here changes nothing else: it is returned as the reason it could not end."""
+        if qid not in self.packages:
+            return None
+        records, chain, rows = _records(self.case_id), prooflog.verify(self.case_id), ledger.list_claims(self.case_id)
+        if not rows["ok"]:
+            return rows
+        made = work.result(records, chain, rows["claims"], case_tokens=self.tokens, package=qid, owner=self.owner[qid],
+                           claims=[claim] if claim else None, reason=reason)
+        self.packages.discard(qid)
+        return _write(self.case_id, made.get("entries", [])) if made["ok"] else made
 
     def done(self, name):
         prooflog.append(self.case_id, "note", "orchestrator", {"done": name})
@@ -168,7 +205,7 @@ def _cross_examine(case_id, claims, criticise, defend):
 
 
 def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None, ladder=None,
-             registered=None, imagine=None, report=False, bench=None):
+             registered=None, imagine=None, report=False, bench=None, packages=False):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     Returns {"ok": True, "state": "closed" | "cannot decide", "claims", "open", "rounds"}. A round that changes nothing ends the run."""
@@ -177,6 +214,8 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
         return {"ok": False, "error": "bad_request"}
     if not (imagine is None or callable(imagine)) or type(report) is not bool or not (
             bench is None or type(bench) is list and MIN_BENCH <= len(bench) <= MAX_BENCH and all(map(callable, bench))):
+        return {"ok": False, "error": "bad_request"}
+    if type(packages) is not bool or packages and registry is None:
         return {"ok": False, "error": "bad_request"}
     team = None
     if registry is not None:
@@ -207,6 +246,8 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
                 items.append(item)
         if team and items:
             reasons.update(team.plan(items))
+            if packages:
+                reasons.update(team.define(items, evidence))
         noted = prooflog.append(case_id, "note", "orchestrator", {"run": "think", "round": number, "added": added})
         if not noted["ok"]:
             return noted
@@ -237,6 +278,9 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
                 claims[qid] = result["ref"]
                 reasons.pop(qid, None)
                 if team:
+                    failed = team.end(qid, claim=result["ref"])
+                    if failed:
+                        return failed
                     team.done(agent)
             else:
                 reasons[qid] = [str(v.get("code")) for v in result.get("violations", [])] or [str(result.get("error"))]
@@ -257,6 +301,10 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
             break
         last = state
     if team:
+        for qid in sorted(team.packages):
+            failed = team.end(qid, reason="claims_refused")
+            if failed:
+                return failed
         team.finish()
     out = _finish(case_id, questions, claims, reasons, done, criticise, defend)
     if ladder is not None and out["ok"]:

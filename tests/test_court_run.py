@@ -7,6 +7,7 @@ from core import document_store
 from core.court import ledger as L
 from core.court import prooflog as G
 from core.court import crossexam, rods
+from core.court import packages as work
 from core.court import run as R
 
 PFX = "pytest-courtrun-"
@@ -286,3 +287,34 @@ def test_judges_are_not_asked_about_an_open_run_and_a_small_bench_is_refused():
     assert got["verdict"] == "cannot decide" and asked == []
     for bad in (judges("likely", "likely"), "x", [1, 2, 3], judges(*["likely"] * 10)):
         assert R.run_case(new_case(), "p", think, good, bench=bad) == {"ok": False, "error": "bad_request"}
+
+
+def package_states(cid):
+    got = work.state(G.read(cid, limit=1000)["records"], G.verify(cid), case_tokens=60_000)
+    assert got["ok"] is True, got
+    return {k: v["status"] for k, v in got["packages"].items()}
+
+
+def test_each_question_is_a_work_package_that_ends():
+    cid = new_case()
+    got = R.run_case(cid, "p", two_questions, good, registry=team_registry(), packages=True)
+    assert got["state"] == "closed", got
+    assert package_states(cid) == {"units": "result", "year": "result"}
+
+
+def test_a_package_with_no_checked_claim_ends_with_why():
+    cid = new_case()
+    got = R.run_case(cid, "p", think, cannot, registry=team_registry(), packages=True)
+    assert got["state"] == "cannot decide" and package_states(cid) == {"units": "no_result"}
+
+
+def test_the_same_question_twice_is_one_package_and_one_piece_of_work():
+    asked = []
+
+    def twice(problem, evidence, feedback):
+        return [{"id": "units", "question": "How many?"}, {"id": "again", "question": "How many?"}]
+
+    got = R.run_case(new_case(), "p", twice, lambda q, e, r: asked.append(q) or good(q, e, r), registry=team_registry(), packages=True)
+    assert got["state"] == "cannot decide" and len(asked) == 1, got
+    assert [o["why"][0].startswith("package: ") for o in got["open"]] == [True]
+    assert R.run_case(new_case(), "p", think, good, packages=True) == {"ok": False, "error": "bad_request"}
