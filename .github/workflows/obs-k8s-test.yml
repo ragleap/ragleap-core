@@ -1,7 +1,7 @@
 name: obs-k8s-test
 
-# Kubernetes test of the ragleap-observability SLO alerts and AlertManager wiring on a throwaway kind cluster.
-# The job alloy-k8s-test tests the optional Alloy log shipper on its own cluster (Loki and Alloy only).
+# Kubernetes tests of ragleap-observability on throwaway kind clusters: alert wiring, Alloy log shipping,
+# and Grafana's database upgrade with a persistent volume.
 # Manual (workflow_dispatch) or when a PR changes this file or the test folder. Not a required check.
 on:
   workflow_dispatch:
@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/obs-k8s-test.yml
+      - packages/ragleap-observability/helm/ragleap-observability/**
       - packages/ragleap-observability/tests/k8s/**
 
 permissions:
@@ -40,3 +41,16 @@ jobs:
           kind version || echo "kind is not preinstalled; the test script downloads v0.24.0"
       - name: Alloy log shipper on kind (Loki and Alloy only)
         run: bash packages/ragleap-observability/tests/k8s/alloy-k8s-test.sh
+
+  grafana-upgrade-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Tool versions
+        run: |
+          kubectl version --client
+          helm version --short
+          kind version || echo "kind is not preinstalled; the test script downloads v0.24.0"
+      - name: Upgrade Grafana with an existing dashboard database
+        run: bash packages/ragleap-observability/tests/k8s/grafana-upgrade-test.sh

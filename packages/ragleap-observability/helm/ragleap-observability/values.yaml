@@ -59,6 +59,14 @@ grafana:
     user: admin
     password: ""
   port: 3000
+  # Opt in to persistent Grafana data. Keep disabled by default so an upgrade
+  # does not mount a new, empty PVC over data in an existing pod's writable layer.
+  # Existing releases need a separate backup/restore migration before enabling.
+  persistence:
+    enabled: false
+    storageClassName: ""
+    accessMode: ReadWriteOnce
+    size: 1Gi
 
 loki:
   enabled: true
