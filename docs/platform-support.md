@@ -1,6 +1,6 @@
 # Platform support: what is tested, and what is not
 
-Last verified: 2026-12-21. This page lists, for the DevOps libraries (`ragleap-observability`, `ragleap-ops`, `ragleap-app-chart`, `ragleap-terraform`, `ragleap-ansible`, `ragleap-trace`), what a CI run has actually proven on which platform, and what has not been tried. A claim without a run behind it is marked "not tested". Gaps are tracked as issues with the label [`not-yet-tested`](https://github.com/ragleap/ragleap-core/labels/not-yet-tested).
+Last verified: 2026-12-23. This page lists, for the DevOps libraries (`ragleap-observability`, `ragleap-ops`, `ragleap-app-chart`, `ragleap-terraform`, `ragleap-ansible`, `ragleap-trace`), what a CI run has actually proven on which platform, and what has not been tried. A claim without a run behind it is marked "not tested". Gaps are tracked as issues with the label [`not-yet-tested`](https://github.com/ragleap/ragleap-core/labels/not-yet-tested).
 
 Status words: **tested** (a CI run proves it, named below), **partly** (tested, with a stated limit), **not tested** (no run; it may still work).
 
@@ -72,7 +72,7 @@ A container cannot run systemd, sshd or a firewall, so those parts can only be p
 
 | What | Status |
 |---|---|
-| Windows and macOS (the six DevOps libraries listed above) | not tested |
+| Windows and macOS (the six DevOps libraries listed above) | Tested: installation, import and unit tests passed on `windows-latest` and `macos-latest` with Python 3.10 and 3.15 in [run 51476908637](https://github.com/ragleap/ragleap-core/actions/runs/51476908637). Informative workflow, not a release gate. |
 | Windows and macOS (`ragleap-physical`, separate from the six libraries) | One informative CI run (not repeated), [run 49081308370](https://github.com/ragleap/ragleap-core/actions/runs/49081308370): Windows with Python 3.11 and 3.13; macOS with 3.10 and 3.13. |
 | arm64 (Apple silicon, AWS Graviton) | not tested |
 | CI on GitHub Actions | used for everything above |
