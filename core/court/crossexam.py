@@ -227,6 +227,7 @@ class _Replay:
         self.askers, self.answerers = set(), set()
         self.downgraded, self.missing = {}, []                   # id of the question: the status its claim gets
         self.cited = {}                                          # id of the question: the item its citation names, and the hash of that item
+        self.requests = []                                      # the structured missing-evidence requests that counted
         self.skipped = self.ignored = 0
         take = {"round": self.take_round, "question": self.take_question, "answer": self.take_answer, "admission": self.take_answer,
                 "unanswered": self.take_unanswered, "closed": self.take_closed}
@@ -291,6 +292,8 @@ class _Replay:
         if fields.get("form") == "citation":
             self.cited[question["id"]] = {"evidence": fields["evidence"], "sha256": fields["sha256"]}
         self.missing += fields.get("missing", [])
+        if "request" in fields:
+            self.requests.append(dict(fields["request"]))
 
     def take_unanswered(self, record, payload):
         question = self.questions.get(_text(payload.get("question")))
@@ -354,6 +357,18 @@ def state(records) -> dict:
     return {"ok": True, "round": log.round, "limit": log.limit, "closed": log.reason is not None, "reason": log.reason,
             "questions": list(log.questions.values()), "open": log.open(), "effects": log.effects(), "missing": log.missing,
             "cited": log.cited, "skipped": log.skipped, "ignored": log.ignored}
+
+
+def missing_requests(records) -> dict:
+    """Replay accepted missing-evidence admissions, keeping their key, exact description and provider hint.
+
+    The caller must supply the complete verified log of one case. These are historical proposals, not permission to search,
+    a list of outstanding requests after acquisition, or a verdict. Repeated, late and malformed admissions do not count.
+    """
+    log, err = _replay(records)
+    if err:
+        return err
+    return {"ok": True, "requests": log.requests, "skipped": log.skipped, "ignored": log.ignored}
 
 
 def next_round(records, limit) -> dict:

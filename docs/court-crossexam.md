@@ -57,6 +57,19 @@ A question is `open`, `answered`, `admitted` or `unanswered`.
 
 A record must belong to the round that is running at its place in the log. If two writers work at the same time, an entry can end up in the wrong round and is then skipped. So let one caller write, one result at a time.
 
+## missing_requests
+
+`missing_requests(records)` replays the same records as `state` and returns
+`{"ok": true, "requests": [...], "skipped": 0, "ignored": 0}`. The request
+list contains the key, exact description and provider hint from every
+accepted `not_in_file` admission, in admission order. Assumptions and
+refused, malformed, repeated or late admissions add no request. This does
+not change the `state` result. Read and verify the complete scoped log of
+one case before using these historical proposals, and reconcile them
+against subsequent evidence acquisitions. A provider hint is not permission
+to search: see [court-evidence-stop.md](court-evidence-stop.md) for the
+offline source-proposal rules and required approval gate.
+
 ## next_round
 
 `next_round(records, limit)` starts the next round. Pass the same `limit` each time.
