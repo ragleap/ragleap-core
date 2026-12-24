@@ -177,7 +177,7 @@ def test_no_plan_and_a_bad_registry():
 
 
 def why(claim, evidence):
-    return [{"ask": "why", "text": "Why should this figure be trusted?"}]
+    return [{"ask": "how", "text": "How was this figure found?"}]
 
 
 SUM = {"calculation": {"expression": "600 * 2", "claimed": "1200"}}
@@ -318,3 +318,28 @@ def test_the_same_question_twice_is_one_package_and_one_piece_of_work():
     assert got["state"] == "cannot decide" and len(asked) == 1, got
     assert [o["why"][0].startswith("package: ") for o in got["open"]] == [True]
     assert R.run_case(new_case(), "p", think, good, packages=True) == {"ok": False, "error": "bad_request"}
+
+
+@pytest.mark.parametrize("ask, state", [("why", "cannot decide"), ("how much", "closed")])
+def test_a_sum_answers_only_a_question_about_the_sum(ask, state):
+    critic = lambda *a: [{"ask": ask, "text": "Explain this figure."}]
+    got = R.run_case(new_case(), "p", think, good, criticise=critic, defend=lambda *a: dict(SUM))
+    assert got["state"] == state, got
+
+
+def test_answered_claims_are_questioned_while_another_question_is_open_and_the_report_says_what_is_missing():
+    asked, seen = [], []
+
+    def answer(question, evidence, reasons):
+        return good(question, evidence, reasons) if question.startswith("How") else {"missing": "a cause"}
+
+    got = R.run_case(new_case(), "p", two_questions, answer, criticise=lambda c, e: asked.append(c) or [], defend=lambda *a: None,
+                     report=True)
+    assert got["state"] == "cannot decide" and asked == ["Sales were 1200 units."] and "_asked" not in got
+    assert "In which year?: missing: a cause" in got["report"]
+
+
+def test_judges_see_the_question_that_each_claim_answers():
+    seen = []
+    got = R.run_case(new_case(), "p", think, good, bench=[lambda p, claims: seen.append(claims[0]["question"]) or "likely"] * 3)
+    assert got["verdict"] == "likely" and seen == ["How many units were sold?"] * 3 and "_asked" not in got
