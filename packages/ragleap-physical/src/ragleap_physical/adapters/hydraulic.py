@@ -40,6 +40,7 @@ class FakeHydraulicRotaryActuatorAdapter(Adapter):
     """A pressure-and-flow-driven ideal rotary actuator; torque limits are checked by the Bridge."""
 
     TARGET = "joint_1"
+    _max_steps_per_call = MAX_ADVANCE_STEPS
 
     def __init__(
         self,
