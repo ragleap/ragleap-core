@@ -20,6 +20,7 @@ MAX_QUESTIONS = 20
 MAX_TEXT = 400
 PACKAGE = "run"
 MIN_BENCH, MAX_BENCH = proof.MIN_BENCH, 9
+SUM_ASKS = ("how", "how much")          # the questions that a calculation alone can answer
 
 
 def _text(value):
@@ -191,6 +192,8 @@ def _cross_examine(case_id, claims, criticise, defend):
             if not isinstance(reply, dict):
                 continue
             forms = {k: reply[k] for k in ("citation", "calculation", "admission", "text") if k in reply}
+            if proposed[accepted["index"]].get("ask") not in SUM_ASKS:
+                forms.pop("calculation", None)                 # a correct sum does not answer "why": seen in a real-model run
             records = _records(case_id)
             if records is None:
                 return {"ok": False, "error": "unreadable_case"}
@@ -307,8 +310,12 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
                 return failed
         team.finish()
     out = _finish(case_id, questions, claims, reasons, done, criticise, defend)
+    if out["ok"]:
+        out["_asked"] = {ref: questions[qid] for qid, ref in claims.items()}
     if ladder is not None and out["ok"]:
         out["strategies"] = chosen
+    if not bench:
+        out.pop("_asked", None)
     if imagine and out["ok"] and out["state"] == "cannot decide":
         failed = _hypotheses(case_id, problem, questions, evidence, imagine, out)
         if failed:
@@ -333,7 +340,8 @@ def _judge(case_id, problem, bench, out):
     listed = ledger.list_claims(case_id)
     if not listed["ok"]:
         return listed
-    claims = [{"ref": c["ref"], "text": c["text"]} for c in listed["claims"] if c["ref"] in out["claims"]]
+    asked = out.pop("_asked")
+    claims = [{"ref": c["ref"], "text": c["text"], "question": asked.get(c["ref"], "")} for c in listed["claims"] if c["ref"] in out["claims"]]
     votes = []
     for number, judge in enumerate(bench, 1):
         word = _call(judge, problem, [dict(c) for c in claims])
@@ -372,17 +380,23 @@ def _finish(case_id, questions, claims, reasons, rounds, criticise, defend):
     open_ = [{"id": q, "question": text, "why": reasons.get(q, ["no_answer"])} for q, text in questions.items() if q not in claims]
     refs = list(claims.values())
     closed = False
+    missing = ["%s: %s" % (o["question"], "; ".join(o["why"])) for o in open_]
+    if missing:
+        noted = prooflog.append(case_id, "note", "orchestrator", {"missing": [m[:300] for m in missing]})
+        if not noted["ok"]:
+            return noted
     if refs and not open_:
         noted = prooflog.append(case_id, "note", "orchestrator", {"package": PACKAGE, "conclusion": "every question has a checked claim", "basis": refs})
         if not noted["ok"]:
             return noted
-        if criticise:
-            rows = ledger.list_claims(case_id)
-            if not rows["ok"]:
-                return rows
-            failed = _cross_examine(case_id, [c for c in rows["claims"] if c["ref"] in refs], criticise, defend)
-            if failed:
-                return failed
+    if refs and criticise:                  # checked claims are questioned even when another question stays open
+        rows = ledger.list_claims(case_id)
+        if not rows["ok"]:
+            return rows
+        failed = _cross_examine(case_id, [c for c in rows["claims"] if c["ref"] in refs], criticise, defend)
+        if failed:
+            return failed
+    if refs and not open_:
         listed, records = ledger.list_claims(case_id), _records(case_id)
         if not listed["ok"] or records is None:
             return {"ok": False, "error": "unreadable_case"}
@@ -391,4 +405,9 @@ def _finish(case_id, questions, claims, reasons, rounds, criticise, defend):
             return checked
         closed = checked["closed"]
         open_ = [{"id": r["claim"], "question": "", "why": [r["code"]]} for r in checked["reasons"]]
+        if open_:
+            noted = prooflog.append(case_id, "note", "orchestrator",
+                                    {"missing": ["claim %s: %s" % (o["id"], o["why"][0]) for o in open_][:50]})
+            if not noted["ok"]:
+                return noted
     return {"ok": True, "state": "closed" if closed else "cannot decide", "claims": refs, "open": open_, "rounds": rounds}
