@@ -4,6 +4,8 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-24
+
 ### Fixed
 - The joint and arm test adapters check every constructor setting, and their `dry_run()` and `advance()` check the end time and the step budget; `FakeMTConnectAdapter.advance()` refuses a bad target time or step budget without changing its state. Simulation only.
 - The MuJoCo adapter refuses every attribute of caller-supplied XML whose name starts with `file`, including the six cube-texture face attributes.
@@ -42,6 +44,12 @@ All notable changes are listed here. Format: Keep a Changelog.
 - An end-to-end test of RagLeap's own HTTPS MCP client against the physical MCP server, including the explicit private-address allowlist required for local testing.
 - Conformance measurement, not a conformance claim: the official MCP conformance suite (@modelcontextprotocol/conformance 0.1.16, and 0.2.0-alpha.12 as an informative run) was run against the server at the observe level on 2026-12-14. The stable version exits with code 0 in 7 of 32 server scenarios and the alpha in 18 of 65. The other scenarios test features the server does not implement (resources, prompts, sampling, elicitation, logging, completion, progress, tasks, input_required) or are listed here. Some scenarios pass only because they check the shape of a tool result (an unknown tool gives a well-formed error result). Differences that are not defects: the server refuses any request that carries an Origin header unless it is in allowed_origins (the suite expects a loopback origin to be accepted), and its -32022 list names the handshake versions as well as 2026-07-28 (one alpha check on that list fails and the reason is not understood).
 - An invented six-axis MuJoCo arm model with joint limits and workspace-envelope tests, using the existing generic servo adapter.
+
+### Known limits
+- The geared-joint, hydraulic, backlash and gripper adapters refuse a step budget above 100000, so with an envelope `max_steps` above that an apply fails with a `ValueError` (#2321).
+- A stop reaches a command that is being sent only for the simulated adapters in this package; an adapter that keeps the default `refuse_commands()` is not covered (#1339).
+- On hosted Windows the console's answer to a refused busy request can be lost (#1336).
+- With MuJoCo 4.2.0 one sampled trajectory had a different fingerprint on Windows than on Linux and macOS; cross-machine repeatability is not claimed.
 
 ## [0.0.7] - 2026-12-13
 
