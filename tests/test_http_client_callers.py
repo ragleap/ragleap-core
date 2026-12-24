@@ -10,6 +10,7 @@ import os
 # file -> (number of request/check_url calls, trust values: a literal or "<variable>", enforce: True or None (warn by choice), why)
 CALLERS = {
     "core/action_senders.py": (5, {"owner"}, True, "webhook, slack, the HubSpot CRM update and the two Google calendar calls (token exchange, events.insert): public-only before, so enforce keeps them no looser"),
+    "core/smtp_transport.py": (1, {"owner"}, None, "check of SMTP_HOST before the mail connection (no request is sent through the client); warn default of the LAN policy because internal mail relays are common"),
     "core/page_fetch.py": (1, {"untrusted"}, True, "page fetch: the URL is named by the model, so untrusted; the hostname allow list runs before every hop"),
     "core/mcp_client.py": (1, {"owner"}, True, "MCP client: the server URL is owner-configured (MCP_SERVERS); public-only before, so enforce keeps it no looser"),
     "core/http_adapter.py": (1, {"owner"}, True, "requests adapter for vendor SDK sessions (mounted by the Salesforce, Google Sheets and HubSpot connectors; trust and enforce are written literally in its one call)"),
@@ -67,7 +68,7 @@ def test_every_caller_is_listed_and_declares_trust_purpose_and_enforce_in_the_ca
 
 def test_only_the_rest_connector_and_the_n8n_workflow_call_rely_on_the_warn_default():
     """Both URLs are written by the operator and may be on a private network (LAN decision of 2026-12-06: warn first, then HTTP_PRIVATE_ALLOW)."""
-    assert sorted(f for f, v in CALLERS.items() if v[2] is None) == ["core/integrations/rest_api.py", "core/integrations/woocommerce_connector.py", "core/workflows.py"]
+    assert sorted(f for f, v in CALLERS.items() if v[2] is None) == ["core/integrations/rest_api.py", "core/integrations/woocommerce_connector.py", "core/smtp_transport.py", "core/workflows.py"]
 
 
 def test_the_table_and_the_allowed_user_list_agree():
