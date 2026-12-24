@@ -6,6 +6,8 @@ With `criticise` and `defend`, each checked claim is cross-examined once; a ques
 With `ladder` (a strategy registry), a run that makes no progress picks a strategy when the log shows that it is stuck.
 With `imagine`, a run that cannot decide asks for new hypotheses, which stay unverified. With `report`, the plain-language report is returned.
 With `packages=True` (needs a registry), each planned question is a work package in the log, and each ends with its claim or with why it has none.
+With `fits(question, claim, evidence)`, a claim is put to the proof gate only when it returns exactly True: a true claim that does not
+answer its question is sent back. It is one more judgement that can be wrong.
 With `bench`, at least three judge functions vote on a closed run, and `proof.admit_verdict` decides whether the verdict is recorded."""
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -208,7 +210,7 @@ def _cross_examine(case_id, claims, criticise, defend):
 
 
 def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None, ladder=None,
-             registered=None, imagine=None, report=False, bench=None, packages=False):
+             registered=None, imagine=None, report=False, bench=None, packages=False, fits=None):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     Returns {"ok": True, "state": "closed" | "cannot decide", "claims", "open", "rounds"}. A round that changes nothing ends the run."""
@@ -217,6 +219,8 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
         return {"ok": False, "error": "bad_request"}
     if not (imagine is None or callable(imagine)) or type(report) is not bool or not (
             bench is None or type(bench) is list and MIN_BENCH <= len(bench) <= MAX_BENCH and all(map(callable, bench))):
+        return {"ok": False, "error": "bad_request"}
+    if fits is not None and not callable(fits):
         return {"ok": False, "error": "bad_request"}
     if type(packages) is not bool or packages and registry is None:
         return {"ok": False, "error": "bad_request"}
@@ -272,6 +276,12 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
                 need = got.get("missing") if isinstance(got, dict) else None
                 reasons[qid] = ["missing: " + need.strip()] if _text(need) else ["no_answer"]
                 continue
+            if fits and _call(fits, question, got["text"], [dict(e) for e in evidence]) is not True:
+                reasons[qid] = ["does_not_answer"]
+                noted = prooflog.append(case_id, "note", agent, {"run": "does_not_answer", "question": qid})
+                if not noted["ok"]:
+                    return noted
+                continue
             result = proof.admit_claim(case_id, got["text"], got.get("evidence", []), got.get("calculations", []), got.get("quotes", []),
                                        agent=agent)
             logged = prooflog.log_gate_result(case_id, agent, result["ref"] if result["ok"] else qid[:100], result)
@@ -310,18 +320,18 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
                 return failed
         team.finish()
     out = _finish(case_id, questions, claims, reasons, done, criticise, defend)
+    asked = {ref: questions[qid] for qid, ref in claims.items()}
     if out["ok"]:
-        out["_asked"] = {ref: questions[qid] for qid, ref in claims.items()}
+        for item in out["open"]:
+            item["question"] = item["question"] or asked.get(item["id"], "")
     if ladder is not None and out["ok"]:
         out["strategies"] = chosen
-    if not bench:
-        out.pop("_asked", None)
     if imagine and out["ok"] and out["state"] == "cannot decide":
         failed = _hypotheses(case_id, problem, questions, evidence, imagine, out)
         if failed:
             return failed
     if bench and out["ok"]:
-        failed = _judge(case_id, problem, bench, out)
+        failed = _judge(case_id, problem, asked, bench, out)
         if failed:
             return failed
     if report and out["ok"]:
@@ -332,7 +342,7 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
     return out
 
 
-def _judge(case_id, problem, bench, out):
+def _judge(case_id, problem, asked, bench, out):
     """A run that is not closed is "cannot decide" without asking. A judge is only a name here: nothing proves that the judges are independent."""
     out["verdict"] = "cannot decide"
     if out["state"] != "closed":
@@ -340,7 +350,6 @@ def _judge(case_id, problem, bench, out):
     listed = ledger.list_claims(case_id)
     if not listed["ok"]:
         return listed
-    asked = out.pop("_asked")
     claims = [{"ref": c["ref"], "text": c["text"], "question": asked.get(c["ref"], "")} for c in listed["claims"] if c["ref"] in out["claims"]]
     votes = []
     for number, judge in enumerate(bench, 1):

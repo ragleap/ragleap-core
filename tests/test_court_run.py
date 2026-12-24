@@ -343,3 +343,31 @@ def test_judges_see_the_question_that_each_claim_answers():
     seen = []
     got = R.run_case(new_case(), "p", think, good, bench=[lambda p, claims: seen.append(claims[0]["question"]) or "likely"] * 3)
     assert got["verdict"] == "likely" and seen == ["How many units were sold?"] * 3 and "_asked" not in got
+
+
+def test_a_true_claim_that_does_not_answer_is_sent_back():
+    seen = []
+
+    def answer(question, evidence, reasons):
+        seen.append(reasons)
+        return good(question, evidence, reasons)
+
+    cid = new_case()
+    got = R.run_case(cid, "p", think, answer, fits=lambda q, c, e: len(seen) > 1)
+    assert got["state"] == "closed" and seen == [[], ["does_not_answer"]]
+    assert [r for r in log_of(cid, "note") if r["payload"].get("run") == "does_not_answer"]
+
+
+@pytest.mark.parametrize("fits", [lambda *a: False, lambda *a: "yes", lambda *a: 1, lambda *a: 1 / 0])
+def test_only_an_exact_true_lets_a_claim_in(fits):
+    got = R.run_case(new_case(), "p", think, good, fits=fits)
+    assert got["state"] == "cannot decide" and got["claims"] == [] and got["open"][0]["why"] == ["does_not_answer"]
+    assert R.run_case(new_case(), "p", think, good, fits=1) == {"ok": False, "error": "bad_request"}
+
+
+def test_an_open_claim_names_its_question_and_nothing_private_leaks():
+    got = R.run_case(new_case(), "p", think, good, criticise=why, defend=lambda *a: None, bench=judges("likely", "likely", "likely"))
+    assert got["state"] == "cannot decide" and "_asked" not in got
+    critic = lambda *a: [{"ask": "why", "text": "Why?"}]
+    got = R.run_case(new_case(), "p", think, good, criticise=critic, defend=lambda *a: None, bench=judges("likely", "likely", "likely"))
+    assert got["open"][0]["question"] == "How many units were sold?" and set(got) == {"ok", "state", "claims", "open", "rounds", "verdict"}
