@@ -76,7 +76,7 @@ RagLeap Core is the open-source engine behind RagLeap — a self-hosted AI emplo
 - Act-observe agent loop (opt-in): the model proposes one action at a time, each action goes through the approval gate, and the result comes back as untrusted text
 - Safe tools, all opt-in: Python and shell in a network-less sandbox, read-only page fetch, an MCP client with an allowlist, task tickets and scheduled check-ins
 - **AI Office dashboard** at `/office`: approvals, employees by department, tasks, agent runs, activity, Settings and a Setup checklist
-- Can run fully local with Ollama for chat and embeddings (small models on a CPU are slower and less accurate than hosted ones), or with any of 20 named providers or any OpenAI-compatible endpoint and your own key
+- Can run fully local with Ollama for chat and embeddings (small models on a CPU are slower and less accurate than hosted ones), or with any of 21 named providers or any OpenAI-compatible endpoint and your own key
 - Optional token budgets, failed-login throttling and an audit log of every action
 
 **Install in one command** (needs Docker Desktop on macOS and Windows, or Docker Engine on Linux; the script asks which AI to use and never changes an existing `.env`):
@@ -386,7 +386,7 @@ ragleap-core/
 │   ├── chunker.py
 │   ├── embedding.py       # Embeddings: Gemini (default, 3072-dim) or Ollama/OpenAI/Mistral/...
 │   ├── retrieval.py       # pgvector cosine search
-│   ├── generation.py      # 20-provider BYOK generation (Gemini, OpenAI, Anthropic, etc.)
+│   ├── generation.py      # 21-provider BYOK generation (Gemini, OpenAI, Anthropic, etc.)
 │   ├── ingest.py          # chunk -> embed -> store pipeline
 │   ├── parsers.py         # PDF/DOCX/TXT text extraction
 │   ├── employees/         # AI Employees — roles, business profile, learned memory
@@ -437,7 +437,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Requirements: Docker, Docker Compose, and either a Gemini API key (the default) or a local Ollama setup with no key (use `ragleap launch --ollama`, or set `EMBEDDING_PROVIDER=ollama` for embeddings). For chat you can use Gemini or any of the 20 providers listed under [Supported LLM Providers](#supported-llm-providers-byok), including a local Ollama model and any OpenAI-compatible endpoint.
+Requirements: Docker, Docker Compose, and either a Gemini API key (the default) or a local Ollama setup with no key (use `ragleap launch --ollama`, or set `EMBEDDING_PROVIDER=ollama` for embeddings). For chat you can use Gemini or any of the 21 providers listed under [Supported LLM Providers](#supported-llm-providers-byok), including a local Ollama model and any OpenAI-compatible endpoint.
 
 **Try it in 30 seconds** — with the stack running, see [examples/](examples/) for three runnable scripts:
 - `examples/01_ingest_and_query.py` — upload a document and ask a question via the API. The installer put an API key in your `.env` file: set it first as `RAGLEAP_API_KEY` (bash: `export RAGLEAP_API_KEY=...`, PowerShell: `$env:RAGLEAP_API_KEY = "..."`) and run `pip install requests`
@@ -856,7 +856,7 @@ same live API.
 - [x] Document ingestion in the app: 28 file types and web pages by address
 - [ ] Audio, video and image ingestion in the app (they exist in the `ragleap-rag` package; audio and video need a hosted transcription provider, because local speech-to-text is not supported yet)
 - [ ] Embeddable web chat widget (planned; not built yet)
-- [x] Bring-your-own-API-key support (20 providers)
+- [x] Bring-your-own-API-key support (21 providers)
 - [x] WhatsApp, Telegram, Discord, and Voice channel adapters (single-tenant)
 - [x] Knowledge Graph (Neo4j), language detection, database/CRM integrations
 - [x] Contribution guide and good-first-issue labels
