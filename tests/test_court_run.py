@@ -236,3 +236,27 @@ def test_an_exhausted_ladder_ends_the_run():
 def test_a_ladder_needs_a_registry():
     assert R.run_case(new_case(), "p", think, good, ladder=LADDER) == {"ok": False, "error": "ladder_needs_registry"}
     assert R.run_case(new_case(), "p", think, good, registry=team_registry(), ladder={})["ok"] is False
+
+
+IDEA = {'kind': 'explanation', 'text': 'text of text', 'test': 'text of test', 'refuted_if': 'text of refuted_if'}
+
+
+def cannot(question, evidence, reasons):
+    return {"missing": "a cause"}
+
+
+def test_a_run_that_cannot_decide_keeps_new_ideas_as_hypotheses_only():
+    cid = new_case()
+    got = R.run_case(cid, "p", think, cannot, imagine=lambda *a: [dict(IDEA)], report=True)
+    assert got["state"] == "cannot decide" and got["claims"] == [] and got["hypotheses"] == [dict(IDEA, status="hypothesis")]
+    assert [r["payload"]["item"]["status"] for r in log_of(cid, "note") if r["payload"].get("run") == "hypothesis"] == ["hypothesis"]
+    assert isinstance(got["report"], str) and "What happened to sales?" in got["report"]
+
+
+def test_a_closed_run_asks_for_no_hypotheses_and_bad_ones_are_refused():
+    got = R.run_case(new_case(), "p", think, good, imagine=lambda *a: 1 / 0)
+    assert got["state"] == "closed" and "hypotheses" not in got and "report" not in got
+    got = R.run_case(new_case(), "p", think, cannot, imagine=lambda *a: [{"kind": "x"}])
+    assert got["hypotheses"] == [] and got["hypotheses_refused"]
+    for bad in ({"imagine": 1}, {"report": 1}):
+        assert R.run_case(new_case(), "p", think, good, **bad) == {"ok": False, "error": "bad_request"}

@@ -3,10 +3,11 @@
 `think` and `answer` are functions passed in; nothing here calls a model or the network.
 With a `registry`, the team comes from `registry.plan` and every agent has to pass the control rods before its question is worked on.
 With `criticise` and `defend`, each checked claim is cross-examined once; a question left open keeps the run from closing.
-With `ladder` (a strategy registry), a run that makes no progress picks a strategy when the log shows that it is stuck."""
+With `ladder` (a strategy registry), a run that makes no progress picks a strategy when the log shows that it is stuck.
+With `imagine`, a run that cannot decide asks for new hypotheses, which stay unverified. With `report`, the plain-language report is returned."""
 from datetime import datetime, timezone
 
-from core.court import critic_proposals, crossexam, ledger, package_flow, proof, prooflog, rods, strategies
+from core.court import critic_proposals, crossexam, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
 from core.court import registry as teams
 
 MAX_ROUNDS = 10
@@ -163,12 +164,14 @@ def _cross_examine(case_id, claims, criticise, defend):
 
 
 def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None, ladder=None,
-             registered=None):
+             registered=None, imagine=None, report=False):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     Returns {"ok": True, "state": "closed" | "cannot decide", "claims", "open", "rounds"}. A round that changes nothing ends the run."""
     if not (_text(problem) and callable(think) and callable(answer) and type(rounds) is int and 0 < rounds <= MAX_ROUNDS
             and (criticise is None and defend is None or callable(criticise) and callable(defend))):
+        return {"ok": False, "error": "bad_request"}
+    if not (imagine is None or callable(imagine)) or type(report) is not bool:
         return {"ok": False, "error": "bad_request"}
     team = None
     if registry is not None:
@@ -253,7 +256,30 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
     out = _finish(case_id, questions, claims, reasons, done, criticise, defend)
     if ladder is not None and out["ok"]:
         out["strategies"] = chosen
+    if imagine and out["ok"] and out["state"] == "cannot decide":
+        failed = _hypotheses(case_id, problem, questions, evidence, imagine, out)
+        if failed:
+            return failed
+    if report and out["ok"]:
+        made = prooflog.report(case_id)
+        if not made["ok"]:
+            return made
+        out["report"] = made["text"]
     return out
+
+
+def _hypotheses(case_id, problem, questions, evidence, imagine, out):
+    """Ask for ideas that are not among the questions. They are logged and returned as hypotheses; no gate reads them."""
+    proposed = _call(imagine, problem, [dict(e) for e in evidence], [dict(o) for o in out["open"]])
+    checked = hypothesis_proposals.validate_proposals(proposed, list(questions.values()))
+    out["hypotheses"] = checked["proposals"] if checked["ok"] else []
+    if not checked["ok"]:
+        out["hypotheses_refused"] = checked["error"]
+    for item in out["hypotheses"]:
+        noted = prooflog.append(case_id, "note", "orchestrator", {"run": "hypothesis", "item": item})
+        if not noted["ok"]:
+            return noted
+    return None
 
 
 def _finish(case_id, questions, claims, reasons, rounds, criticise, defend):
