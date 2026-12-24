@@ -422,8 +422,13 @@ class Bridge:
             o = proposal.expected_outcome
             if o.by_sim_time_s <= obs.sim_time_s:
                 raise EnvelopeViolation("outcome_time", "expected outcome time is already past")
+            dry_steps = self._step_call_budget(self._env.max_steps)
             pred = self._adapter.dry_run(proposal.target, proposal.command, proposal.value, o.by_sim_time_s,
-                                         self._env.max_steps)
+                                         dry_steps)
+            # If the adapter's work cap shortened the prediction, we must not
+            # apply a command on evidence covering only part of its planned path.
+            if dry_steps < self._env.max_steps and pred.reached_time is not True:
+                raise EnvelopeViolation("max_steps", "adapter dry run could not reach the expected time within its step cap")
             self._env.check_dry_run(proposal.target, pred)
             if self._stop_flag.is_set():  # a stop that landed during the dry run: no command reaches the adapter
                 raise _StopRequested()
@@ -465,6 +470,15 @@ class Bridge:
                           actuated=actuated)
             raise
 
+    def _step_call_budget(self, remaining: int) -> int:
+        """Keep an adapter's work cap distinct from the envelope's episode budget."""
+        limit = getattr(self._adapter, "_max_steps_per_call", None)
+        if limit is None:
+            return remaining
+        if not _is_pos_int(limit):
+            raise ConfigError("adapter step cap must be a positive whole number")
+        return min(remaining, limit)
+
     def _run_to(self, target_t: float, start_step: int) -> None:
         """Advance in slices so a stop request is honoured within ``chunk_s`` of simulated time."""
         budget = self._env.max_steps
@@ -480,7 +494,7 @@ class Bridge:
             remaining = budget - (now.step - start_step)
             if remaining <= 0:
                 raise EnvelopeViolation("max_steps", "step limit reached before the expected time")
-            self._adapter.advance(min(now.sim_time_s + self._chunk_s, target_t), remaining)
+            self._adapter.advance(min(now.sim_time_s + self._chunk_s, target_t), self._step_call_budget(remaining))
             if self.observe().step == now.step:
                 raise EnvelopeViolation("no_progress", "the simulation did not advance")
 
