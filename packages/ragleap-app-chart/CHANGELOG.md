@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-24
+
+### Fixed
+
+- An exposed service could not be reached through its Ingress where NetworkPolicy is enforced. Set `ingress.controllerNamespace` to the namespace of your ingress controller to admit it. The default is empty, so existing installs do not change.
+
 ## [0.3.2] - 2026-10-19
 
 ### Changed

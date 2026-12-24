@@ -11,8 +11,8 @@ class RagleapAppChartTest {
         String chart = RagleapAppChart.readString("ragleap-app-chart/Chart.yaml");
 
         assertTrue(chart.contains("name: ragleap-app-chart"), chart);
-        assertTrue(chart.matches("(?s).*\\bversion:\\s*['\"]?0\\.3\\.2['\"]?.*"), chart);
-        assertTrue(chart.matches("(?s).*\\bappVersion:\\s*['\"]?0\\.3\\.2['\"]?.*"), chart);
+        assertTrue(chart.matches("(?s).*\\bversion:\\s*['\"]?0\\.3\\.3['\"]?.*"), chart);
+        assertTrue(chart.matches("(?s).*\\bappVersion:\\s*['\"]?0\\.3\\.3['\"]?.*"), chart);
     }
 
     @Test

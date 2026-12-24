@@ -56,6 +56,18 @@ add or change services in your own `values.yaml`, you'll need to keep
 your own `values-{env}.yaml` files' `services:` lists in sync manually
 — this chart does not (yet) merge list entries automatically.
 
+## Ingress and network policy
+
+Every service is closed by NetworkPolicy. For a service with `expose: true`, set the
+namespace of your ingress controller, or requests through the Ingress are blocked:
+
+```bash
+helm upgrade --install app ./ragleap-app-chart \
+  --set ingress.controllerNamespace=traefik
+```
+
+This admits every pod in that namespace, on the service port only.
+
 ## Autoscaling and disruption budgets
 
 Each service can optionally enable a HorizontalPodAutoscaler and a PodDisruptionBudget. Both are off by default.
