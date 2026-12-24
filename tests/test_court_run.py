@@ -260,3 +260,29 @@ def test_a_closed_run_asks_for_no_hypotheses_and_bad_ones_are_refused():
     assert got["hypotheses"] == [] and got["hypotheses_refused"]
     for bad in ({"imagine": 1}, {"report": 1}):
         assert R.run_case(new_case(), "p", think, good, **bad) == {"ok": False, "error": "bad_request"}
+
+
+def judges(*words):
+    return [lambda problem, claims, word=word: word for word in words]
+
+
+def test_a_bench_majority_records_a_verdict_on_a_closed_run():
+    cid = new_case()
+    got = R.run_case(cid, "p", think, good, bench=judges("likely", "likely", "likely"), report=True)
+    assert got["state"] == "closed" and got["verdict"] == "likely", got
+    assert log_of(cid, "verdict") and G.verify(cid)["ok"] is True
+
+
+@pytest.mark.parametrize("words", [("proven", "likely", "cannot decide"), ("certainly", "certainly", "likely"), (None, None, None)])
+def test_no_agreement_means_cannot_decide(words):
+    cid = new_case()
+    got = R.run_case(cid, "p", think, good, bench=judges(*words))
+    assert got["verdict"] == "cannot decide" and not [r for r in log_of(cid, "verdict") if r["payload"].get("verdict") == "proven"]
+
+
+def test_judges_are_not_asked_about_an_open_run_and_a_small_bench_is_refused():
+    asked = []
+    got = R.run_case(new_case(), "p", think, cannot, bench=[lambda *a: asked.append(1)] * 3)
+    assert got["verdict"] == "cannot decide" and asked == []
+    for bad in (judges("likely", "likely"), "x", [1, 2, 3], judges(*["likely"] * 10)):
+        assert R.run_case(new_case(), "p", think, good, bench=bad) == {"ok": False, "error": "bad_request"}
