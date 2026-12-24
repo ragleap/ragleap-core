@@ -32,7 +32,6 @@ import ipaddress
 import logging
 import os
 import re
-import smtplib
 import ssl
 from datetime import datetime
 from email.message import EmailMessage
@@ -41,6 +40,7 @@ from urllib.parse import quote, urlencode, urlparse
 
 from core import egress_scope
 from core import http_client
+from core import smtp_transport
 
 logger = logging.getLogger(__name__)
 
@@ -228,18 +228,22 @@ def send_email(target: str, content: str) -> bool:
         port = int(os.environ.get("SMTP_PORT", "587") or 587)
         password = os.environ.get("SMTP_PASSWORD", "")
         tls = _smtp_tls_context()
+        addresses = smtp_transport.checked_addresses(host, port)
         if port == 465:
-            with smtplib.SMTP_SSL(host, port, timeout=20, context=tls) as smtp:
+            with smtp_transport.CheckedSMTPSSL(host, port, addresses, timeout=20, context=tls) as smtp:
                 if user:
                     smtp.login(user, password)
                 smtp.send_message(msg)
         else:
-            with smtplib.SMTP(host, port, timeout=20) as smtp:
+            with smtp_transport.CheckedSMTP(host, port, addresses, timeout=20) as smtp:
                 smtp.starttls(context=tls)
                 if user:
                     smtp.login(user, password)
                 smtp.send_message(msg)
         return True
+    except http_client.HttpClientError as e:
+        logger.error("Email send refused or failed: %s", e.reason)
+        return False
     except Exception:
         logger.error("Email send failed")
         return False
