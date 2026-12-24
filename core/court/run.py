@@ -4,16 +4,20 @@
 With a `registry`, the team comes from `registry.plan` and every agent has to pass the control rods before its question is worked on.
 With `criticise` and `defend`, each checked claim is cross-examined once; a question left open keeps the run from closing.
 With `ladder` (a strategy registry), a run that makes no progress picks a strategy when the log shows that it is stuck.
-With `imagine`, a run that cannot decide asks for new hypotheses, which stay unverified. With `report`, the plain-language report is returned."""
+With `imagine`, a run that cannot decide asks for new hypotheses, which stay unverified. With `report`, the plain-language report is returned.
+With `bench`, at least three judge functions vote on a closed run, and `proof.admit_verdict` decides whether the verdict is recorded."""
+from collections import Counter
 from datetime import datetime, timezone
 
 from core.court import critic_proposals, crossexam, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
+from core.court import tokens as tokens_
 from core.court import registry as teams
 
 MAX_ROUNDS = 10
 MAX_QUESTIONS = 20
 MAX_TEXT = 400
 PACKAGE = "run"
+MIN_BENCH, MAX_BENCH = proof.MIN_BENCH, 9
 
 
 def _text(value):
@@ -164,14 +168,15 @@ def _cross_examine(case_id, claims, criticise, defend):
 
 
 def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None, ladder=None,
-             registered=None, imagine=None, report=False):
+             registered=None, imagine=None, report=False, bench=None):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     Returns {"ok": True, "state": "closed" | "cannot decide", "claims", "open", "rounds"}. A round that changes nothing ends the run."""
     if not (_text(problem) and callable(think) and callable(answer) and type(rounds) is int and 0 < rounds <= MAX_ROUNDS
             and (criticise is None and defend is None or callable(criticise) and callable(defend))):
         return {"ok": False, "error": "bad_request"}
-    if not (imagine is None or callable(imagine)) or type(report) is not bool:
+    if not (imagine is None or callable(imagine)) or type(report) is not bool or not (
+            bench is None or type(bench) is list and MIN_BENCH <= len(bench) <= MAX_BENCH and all(map(callable, bench))):
         return {"ok": False, "error": "bad_request"}
     team = None
     if registry is not None:
@@ -260,12 +265,45 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
         failed = _hypotheses(case_id, problem, questions, evidence, imagine, out)
         if failed:
             return failed
+    if bench and out["ok"]:
+        failed = _judge(case_id, problem, bench, out)
+        if failed:
+            return failed
     if report and out["ok"]:
         made = prooflog.report(case_id)
         if not made["ok"]:
             return made
         out["report"] = made["text"]
     return out
+
+
+def _judge(case_id, problem, bench, out):
+    """A run that is not closed is "cannot decide" without asking. A judge is only a name here: nothing proves that the judges are independent."""
+    out["verdict"] = "cannot decide"
+    if out["state"] != "closed":
+        return None
+    listed = ledger.list_claims(case_id)
+    if not listed["ok"]:
+        return listed
+    claims = [{"ref": c["ref"], "text": c["text"]} for c in listed["claims"] if c["ref"] in out["claims"]]
+    votes = []
+    for number, judge in enumerate(bench, 1):
+        word = _call(judge, problem, [dict(c) for c in claims])
+        votes.append({"judge": "judge%d" % number, "verdict": word if isinstance(word, str) and word in tokens_.VERDICTS else "cannot decide"})
+    word, count = Counter(v["verdict"] for v in votes).most_common(1)[0]
+    if count * 2 <= len(votes):
+        return None                                                      # no majority: nothing is put to the gate
+    result = proof.admit_verdict(case_id, word, votes=votes, bench_size=len(votes), basis=out["claims"])
+    if not result["ok"] and "violations" not in result:
+        return result
+    logged = prooflog.log_gate_result(case_id, "bench", "verdict", result)
+    if not logged["ok"]:
+        return logged
+    if result["ok"]:
+        out["verdict"] = word
+    else:
+        out["verdict_refused"] = [str(v.get("code")) for v in result["violations"]]
+    return None
 
 
 def _hypotheses(case_id, problem, questions, evidence, imagine, out):
