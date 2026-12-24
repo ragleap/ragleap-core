@@ -1,9 +1,18 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to `ragleap-observability` are documented here. Format loosely
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+
+- Grafana can use an opt-in PVC for its SQLite data directory. When enabled, the Deployment uses a `Recreate` strategy so two Grafana versions do not write to the same database concurrently.
+- Added a kind test that installs Grafana 11.5.0 with persistence enabled, creates a dashboard, upgrades to the chart's pinned image, and checks that the dashboard remains available on the same PVC.
+
+### Not verified
+
+- Existing releases store Grafana data in the pod writable layer. Enabling persistence does not migrate that database; the setting remains off by default to avoid hiding existing data during an upgrade.
 
 ## [0.8.9] - 2026-12-18
 
