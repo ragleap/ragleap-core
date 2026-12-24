@@ -151,7 +151,9 @@ def test_actual_loop_and_proof_gate_with_in_memory_storage(monkeypatch, scenario
         return {"text": text, "evidence": [ref],
                 "quotes": [{"ref": ref, "quote": next(e["content"] for e in supplied if e["ref"] == ref)}]}
 
-    got = run.run_case(str(uuid.uuid4()), "Summarize the shop's sales and returns.", think, answer)
+    # Fixture scorer tests the independent rubric, not the runtime coverage checker.
+    got = run.run_case(str(uuid.uuid4()), "Summarize the shop's sales and returns.", think, answer,
+                       relevance=lambda *_: True)
     report = C.score(RUBRIC, got, saved)
     assert (report["covered"], report["missed"], report["useless"], report["run_state"]) == expected
     if scenario == "wrong_number":
