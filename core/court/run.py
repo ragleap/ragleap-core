@@ -2,10 +2,11 @@
 `think` writes the questions, `answer` proposes a claim for each, the proof gate decides, and what was refused goes back to both for the next round.
 `think` and `answer` are functions passed in; nothing here calls a model or the network.
 With a `registry`, the team comes from `registry.plan` and every agent has to pass the control rods before its question is worked on.
-With `criticise` and `defend`, each checked claim is cross-examined once; a question left open keeps the run from closing."""
+With `criticise` and `defend`, each checked claim is cross-examined once; a question left open keeps the run from closing.
+With `ladder` (a strategy registry), a run that makes no progress picks a strategy when the log shows that it is stuck."""
 from datetime import datetime, timezone
 
-from core.court import critic_proposals, crossexam, ledger, package_flow, proof, prooflog, rods
+from core.court import critic_proposals, crossexam, ledger, package_flow, proof, prooflog, rods, strategies
 from core.court import registry as teams
 
 MAX_ROUNDS = 10
@@ -99,6 +100,20 @@ def _write(case_id, entries):
     return None
 
 
+def _next_way(case_id, ladder, registered, limits):
+    records = _records(case_id)
+    if records is None:
+        return {"ok": False, "error": "unreadable_case"}
+    got = strategies.next_strategy(records, ladder, registered, limits)
+    failed = _write(case_id, got.get("entries", []))
+    if failed:
+        return failed
+    if got["ok"] and got["outcome"] == "chosen":
+        chosen = got["strategy"]
+        got = dict(got, strategy=chosen["id"] if isinstance(chosen, dict) else chosen)
+    return got
+
+
 def _cross_examine(case_id, claims, criticise, defend):
     """One round: the critic proposes questions on each claim, the claim's agent answers, then the round is closed.
     `claims` are the ledger rows. Returns None, or the error that stopped it."""
@@ -147,7 +162,8 @@ def _cross_examine(case_id, claims, criticise, defend):
     return _write(case_id, closed["entries"]) if closed["ok"] else closed
 
 
-def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None):
+def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None, ladder=None,
+             registered=None):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     Returns {"ok": True, "state": "closed" | "cannot decide", "claims", "open", "rounds"}. A round that changes nothing ends the run."""
@@ -160,6 +176,13 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
         if not checked["ok"]:
             return checked
         team = _Team(case_id, registry, checked["registry"]["templates"], lim, tokens)
+    if ladder is not None:
+        if team is None:
+            return {"ok": False, "error": "ladder_needs_registry"}       # the stuck signals are about agents
+        checked = strategies.validate_registry(ladder)
+        if not checked["ok"]:
+            return checked
+    chosen = []
     listed = ledger.list_evidence(case_id, include_content=True)
     if not listed["ok"]:
         return listed
@@ -210,12 +233,27 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
             else:
                 reasons[qid] = [str(v.get("code")) for v in result.get("violations", [])] or [str(result.get("error"))]
         state = (len(questions), len(claims), repr(sorted(reasons.items())))
-        if (questions and len(claims) == len(questions) and not added) or state == last:
+        if questions and len(claims) == len(questions) and not added:
+            break
+        if ladder is not None:
+            if state == last and number < rounds:
+                step = _next_way(case_id, ladder, registered or {}, team.limits)
+                if not step["ok"] or step["outcome"] == "exhausted":
+                    break
+                if step["outcome"] == "chosen":
+                    chosen.append(step["strategy"])
+                    for qid in questions:
+                        if qid not in claims:
+                            reasons[qid] = reasons.get(qid, []) + ["strategy: " + step["strategy"]]
+        elif state == last:
             break
         last = state
     if team:
         team.finish()
-    return _finish(case_id, questions, claims, reasons, done, criticise, defend)
+    out = _finish(case_id, questions, claims, reasons, done, criticise, defend)
+    if ladder is not None and out["ok"]:
+        out["strategies"] = chosen
+    return out
 
 
 def _finish(case_id, questions, claims, reasons, rounds, criticise, defend):
