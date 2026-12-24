@@ -203,3 +203,36 @@ def test_a_critic_with_nothing_to_ask_and_a_broken_critic():
     got = R.run_case(new_case(), "p", think, good, criticise=lambda *a: 1 / 0, defend=lambda *a: None)
     assert got == {"ok": False, "error": "critic_failed"}
     assert R.run_case(new_case(), "p", think, good, criticise=why) == {"ok": False, "error": "bad_request"}
+
+
+LADDER = {"version": 1, "strategies": [{"id": "reframe", "name": "reframe", "changes": ["question"], "cost": "cheap",
+                                        "fits": ["no_gain", "failed_checks"]}]}
+
+
+def stuck_answer(question, evidence, reasons):
+    if "strategy: reframe" in reasons:
+        return good(question, evidence, reasons)
+    return dict(good(question, evidence, reasons), text="Sales were 9999 units.")
+
+
+def test_a_stuck_run_picks_a_strategy_by_itself_and_gets_out():
+    cid = new_case()
+    got = R.run_case(cid, "p", think, stuck_answer, rounds=8, registry=team_registry(), ladder=LADDER, registered={})
+    assert got["state"] == "closed" and got["strategies"] == ["reframe"]
+    assert [r["payload"]["strategy"] for r in log_of(cid, "note") if r["payload"].get("ladder") == "chosen"] == ["reframe"]
+
+
+def test_without_a_ladder_the_same_run_stays_open():
+    got = R.run_case(new_case(), "p", think, stuck_answer, rounds=8, registry=team_registry())
+    assert got["state"] == "cannot decide" and "strategies" not in got
+
+
+def test_an_exhausted_ladder_ends_the_run():
+    bad = lambda q, e, r: dict(good(q, e, r), text="Sales were 9999 units.")
+    got = R.run_case(new_case(), "p", think, bad, rounds=10, registry=team_registry(), ladder=LADDER, registered={})
+    assert got["state"] == "cannot decide" and got["strategies"] == ["reframe"] and got["rounds"] < 10
+
+
+def test_a_ladder_needs_a_registry():
+    assert R.run_case(new_case(), "p", think, good, ladder=LADDER) == {"ok": False, "error": "ladder_needs_registry"}
+    assert R.run_case(new_case(), "p", think, good, registry=team_registry(), ladder={})["ok"] is False
