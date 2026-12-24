@@ -41,6 +41,7 @@ class FakeBacklashComplianceAxisAdapter(Adapter):
     """A motor-side angle drives an output joint through backlash and finite torsional stiffness."""
 
     TARGET = "joint_1"
+    _max_steps_per_call = MAX_ADVANCE_STEPS
 
     def __init__(
         self,

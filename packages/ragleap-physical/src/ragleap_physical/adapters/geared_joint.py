@@ -39,6 +39,7 @@ class FakeGearedJointAdapter(Adapter):
     """A simulation-only reduction gear; all movement and torque values are output-side."""
 
     TARGET = "joint_1"
+    _max_steps_per_call = MAX_ADVANCE_STEPS
 
     def __init__(
         self,

@@ -38,6 +38,7 @@ class FakeGripperAdapter(Adapter):
     """One hinged-jaw opening angle; contact force is predicted, never clamped."""
 
     TARGET = "gripper_1"
+    _max_steps_per_call = MAX_ADVANCE_STEPS
 
     def __init__(
         self,

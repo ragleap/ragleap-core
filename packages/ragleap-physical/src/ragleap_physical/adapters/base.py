@@ -34,6 +34,10 @@ class Adapter(ABC):
     tests/test_stop_at_adapter_call.py).
     """
 
+    # Internal Bridge hint: a per-call work limit, not an episode limit.
+    # None leaves the budget unchanged for adapters with no separate cap.
+    _max_steps_per_call: Optional[int] = None
+
     @property
     @abstractmethod
     def simulated(self) -> bool:
