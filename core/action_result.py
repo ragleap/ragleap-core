@@ -55,3 +55,15 @@ def not_run(text: str, reason: str) -> ActionResult:
 def unknown(text: str, reason: str) -> ActionResult:
     """The action may or may not have taken place."""
     return ActionResult(text, reason, "unknown")
+
+
+
+def result_for_storage(action_type: str, result: str) -> str:
+    """Keep the file tool summary, not the listing, file body or preview diff.
+
+    Only use this for persistent logs/learning, never for returning the result
+    to an authorised viewer. Read a typed result's effect before slicing it.
+    """
+    if action_type in ("list_files", "read_file", "preview_change"):
+        return (result or "").split("\n", 1)[0]
+    return result
