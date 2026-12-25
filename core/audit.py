@@ -91,17 +91,20 @@ def should_record(method: str, path: str) -> bool:
         (path or "") == p or (path or "").startswith(p + "/") for p in NOT_RECORDED_PREFIXES)
 
 
-def record(actor: dict, method: str, path: str, status: int) -> None:
+def record(actor: dict, method: str, path: str, status: int, request_id: str | None = None) -> None:
     """Write one event. Never raises."""
     try:
+        if request_id is None:
+            from core import request_context
+            request_id = request_context.current() or None
         conn = _connect()
         try:
             cur = conn.cursor()
-            cur.execute("INSERT INTO audit_events (actor_name, actor_role, actor_kind, actor_user, method, path, status) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            cur.execute("INSERT INTO audit_events (actor_name, actor_role, actor_kind, actor_user, method, path, status, request_id) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                         (str(actor.get("name") or "unknown")[:120], str(actor.get("role") or "unknown"),
                          str(actor.get("kind") or "unknown"), actor.get("user_id"), method.upper(), (path or "")[:300],
-                         int(status)))
+                         int(status), request_id))
             conn.commit()
         finally:
             conn.close()
@@ -117,10 +120,12 @@ def schedule(actor: dict, method: str, path: str, status: int) -> None:
     """Record in the background so the request never waits for the database."""
     if not actor or not should_record(method, path):
         return
+    from core import request_context
+    request_id = request_context.current() or None
     try:
-        task = asyncio.get_running_loop().create_task(asyncio.to_thread(record, actor, method, path, status))
+        task = asyncio.get_running_loop().create_task(asyncio.to_thread(record, actor, method, path, status, request_id))
     except RuntimeError:
-        record(actor, method, path, status)
+        record(actor, method, path, status, request_id)
         return
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
@@ -143,7 +148,7 @@ def list_events(limit: int = 100, actor: str = None, method: str = None, path: s
     status, since (at or after), until (before) and before_id (only rows older than that id, to read the next page).
     """
     limit = max(1, min(int(limit), 500))
-    sql = "SELECT id, at, actor_name, actor_role, actor_kind, actor_user, method, path, status FROM audit_events"
+    sql = "SELECT id, at, actor_name, actor_role, actor_kind, actor_user, method, path, status, request_id FROM audit_events"
     where, params = [], []
     from core import tenant
     if tenant.enabled():
@@ -184,4 +189,5 @@ def list_events(limit: int = 100, actor: str = None, method: str = None, path: s
     finally:
         conn.close()
     return [{"id": r[0], "at": r[1].isoformat() if r[1] else None, "actor": r[2], "role": r[3], "kind": r[4],
-             "user_id": str(r[5]) if r[5] else None, "method": r[6], "path": r[7], "status": r[8]} for r in rows]
+             "user_id": str(r[5]) if r[5] else None, "method": r[6], "path": r[7], "status": r[8],
+             "request_id": r[9]} for r in rows]
