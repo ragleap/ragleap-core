@@ -493,6 +493,18 @@ def _finish(case_id, problem, questions, claims, reasons, rounds, criticise, def
         failed = _cross_examine(case_id, [c for c in rows["claims"] if c["ref"] in refs], criticise, defend, relevance)
         if failed:
             return failed
+    if refs and open_ and criticise:
+        records = _records(case_id)
+        heard = crossexam.state(records) if records is not None else {"ok": False, "error": "unreadable_case"}
+        if not heard["ok"]:
+            return heard
+        doubted = sorted({q["claim"] for q in heard["questions"] if q["status"] != "answered" and q["claim"] in refs})
+        asked = {ref: questions[qid] for qid, ref in claims.items()}
+        open_ += [{"id": ref, "question": asked[ref], "why": ["critic_question_open"]} for ref in doubted]
+        if doubted:
+            noted = prooflog.append(case_id, "note", "orchestrator", {"missing": ["claim %s: critic_question_open" % r for r in doubted][:50]})
+            if not noted["ok"]:
+                return noted
     if refs and not open_:
         listed, records = ledger.list_claims(case_id), _records(case_id)
         if not listed["ok"] or records is None:

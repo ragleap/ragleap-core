@@ -379,3 +379,14 @@ def test_an_open_claim_names_its_question_and_nothing_private_leaks():
     critic = lambda *a: [{"ask": "why", "text": "Why?"}]
     got = run_case(new_case(), "p", think, good, criticise=critic, defend=lambda *a: None, bench=judges("likely", "likely", "likely"))
     assert got["open"][0]["question"] == "How many units were sold?" and set(got) == {"ok", "state", "claims", "open", "rounds", "verdict"}
+
+
+def test_a_claim_with_an_open_critic_question_is_open_while_another_question_is_open_too():
+    def answer(question, evidence, reasons):
+        return good(question, evidence, reasons) if question.startswith("How") else {"missing": "a cause"}
+
+    got = run_case(new_case(), "p", two_questions, answer, criticise=why, defend=lambda *a: None, report=True)
+    assert [(o["id"], o["why"][0]) for o in got["open"]] == [("year", "missing: a cause"), ("C1", "critic_question_open")], got
+    assert got["open"][1]["question"] == "How many units were sold?" and "claim C1: critic_question_open" in got["report"]
+    fine = run_case(new_case(), "p", two_questions, answer, criticise=why, defend=lambda *a: dict(SUM))
+    assert [o["id"] for o in fine["open"]] == ["year"]
