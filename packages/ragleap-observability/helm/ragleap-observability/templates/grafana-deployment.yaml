@@ -11,6 +11,7 @@ spec:
   # Grafana uses SQLite by default; avoid old and new pods writing the same database.
   strategy:
     type: Recreate
+    rollingUpdate: null
   {{- end }}
   selector:
     matchLabels:
