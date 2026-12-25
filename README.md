@@ -523,7 +523,7 @@ RagLeap Core is bring-your-own-key only there is no system-provided key for any 
 | `yi` | `YI_API_KEY`, `YI_MODEL` | |
 | `baidu` | `BAIDU_API_KEY`, `BAIDU_MODEL` | |
 | `minimax` | `MINIMAX_API_KEY`, `MINIMAX_MODEL` | |
-| `custom` | `CUSTOM_API_KEY`, `CUSTOM_MODEL`, `CUSTOM_BASE_URL` | Any OpenAI-compatible endpoint |
+| `custom` | `CUSTOM_API_KEY`, `CUSTOM_MODEL`, `CUSTOM_BASE_URL` | Any OpenAI-compatible endpoint. Optional `CUSTOM_SESSION_HEADER` sends a stable run ID on agent-loop planning calls; blank by default. |
 
 Example, switching to Groq in `.env`:
 

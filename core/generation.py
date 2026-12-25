@@ -8,12 +8,43 @@ Supports multiple LLM providers via LLM_PROVIDER env var (default: gemini).
 Native SDK providers: gemini, anthropic
 OpenAI-compatible providers (via openai SDK + custom base_url): everyone else.
 """
+import logging
 import os
 import re
-import logging
-from typing import List, Dict, Iterator, Optional, Tuple
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Dict, Iterator, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
+
+_RUN_SESSION_ID: ContextVar[Optional[str]] = ContextVar("ragleap_run_session_id", default=None)
+_HTTP_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+
+
+@contextmanager
+def run_session(session_id: Optional[str]):
+    """Set a per-call session id for custom-provider requests, then restore the prior context."""
+    token = _RUN_SESSION_ID.set(session_id)
+    try:
+        yield
+    finally:
+        _RUN_SESSION_ID.reset(token)
+
+
+def _custom_session_headers(provider: Optional[str]) -> Optional[Dict[str, str]]:
+    """Return an opt-in session header only for the explicitly configured custom provider."""
+    if provider != "custom":
+        return None
+    header_name = os.environ.get("CUSTOM_SESSION_HEADER", "").strip()
+    if not header_name:
+        return None
+    if not _HTTP_HEADER_NAME_RE.fullmatch(header_name):
+        raise ValueError("CUSTOM_SESSION_HEADER must be a valid HTTP header name")
+    session_id = _RUN_SESSION_ID.get()
+    if not session_id:
+        return None
+    return {header_name: session_id}
+
 
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "gemini").lower()
 GEMINI_CHAT_MODEL = os.environ.get("GEMINI_CHAT_MODEL", "gemini-3.5-flash")
@@ -495,7 +526,8 @@ Reply with ONLY the number of the best answer."""
             return self._call_anthropic(prompt, temperature, max_tokens, config["api_key"], config["model"])
         else:
             return self._call_openai_compatible(
-                prompt, temperature, max_tokens, config["api_key"], config["model"], config["base_url"]
+                prompt, temperature, max_tokens, config["api_key"], config["model"], config["base_url"],
+                provider=provider,
             )
 
     def _stream_provider(self, config: Dict, prompt: str, temperature: float, max_tokens: int, result_holder: Optional[Dict] = None) -> Iterator[str]:
@@ -506,7 +538,8 @@ Reply with ONLY the number of the best answer."""
             yield from self._stream_anthropic(prompt, temperature, max_tokens, config["api_key"], config["model"], result_holder)
         else:
             yield from self._stream_openai_compatible(
-                prompt, temperature, max_tokens, config["api_key"], config["model"], config["base_url"], result_holder
+                prompt, temperature, max_tokens, config["api_key"], config["model"], config["base_url"], result_holder,
+                provider=provider,
             )
 
     def generate_answer(
@@ -766,9 +799,14 @@ Reply with ONLY the number of the best answer."""
                 except Exception:
                     pass
 
-    def _call_openai_compatible(self, prompt: str, temperature: float, max_tokens: int, api_key: str, model: str, base_url: str) -> Tuple[str, Optional[Dict]]:
+    def _call_openai_compatible(self, prompt: str, temperature: float, max_tokens: int, api_key: str, model: str,
+                                 base_url: str, provider: Optional[str] = None) -> Tuple[str, Optional[Dict]]:
         import openai
-        client = openai.OpenAI(api_key=api_key or "not-needed", base_url=base_url)
+        client_args = {"api_key": api_key or "not-needed", "base_url": base_url}
+        session_headers = _custom_session_headers(provider)
+        if session_headers:
+            client_args["default_headers"] = session_headers
+        client = openai.OpenAI(**client_args)
         response = client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
@@ -787,9 +825,15 @@ Reply with ONLY the number of the best answer."""
             }
         return text, usage
 
-    def _stream_openai_compatible(self, prompt: str, temperature: float, max_tokens: int, api_key: str, model: str, base_url: str, result_holder: Optional[Dict] = None) -> Iterator[str]:
+    def _stream_openai_compatible(self, prompt: str, temperature: float, max_tokens: int, api_key: str, model: str,
+                                  base_url: str, result_holder: Optional[Dict] = None,
+                                  provider: Optional[str] = None) -> Iterator[str]:
         import openai
-        client = openai.OpenAI(api_key=api_key or "not-needed", base_url=base_url)
+        client_args = {"api_key": api_key or "not-needed", "base_url": base_url}
+        session_headers = _custom_session_headers(provider)
+        if session_headers:
+            client_args["default_headers"] = session_headers
+        client = openai.OpenAI(**client_args)
         stream = client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
