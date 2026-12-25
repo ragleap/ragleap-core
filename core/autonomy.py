@@ -39,6 +39,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
+from core import tool_rules
 from core.action_result import ActionResult
 from core.employees._db import get_connection
 from core.employees import learning as employee_learning
@@ -746,14 +747,14 @@ def request_approval(action_type: str, channel: str, target: str,
 
 
 # File tools: the label (action_type) and the effect channel must always travel together.
-_FILE_CHANNEL_FOR_ACTION = {"write_file": "files_write", "delete_file": "files_delete", "request_access": "files_request"}
+_FILE_CHANNEL_FOR_ACTION = tool_rules.FILE_CHANNEL_FOR_ACTION
 _FORCED_ACTION_TYPES = tuple(_FILE_CHANNEL_FOR_ACTION)
 _FORCED_CHANNELS = tuple(_FILE_CHANNEL_FOR_ACTION.values())
 # Owner commands that always need approval too (#737). They are not agent tools: no planner tool and no TOOL_HANDLERS entry
 # exist for them, so only the owner's own chat command can propose one (tests/test_channel_documents.py checks that).
-_OWNER_COMMAND_CHANNEL_FOR_ACTION = {"delete_document": "document_delete"}
-_ALWAYS_ASK_ACTIONS = _FORCED_ACTION_TYPES + tuple(_OWNER_COMMAND_CHANNEL_FOR_ACTION)
-_ALWAYS_ASK_CHANNELS = _FORCED_CHANNELS + tuple(_OWNER_COMMAND_CHANNEL_FOR_ACTION.values())
+_OWNER_COMMAND_CHANNEL_FOR_ACTION = tool_rules.OWNER_COMMAND_CHANNEL_FOR_ACTION
+_ALWAYS_ASK_ACTIONS = tool_rules.ALWAYS_ASK_ACTIONS      # core/tool_rules.py is the one source
+_ALWAYS_ASK_CHANNELS = tool_rules.ALWAYS_ASK_CHANNELS
 
 
 def file_pair_error(action_type: str, channel: str) -> Optional[str]:

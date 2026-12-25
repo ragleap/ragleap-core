@@ -11,6 +11,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Dict, Mapping, Optional, Tuple
 
+from core.tool_rules import ALWAYS_APPROVAL_OPERATIONS, OUTBOUND_BUILTINS, TAINTING_BUILTINS
+
 # The core's own tables for its 17 built-in tools. They duplicate facts that live in core/agent_loop.py and
 # core/autonomy.py on purpose (this package must not import the gate); tests/test_connector_policy.py compares them
 # with the real sets, so they cannot drift apart silently.
@@ -21,10 +23,6 @@ BUILTIN_EFFECT = {
     "fetch_page": "read", "list_files": "read", "read_file": "read", "preview_change": "read",
     "write_file": "write", "delete_file": "write", "request_access": "write", "delegate": "execute",
 }
-OUTBOUND_BUILTINS = frozenset({"send_webhook", "send_slack", "send_email", "update_crm_record", "schedule_event",
-                               "mcp_call", "fetch_page", "write_file", "delete_file"})
-TAINTING_BUILTINS = frozenset({"fetch_page", "mcp_call", "list_files", "read_file", "preview_change"})
-ALWAYS_APPROVAL_OPERATIONS = frozenset({"write_file", "delete_file", "request_access"})
 # Operations denied unless the owner grants them by name (a declaration cannot remove this). `delegate` starts sub-agents.
 GRANT_REQUIRED_OPERATIONS = frozenset({"delegate"})
 # How far an operation reaches: none < fixed_hosts < owner_configured < runtime_chosen. A built-in tool is never declared lower.
