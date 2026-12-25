@@ -113,7 +113,7 @@ def test_execute_approved_recomputes_from_the_fields_it_is_given(world):
     sent, events, _ = world
     aid = "AAAA1111"
     h, sig = autonomy.approval_binding(aid, *[BASE[k] for k in ("action_type", "channel", "target", "content", "subject", "role")])
-    pd = autonomy.policy_digest()
+    pd = autonomy.approval_policy(BASE["action_type"], BASE["target"])
     assert autonomy._execute_approved(aid, dict(BASE), h, sig, pd) == (True, "ok") and len(sent) == 1
     for field, value in CHANGES.items():
         assert autonomy._execute_approved(aid, dict(BASE, **{field: value}), h, sig, pd) == (False, "hash_mismatch"), field
@@ -124,7 +124,7 @@ def test_execute_approved_recomputes_from_the_fields_it_is_given(world):
 def test_verify_approval_names_the_reason_for_each_refusal(world):
     f = [BASE[k] for k in ("action_type", "channel", "target", "content", "subject", "role")]
     h, sig = autonomy.approval_binding("AAAA1111", *f)
-    pd = autonomy.policy_digest()
+    pd = autonomy.approval_policy(BASE["action_type"], BASE["target"])
     kid = sig.split(":")[0]
     assert autonomy.verify_approval("AAAA1111", *f, h, sig, pd) == (True, "ok")
     assert autonomy.verify_approval("AAAA1111", *f, h, "ffffffffffff:" + "0" * 64, pd) == (False, "unknown_key")
@@ -187,7 +187,7 @@ def _insert_raw(aid, hashed=True, policy=True, sig=None):
     cur = conn.cursor()
     cur.execute("INSERT INTO autonomy_pending (action_id, action_type, channel, target, content, subject, role, action_hash, action_sig, policy_hash) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (aid, *f, h if hashed else None, s_ if sig is None else sig, autonomy.policy_digest() if policy else None))
+                (aid, *f, h if hashed else None, s_ if sig is None else sig, autonomy.approval_policy(BASE["action_type"], BASE["target"]) if policy else None))
     conn.commit()
     cur.close()
     conn.close()
@@ -251,7 +251,7 @@ def test_a_proposal_stores_the_digest_of_the_settings_it_was_given_under(world):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("SELECT policy_hash FROM autonomy_pending WHERE action_id = %s", (aid,))
-    assert cur.fetchone()[0] == autonomy.policy_digest()
+    assert cur.fetchone()[0] == autonomy.approval_policy(BASE["action_type"], BASE["target"])
     cur.close()
     conn.close()
 
@@ -260,7 +260,7 @@ def test_a_rewritten_policy_digest_needs_the_key(world):
     sent, events, _ = world
     aid = _propose()
     autonomy.set_autonomy(**dict(SETTINGS, mode="full"))
-    _set(aid, policy_hash=autonomy.policy_digest())        # someone rewrites the stored digest to the new settings
+    _set(aid, policy_hash=autonomy.approval_policy(BASE["action_type"], BASE["target"]))        # someone rewrites the stored digest to the new settings
     assert "NOT run" in autonomy.process_approval_response(f"YES {aid}") and sent == []
     assert any(f.get("reason") == "bad_signature" for e, f in events)
 
@@ -271,7 +271,7 @@ def test_without_any_key_a_rewritten_policy_digest_is_not_caught(world, monkeypa
     sent, _, _ = world
     aid = _propose()
     autonomy.set_autonomy(**dict(SETTINGS, mode="full"))
-    _set(aid, policy_hash=autonomy.policy_digest())
+    _set(aid, policy_hash=autonomy.approval_policy(BASE["action_type"], BASE["target"]))
     assert "approved and executed" in autonomy.process_approval_response(f"YES {aid}") and len(sent) == 1
 
 

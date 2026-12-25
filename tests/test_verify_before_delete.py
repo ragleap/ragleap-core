@@ -25,7 +25,7 @@ class _FakePendingDB:
         ahash, asig = autonomy.approval_binding(
             action_id, action_type, channel, target, content, subject, role
         )
-        apol = autonomy.policy_digest()
+        apol = autonomy.approval_policy(action_type, target)
         with self._table_lock:
             self._row_locks.setdefault(action_id, threading.Lock())
             self.rows[action_id] = {

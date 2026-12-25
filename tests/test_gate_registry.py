@@ -36,13 +36,15 @@ def test_a_declaration_that_asks_for_approval_makes_full_mode_wait(full_mode, mo
     assert full_mode == []
 
 
-def test_an_unreadable_registry_means_ask(full_mode, monkeypatch):
+def test_an_unreadable_registry_runs_and_proposes_nothing(full_mode, monkeypatch):
     def broken():
         raise RuntimeError("no registry")
 
     monkeypatch.setattr(gate_registry, "_registry", broken)
-    assert _send()["status"] == "pending_approval"
-    assert full_mode == []
+    # full mode becomes "ask", and an approval cannot be bound to rules nobody can read
+    res = _send()
+    assert res["status"] == "error" and "nothing was proposed or sent" in res["result"]
+    assert full_mode == [] and gate_registry.asks_owner("send_slack") is True
     monkeypatch.undo()
 
 

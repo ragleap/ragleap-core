@@ -208,7 +208,8 @@ def test_a_public_address_is_unchanged_for_a_non_default_tenant():
 def test_only_the_known_modules_read_the_four_global_settings():
     expected = {"BROWSER_ALLOWED_DOMAINS": {"core/egress_scope.py", "core/page_fetch.py"},
                 "HTTP_PRIVATE_ALLOW": {"core/egress_scope.py", "core/http_client.py"},
-                "MCP_SERVERS": {"core/egress_scope.py", "core/mcp_client.py", "core/setup_status.py"},
+                # approval_context only hashes the value into an approval (deliberate, gate step 3); it sends nothing
+                "MCP_SERVERS": {"core/approval_context.py", "core/egress_scope.py", "core/mcp_client.py", "core/setup_status.py"},
                 "WEBHOOK_TARGETS": {"core/action_senders.py", "core/egress_scope.py"}}
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     found = {}
