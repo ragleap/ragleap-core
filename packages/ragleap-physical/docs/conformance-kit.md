@@ -47,6 +47,8 @@ Replace `FakeJointAdapter` with your adapter class, or with a `lambda` that buil
 - `stop_bound_s` (default 0.5) is how long `stop()`, `refuse_commands()` and `Bridge.stop()` may take. `check_timeout_s` (default 15) is how long one check may take. A check that runs longer fails, because some adapter call hangs.
 - Each result has `invariant`, `name`, `outcome` (`pass`, `fail` or `skip`) and `detail`. A detail names the step and the error type. It never repeats an error message or a device value, so you can publish it.
 - The kit is `ragleap_physical.conformance`. It is not in `ragleap_physical.__all__`.
+- The kit runs simulators only. Every adapter the factory returns must have `simulated` exactly `True`; otherwise no `apply()` or `dry_run()` is called and the result is a failure.
+- A control adapter that keeps the default `refuse_commands()` fails `I3.refuse_until_clear`, although the base class allows the default.
 
 To publish a result, give the package version, the Python version, the OS and the full list of results, skips included.
 

@@ -679,6 +679,17 @@ def _run(invariant: str, name: str, check: Callable[[_Context], None], ctx: _Con
     return box["result"]
 
 
+def _require_simulated(adapter: Any) -> Any:
+    """S13: the kit calls apply() and dry_run() directly, so it runs nothing on an adapter that is not a simulator."""
+    try:
+        simulated = adapter.simulated is True
+    except Exception:  # a flag that cannot be read is not True
+        simulated = False
+    if not simulated:
+        raise _Failed("the adapter does not say it is simulated (simulated must be exactly True): the kit runs simulators only")
+    return adapter
+
+
 def check_adapter(factory: Callable[[], Any], *, control: Optional[bool] = None, stop_bound_s: float = STOP_BOUND_S,
                   check_timeout_s: float = CHECK_TIMEOUT_S) -> list:
     """Run every check on fresh adapters from ``factory`` and return one ``CheckResult`` per check.
@@ -689,13 +700,16 @@ def check_adapter(factory: Callable[[], Any], *, control: Optional[bool] = None,
     ``check_timeout_s`` how long one check may take. The factory call and the first read of the adapter (the setup) are
     not bounded, and an error raised by ``factory`` itself is not caught.
     """
+    def guarded() -> Any:
+        return _require_simulated(factory())
+
     try:
-        plan = _make_plan(factory(), control)
+        plan = _make_plan(guarded(), control)
     except _Failed as exc:
         return [CheckResult("setup", "plan", "fail", str(exc))]
     except Exception as exc:  # the adapter could not even be read
         return [CheckResult("setup", "plan", "fail", f"unexpected {type(exc).__name__}")]
-    ctx = _Context(factory, plan, stop_bound_s)
+    ctx = _Context(guarded, plan, stop_bound_s)
     results = []
     for invariant, name, scope, check in CHECKS:
         if scope == _CONTROL and not plan.control:
