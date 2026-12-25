@@ -8,12 +8,12 @@ Supports multiple LLM providers via LLM_PROVIDER env var (default: gemini).
 Native SDK providers: gemini, anthropic
 OpenAI-compatible providers (via openai SDK + custom base_url): everyone else.
 """
+import logging
 import os
 import re
-import logging
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import List, Dict, Iterator, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 

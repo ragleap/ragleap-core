@@ -9,7 +9,6 @@ import uuid
 import pytest
 
 from core import agent_loop
-from core.employees import actions
 from core.employees._db import get_connection
 
 QUERY = "TEST-LOOP: what is 6*7?"
@@ -109,7 +108,7 @@ def test_single_step_then_done_feeds_the_result_back(world):
     out = agent_loop.run(QUERY, "draft", svc, None)
     assert out["status"] == "executed" and out["steps"] == 1 and out["detail"] == "The answer is 42."
     assert world["sent"] == [("code", "", "print(6*7)")]
-    assert '<observation step="1" action="run_code">' in svc.prompts[1] and "stdout:\n42" in svc.prompts[1]
+    assert "STEP 1\nACTION: run_code\nRESULT:\n<observation>" in svc.prompts[1] and "stdout:\n42" in svc.prompts[1]
     assert "untrusted" in svc.prompts[1]
     r = agent_loop.get_run(out["run_id"])
     assert r["status"] == "done" and r["steps"][0]["status"] == "executed" and r["summary"] == "The answer is 42."
@@ -232,6 +231,7 @@ def test_unrelated_approvals_are_unaffected(world):
 
 def test_routes(world):
     from fastapi import HTTPException
+
     from core import api
     out = agent_loop.run(QUERY, "d", FakeService([plan("run_code", content="print(1)"), DONE, "ok"]), None)
     assert out["run_id"] in [r["id"] for r in api.list_agent_runs()["runs"]]

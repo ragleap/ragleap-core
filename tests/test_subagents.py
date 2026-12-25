@@ -607,7 +607,7 @@ def unrecorded_child():
     parent = {"id": None, "role": None, "query": Q, "context_answer": "", "status": "running", "steps": [], "tainted": False,
               "pending_action_id": None, "summary": "", "depth": 0, "tokens_used": 0}
     agent_loop._save(parent)
-    child = dict(parent, id=None, query=TASK, parent_id=parent["id"], depth=1, role="support")
+    child = dict(parent, id=None, _persisted=False, query=TASK, parent_id=parent["id"], depth=1, role="support")
     agent_loop._save(child)
     return parent, child
 

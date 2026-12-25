@@ -279,7 +279,8 @@ def cancel_requested(run_id: str) -> bool:
 
 
 def _cancelled(run: Dict) -> bool:
-    return bool(run.get("id")) and cancel_requested(run["id"])
+    persisted = run.get("_persisted", run.get("id") is not None)
+    return bool(persisted and run.get("id")) and cancel_requested(run["id"])
 
 
 def _descendant_ids(run_id: str) -> List[str]:
@@ -663,7 +664,11 @@ def _finish(run: Dict, service, role: Optional[str], status: str, note: str = ""
 
 
 def _drive(run: Dict, service, role: Optional[str]) -> Optional[Dict]:
-    from core.autonomy import check_spawn_record, execute_or_request, inherited_force_semi  # lazy: avoids an import cycle
+    from core.autonomy import (  # lazy: avoids an import cycle
+        check_spawn_record,
+        execute_or_request,
+        inherited_force_semi,
+    )
     tools = subagents.resolved_tools(run)
     if run.get("parent_id"):                                                   # a child the gate did not start is never driven
         record_ok, why = check_spawn_record(run, tools)
@@ -699,8 +704,6 @@ def _drive(run: Dict, service, role: Optional[str]) -> Optional[Dict]:
             return _finish(run, service, role, "done")
         if tool == "delegate" and "delegate" in tools:
             from core import autonomy
-            if not run.get("_persisted", run.get("id") is not None):
-                _save(run)
             stop = autonomy.execute_delegation(run, plan, service, role)     # P1-C: the gate starts the child, not this module
             if stop is not None:
                 return stop
