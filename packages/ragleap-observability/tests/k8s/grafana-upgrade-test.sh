@@ -103,6 +103,14 @@ NS_ON=$NS-enable
 kubectl create namespace "$NS_ON"
 helm install "$REL" "$CH" -n "$NS_ON" --set "grafana.admin.password=$ADMIN_PASSWORD" \
   "${GRAFANA_ONLY_ARGS[@]}" --wait --timeout 360s
+if [[ $(helm version --short) == v4* ]]; then
+  if helm upgrade "$REL" "$CH" -n "$NS_ON" --set grafana.persistence.enabled=true \
+  --set "grafana.admin.password=$ADMIN_PASSWORD" "${GRAFANA_ONLY_ARGS[@]}" --wait --timeout 360s; then
+    stop 'Helm 4 enabled persistence without the documented step'
+  fi
+  pass 'Helm 4 refuses the strategy change on a live Deployment, as documented'
+  kubectl -n "$NS_ON" delete deployment ragleap-grafana --wait
+fi
 helm upgrade "$REL" "$CH" -n "$NS_ON" --set grafana.persistence.enabled=true \
   --set "grafana.admin.password=$ADMIN_PASSWORD" "${GRAFANA_ONLY_ARGS[@]}" --wait --timeout 360s
 [ "$(kubectl -n "$NS_ON" get deploy ragleap-grafana -o jsonpath='{.spec.strategy.type}')" = Recreate ] ||
