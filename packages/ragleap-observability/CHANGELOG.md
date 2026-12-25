@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Upgrading
+
+- With Helm 4, turning `grafana.persistence.enabled` on for an existing release fails: server-side apply refuses the change to `Recreate` (run 51768074205, Helm 4.3.3). Back up, then run `kubectl delete deployment ragleap-grafana -n <namespace>` before `helm upgrade`. Helm 3.22.1 needs no extra step (run 51585155521). A release installed with Helm 3 and then upgraded with Helm 4 is not tested.
+
 ### Added
 
 - Grafana can use an opt-in PVC for its SQLite data directory. When enabled, the Deployment uses a `Recreate` strategy so two Grafana versions do not write to the same database concurrently.
