@@ -390,3 +390,19 @@ def test_a_claim_with_an_open_critic_question_is_open_while_another_question_is_
     assert got["open"][1]["question"] == "How many units were sold?" and "claim C1: critic_question_open" in got["report"]
     fine = run_case(new_case(), "p", two_questions, answer, criticise=why, defend=lambda *a: dict(SUM))
     assert [o["id"] for o in fine["open"]] == ["year"]
+
+
+@pytest.mark.parametrize("line, state", [(1, "closed"), (2, "cannot decide"), (0, "cannot decide"), ("1", "cannot decide")])
+def test_a_why_question_can_be_answered_by_citing_a_line_that_exists(line, state):
+    seen = []
+
+    def relevance(stage, question, candidate, evidence):
+        if stage == "defense":
+            seen.append(candidate["cited_line"])
+        return True
+
+    critic = lambda *a: [{"ask": "why", "text": "Why is this so?"}]
+    reply = lambda *a: {"citation": {"evidence": "E1", "locator": {"kind": "text", "line": line}}}
+    got = run_case(new_case(), "p", think, good, criticise=critic, defend=reply, relevance=relevance)
+    assert got["state"] == state, got
+    assert seen == ["Sales were 1200 units in 2020." if line == 1 else ""]
