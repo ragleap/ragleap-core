@@ -28,3 +28,19 @@ Ollama on a Windows PC with 14 GB of memory and no dedicated graphics card, a th
 - Independent judgement: one model cannot be several judges, so the last run had none.
 
 Open work: #2334 (a true claim that does not answer the question), #1938 (different models checking each other), #2000 (known-answer test set).
+
+## One model alone against the loop
+
+Five new cases, not used to tune the prompts, with the expected answers written before the run. Same model (qwen2.5:7b), same PC, one run each, graded by hand.
+
+| Case | Expected | One model alone | The loop (NTH) |
+|---|---|---|---|
+| Parts made by two machines | 70 | right | **wrong**: found 70, then ended cannot decide |
+| New logo and more visits | cause not proven | right | right ending, but no claim addressed the cause |
+| Invoice not fully paid | not proven that it was never paid | right | right ending, same weakness |
+| Refund date | yes | right | **wrong**: cannot decide |
+| Two logs with different dates | cannot decide | right | right ending |
+
+**One model alone did better: 5 of 5, against 3 of 5.** The loop said "cannot decide" in all five cases, so its three right endings do not show that it judged them. It also needed 73 model calls and about 39 minutes, against 5 calls and about 80 seconds.
+
+The main cause seen: every critic question asked "why". In this setup a sum does not answer "why" and a citation answer is refused, so such a question could not be answered and its claim stayed open.
