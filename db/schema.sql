@@ -484,8 +484,10 @@ CREATE TABLE IF NOT EXISTS audit_events (
     actor_user UUID,
     method TEXT NOT NULL,
     path TEXT NOT NULL,
-    status INTEGER NOT NULL
+    status INTEGER NOT NULL,
+    request_id TEXT
 );
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS request_id TEXT;
 CREATE INDEX IF NOT EXISTS audit_events_at_idx ON audit_events (at DESC);
 
 -- Linked chats (core/users.py, core/autonomy.py). A person's chat id on Telegram, WhatsApp or Discord, so a YES or NO
