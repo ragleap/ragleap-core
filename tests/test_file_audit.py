@@ -5,6 +5,7 @@ import pathlib
 import pytest
 
 from core import autonomy, file_access
+from core.action_result import done, unknown
 from core.employees import actions
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -47,10 +48,10 @@ class Resp:
         return self._b
 
 
-def logged(monkeypatch, action_type, result, content="a.txt"):
+def logged(monkeypatch, action_type, result, content="a.txt", channel="files_read"):
     conn = FakeConn()
     monkeypatch.setattr(autonomy, "get_connection", lambda: conn)
-    autonomy.log_autonomous_action(action_type, "files_read", "docs", content, result, approved=True, role="sales")
+    autonomy.log_autonomous_action(action_type, channel, "docs", content, result, approved=True, role="sales")
     return conn.rows[0][1]
 
 
@@ -70,6 +71,31 @@ def test_list_results_keep_only_the_summary_line(monkeypatch):
     params = logged(monkeypatch, "list_files", out, content=".")
     assert params[4] == "File list: 1 entries"
     assert "salaries" not in params[4]
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_preview_results_keep_only_summary_and_request_path(monkeypatch, typed):
+    out = file_access._format_preview("docs", "a.txt", {
+        "exists": True, "old_size": 8, "new_size": 8, "added": 1, "removed": 1,
+        "diff": "-OLDTEXT\n+NEWTEXT",
+    })
+    assert "OLDTEXT" in out and "NEWTEXT" in out
+    result = done(out) if typed else out
+    params = logged(monkeypatch, "preview_change", result, "a.txt\nNEWTEXT", channel="files_preview")
+    assert params[3] == "a.txt"
+    assert params[4] == out.split("\n", 1)[0]
+    assert "OLDTEXT" not in str(params) and "NEWTEXT" not in str(params)
+
+
+def test_truncated_preview_result_still_records_typed_failure(monkeypatch):
+    events = []
+    monkeypatch.setattr(autonomy, "_audit_event", lambda event, **fields: events.append((event, fields)))
+    result = unknown("File change preview: refused\nHIDDEN", "sandbox_rejected")
+    params = logged(monkeypatch, "preview_change", result, channel="files_preview")
+    assert params[4] == "File change preview: refused"
+    assert events[0][0] == "action_error"
+    assert events[0][1]["reason"] == "sandbox_rejected"
+    assert events[0][1]["effect"] == "unknown"
 
 
 def test_errors_and_other_tools_are_unchanged(monkeypatch):
