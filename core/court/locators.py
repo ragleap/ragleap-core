@@ -1,4 +1,5 @@
 """Validate citation positions against trusted, already-admitted artifact bounds."""
+import json
 import re
 from typing import Literal, TypedDict
 
@@ -45,6 +46,8 @@ _FIELDS = {
     "text": ("line",),
 }
 _MAX_NUMBER = 2**53 - 1
+_MAX_BOUNDS_ITEMS = 10000
+_MAX_BOUNDS_BYTES = 100000
 _PATH_PART = re.compile(r"[A-Za-z0-9._ -]+")
 
 
@@ -59,6 +62,48 @@ def _path(value: object) -> bool:
         part not in (".", "..") and _PATH_PART.fullmatch(part) and part == part.strip()
         for part in value.split("/")
     )
+
+
+def normalize_bounds(bounds: object) -> dict:
+    """Return JSON-safe, bounded geometry or a stable refusal."""
+    if type(bounds) is not dict:
+        return {"ok": False, "error": "bad_locator_bounds"}
+    kind = bounds.get("kind")
+    fields = {
+        "audio": ("duration_ms",),
+        "video": ("duration_ms",),
+        "image": ("width", "height"),
+        "pdf": ("lines_per_page",),
+        "table": ("columns_per_row",),
+        "disk_image": ("members",),
+    }
+    if type(kind) is not str or kind not in fields or bounds.keys() != {"kind", *fields[kind]}:
+        return {"ok": False, "error": "bad_locator_bounds"}
+    normalized = {"kind": kind}
+    for field in fields[kind]:
+        value = bounds[field]
+        if field in ("duration_ms", "width", "height"):
+            if not _number(value):
+                return {"ok": False, "error": "bad_locator_bounds"}
+            normalized[field] = value
+        elif field in ("lines_per_page", "columns_per_row"):
+            if (type(value) not in (list, tuple) or len(value) > _MAX_BOUNDS_ITEMS
+                    or not all(_number(item) for item in value)):
+                return {"ok": False, "error": "bad_locator_bounds"}
+            normalized[field] = list(value)
+        else:
+            if (type(value) not in (list, tuple, frozenset) or len(value) > _MAX_BOUNDS_ITEMS
+                    or not all(_path(item) for item in value)):
+                return {"ok": False, "error": "bad_locator_bounds"}
+            normalized[field] = sorted(set(value))
+            if len(normalized[field]) != len(value):
+                return {"ok": False, "error": "bad_locator_bounds"}
+    try:
+        if len(json.dumps(normalized, ensure_ascii=True, separators=(",", ":"))) > _MAX_BOUNDS_BYTES:
+            return {"ok": False, "error": "bad_locator_bounds"}
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "bad_locator_bounds"}
+    return {"ok": True, "bounds": normalized}
 
 
 def validate_locator(locator: object, bounds: object) -> dict:
@@ -116,7 +161,7 @@ def validate_locator(locator: object, bounds: object) -> dict:
             inside = subindex <= counts[index - 1]
     else:
         members = bounds.get("members")
-        if type(members) is not frozenset:
+        if type(members) not in (frozenset, list, tuple) or not all(type(member) is str for member in members):
             return {"ok": False, "error": "locator_bounds_unavailable"}
         inside = locator["path"] in members
     if not inside:

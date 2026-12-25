@@ -82,8 +82,9 @@ Capability is per admitted claim, not per model or per report:
 Missing citations block admission; they are not Level B. A failed check,
 conflict or unsupported assumption remains visible and cannot be upgraded by
 model confidence. No report may credit an unrun checker. Missing work is not
-agreement. Source retrieval and extraction need #1931/#1932, and credible
-capability measurements need maintainer-selected cases (#2000, #1842).
+agreement. Source retrieval and extraction need #1931, and exact source
+positions are tracked in #1932. Credible capability measurements need
+maintainer-selected cases (#2000, #1842).
 Request routing, source access, execution and runtime enforcement remain
 unimplemented by this design page.
 

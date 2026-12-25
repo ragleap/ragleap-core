@@ -8,12 +8,13 @@ These are the doors a claim or a verdict goes through before it reaches the ledg
 
 ## admit_claim
 
-`admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), agent="", role="", assumption=False)`.
+`admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), agent="", role="", assumption=False, evidence_locators=None)`.
 
 - **No calculation without verification.** `calculations` is a list of `{"expression": "1200 * 3.5", "claimed": "4200"}`. Each is computed exactly. A wrong one blocks the claim (`calculation_wrong`, with the computed value), an impossible one too (`calculation_invalid`).
 - **Every figure must have a source.** Each figure written in the claim must be in the evidence the claim cites, or be the claimed result of a calculation that checked out. Any other figure blocks the claim (`unverified_number`), even a claim with no evidence at all. Evidence the claim does not cite does not count. A claim with no figure skips this comparison. If the cited evidence is too big to compare (more than 5 million characters together) the claim with figures is blocked (`evidence_too_big_to_check`).
 - **Quotes.** `quotes` is a list of `{"ref": "E1", "quote": "..."}`. The quote must be in that evidence item and the claim must cite the item (`quote_not_found`, `quote_ref_not_cited`).
-- **No assumption as proof.** With `assumption=True` the claim is stored as an assumption without these checks; it can never be the basis of a verdict. Only a real `True` or `False` is accepted (`bad_assumption`).
+- **Typed positions.** `evidence_locators` is an optional mapping such as `{"E1": {"kind": "pdf", "page": 1, "line": 2}}`. Each locator is checked against the bounds already stored with that evidence item. Missing bounds, malformed locators and positions outside the item are refused before the claim is stored. The association persists the locator with that claim and evidence ref; see court-locators.md.
+- **No assumption as proof.** With `assumption=True` the claim is stored as an assumption without the number, calculation and quote checks; it can never be the basis of a verdict. Any typed locator still has to pass the ledger's bounds check. Only a real `True` or `False` is accepted (`bad_assumption`).
 - An unknown evidence id is refused first (`unknown_evidence`), as in the ledger. At most 20 calculations and 20 quotes (`bad_calculations`, `bad_quotes`).
 - On success the ledger's answer is returned with `checks`: what was verified (each calculation, each quote with its position, how many figures were compared).
 
@@ -42,8 +43,9 @@ It does not mean that the evidence proves the claim. Whether the evidence really
 
 Three limits to know:
 
-- A figure passes if it appears anywhere in any cited item (the sign is ignored). The check does not look at where the figure stands or what it measures. Tightening this is #1932.
+- A figure passes if it appears anywhere in any cited item (the sign is ignored). The check does not look at where the figure stands or what it measures.
 - A quotation written in the claim is checked only if it is listed in `quotes`.
+- Typed positions are checked against admitted bounds and stored beside the cited evidence; closure requires the logged gate check to match the stored locator (court-locators.md).
 - The status in the ledger does not record whether a claim came through the gate. A test keeps other code in this repository from writing claims any other way (court-ledger.md).
 
 ## What the gates do not do

@@ -443,6 +443,15 @@ def test_bounds_inside_the_answer_are_never_used():
     still_open(records, q1)
 
 
+def test_json_safe_admitted_disk_members_work_as_locator_bounds():
+    records, (q1,) = asked(started(), "C1")
+    evidence = {"E1": {"sha256": H1, "bounds": {"kind": "disk_image", "members": ["docs/source.txt"]}}}
+    result = answer(records, q1, evidence=evidence, citation={
+        "evidence": "E1", "locator": {"kind": "disk_image", "path": "docs/source.txt"}
+    })
+    assert result["ok"] is True and result["checks"][0]["kind"] == "locator"
+
+
 class _Hostile(str):
     """Text that raises when it is compared."""
     __hash__ = str.__hash__

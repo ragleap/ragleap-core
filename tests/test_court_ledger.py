@@ -94,6 +94,39 @@ def test_evidence_gets_numbered_ids_and_a_hash():
     assert L.list_evidence(cid, include_content=True)["evidence"][0]["content"] == "The red car passed at noon."
 
 
+def test_evidence_bounds_are_normalized_and_locators_persist_per_claim():
+    cid = case()
+    bounds = {"kind": "pdf", "lines_per_page": [2, 4]}
+    assert L.add_evidence(cid, "Page text.", locator_bounds=bounds)["ref"] == "E1"
+    assert L.evidence_bounds(cid, ["E1"]) == {"ok": True, "bounds": {"E1": bounds}}
+    locator = {"kind": "pdf", "page": 2, "line": 4}
+    claim = L.add_claim(cid, "The claim.", ["E1"], evidence_locators={"E1": locator})
+    assert claim == {"ok": True, "ref": "C1", "status": "supported", "evidence": ["E1"]}
+    assert L.list_claims(cid)["claims"][0]["evidence_locators"] == {"E1": locator}
+    assert L.case_file(cid)["claims"][0]["evidence_locators"] == {"E1": locator}
+    assert L.add_claim(cid, "Outside the source.", ["E1"], evidence_locators={
+        "E1": {"kind": "pdf", "page": 3, "line": 1}
+    }) == {"ok": False, "error": "locator_out_of_bounds", "ref": "E1"}
+    assert L.add_claim(cid, "No bounds.", ["E1"], evidence_locators={
+        "E1": {"kind": "image", "x": 0, "y": 0, "w": 1, "h": 1}
+    }) == {"ok": False, "error": "locator_bounds_unavailable", "ref": "E1"}
+    assert len(L.list_claims(cid)["claims"]) == 1
+
+
+def test_bad_locator_bounds_are_refused_without_storing_evidence():
+    cid = case()
+    for bounds in (
+        {"kind": "pdf", "lines_per_page": [1, True]},
+        {"kind": "image", "width": 10},
+        {"kind": "disk_image", "members": ["../escape.txt"]},
+        {"kind": "video", "duration_ms": 1.5},
+    ):
+        assert L.add_evidence(cid, "source " + str(bounds), locator_bounds=bounds) == {
+            "ok": False, "error": "bad_locator_bounds"
+        }
+    assert L.list_evidence(cid)["evidence"] == []
+
+
 def test_the_hash_covers_the_text_as_written_including_non_ascii():
     cid = case()
     text = "Zeugenaussage: \u00fcber 3\u00a0km entfernt \u2014 \u201ezehn\u201c"
@@ -156,6 +189,16 @@ def test_a_change_made_in_the_database_is_found():
     assert L.verify_integrity(cid) == {"ok": True, "intact": True, "checked": 2, "changed": []}
     _sql("UPDATE court_evidence SET content = 'altered' WHERE case_id = %s AND ref = 'E2'", (cid,))
     assert L.verify_integrity(cid) == {"ok": True, "intact": False, "checked": 2, "changed": ["E2"]}
+
+
+def test_a_change_to_admitted_locator_bounds_is_found():
+    cid = case()
+    bounds = {"kind": "pdf", "lines_per_page": [2]}
+    assert L.add_evidence(cid, "page text", locator_bounds=bounds)["ok"]
+    assert L.verify_integrity(cid) == {"ok": True, "intact": True, "checked": 1, "changed": []}
+    _sql("UPDATE court_evidence SET locator_bounds = %s::jsonb WHERE case_id = %s AND ref = 'E1'",
+         ('{"kind":"pdf","lines_per_page":[99]}', cid))
+    assert L.verify_integrity(cid) == {"ok": True, "intact": False, "checked": 1, "changed": ["E1"]}
 
 
 def test_concurrent_adds_never_share_an_id():

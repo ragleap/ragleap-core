@@ -36,7 +36,7 @@ GROUPS = {
                "claim_admitted_assumption", "claim_unanswered", "evidence_requested"),
     "replication": ("replication_not_supplied", "replication_case_not_found", "replication_not_scored", "replication_differs"),
 }
-COUNTS = {"claims", "claims_checked", "figures", "citations", "citations_located", "located_by_quote", "located_by_answer", "questions",
+COUNTS = {"claims", "claims_checked", "figures", "citations", "citations_located", "located_by_quote", "located_by_answer", "located_by_gate", "questions",
           "questions_open", "questions_answered", "questions_admitted", "questions_unanswered"}
 CALL_COUNTS = {"crossexam_skipped", "crossexam_ignored"}
 
@@ -80,6 +80,7 @@ def admitted(ref, text, refs, quotes=(), **kw):
     stored = {"ok": True, "ref": ref, "status": "supported", "evidence": refs}
     with mock.patch.object(ledger, "get_case", lambda _case: {"ok": True, "case": {}}), \
             mock.patch.object(ledger, "evidence_texts", lambda _case, wanted: {"ok": True, "texts": {r: TEXTS[r] for r in wanted}}), \
+            mock.patch.object(ledger, "evidence_bounds", lambda _case, wanted: {"ok": True, "bounds": {r: ITEMS[r]["bounds"] for r in wanted}}), \
             mock.patch.object(ledger, "add_claim", lambda *_a, **_k: dict(stored)):
         out = proof.admit_claim(CASE, text, refs, quotes=quotes, **kw)
     assert out["ok"] is True, out
@@ -240,13 +241,13 @@ def test_a_package_whose_claims_pass_every_condition_is_closed():
         "packages": {
             P1: {"closed": True, "state": "closed", "reasons": [],
                  "conditions": {"figures": True, "citations": True, "questions": True, "claims": True, "replication": None},
-                 "coverage": {"claims": 2, "claims_checked": 2, "figures": 2, "citations": 3, "citations_located": 3, "located_by_quote": 2,
-                              "located_by_answer": 1, "questions": 1, "questions_open": 0, "questions_answered": 1, "questions_admitted": 0,
+                  "coverage": {"claims": 2, "claims_checked": 2, "figures": 2, "citations": 3, "citations_located": 3, "located_by_quote": 2,
+                               "located_by_answer": 1, "located_by_gate": 0, "questions": 1, "questions_open": 0, "questions_answered": 1, "questions_admitted": 0,
                               "questions_unanswered": 0}},
             P2: {"closed": True, "state": "closed", "reasons": [],
                  "conditions": {"figures": True, "citations": True, "questions": True, "claims": True, "replication": None},
-                 "coverage": {"claims": 1, "claims_checked": 1, "figures": 1, "citations": 1, "citations_located": 1, "located_by_quote": 1,
-                              "located_by_answer": 0, "questions": 0, "questions_open": 0, "questions_answered": 0, "questions_admitted": 0,
+                  "coverage": {"claims": 1, "claims_checked": 1, "figures": 1, "citations": 1, "citations_located": 1, "located_by_quote": 1,
+                               "located_by_answer": 0, "located_by_gate": 0, "questions": 0, "questions_open": 0, "questions_answered": 0, "questions_admitted": 0,
                               "questions_unanswered": 0}}},
         "coverage": evaluate(w)["coverage"]}
     assert {k: evaluate(w)["coverage"][k] for k in CALL_COUNTS} == {"crossexam_skipped": 0, "crossexam_ignored": 0}
@@ -901,6 +902,7 @@ def test_the_coverage_of_the_call_is_the_sum_of_the_packages():
     r = evaluate(w)
     one, two = (r["packages"][p]["coverage"] for p in (P1, P2))
     assert one == {"claims": 2, "claims_checked": 0, "figures": 2, "citations": 1, "citations_located": 1, "located_by_quote": 1, "located_by_answer": 0,
+                   "located_by_gate": 0,
                    "questions": 2, "questions_open": 1, "questions_answered": 1, "questions_admitted": 0, "questions_unanswered": 0}
     assert (two["questions"], two["questions_admitted"], two["claims_checked"]) == (1, 1, 1)
     assert r["coverage"] == {**{k: one[k] + two[k] for k in COUNTS}, "crossexam_skipped": 1, "crossexam_ignored": 0}
@@ -919,6 +921,22 @@ def test_each_cited_item_needs_a_position_of_its_own():
     r = evaluate(w)
     assert only(r, "citation_without_locator", "C2")["evidence"] == ["E2", "E3"]
     assert (r["packages"][P1]["coverage"]["citations"], r["packages"][P1]["coverage"]["citations_located"]) == (3, 1)
+
+
+def test_gate_locator_must_match_the_persisted_claim_locator():
+    w = World()
+    locator = {"kind": "pdf", "page": 1, "line": 2}
+    next(item for item in w.file["evidence"] if item["ref"] == "E1")["locator_bounds"] = BOUNDS
+    w.row("C1")["evidence_locators"] = {"E1": locator}
+    w.drop("quote", "C1")
+    result = admitted("C1", CLAIMS["C1"][0], ["E1"], evidence_locators={"E1": locator})
+    w.entries += gate_entries("C1", result)
+    package = closed(evaluate(w))
+    assert package["coverage"]["located_by_gate"] == 1
+    assert package["coverage"]["citations_located"] == 1
+
+    w.row("C1")["evidence_locators"]["E1"] = {"kind": "pdf", "page": 1, "line": 3}
+    assert only(evaluate(w), "citation_without_locator")["evidence"] == ["E1"]
 
 
 def test_an_item_located_in_both_ways_is_one_located_item_and_the_refs_are_in_numeric_order():
