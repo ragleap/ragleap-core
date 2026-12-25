@@ -13,6 +13,7 @@ import hashlib
 import json
 import uuid
 
+from core.court import locators
 from core.court.tokens import VERDICTS
 
 KINDS = ("document", "web", "audio", "image", "video", "record", "other")
@@ -161,9 +162,9 @@ def close_case(case_id):
 
 # ---------------------------------------------------------------- evidence
 
-def add_evidence(case_id, content, kind="document", source="", reliability="unknown", added_by=""):
+def add_evidence(case_id, content, kind="document", source="", reliability="unknown", added_by="", locator_bounds=None):
     """Add an item to an open case. Its short id (E1, E2 ...) is given here. The same content twice in one case is refused with the
-    id it already has."""
+    id it already has. `locator_bounds` is optional trusted, already-admitted geometry for typed citation locators."""
     cid = _uuid(case_id)
     if not cid:
         return _fail("bad_id")
@@ -173,6 +174,14 @@ def add_evidence(case_id, content, kind="document", source="", reliability="unkn
         return _fail("bad_kind")
     if reliability not in RELIABILITY:
         return _fail("bad_reliability")
+    bounds_json = None
+    bounds_digest = None
+    if locator_bounds is not None:
+        normalized = locators.normalize_bounds(locator_bounds)
+        if not normalized["ok"]:
+            return normalized
+        bounds_json = json.dumps(normalized["bounds"], sort_keys=True, separators=(",", ":"))
+        bounds_digest = hashlib.sha256(bounds_json.encode("utf-8")).hexdigest()
     source, err = _text(source, MAX_SOURCE, "source")
     if err:
         return err
@@ -193,15 +202,16 @@ def add_evidence(case_id, content, kind="document", source="", reliability="unkn
             return _fail("duplicate_evidence", ref=same[0])
         cur.execute("SELECT COALESCE(MAX(substr(ref, 2)::int), 0) + 1 FROM court_evidence WHERE case_id = %s AND tenant_id = ragleap_tenant()", (cid,))
         ref = "E%d" % cur.fetchone()[0]
-        cur.execute("INSERT INTO court_evidence (case_id, ref, kind, source, content_sha256, reliability, content, added_by) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)", (cid, ref, kind, source, digest, reliability, content, who))
+        cur.execute("INSERT INTO court_evidence (case_id, ref, kind, source, content_sha256, reliability, content, added_by, locator_bounds, locator_bounds_sha256) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)",
+                    (cid, ref, kind, source, digest, reliability, content, who, bounds_json, bounds_digest))
         return {"ok": True, "ref": ref, "sha256": digest}
     return _run(work)
 
 
 def _evidence_dict(row, with_content):
     d = {"ref": row[0], "kind": row[1], "source": row[2], "sha256": row[3], "reliability": row[4], "added_by": row[5], "added_at": row[6].isoformat(),
-         "length": row[8]}
+         "length": row[8], "locator_bounds": row[9]}
     if with_content:
         d["content"] = row[7]
     return d
@@ -215,9 +225,24 @@ def list_evidence(case_id, include_content=False):
     def work(cur):
         if not _case_row(cur, cid):
             return _fail("not_found")
-        cur.execute("SELECT ref, kind, source, content_sha256, reliability, added_by, added_at, content, length(content) FROM court_evidence "
+        cur.execute("SELECT ref, kind, source, content_sha256, reliability, added_by, added_at, content, length(content), locator_bounds FROM court_evidence "
                     "WHERE case_id = %s AND tenant_id = ragleap_tenant() ORDER BY substr(ref, 2)::int", (cid,))
         return {"ok": True, "evidence": [_evidence_dict(r, bool(include_content)) for r in cur.fetchall()]}
+    return _run(work)
+
+
+def evidence_bounds(case_id, refs):
+    """The trusted, admitted locator geometry for the requested evidence refs."""
+    cid = _uuid(case_id)
+    if not cid or not isinstance(refs, (list, tuple)) or len(refs) > MAX_REFS or not all(_ref_ok(r, "E") for r in refs):
+        return _fail("bad_refs")
+
+    def work(cur):
+        if not _case_row(cur, cid):
+            return _fail("not_found")
+        cur.execute("SELECT ref, locator_bounds FROM court_evidence WHERE case_id = %s AND tenant_id = ragleap_tenant() AND ref = ANY(%s)",
+                    (cid, list(refs)))
+        return {"ok": True, "bounds": {ref: bounds for ref, bounds in cur.fetchall()}}
     return _run(work)
 
 
@@ -234,7 +259,7 @@ def evidence_texts(case_id, refs):
 
 
 def verify_integrity(case_id):
-    """Recompute the SHA-256 of every evidence item and compare it with the one stored when it was added."""
+    """Recompute the content and admitted-geometry hashes for each evidence item."""
     cid = _uuid(case_id)
     if not cid:
         return _fail("bad_id")
@@ -242,16 +267,28 @@ def verify_integrity(case_id):
     def work(cur):
         if not _case_row(cur, cid):
             return _fail("not_found")
-        cur.execute("SELECT ref, content, content_sha256 FROM court_evidence WHERE case_id = %s AND tenant_id = ragleap_tenant() ORDER BY substr(ref, 2)::int", (cid,))
+        cur.execute("SELECT ref, content, content_sha256, locator_bounds, locator_bounds_sha256 FROM court_evidence "
+                    "WHERE case_id = %s AND tenant_id = ragleap_tenant() ORDER BY substr(ref, 2)::int", (cid,))
         rows = cur.fetchall()
-        bad = [r[0] for r in rows if hashlib.sha256(r[1].encode("utf-8")).hexdigest() != r[2]]
+        bad = []
+        for ref, content, digest, bounds, bounds_digest in rows:
+            content_intact = hashlib.sha256(content.encode("utf-8")).hexdigest() == digest
+            if bounds is None:
+                bounds_intact = bounds_digest is None
+            else:
+                normalized = locators.normalize_bounds(bounds)
+                canonical = json.dumps(bounds, sort_keys=True, separators=(",", ":")) if normalized["ok"] else None
+                bounds_intact = (canonical is not None and normalized["bounds"] == bounds and type(bounds_digest) is str
+                                 and hashlib.sha256(canonical.encode("utf-8")).hexdigest() == bounds_digest)
+            if not content_intact or not bounds_intact:
+                bad.append(ref)
         return {"ok": True, "intact": not bad, "checked": len(rows), "changed": bad}
     return _run(work)
 
 
 # ---------------------------------------------------------------- claims
 
-def add_claim(case_id, text, evidence_refs=(), agent="", role="", assumption=False):
+def add_claim(case_id, text, evidence_refs=(), agent="", role="", assumption=False, evidence_locators=None):
     """Add a claim to an open case. Status: "assumption" if marked so; else "supported" if it cites evidence; else "unsupported".
     A citation of an id that does not exist in this case refuses the whole claim.
     Court code must call proof.admit_claim instead: calling this directly skips the proof rules (figures, quotes, calculations)."""
@@ -272,6 +309,11 @@ def add_claim(case_id, text, evidence_refs=(), agent="", role="", assumption=Fal
     if not isinstance(evidence_refs, (list, tuple)) or len(evidence_refs) > MAX_REFS or not all(_ref_ok(r, "E") for r in evidence_refs):
         return _fail("bad_refs")
     refs = sorted(set(evidence_refs), key=lambda r: int(r[1:]))
+    if evidence_locators is None:
+        evidence_locators = {}
+    if (type(evidence_locators) is not dict or len(evidence_locators) > MAX_REFS
+            or not all(_ref_ok(ref, "E") and ref in refs for ref in evidence_locators)):
+        return _fail("bad_locators")
 
     def work(cur):
         case = _case_row(cur, cid, lock=True)
@@ -282,11 +324,17 @@ def add_claim(case_id, text, evidence_refs=(), agent="", role="", assumption=Fal
         ids = {}
         if refs:
             # (the tenant filter is a second guard: the case was already found under it)
-            cur.execute("SELECT ref, id FROM court_evidence WHERE case_id = %s AND tenant_id = ragleap_tenant() AND ref = ANY(%s)", (cid, refs))
-            ids = {r[0]: r[1] for r in cur.fetchall()}
+            cur.execute("SELECT ref, id, locator_bounds FROM court_evidence WHERE case_id = %s AND tenant_id = ragleap_tenant() AND ref = ANY(%s)", (cid, refs))
+            found = cur.fetchall()
+            ids = {r[0]: r[1] for r in found}
+            bounds = {r[0]: r[2] for r in found}
             unknown = [r for r in refs if r not in ids]
             if unknown:
                 return _fail("unknown_evidence", unknown=unknown)
+            for ref, locator in evidence_locators.items():
+                checked = locators.validate_locator(locator, bounds.get(ref))
+                if not checked["ok"]:
+                    return _fail(checked["error"], ref=ref)
         status = "assumption" if assumption else ("supported" if refs else "unsupported")
         cur.execute("SELECT COALESCE(MAX(substr(ref, 2)::int), 0) + 1 FROM court_claims WHERE case_id = %s AND tenant_id = ragleap_tenant()", (cid,))
         ref = "C%d" % cur.fetchone()[0]
@@ -294,7 +342,9 @@ def add_claim(case_id, text, evidence_refs=(), agent="", role="", assumption=Fal
                     (cid, ref, agent, role, text, status))
         claim_id = cur.fetchone()[0]
         for r in refs:
-            cur.execute("INSERT INTO court_claim_evidence (claim_id, evidence_id) VALUES (%s, %s)", (claim_id, ids[r]))
+            stored_locator = json.dumps(evidence_locators[r], separators=(",", ":")) if r in evidence_locators else None
+            cur.execute("INSERT INTO court_claim_evidence (claim_id, evidence_id, locator) VALUES (%s, %s, %s::jsonb)",
+                        (claim_id, ids[r], stored_locator))
         return {"ok": True, "ref": ref, "status": status, "evidence": refs}
     return _run(work)
 
@@ -308,11 +358,12 @@ def list_claims(case_id):
         if not _case_row(cur, cid):
             return _fail("not_found")
         cur.execute("SELECT c.ref, c.agent, c.role, c.text, c.status, c.created_at, "
-                    "COALESCE(array_agg(e.ref ORDER BY substr(e.ref, 2)::int) FILTER (WHERE e.ref IS NOT NULL), '{}') "
+                    "COALESCE(array_agg(e.ref ORDER BY substr(e.ref, 2)::int) FILTER (WHERE e.ref IS NOT NULL), '{}'), "
+                    "COALESCE(jsonb_object_agg(e.ref, ce.locator) FILTER (WHERE e.ref IS NOT NULL AND ce.locator IS NOT NULL), '{}'::jsonb) "
                     "FROM court_claims c LEFT JOIN court_claim_evidence ce ON ce.claim_id = c.id LEFT JOIN court_evidence e ON e.id = ce.evidence_id "
                     "WHERE c.case_id = %s AND c.tenant_id = ragleap_tenant() GROUP BY c.id ORDER BY substr(c.ref, 2)::int", (cid,))
         return {"ok": True, "claims": [{"ref": r[0], "agent": r[1], "role": r[2], "text": r[3], "status": r[4], "created_at": r[5].isoformat(),
-                                        "evidence": list(r[6])} for r in cur.fetchall()]}
+                                        "evidence": list(r[6]), "evidence_locators": dict(r[7] or {})} for r in cur.fetchall()]}
     return _run(work)
 
 

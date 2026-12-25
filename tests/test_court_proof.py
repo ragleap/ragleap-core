@@ -132,6 +132,23 @@ def test_a_quote_must_really_be_in_the_evidence_it_cites():
     assert n_claims(cid) == 1
 
 
+def test_typed_citation_locators_are_checked_against_admitted_bounds_and_stored():
+    cid = L.create_case(PFX + str(uuid.uuid4())[:8], "Where is the statement?")["case"]["id"]
+    bounds = {"kind": "pdf", "lines_per_page": [2]}
+    assert L.add_evidence(cid, "A source with two lines.", locator_bounds=bounds)["ref"] == "E1"
+    locator = {"kind": "pdf", "page": 1, "line": 2}
+    admitted = P.admit_claim(cid, "The source contains a statement.", ["E1"], evidence_locators={"E1": locator})
+    assert admitted["ok"] is True
+    assert L.list_claims(cid)["claims"][0]["evidence_locators"] == {"E1": locator}
+    assert P.admit_claim(cid, "This position is outside the page.", ["E1"], evidence_locators={
+        "E1": {"kind": "pdf", "page": 1, "line": 3}
+    }) == {"ok": False, "error": "locator_out_of_bounds", "ref": "E1"}
+    assert P.admit_claim(cid, "This source has no image geometry.", ["E1"], evidence_locators={
+        "E1": {"kind": "image", "x": 0, "y": 0, "w": 1, "h": 1}
+    }) == {"ok": False, "error": "locator_bounds_unavailable", "ref": "E1"}
+    assert n_claims(cid) == 1
+
+
 def test_a_quote_of_an_item_the_claim_does_not_cite_is_refused():
     cid = new_case()
     r = P.admit_claim(cid, "Growth.", ["E1"], quotes=[{"ref": "E2", "quote": "a 15% rise"}])

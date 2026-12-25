@@ -1,6 +1,6 @@
 # Exact evidence positions
 
-The local validator accepts a typed locator and **trusted bounds for the same already-admitted artifact**. A citation is not evidence of authenticity, interpretation, or permission. Never accept bounds supplied by the citation author. The validator performs no I/O and opens no paths.
+The validator accepts a typed locator and **trusted bounds for the same already-admitted artifact**. Bounds are attached when evidence enters the ledger, never supplied by the citation author. A citation is not evidence of authenticity, interpretation, or permission. The validator performs no I/O and opens no paths.
 
 | Locator kind | Position | Trusted bounds |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ The local validator accepts a typed locator and **trusted bounds for the same al
 | `table` | `row`, `column`, one-based | `columns_per_row` sequence |
 | `disk_image` | `path`, relative ASCII member identifier | Immutable `members` set from an admitted manifest |
 
-Offsets are safe JSON integers. Paths are at most 512 characters and never interpreted as filesystem paths. Unknown bounds yield `locator_bounds_unavailable`, malformed inputs `bad_locator`, and nonexistent positions `locator_out_of_bounds`.
+Offsets are safe JSON integers. Bounds are normalized to bounded JSON values; disk-image members are sorted relative identifiers, not paths opened by this code. Paths are at most 512 characters and never interpreted as filesystem paths. Unknown bounds yield `locator_bounds_unavailable`, malformed locators `bad_locator`, malformed bounds `bad_locator_bounds`, and nonexistent positions `locator_out_of_bounds`.
 
 ```py
 >>> from core.court.locators import validate_locator
@@ -19,7 +19,10 @@ Offsets are safe JSON integers. Paths are at most 512 characters and never inter
 True
 >>> validate_locator({"kind": "pdf", "page": 2, "line": 1}, bounds)["error"]
 'locator_out_of_bounds'
+>>> from core.court.locators import normalize_bounds
+>>> normalize_bounds({"kind": "disk_image", "members": ["docs/report.txt"]})["bounds"]
+{'kind': 'disk_image', 'members': ['docs/report.txt']}
 
 ```
 
-This library-only slice does not change the ledger schema, proof gate, messages, or quote matching. Production integration must bind trusted bounds to both the evidence ID and an immutable evidence digest in the same tenant and case, rather than trusting a model's self-reported geometry.
+The ledger stores bounds with the evidence row and stores a checked locator with each claim/evidence association. `verify_integrity` checks the bounds fingerprint as well as the content fingerprint. Claims without a locator remain allowed; a caller that supplies one must provide bounds at evidence intake first.

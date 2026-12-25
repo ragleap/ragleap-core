@@ -49,9 +49,9 @@ What it does not show: that the check really ran. A record of the right form cou
 
 ### `citations`
 
-What shows it: each claim cites at least one item, each cited item is in the case file and unchanged, and each has a recorded position for this claim. Two records give a position: a `quote` check of the gate, and a citation answer that the cross-examination accepted on a question about this claim, with the hash that the item has in the case file.
+What shows it: each claim cites at least one item, each cited item is in the case file and unchanged, and each has a recorded position for this claim. Three records can give a position: a `quote` check of the gate, a typed locator check from the gate that exactly matches the per-claim locator in the case file, or a citation answer that the cross-examination accepted on a question about this claim, with the hash that the item has in the case file.
 
-What it does not show: that the place supports the claim. A citation shows that the place exists, not that it supports the claim. A quote position is a character range, not a typed locator. The ledger stores no locator.
+What it does not show: that the place supports the claim. A citation shows that the place exists, not that it supports the claim. A quote position is a character range, not a typed locator. Typed locator bounds are admitted with the evidence and checked by the gate; the case file and hash-chain record must still agree on the locator.
 
 ### `questions`
 
@@ -95,7 +95,7 @@ The counts in `coverage` of a package:
 
 - `claims`, and `claims_checked`: those with no reason under `figures`. A claim whose row is missing or malformed is left out of `claims_checked` too.
 - `figures`: the figures written in the claims, checked or not.
-- `citations`: the items cited, counted for each claim. `citations_located`: those with a position. `located_by_quote` and `located_by_answer` say how; an item can be in both.
+- `citations`: the items cited, counted for each claim. `citations_located`: those with a position. `located_by_quote`, `located_by_answer` and `located_by_gate` say how; an item can be in more than one category.
 - `questions`, `questions_open`, `questions_answered`, `questions_admitted` and `questions_unanswered`: the questions about the claims.
 
 A claim whose row is missing or malformed adds nothing to the figures and the citations. The `coverage` of the whole call holds the sums of the counts of the packages, and two more. `crossexam_skipped` and `crossexam_ignored` are the records of the cross-examination that did not count (see court-crossexam.md).

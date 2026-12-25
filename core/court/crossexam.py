@@ -134,7 +134,8 @@ def _locate(locator, bounds) -> dict:
     """locators.validate_locator, which compares these values as they are, so anything but plain text in them is taken out first."""
     if bounds is not None:
         members = bounds.get("members")
-        if type(bounds.get("kind")) is not str or type(members) is frozenset and not all(type(m) is str for m in members):
+        if (type(bounds.get("kind")) is not str or type(members) in (list, tuple, frozenset)
+                and not all(type(m) is str for m in members)):
             bounds = None
     return locators.validate_locator(locator if _dict(locator) else None, bounds)
 

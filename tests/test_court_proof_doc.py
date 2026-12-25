@@ -72,7 +72,7 @@ def test_ac5_the_page_says_what_supported_means_and_what_it_does_not():
     for text in ('A claim is "supported" when it cites evidence ids that exist in the case.',          # (i)
                  "It does not mean that the evidence proves the claim.",                                # (iii)
                  "A figure passes if it appears anywhere in any cited item",                            # (iv)
-                 "#1932",
+                 "Typed positions.",
                  "A quotation written in the claim is checked only if it is listed in `quotes`.",       # (v)
                  "The status in the ledger does not record whether a claim came through the gate."):    # (vi)
         assert text in part, text

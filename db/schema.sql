@@ -714,6 +714,8 @@ CREATE TABLE IF NOT EXISTS court_evidence (
     UNIQUE (case_id, ref)
 );
 ALTER TABLE court_evidence ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE court_evidence ADD COLUMN IF NOT EXISTS locator_bounds JSONB;
+ALTER TABLE court_evidence ADD COLUMN IF NOT EXISTS locator_bounds_sha256 TEXT;
 CREATE TABLE IF NOT EXISTS court_claims (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     case_id UUID NOT NULL REFERENCES court_cases(id) ON DELETE CASCADE,
@@ -732,6 +734,7 @@ CREATE TABLE IF NOT EXISTS court_claim_evidence (
     PRIMARY KEY (claim_id, evidence_id)
 );
 ALTER TABLE court_claim_evidence ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE court_claim_evidence ADD COLUMN IF NOT EXISTS locator JSONB;
 CREATE TABLE IF NOT EXISTS court_verdicts (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     case_id UUID NOT NULL UNIQUE REFERENCES court_cases(id) ON DELETE CASCADE,

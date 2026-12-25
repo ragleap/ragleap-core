@@ -7,7 +7,7 @@ breaks a rule is not stored; it comes back as {"ok": False, "error": "blocked", 
 what was refused and why. Plain code: the checks are the forensic checkers (core/court/forensics.py) and the bench rule
 (core/court/tokens.py). Every function returns a dict and never raises.
 """
-from core.court import forensics, ledger, prooflog, tokens
+from core.court import forensics, ledger, locators, prooflog, tokens
 
 MAX_CHECKS = 20
 MIN_BENCH = 3
@@ -35,13 +35,15 @@ def _items(value, name):
 
 # ---------------------------------------------------------------- rules 1 and 2: claims
 
-def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), agent="", role="", assumption=False) -> dict:
+def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), agent="", role="", assumption=False,
+                evidence_locators=None) -> dict:
     """Put a claim into the ledger only if it passes the rules.
     - `calculations`: [{"expression": "1200 * 3.5", "claimed": "4200"}]. Each is computed exactly; a wrong or impossible one blocks the claim.
     - Every figure written in the claim must be in the evidence it cites, or be the claimed result of a calculation that checked out.
       A figure nothing supports blocks the claim (even a claim with no evidence at all).
     - `quotes`: [{"ref": "E1", "quote": "..."}]. A quote must be in that evidence item (which the claim must cite); otherwise it blocks the claim.
-    - Limits: a figure passes if it appears anywhere in any cited item (the sign is ignored; tightening this is #1932), and a
+    - `evidence_locators`: a mapping from cited evidence refs to typed positions. Bounds must have been admitted with the evidence item.
+    - Limits: a figure passes if it appears anywhere in any cited item (the sign is ignored), and a
       quotation written in the claim is checked only if it is listed in `quotes`.
     - An assumption (assumption=True) skips these checks because it is stored as an assumption and can never support a verdict.
     Returns the ledger's answer plus "checks": what was verified, for the log."""
@@ -57,8 +59,13 @@ def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), age
     refs = list(evidence_refs) if isinstance(evidence_refs, (list, tuple)) else None
     if refs is None or not isinstance(text, str):
         return ledger.add_claim(case_id, text, evidence_refs, agent=agent, role=role, assumption=assumption)
+    if evidence_locators is None:
+        evidence_locators = {}
+    if (type(evidence_locators) is not dict or len(evidence_locators) > ledger.MAX_REFS
+            or not all(ledger._ref_ok(ref, "E") and ref in refs for ref in evidence_locators)):
+        return _fail("bad_locators")
     if assumption is True:
-        out = ledger.add_claim(case_id, text, refs, agent=agent, role=role, assumption=True)
+        out = ledger.add_claim(case_id, text, refs, agent=agent, role=role, assumption=True, evidence_locators=evidence_locators)
         if out["ok"]:
             out["checks"] = [{"kind": "skipped", "reason": "assumption"}]
         return out
@@ -69,7 +76,18 @@ def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), age
     unknown = sorted({r for r in refs if r not in texts}, key=lambda r: int(r[1:]))  # every ref was checked by the ledger: E and ASCII digits
     if unknown:
         return _fail("unknown_evidence", unknown=unknown)
+    validated_locators = {}
+    if evidence_locators:
+        admitted = ledger.evidence_bounds(case_id, list(evidence_locators))
+        if not admitted["ok"]:
+            return admitted
+        for ref, locator in evidence_locators.items():
+            checked = locators.validate_locator(locator, admitted["bounds"].get(ref))
+            if not checked["ok"]:
+                return _fail(checked["error"], ref=ref)
+            validated_locators[ref] = checked["locator"]
     violations, checks, verified = [], [], []
+    checks.extend({"kind": "locator", "ref": ref, "locator": locator} for ref, locator in validated_locators.items())
     for c in calcs:
         expression, claimed = c.get("expression"), c.get("claimed")
         r = forensics.check_equation(expression if isinstance(expression, str) else "", str(claimed) if claimed is not None else "")
@@ -101,7 +119,8 @@ def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), age
         checks.append({"kind": "numbers", "checked": n["checked"]})
     if violations:
         return _blocked(violations, checks=checks)
-    out = ledger.add_claim(case_id, text, refs, agent=agent, role=role, assumption=assumption)         # a non-bool value is refused there
+    out = ledger.add_claim(case_id, text, refs, agent=agent, role=role, assumption=assumption,
+                           evidence_locators=validated_locators)         # a non-bool value is refused there
     if out["ok"]:
         out["checks"] = checks
     return out
