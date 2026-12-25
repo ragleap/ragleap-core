@@ -5,6 +5,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- The simulated machine-tool adapter refuses bad constructor settings, and `dry_run()` and `advance()` refuse a bad end time or step budget with a `ValueError`; valid values behave as before.
 - When a new stop arrives while `clear_stop()` is running, the audit now records `stop_clear_overtaken` instead of `stop_cleared`; the stop stays on as before.
 - The geared-joint, hydraulic, backlash and gripper adapters now work with an envelope `max_steps` above 100000: the Bridge passes each adapter call at most the adapter's own cap, and refuses a prediction that the cap cuts short (#2321).
 
