@@ -60,7 +60,7 @@ INVARIANTS_FILE = Path(__file__).with_name("invariants.json")  # class -> invari
 
 # Gaps that are already known and marked as expected failures in the repository: reported as known, never counted as new findings.
 KNOWN_GAPS = {
-    "#1339": "a stop from another thread can land between the Bridge's last check and the adapter call; the adapters do not refuse a command while stopped",
+    "#1339": "a stop from another thread can land between the Bridge's last check and the adapter call; an adapter that keeps the default refuse_commands() still accepts it (the simulated adapters of this package refuse it)",
     "linger-limit": "a refused body above the 1 MiB linger limit is still left partly unread (probed on Linux only)",
 }
 # Fixed on main and checked on every run: a failure here is a finding and a non-zero exit code, not a known gap.
@@ -124,9 +124,10 @@ class HookedJoint(FakeJointAdapter):
         if self.trigger == ("apply_entry", self.counts["apply"] + 1) and self.on_trigger:
             self.fired = True
             self.on_trigger()
-        if self.stop_requested:
-            self.late_applies += 1
+        late = self.stop_requested
         super().apply(*a, **k)
+        if late:  # counted only when the adapter accepted the command
+            self.late_applies += 1
         self._tick_hook("apply")
 
     def advance(self, *a, **k):
@@ -615,8 +616,14 @@ def c_replay(rec, rng, n, factory):
 
 
 def _request_stop(w: World) -> None:
+    # from another thread, as an operator would: a call on this thread would pass the Bridge's re-entrant lock
+    import threading
     w.adapter.stop_requested = True
-    w.bridge.stop()
+    t = threading.Thread(target=w.bridge.stop, daemon=True)
+    t.start()
+    t.join(10)
+    if t.is_alive():
+        raise RuntimeError("stop() did not return")
 
 
 def c_stop_races(rec, rng, n, factory):
