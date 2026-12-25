@@ -189,6 +189,16 @@ def _next_way(case_id, ladder, registered, limits):
     return got
 
 
+def _cited(forms, lines):
+    """The line that a citation reply points at, so that the relevance check can read it; "" when there is none."""
+    try:
+        citation = forms["citation"]
+        number = citation["locator"]["line"]
+        return lines[citation["evidence"]][number - 1][:MAX_TEXT] if type(number) is int and number > 0 else ""
+    except (KeyError, IndexError, TypeError):
+        return ""
+
+
 def _cross_examine(case_id, claims, criticise, defend, relevance):
     """One round: the critic proposes questions on each claim, the claim's agent answers, then the round is closed.
     `claims` are the ledger rows. Returns None, or the error that stopped it."""
@@ -197,7 +207,8 @@ def _cross_examine(case_id, claims, criticise, defend, relevance):
     if not listed["ok"] or records is None:
         return {"ok": False, "error": "unreadable_case"}
     items = listed["evidence"]
-    bounds = {e["ref"]: {"sha256": e["sha256"], "bounds": None} for e in items}
+    lines = {e["ref"]: e["content"].splitlines() for e in items}              # a citation can point at a line of a text item
+    bounds = {e["ref"]: {"sha256": e["sha256"], "bounds": {"kind": "text", "lines": len(lines[e["ref"]])}} for e in items}
     opened = crossexam.next_round(records, 1)
     if not opened["ok"]:
         return opened
@@ -231,7 +242,8 @@ def _cross_examine(case_id, claims, criticise, defend, relevance):
             if forms.get("admission") is None:
                 reason, failed = _check_relevance(case_id, relevance, "defense",
                                                   proposed[accepted["index"]]["text"],
-                                                  {"claim": claim["text"], "reply": forms}, items, accepted["question"])
+                                                  {"claim": claim["text"], "reply": forms, "cited_line": _cited(forms, lines)},
+                                                  items, accepted["question"])
                 if failed:
                     return failed
                 if reason:
