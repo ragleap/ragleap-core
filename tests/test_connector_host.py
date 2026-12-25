@@ -194,7 +194,12 @@ def test_hosterror_keeps_a_known_code_and_maps_an_unknown_one():
 # P1-F (deliberate change): the start record hashes each tool's DECLARED effect class, so the gate module reads the constants table
 # BUILTIN_EFFECT from the host's policy module. It is the one allowed reference, it must be a lazy import inside tools_digest, and
 # nothing else of the host may be imported until Phase 1 proper wires the gate to the host on purpose.
-ALLOWED_HOST_REFERENCES = {"core/autonomy.py": ("from core.connector_host.policy import BUILTIN_EFFECT",)}
+# Gate step 2 (deliberate change): core/gate_registry.py reads the declarations so the registry can make the gate stricter.
+ALLOWED_HOST_REFERENCES = {"core/autonomy.py": ("from core.connector_host.policy import BUILTIN_EFFECT",),
+                           "core/gate_registry.py": ("from core.connector_host import builtin_declarations",
+                                                     "from core.connector_host.registry import DeclarationRegistry",
+                                                     "from core.connector_host.builtin_declarations import ID_PREFIX",
+                                                     "from core.connector_host.policy import BUILTIN_EFFECT, OwnerPolicy, resolve_policy")}
 
 
 def test_nothing_in_the_product_imports_the_connector_host_yet():

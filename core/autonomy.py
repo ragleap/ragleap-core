@@ -39,7 +39,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
-from core import tool_rules
+from core import gate_registry, tool_rules
 from core.action_result import ActionResult
 from core.employees._db import get_connection
 from core.employees import learning as employee_learning
@@ -1174,6 +1174,11 @@ def execute_or_request(action_type: str, channel: str, target: str,
         # caller (e.g. a run that has read untrusted web/MCP content) requires approval for this call
         logger.info(f"force_semi: {action_type} forced full->semi")
         _audit_event("action_forced_approval", content=content, reason="untrusted input, request_access, write_file or delete_file", action_type=action_type, channel=channel, role=role)
+        mode = "semi"
+
+    if mode == "full" and gate_registry.asks_owner(action_type):
+        # the sealed registry can only make the gate stricter (core/gate_registry.py)
+        _audit_event("action_forced_approval", content=content, reason="the declared rules of the tool ask for approval", action_type=action_type, channel=channel, role=role)
         mode = "semi"
 
     if mode == "full" and role:
