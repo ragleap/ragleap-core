@@ -104,7 +104,9 @@ Pending proposals, kept records, the in-memory audit list and the number of raw 
 - `tests/test_hardening.py::test_c_the_size_cap_counts_invalid_items_too`
 
 ### S12 Changing a tool is a human action, never a command
-Replacing a worn tool in the simulated machine is a method of the adapter. It is not one of the four tools and cannot be called by a model. **There is no test written for this invariant alone;** it follows from S10:
+Replacing a worn tool in the simulated machine is a method of the adapter. It is not one of the four tools and cannot be called by a model. It has its own tests, and it also follows from S10:
+- `tests/test_tool_change_is_human.py::test_no_module_outside_the_machine_adapter_names_replace_tool`
+- `tests/test_tool_change_is_human.py::test_a_full_cycle_never_changes_the_tool`
 - `tests/test_tools.py::test_no_tool_can_apply_approve_stop_or_change_limits`
 
 ### S13 Only simulated adapters are accepted
