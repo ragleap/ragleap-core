@@ -1,6 +1,9 @@
 """Tests for the in-memory query embedding cache — hit/miss tracking,
 LRU eviction, disabled-cache behavior, and integration through ask()."""
-from ragleap.cache import QueryEmbeddingCache
+import sys
+from types import SimpleNamespace
+
+from ragleap.cache import QueryEmbeddingCache, RedisQueryEmbeddingCache
 
 
 def test_cache_miss_then_hit():
@@ -16,6 +19,56 @@ def test_cache_key_includes_model():
     cache = QueryEmbeddingCache(max_size=10)
     cache.set("same query", "model-a", [0.1])
     assert cache.get("same query", "model-b") is None
+
+
+def test_cache_key_does_not_collide_when_model_or_query_contains_colons():
+    cache = QueryEmbeddingCache(max_size=10)
+    cache.set("b:c", "a", [1.0])
+    cache.set("c", "a:b", [2.0])
+
+    assert cache.get("b:c", "a") == [1.0]
+    assert cache.get("c", "a:b") == [2.0]
+
+
+def test_redis_cache_uses_unambiguous_hashed_keys_without_query_text(monkeypatch):
+    import json
+
+    class MemoryRedis:
+        values = {}
+
+        @classmethod
+        def from_url(cls, _url, decode_responses=False):
+            return cls()
+
+        def get(self, key):
+            return self.values.get(key)
+
+        def set(self, key, value, ex=None):
+            self.values[key] = value
+
+        def scan(self, cursor=0, match=None, count=500):
+            import fnmatch
+
+            keys = [key for key in self.values if fnmatch.fnmatch(key, match)]
+            return 0, keys
+
+        def delete(self, *keys):
+            for key in keys:
+                self.values.pop(key, None)
+
+    MemoryRedis.values = {}
+    monkeypatch.setitem(sys.modules, "redis", SimpleNamespace(Redis=MemoryRedis))
+    cache = RedisQueryEmbeddingCache("redis://localhost", key_prefix="test:")
+    cache.set("secret query:b", "provider", [1.0])
+    cache.set("b", "provider:secret query", [2.0])
+
+    assert cache.get("secret query:b", "provider") == [1.0]
+    assert cache.get("b", "provider:secret query") == [2.0]
+    keys = list(MemoryRedis.values)
+    assert len(keys) == 2
+    assert all(key.startswith("test:") for key in keys)
+    assert all("secret query" not in key for key in keys)
+    assert all(json.loads(value) in ([1.0], [2.0]) for value in MemoryRedis.values.values())
 
 
 def test_cache_stats_tracks_hits_and_misses():
