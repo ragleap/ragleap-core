@@ -78,3 +78,20 @@ The same seven cases and model. The run also had to answer the question as asked
 **One model alone: 7 of 7. The loop: 5 of 7**, after about 52 minutes against under 2. It closed one case in seven.
 
 What this shows: the proof gates check quotes and sums, not reasoning (the refund claim). Each extra model judgement is also a new chance to reject a right answer. And these cases are too easy to show a gain, because the single model already gets all of them right. The next test needs harder cases, chosen before the loop is run on them.
+
+## Harder cases
+
+Twelve harder cases were first given to the model alone, with answers written before the run. The loop then ran on five that it got wrong and three that it got right.
+
+| Case | Expected | One model alone | The loop (NTH) |
+|---|---|---|---|
+| Warehouse count | 543 | wrong | cannot decide |
+| Order with a cancelled price notice | 960 | wrong | cannot decide |
+| Three days of pay | 5600 | wrong | cannot decide |
+| Who signed | cannot decide | named a person | cannot decide (right) |
+| Minutes to fill a tank | 40 | cannot decide (wrong) | cannot decide |
+| Average price | 60 | wrong | cannot decide |
+| Did batch 8 pass | cannot decide | right | cannot decide (right) |
+| Unpaid amount | 3000 | right | cannot decide |
+
+**Both got 2 of 8.** The loop said "cannot decide" every time: it gave no wrong final answer and also no number. It refused several wrong sums, but it let a claim naming a signer through as supported, and only a critic question kept it open. It took about 5.7 hours against 11 minutes on the same PC.
