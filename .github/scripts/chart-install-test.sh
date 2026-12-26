@@ -43,6 +43,11 @@ diag() { # namespace
 
 echo "== preflight"
 for c in kubectl helm curl; do command -v "$c" >/dev/null || stop "$c not found"; done
+for chart_test in "$ROOT"/packages/ragleap-app-chart/tests/test-*.sh; do
+  [ -f "$chart_test" ] || continue
+  echo "== $(basename "$chart_test")"
+  bash "$chart_test"
+done
 if ! command -v kind >/dev/null; then
   echo "kind not preinstalled; downloading v0.24.0"
   curl -sLo /tmp/kind https://github.com/kubernetes-sigs/kind/releases/download/v0.24.0/kind-linux-amd64
