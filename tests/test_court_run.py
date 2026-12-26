@@ -425,3 +425,85 @@ def test_final_adds_nothing_when_the_thinker_already_asked_the_problem():
     got = run_case(new_case(), "How many units were sold?", think, good, final=True)
     assert got["state"] == "closed" and got["claims"] == ["C1"]
     assert run_case(new_case(), "p", think, good, final=1) == {"ok": False, "error": "bad_request"}
+
+
+def test_nonmaterial_critic_question_does_not_block_a_checked_claim():
+    cid, defended, reviewed = new_case(), [], []
+    proposals = [
+        {"ask": "why", "text": "Why was the product named that?"},
+        {"ask": "why", "text": "Why is 1200 the sales figure?", "evidence_ref": "E1"},
+    ]
+
+    def materiality(question, claim, proposal, evidence):
+        reviewed.append((question, claim["ref"], proposal["text"], evidence[0]["ref"]))
+        return proposal["text"] == proposals[1]["text"]
+
+    def defense(question, *_):
+        defended.append(question)
+        return {"citation": {"evidence": "E1", "locator": {"kind": "text", "line": 1}}}
+
+    got = run_case(cid, "How many units were sold?", think, good, criticise=lambda *_: proposals,
+                   defend=defense, critic_materiality=materiality)
+    assert got["state"] == "closed"
+    assert defended == [proposals[1]["text"]]
+    assert reviewed == [("How many units were sold?", "C1", p["text"], "E1") for p in proposals]
+    state = crossexam.state(G.read(cid, limit=1000)["records"])
+    assert [q["status"] for q in state["questions"]] == ["answered"]
+    assert [r["payload"]["outcome"] for r in log_of(cid, "note")
+            if r["payload"].get("run") == "critic_materiality"] == ["non_material", "material"]
+    assert G.verify(cid)["ok"]
+
+
+@pytest.mark.parametrize("materiality", [None, lambda *_: True, lambda *_: 0,
+                                         lambda *_: "no", lambda *_: None, lambda *_: 1 / 0])
+def test_unverified_or_material_criticism_is_not_silently_dismissed(materiality):
+    cid, defended = new_case(), []
+    got = run_case(cid, "p", think, good,
+                   criticise=lambda *_: [{"ask": "why", "text": "Why trust this figure?"}],
+                   defend=lambda question, *_: defended.append(question),
+                   critic_materiality=materiality)
+    assert got["state"] == "cannot decide"
+    assert defended == ["Why trust this figure?"]
+    assert got["open"][0]["id"] == "C1"
+
+
+def test_materiality_does_not_override_why_defense_or_problem_relevance():
+    why_critic = lambda *_: [{"ask": "why", "text": "Why trust the source?"}]
+    got = run_case(new_case(), "p", think, good, criticise=why_critic, defend=lambda *_: SUM,
+                   critic_materiality=lambda *_: True)
+    assert got["state"] == "cannot decide"
+    got = run_case(new_case(), "p", think, good, criticise=why_critic, defend=lambda *_: None,
+                   critic_materiality=lambda *_: False,
+                   relevance=lambda stage, *_: stage != "problem")
+    assert got["state"] == "cannot decide" and [o["id"] for o in got["open"]] == ["problem"]
+
+
+def test_materiality_only_sees_valid_proposals_and_cannot_edit_admitted_questions():
+    cid, seen, defended = new_case(), [], []
+
+    def materiality(question, claim, proposal, evidence):
+        seen.append(proposal["text"])
+        claim["text"] = "tampered"
+        proposal["text"] = "tampered"
+        evidence[0]["content"] = "tampered"
+        return True
+
+    def defense(question, claim, evidence):
+        defended.append((question, claim, evidence[0]["content"]))
+        return {"calculation": {"expression": "600 * 2", "claimed": "1200"}}
+
+    got = run_case(cid, "p", think, good,
+                   criticise=lambda *_: [{"ask": "invalid", "text": "bad"}, {"ask": "how", "text": "How many?"}],
+                   defend=defense, critic_materiality=materiality)
+    assert got["state"] == "closed" and seen == ["How many?"]
+    assert defended == [("How many?", "Sales were 1200 units.", "Sales were 1200 units in 2020.")]
+
+
+def test_materiality_checker_must_be_a_host_callback_not_the_critic():
+    critic = lambda *_: []
+    for materiality in (True, critic):
+        assert run_case(new_case(), "p", think, good, criticise=critic, defend=lambda *_: None,
+                        critic_materiality=materiality) == {"ok": False, "error": "bad_request"}
+    assert run_case(new_case(), "p", think, good, critic_materiality=lambda *_: False) == {
+        "ok": False, "error": "bad_request"
+    }
