@@ -93,5 +93,6 @@ Notes:
 
 - When autoscaling is enabled the Deployment omits `replicas`, so `helm upgrade` does not reset the autoscaler's count.
 - Autoscaling needs metrics-server in the cluster.
+- CPU autoscaling requires a CPU request in the service or chart defaults. Persistent services cannot enable HPA because the chart uses one `ReadWriteOnce` claim per service.
 - A PDB with `minAvailable: 1` on a single-replica service blocks voluntary node drains.
 - Scale-up was verified on `kind`. Scale-down and PDB behaviour during a real drain were not tested.
