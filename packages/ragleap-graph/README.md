@@ -28,7 +28,7 @@ related = graph.search_related_entities(["Acme Corp"], max_depth=2)
 ```
 
 <!-- AUTO-STATS:START -->
-**Current: v0.9.0** · 108 tests (92 passed without live credentials, 16 skipped)
+**Current: v0.11.0** · 254 tests (219 passed, 35 skipped)
 <!-- AUTO-STATS:END -->
 
 ## Architecture
