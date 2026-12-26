@@ -7,6 +7,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Per-service `nodeSelector`, `tolerations`, and `affinity` pod placement settings.
 - Persistent services can choose `storageClassName` and `accessModes`; the default remains `ReadWriteOnce`.
 - Per-service `startupProbe`, `readinessProbe`, and `livenessProbe` values pass through to the container when supplied.
 

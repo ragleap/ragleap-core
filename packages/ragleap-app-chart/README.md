@@ -103,6 +103,34 @@ services:
 
 The selected storage class must support the requested access modes.
 
+## Workload placement
+
+Set pod placement controls per service when a workload needs a particular
+node pool or must tolerate node taints. The chart passes these Kubernetes
+pod-spec fields through as configured:
+
+```yaml
+services:
+  - name: batch
+    image: example/batch:1
+    port: 8080
+    nodeSelector:
+      workload: batch
+    tolerations:
+      - key: workload
+        operator: Equal
+        value: batch
+        effect: NoSchedule
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: kubernetes.io/arch
+                  operator: In
+                  values: ["arm64"]
+```
+
 ## Container health probes
 
 Each service can set Kubernetes-native startup, readiness, and liveness
