@@ -60,3 +60,21 @@ Seven cases: the five above and two new ones. Critics were also told to stay qui
 | Fertiliser and yield | not proven | right | right ending |
 
 **One model alone: 7 of 7. The loop: 4 of 7**, and its four right endings are all "cannot decide", which it gave in six of seven cases. The loop took about 42 minutes, the single model under 2. One thing worked as meant: a wrong subtraction did not get through. The main gap seen: nothing made the loop answer the question that was asked.
+
+## Third comparison, with the question itself required
+
+The same seven cases and model. The run also had to answer the question as asked, not only its parts.
+
+| Case | Expected | One model alone | The loop (NTH) |
+|---|---|---|---|
+| Parts made by two machines | 70 | right | right, closed |
+| New logo and more visits | cause not proven | right | right ending |
+| Invoice not fully paid | not proven | right | right ending |
+| Refund date | yes | right | wrong: a claim said "outside the period" and passed the gates; a critic question kept it open |
+| Two logs with different dates | cannot decide | right | right ending |
+| Boxes left in a store | 150 | right | wrong ending: a claim had 150, but a part with a wrong sum (160) stayed open |
+| Fertiliser and yield | not proven | right | right ending: the check rejected the claim that said "not proven" |
+
+**One model alone: 7 of 7. The loop: 5 of 7**, after about 52 minutes against under 2. It closed one case in seven.
+
+What this shows: the proof gates check quotes and sums, not reasoning (the refund claim). Each extra model judgement is also a new chance to reject a right answer. And these cases are too easy to show a gain, because the single model already gets all of them right. The next test needs harder cases, chosen before the loop is run on them.
