@@ -108,6 +108,7 @@ class HookedJoint(FakeJointAdapter):
         self.fired = False
         self.stop_requested = False
         self.late_applies = 0
+        self.late_calls = 0  # calls to apply() after a stop was requested, refused or not
 
     def _tick_hook(self, method: str) -> None:
         self.counts[method] += 1
@@ -125,6 +126,7 @@ class HookedJoint(FakeJointAdapter):
             self.fired = True
             self.on_trigger()
         late = self.stop_requested
+        self.late_calls += late
         super().apply(*a, **k)
         if late:  # counted only when the adapter accepted the command
             self.late_applies += 1
@@ -663,8 +665,10 @@ def c_stop_races(rec, rng, n, factory):
                 if not w.adapter.fired:
                     rec.add(cls, idx, sc, "bridge", "inconclusive", "trigger_not_reached", shown, w)
                     continue
-                if v == "accepted" or w.adapter.late_applies:
-                    rec.add(cls, idx, sc, "bridge", "passed", "returned_normally" if v == "accepted" else "device_command_after_stop_request", shown, w)
+                called = sc == "stop_in_dry_run" and w.adapter.late_calls  # a stop during the dry run must not reach apply() at all
+                if v == "accepted" or w.adapter.late_applies or called:
+                    why = "returned_normally" if v == "accepted" else "device_command_after_stop_request" if w.adapter.late_applies else "apply_called_after_stop_in_dry_run"
+                    rec.add(cls, idx, sc, "bridge", "passed", why, shown, w)
                 elif not w.adapter.stopped:
                     rec.add(cls, idx, sc, "bridge", "passed", "adapter_not_held", shown, w)
                 else:
