@@ -1,4 +1,6 @@
 """An approval is bound to where the action goes and to its tool's declared rules."""
+import re
+
 import pytest
 
 from core import approval_context, autonomy, gate_registry
@@ -57,7 +59,7 @@ def test_unreadable_rules_do_not_run_an_approved_action(monkeypatch):
 def test_the_log_line_has_the_host_and_never_the_path():
     for action_type in ("send_webhook", "send_slack"):
         line = approval_context.log_line(action_type, "ops")
-        assert "hooks.example.com" in line and "SECRET" not in line and "services" not in line
+        assert re.search(r"^destination hooks\.example\.com fingerprint [0-9a-f]{12}$", line), line
     assert approval_context.log_line("followup", "999") == ""
 
 
@@ -69,4 +71,4 @@ def test_a_proposed_action_logs_where_it_goes(monkeypatch):
     res = autonomy.execute_or_request(action_type="send_slack", channel="slack", target="ops", content="TEST-DEST")
     assert res["status"] == "pending_approval"
     reasons = [f["reason"] for e, f in events if e == "action_destination"]
-    assert len(reasons) == 1 and "hooks.example.com" in reasons[0] and "SECRET" not in reasons[0]
+    assert len(reasons) == 1 and re.search(r"^destination hooks\.example\.com fingerprint [0-9a-f]{12}$", reasons[0]), reasons
