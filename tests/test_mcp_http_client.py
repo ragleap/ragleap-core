@@ -1,19 +1,21 @@
 """
 PR 2c: the MCP client goes through the shared HTTP client as trust "owner" with enforce=True. These tests use the REAL client with DNS and the
-connection faked (no network): the address matrix, the allow list, the header handling, the shared time budget, and the pin that the server
-URL can only come from MCP_SERVERS.
+connection faked (no network): the address matrix, the allow list, the header handling, the shared time budget, the pin that the server
+URL can only come from MCP_SERVERS, what each exit of call_tool says became of the tool call, the whole request, and the log lines.
 """
 import ast
 import json
 import logging
 import os
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
-from core import action_senders
+from core import action_senders, autonomy, tenant
 from core import http_client as hc
 from core import mcp_client
+from core.action_result import ActionResult
 
 PUBLIC_IP = "93.184.216.34"
 INIT = {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18"}}
@@ -334,3 +336,319 @@ def test_the_request_is_told_the_call_deadline(monkeypatch):
     monkeypatch.setattr(mcp_client.http_client, "request", spy)
     out, _ = _run()
     assert out == "MCP demo.lookup: ok\nfound it" and len(seen) == 3 and len(set(seen)) == 1 and seen[0] is not None
+
+
+# ---- what became of the tool call: each exit of call_tool is a typed result ----
+
+INITIALIZE, INITIALIZED, TOOLS_CALL = SEQUENCE = ["initialize", "notifications/initialized", "tools/call"]
+MARK = "SERVER-CHOSEN"                                       # in every part of an answer that the server chooses
+JSON_TYPE = {"content-type": "application/json", "x-note": MARK}
+FAILED = "MCP demo.lookup: failed; see server logs."
+BUDGET = "MCP demo.lookup: failed (call time budget used up)"
+URL_REFUSED = "MCP demo.lookup: refused (server URL not allowed)"
+REQUEST_REFUSED = "MCP demo.lookup: refused (request not allowed)"
+
+
+def _answer(body, status=200, headers=JSON_TYPE):
+    """One HTTP answer of the server; a body that is not bytes is sent as JSON."""
+    return status, dict(headers), body if isinstance(body, bytes) else json.dumps(body).encode(), PUBLIC_IP
+
+
+def _raises(error):
+    """An answer that raises this error instead."""
+    def answer(payload):
+        raise error
+    return answer
+
+
+def _tool(*content, **result):
+    """The answer to tools/call with these content parts (a string is a text part)."""
+    parts = [{"type": "text", "text": c} if isinstance(c, str) else c for c in content]
+    return _answer({"jsonrpc": "2.0", "id": 2, "result": {"content": parts, **result}})
+
+
+SERVER = {INITIALIZE: _answer({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": MARK, "serverInfo": {"name": MARK}}},
+                              headers={**JSON_TYPE, "mcp-session-id": MARK}),
+          INITIALIZED: _answer(MARK.encode(), 202),
+          TOOLS_CALL: _tool("found it")}
+
+
+def _call(monkeypatch, responses=None, lookups=None, seconds=None, env=None, tenant_id="default", target="demo.lookup", content="{}"):
+    """One call through the real client, on a clock that the caller and the client share. responses: the answer to a method; lookups: what the
+    nth DNS lookup gives (an address or an error); seconds: how long the request of a method takes. Returns (result, requests seen)."""
+    clock, asked = [1000.0], []
+    for module in (mcp_client, hc):
+        monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    for name, value in (env or {}).items():
+        monkeypatch.setenv(name, value)
+    seen, fake = _server({**SERVER, **(responses or {})})
+
+    def send(dest, method, headers, body, *rest):
+        clock[0] += (seconds or {}).get(json.loads(body)["method"], 0.0)
+        return fake(dest, method, headers, body, *rest)
+
+    def resolve(host, port):
+        asked.append(host)
+        found = (lookups or {}).get(len(asked), PUBLIC_IP)
+        if isinstance(found, Exception):
+            raise found
+        return _addr(found)
+    with patch.object(hc, "_resolve", resolve), patch.object(hc, "_send", send), tenant.use_tenant(tenant_id):
+        return mcp_client.call_tool(target, content), seen
+
+
+# failures of one request, at any of the three
+HTTP_FAILURES = [
+    ("HTTP 500", _answer(MARK.encode(), 500)),
+    ("a redirect", _answer(MARK.encode(), 302, {"location": "https://%s.example.com/" % MARK})),
+    ("a timeout", _raises(hc.Failed("timeout"))),
+    ("a protocol error", _raises(hc.Failed("protocol"))),
+    ("an answer that is too large", _raises(hc.Failed("too_large"))),
+    ("another error", _raises(RuntimeError(MARK))),
+]
+# answers to a request that expects a JSON-RPC response
+BAD_ANSWERS = [
+    ("an answer that is not JSON", _answer(MARK.encode())),
+    ("a JSON-RPC error", _answer({"jsonrpc": "2.0", "id": 1, "error": {"code": -32000, "message": MARK}})),
+    ("a JSON list", _answer([MARK])),
+    ("an empty JSON object", _answer({})),
+    ("an event stream without a response", _answer(b"data: " + MARK.encode() + b"\n\n", headers={"content-type": "text/event-stream"})),
+]
+NO_RESULT = [("missing", {}), ("null", {"result": None}), ("a list", {"result": [MARK]}), ("an empty list", {"result": []}),
+             ("a string", {"result": MARK}), ("an empty string", {"result": ""}), ("a number", {"result": 0}), ("false", {"result": False})]
+
+# name, how the call goes, effect, reason, text, how many of the three requests reached the connection
+OUTCOMES = [
+    ("not for this tenant", {"tenant_id": "acme"}, "not_run", "not_for_tenant", "MCP demo.lookup: refused (not available for this tenant yet)", 0),
+    ("not on the allow list", {"target": "demo.other"}, "not_run", "refused_target", "MCP demo.other: refused (not allowlisted)", 0),
+    ("arguments are not an object", {"content": "[1]"}, "not_run", "refused_input",
+     "MCP demo.lookup: refused (arguments must be a JSON object)", 0),
+    ("arguments are not JSON", {"content": "{not json"}, "not_run", "refused_input", FAILED, 0),
+    ("arguments are nested too deep", {"content": "[" * 200000}, "not_run", "refused_input", FAILED, 0),
+    # the client refuses the request; a header is only refused at the first two, because the third has the headers of the second
+    ("the token cannot be a header", {"env": {"MCP_TOKEN_DEMO": "a\nb"}}, "not_run", "refused_target", REQUEST_REFUSED, 0),
+    ("the session id cannot be a header", {"responses": {INITIALIZE: _answer(INIT, headers={**JSON_TYPE, "mcp-session-id": MARK + "\r\n x"})}},
+     "not_run", "refused_target", REQUEST_REFUSED, 1),
+    ("the answer to tools/call has no isError", {}, "done", None, "MCP demo.lookup: ok\nfound it", 3),
+    ("isError is false", {"responses": {TOOLS_CALL: _tool("found it", isError=False)}}, "done", None, "MCP demo.lookup: ok\nfound it", 3),
+    ("a text that ends in failed", {"responses": {TOOLS_CALL: _tool("nightly build: failed")}}, "done", None,
+     "MCP demo.lookup: ok\nnightly build: failed", 3),
+    ("a text that starts with ERROR", {"responses": {TOOLS_CALL: _tool("ERROR 7 was fixed")}}, "done", None,
+     "MCP demo.lookup: ok\nERROR 7 was fixed", 3),
+    ("the result is an empty object", {"responses": {TOOLS_CALL: _answer({"jsonrpc": "2.0", "id": 2, "result": {}})}}, "done", None,
+     "MCP demo.lookup: ok\n", 3),
+    ("the error member is null", {"responses": {TOOLS_CALL: _answer({**CALL, "error": None})}}, "done", None, "MCP demo.lookup: ok\nfound it", 3),
+    ("isError is true", {"responses": {TOOLS_CALL: _tool("no such invoice", isError=True)}}, "unknown", "outcome_unknown",
+     "MCP demo.lookup: error\nno such invoice", 3),
+    ("the content cannot be read", {"responses": {TOOLS_CALL: _tool({"type": "text", "text": 7})}}, "unknown", "outcome_unknown", FAILED, 3),
+    ("initialize: the result is a list", {"responses": {INITIALIZE: _answer({"jsonrpc": "2.0", "id": 1, "result": [MARK]})}},
+     "not_run", "handshake_failed", FAILED, 1),
+]
+OUTCOMES += [(f"tools/call: the result is {name}", {"responses": {TOOLS_CALL: _answer({"jsonrpc": "2.0", "id": 2, **fields})}},
+              "unknown", "outcome_unknown", FAILED, 3) for name, fields in NO_RESULT]
+for _n, _method in enumerate(SEQUENCE, 1):
+    _sent = _method == TOOLS_CALL                            # a failure of the third request can follow the tool call
+    OUTCOMES += [
+        (f"{_method}: the address is refused", {"lookups": {_n: "10.0.0.5"}}, "not_run", "refused_target", URL_REFUSED, _n - 1),
+        (f"{_method}: no name lookup", {"lookups": {_n: OSError("down")}}, "not_run", "host_unreachable", FAILED, _n - 1),
+        (f"{_method}: no connection", {"responses": {_method: _raises(hc.Failed("connect"))}}, "not_run", "host_unreachable", FAILED, _n),
+        (f"{_method}: TLS failed", {"responses": {_method: _raises(hc.Failed("tls"))}}, "not_run", "host_unreachable", FAILED, _n),
+        (f"{_method}: the budget runs out during it", {"seconds": {_method: 60.0}, "responses": {_method: _raises(hc.Failed("timeout"))}},
+         "unknown" if _sent else "not_run", "timed_out", BUDGET, _n),
+    ]
+    if _n > 1:                                               # the first request always has the whole budget
+        OUTCOMES.append((f"{_method}: the budget is used up before it", {"seconds": {SEQUENCE[_n - 2]: 59.5}},
+                         "not_run", "timed_out", BUDGET, _n - 1))
+    OUTCOMES += [(f"{_method}: {name}", {"responses": {_method: answer}}, "unknown" if _sent else "not_run",
+                  "outcome_unknown" if _sent else "handshake_failed", FAILED, _n)
+                 for name, answer in HTTP_FAILURES + (BAD_ANSWERS if _method != INITIALIZED else [])]
+
+
+@pytest.mark.parametrize("name,case,effect,reason,text,requests", OUTCOMES, ids=[o[0] for o in OUTCOMES])
+def test_each_exit_says_what_became_of_the_tool_call(monkeypatch, name, case, effect, reason, text, requests):
+    r, seen = _call(monkeypatch, **case)
+    assert isinstance(r, ActionResult), r
+    assert (r.effect, r.failure, str(r)) == (effect, reason, text)
+    assert autonomy.result_failed(r) == reason
+    assert [s["payload"]["method"] for s in seen] == SEQUENCE[:requests]
+    if effect == "not_run":
+        assert MARK not in r                                 # the run is not tainted then, so nothing the server chose may be in the text
+
+
+@pytest.mark.parametrize("code", ["timeout", "budget", "too_large", "protocol", "redirect_not_followed"])
+def test_a_failure_that_can_follow_a_written_request_is_not_in_the_never_written_list(code):
+    # _rpc turns the budget into its own exception first, so the result alone would not show a wrong entry in this list
+    assert code in hc.REASONS and code not in mcp_client._NEVER_WRITTEN
+
+
+def test_a_budget_too_small_for_the_first_request_sends_nothing(monkeypatch):
+    monkeypatch.setattr(mcp_client, "CALL_BUDGET", 0.5)
+    r, seen = _call(monkeypatch)
+    assert isinstance(r, ActionResult), r
+    assert (r.effect, r.failure, str(r), seen) == ("not_run", "timed_out", BUDGET, [])
+
+
+@pytest.mark.parametrize("status,effect", [(199, "unknown"), (200, "done"), (299, "done"), (300, "unknown")])
+def test_only_a_2xx_answer_to_the_tool_call_counts(monkeypatch, status, effect):
+    r, _seen = _call(monkeypatch, {TOOLS_CALL: _answer(CALL, status)})
+    assert isinstance(r, ActionResult), r
+    assert (r.effect, str(r)) == (effect, "MCP demo.lookup: ok\nfound it" if effect == "done" else FAILED)
+
+
+@pytest.mark.parametrize("is_error,effect", [(False, "done"), (True, "unknown")])
+def test_a_long_result_is_cut_at_the_cap_and_keeps_its_type(monkeypatch, is_error, effect):
+    head = "MCP demo.lookup: %s\n" % ("error" if is_error else "ok")
+    fits = "x" * (mcp_client.MAX_RESULT_CHARS - len(head) - 1) + "y"
+    for text in (fits, fits + "z"):
+        r, _seen = _call(monkeypatch, {TOOLS_CALL: _tool(text, isError=is_error)})
+        assert isinstance(r, ActionResult), r[:40]
+        assert (r.effect, str(r)) == (effect, head + fits) and len(r) == 2000
+
+
+# ---- the whole request, and how the answer is read ----
+
+def _requests(monkeypatch, **case):
+    """The positional and keyword arguments of each request that call_tool makes of the client."""
+    made, real = [], hc.request
+
+    def spy(*args, **kwargs):
+        made.append((args, {**kwargs, "headers": dict(kwargs["headers"])}))       # a copy: call_tool adds to its headers later
+        return real(*args, **kwargs)
+    monkeypatch.setattr(mcp_client.http_client, "request", spy)
+    try:
+        r, _seen = _call(monkeypatch, **case)
+    finally:
+        monkeypatch.setattr(mcp_client.http_client, "request", real)
+    return r, made
+
+
+def test_the_three_requests_are_exactly_these(monkeypatch):
+    r, made = _requests(monkeypatch, content='{"q": "invoice 7"}', seconds={INITIALIZE: 20.0, INITIALIZED: 20.0})
+    assert r == "MCP demo.lookup: ok\nfound it"
+    first = {"Accept": "application/json, text/event-stream", "Authorization": "Bearer s3cret-token"}
+    later = {**first, "Mcp-Session-Id": MARK, "MCP-Protocol-Version": MARK}
+    payloads = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "ragleap-core", "version": "0.1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "lookup", "arguments": {"q": "invoice 7"}}}]
+    assert made == [(("POST", "https://mcp.example.com/mcp"), {
+        "json": payload, "headers": headers, "timeout": 20, "total_timeout": total, "max_bytes": 262144, "allow_http": False,
+        "purpose": "mcp:demo", "trust": "owner", "enforce": True, "budget_deadline": 1060.0})
+        for payload, headers, total in zip(payloads, (first, later, later), (30, 30, 20.0))]
+
+
+@pytest.mark.parametrize("result", [{}, {"result": None}, {"result": {}}, {"result": {"protocolVersion": ""}}])
+def test_a_server_that_names_no_session_and_no_version_gets_our_version_and_no_session(monkeypatch, result):
+    monkeypatch.delenv("MCP_TOKEN_DEMO")
+    r, made = _requests(monkeypatch, responses={INITIALIZE: _answer({"jsonrpc": "2.0", "id": 1, **result})})
+    assert r == "MCP demo.lookup: ok\nfound it"
+    accept = {"Accept": "application/json, text/event-stream"}
+    assert [kw["headers"] for _args, kw in made] == [accept] + [{**accept, "MCP-Protocol-Version": "2025-06-18"}] * 2
+
+
+def test_a_server_gets_its_own_url_and_its_own_token(monkeypatch):
+    env = {"MCP_SERVERS": "demo=https://mcp.example.com/mcp,other=https://other.example.com/rpc", "MCP_ALLOWED_TOOLS": "demo.lookup,other.lookup",
+           "MCP_TOKEN_OTHER": "other-token"}
+    _r, made = _requests(monkeypatch, env=env, target="other.lookup")
+    assert [(args[1], kw["headers"]["Authorization"]) for args, kw in made] == [("https://other.example.com/rpc", "Bearer other-token")] * 3
+
+
+@pytest.mark.parametrize("server,purpose", [("A b_c-1", "mcp:Ab_c-1"), ("s" * 41, "mcp:" + "s" * 40), ("\u00e9", "mcp:server")])
+def test_the_purpose_is_the_cleaned_server_name_or_a_fixed_word(monkeypatch, server, purpose):
+    env = {"MCP_SERVERS": server + "=https://mcp.example.com/m", "MCP_ALLOWED_TOOLS": server + ".lookup"}
+    _r, made = _requests(monkeypatch, env=env, target=server + ".lookup")
+    assert [kw["purpose"] for _args, kw in made] == [purpose] * 3
+
+
+@pytest.mark.parametrize("target,content,name,arguments", [
+    ("  demo.a.b ", ' {"n": 1} ', "a.b", {"n": 1}), ("demo.lookup", "", "lookup", {}), ("demo.lookup", " \n", "lookup", {}),
+    ("demo.lookup", None, "lookup", {})])
+def test_the_target_and_the_arguments_are_trimmed_and_may_be_empty(monkeypatch, target, content, name, arguments):
+    _r, seen = _call(monkeypatch, env={"MCP_ALLOWED_TOOLS": "demo.lookup,demo.a.b"}, target=target, content=content)
+    assert seen[2]["payload"]["params"] == {"name": name, "arguments": arguments}
+
+
+def test_no_target_is_refused_as_not_allowlisted(monkeypatch):
+    r, seen = _call(monkeypatch, target=None)
+    assert (r, seen) == ("MCP : refused (not allowlisted)", [])
+
+
+@pytest.mark.parametrize("content,shown", [
+    (["not a part", {"type": "image", "text": "an image"}, {"text": "no type"}, {"type": "text"}, {"type": "text", "text": "a"},
+      {"type": "text", "text": "b"}], "\na\nb"),
+    ([], ""), (None, "")])
+def test_only_the_text_parts_are_shown(monkeypatch, content, shown):
+    r, _seen = _call(monkeypatch, {TOOLS_CALL: _answer({"jsonrpc": "2.0", "id": 2, "result": {"content": content}})})
+    assert r == "MCP demo.lookup: ok\n" + shown
+
+
+def test_an_event_stream_is_read_up_to_the_first_response_with_the_id_of_the_request(monkeypatch):
+    other = json.dumps({**CALL, "result": {"content": [{"type": "text", "text": "not this one"}]}})
+    lines = ["event: message", "note:" + other, "data: {broken", "data: [2]",
+             "data: " + other.replace('"id": 2', '"id": 1') + "\r"          # a lone CR also ends a line
+             "data:" + json.dumps(CALL) + "\u00a0", "data: " + other]      # no space is needed after the colon, and a stray blank is trimmed
+    r, _seen = _call(monkeypatch, {TOOLS_CALL: _answer("\n".join(lines).encode(), headers={"content-type": "text/event-stream"})})
+    assert r == "MCP demo.lookup: ok\nfound it"
+
+
+def test_the_handshake_may_be_answered_as_an_event_stream(monkeypatch):
+    stream = b"data: " + json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-03-26"}}).encode()
+    r, seen = _call(monkeypatch, {INITIALIZE: _answer(stream, headers={"content-type": "text/event-stream"})})
+    assert r == "MCP demo.lookup: ok\nfound it" and seen[2]["headers"]["MCP-Protocol-Version"] == "2025-03-26"
+
+
+def test_bytes_that_are_not_utf8_and_a_missing_content_type_do_not_lose_the_answer(monkeypatch):
+    body = json.dumps(CALL).encode().replace(b"found it", b"found \xff")
+    r, _seen = _call(monkeypatch, {TOOLS_CALL: _answer(body, headers={})})
+    assert r == "MCP demo.lookup: ok\nfound \ufffd"
+
+
+def test_a_request_outside_a_call_has_no_budget_and_the_general_purpose(monkeypatch):
+    made = []
+
+    def request(*args, **kwargs):
+        made.append((kwargs["total_timeout"], kwargs["budget_deadline"], kwargs["purpose"]))
+        return SimpleNamespace(status=202, headers={"x-a": "b"}, body=b"not read")
+    monkeypatch.setattr(mcp_client.http_client, "request", request)
+    assert mcp_client._rpc("https://mcp.example.com/mcp", {}, {}) == (None, {"x-a": "b"}) and made == [(30, None, "mcp")]
+
+    def out_of_budget(*args, **kwargs):
+        raise hc.Failed("budget")
+    monkeypatch.setattr(mcp_client.http_client, "request", out_of_budget)
+    with pytest.raises(mcp_client.CallBudgetExhausted) as e:
+        mcp_client._rpc("https://mcp.example.com/mcp", {}, {})
+    assert (str(e.value), e.value.numbers) == ("the call used up its time budget", "spent 0.00 s of 60 s; ")
+    assert e.value.__suppress_context__                      # the client's own error is not shown a second time in a traceback
+    with pytest.raises(mcp_client.CallBudgetExhausted) as e:
+        mcp_client._rpc("https://mcp.example.com/mcp", {}, {}, deadline=0.0)
+    assert str(e.value) == "the call used up its time budget"
+
+
+# ---- the log lines ----
+
+@pytest.mark.parametrize("case,line", [
+    ({"tenant_id": "acme"}, "MCP call demo.lookup refused: not available for this tenant yet"),
+    ({"target": "demo.other"}, "MCP target 'demo.other' is not in MCP_ALLOWED_TOOLS - refused"),
+    ({"lookups": {1: "10.0.0.5"}}, "MCP call demo.lookup refused by the HTTP client (private_refused)"),
+    ({"seconds": {INITIALIZE: 59.5}}, "MCP call demo.lookup: the call time budget (60s) was used up "
+                                      "(spent 59.50 s of 60 s; 0.50 s left, the next request needs 1.0 s)"),
+    ({"seconds": {INITIALIZE: 61.0}}, "MCP call demo.lookup: the call time budget (60s) was used up "
+                                      "(spent 61.00 s of 60 s; 0.00 s left, the next request needs 1.0 s)"),
+    ({"seconds": {TOOLS_CALL: 60.5}, "responses": {TOOLS_CALL: _raises(hc.Failed("timeout"))}},
+     "MCP call demo.lookup: the call time budget (60s) was used up (spent 60.50 s of 60 s; over the budget by 0.50 s; this request ran 60.50 s)"),
+    ({"content": "{"}, "MCP call demo.lookup failed: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"),
+    ({"responses": {INITIALIZE: _answer(b"", 503)}}, "MCP call demo.lookup failed: HTTP 503"),
+    ({"responses": {TOOLS_CALL: _raises(hc.Failed("tls"))}}, "MCP call demo.lookup failed: the secure connection could not be set up or verified"),
+    ({"seconds": {TOOLS_CALL: 20.0}, "responses": {TOOLS_CALL: _raises(hc.Failed("timeout"))}},
+     "MCP call demo.lookup failed: the destination was too slow (budget left 40.00 s; this request ran 20.00 s)"),
+    ({"responses": {TOOLS_CALL: _answer([1])}}, "MCP call demo.lookup failed: no JSON-RPC response"),
+    ({"responses": {TOOLS_CALL: _answer({"id": 2, "result": [1]})}}, "MCP call demo.lookup failed: no result object"),
+    ({"responses": {TOOLS_CALL: _answer({"id": 2, "error": "e" * 201})}}, "MCP call demo.lookup failed: server error: " + "e" * 200),
+], ids=["tenant", "allow list", "refused", "budget before a request", "budget overrun before a request", "budget during a request",
+        "arguments", "status", "client failure", "timeout with budget left", "no response", "no result", "JSON-RPC error"])
+def test_a_call_that_did_not_work_writes_one_log_line_with_the_target_and_the_cause(monkeypatch, caplog, case, line):
+    caplog.set_level(logging.DEBUG)
+    _call(monkeypatch, **case)
+    assert [(r.levelname, r.getMessage()) for r in caplog.records if r.name == mcp_client.logger.name] == [("ERROR", line)]
+    assert "s3cret-token" not in caplog.text
