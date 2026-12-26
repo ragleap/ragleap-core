@@ -43,6 +43,7 @@ services:
     port: 5432
     replicaCount: 1          # stateful services should not be scaled via this field
     persistent: true
+    mountPath: /var/lib/postgresql/data
     storage: 10Gi
     dependsOn: []             # no outbound deps — still gets its own deny-all ingress policy
     expose: false
@@ -64,7 +65,7 @@ services:
     # the actual mounted volume or data silently won't persist.
     env:
       - name: PGDATA
-        value: /data/pgdata
+        value: /var/lib/postgresql/data/pgdata
       - name: POSTGRES_PASSWORD
         value: test-password-not-for-production
 
