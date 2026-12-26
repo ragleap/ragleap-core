@@ -1,4 +1,5 @@
 {{- range $svc := .Values.services }}
+{{- $mountPath := $svc.mountPath | default "/data" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -18,17 +19,37 @@ spec:
       labels:
         {{- include "ragleap-app-chart.serviceLabels" (dict "Release" $.Release "service" $svc) | nindent 8 }}
     spec:
+      {{- with $svc.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $svc.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $svc.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- if $svc.initChown }}
+      {{- $securityContext := $svc.securityContext | default dict }}
+      {{- if not (hasKey $securityContext "runAsUser") }}
+        {{- fail (printf "service %q sets initChown but needs securityContext.runAsUser" $svc.name) }}
+      {{- end }}
+      {{- $runAsUser := get $securityContext "runAsUser" }}
+      {{- if not (regexMatch "^[0-9]+$" (printf "%v" $runAsUser)) }}
+        {{- fail (printf "service %q sets initChown but needs a numeric securityContext.runAsUser" $svc.name) }}
+      {{- end }}
       initContainers:
         - name: fix-permissions
           image: busybox:1.36
-          command: ["sh", "-c", "chown -R {{ $svc.securityContext.runAsUser }}:{{ $svc.securityContext.runAsUser }} /data"]
+          command: ["chown", "-R", "{{ $runAsUser }}:{{ $runAsUser }}", {{ $mountPath | quote }}]
           securityContext:
             runAsUser: 0
             runAsNonRoot: false
           volumeMounts:
             - name: data
-              mountPath: /data
+              mountPath: {{ $mountPath | quote }}
       {{- end }}
       containers:
         - name: {{ $svc.name }}
@@ -41,6 +62,18 @@ spec:
           {{- end }}
           ports:
             - containerPort: {{ $svc.port }}
+          {{- if $svc.startupProbe }}
+          startupProbe:
+            {{- toYaml $svc.startupProbe | nindent 12 }}
+          {{- end }}
+          {{- if $svc.readinessProbe }}
+          readinessProbe:
+            {{- toYaml $svc.readinessProbe | nindent 12 }}
+          {{- end }}
+          {{- if $svc.livenessProbe }}
+          livenessProbe:
+            {{- toYaml $svc.livenessProbe | nindent 12 }}
+          {{- end }}
           {{- if $svc.env }}
           env:
             {{- toYaml $svc.env | nindent 12 }}
@@ -52,7 +85,7 @@ spec:
           {{- if $svc.persistent }}
           volumeMounts:
             - name: data
-              mountPath: /data
+              mountPath: {{ $mountPath | quote }}
           {{- end }}
       {{- if $svc.persistent }}
       volumes:

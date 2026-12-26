@@ -6,7 +6,7 @@
 
   <groupId>com.ragleap</groupId>
   <artifactId>ragleap-app-chart</artifactId>
-  <version>0.3.3</version>
+  <version>0.3.4</version>
   <name>Ragleap App Chart Resources</name>
   <description>Java JAR distribution of the Ragleap application Helm chart resources.</description>
   <url>https://github.com/ragleap/ragleap-core</url>
