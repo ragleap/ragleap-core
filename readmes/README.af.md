@@ -471,7 +471,7 @@ Sien [`ROADMAP.md`](../ROADMAP.md) vir die volledige geskiedenis per fase.
 
 ## Bydraes
 
-RagLeap Core werk, is getoets en aanvaar nou bydraes. Sien [`CONTRIBUTING.md`](../CONTRIBUTING.md) vir hoe om te begin, en kyk na die etiket [good first issue](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) vir afgebakende take.
+RagLeap Core werk, is getoets en aanvaar nou bydraes. Sien [`CONTRIBUTING.md`](../CONTRIBUTING.md) vir hoe om te begin, en kyk na die etiket [good first issue](https://github.com/ragleap/ragleap-core/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) vir afgebakende take.
 
 Wil jy presies sien waaraan gewerk word en watter take beskikbaar is? Kyk na die [projekbord](https://github.com/users/antonyrag/projects/1) — kwessies is gemerk as Good First Issue, Ready (Scoped) of Needs Scoping. Só kan jy iets kies wat pas by hoeveel ontwerpwerk jy wil doen teenoor bloot bouwerk.
 
@@ -479,8 +479,8 @@ Wil jy presies sien waaraan gewerk word en watter take beskikbaar is? Kyk na die
 
 ## Gemeenskap
 
-- [GitHub Issues](../../issues) — foute en funksieversoeke
-- [GitHub Discussions](../../discussions) — idees en vrae
+- [GitHub Issues](https://github.com/ragleap/ragleap-core/issues) — foute en funksieversoeke
+- [GitHub Discussions](https://github.com/ragleap/ragleap-core/discussions) — idees en vrae
 - [ragleap.com](https://ragleap.com) — die projekwebwerf
 
 ## Lisensie
