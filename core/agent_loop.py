@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from core import budget, subagents
+from core import budget, subagents, tool_rules
 from core.employees import actions
 from core.employees._db import get_connection
 
@@ -40,8 +40,8 @@ SUMMARY_MAX_TOKENS = 400
 OBS_CAP = 1500
 OBS_PROMPT_CAP = 4000
 TEXT_CAP = 2000
-OUTBOUND_TOOLS = frozenset({"send_webhook", "send_slack", "send_email", "update_crm_record", "schedule_event", "mcp_call", "fetch_page", "write_file", "delete_file"})
-TAINTING_TOOLS = frozenset({"fetch_page", "mcp_call", "list_files", "read_file", "preview_change"})
+OUTBOUND_TOOLS = tool_rules.OUTBOUND_BUILTINS      # core/tool_rules.py is the one source
+TAINTING_TOOLS = tool_rules.TAINTING_BUILTINS
 RUN_STATUSES = ("running", "waiting_approval", "done", "failed", "rejected", "budget", "cancelled")
 FINISHED_STATUSES = ("done", "failed", "rejected", "budget", "cancelled")
 CANCEL_STALE_SECONDS = 900   # a run still "running" this long after its last update has no live thread (for example after a restart)
@@ -312,22 +312,45 @@ def tree(run_id: str) -> Optional[Dict]:
     return node(rows[top["id"]])
 
 
-def _end_cancelled(run_id: str, expected_status: str) -> bool:
-    """Mark a run cancelled only if it still has the status we saw (a decision made at the same moment wins)."""
+def _end_cancelled(run_id: str, expected_status: str, action_id: Optional[str] = None,
+                   decided_by: Optional[Dict] = None) -> bool:
+    """Mark a run cancelled only if it still has the status we saw (a decision made at the same moment wins).
+
+    Its pending action is removed in the same transaction: either both happen or neither does. If it fails the run keeps
+    waiting with cancel_requested set, and an approval of that action is refused."""
     conn = get_connection()
     try:
+        if getattr(conn, "autocommit", False) is True:
+            conn.autocommit = False
         cur = conn.cursor()
+        row = None
+        if action_id:
+            # The pending row first, then the run: the same lock order as an approval.
+            cur.execute("DELETE FROM autonomy_pending WHERE action_id = %s "
+                        "RETURNING action_type, channel, target, content, role", (action_id,))
+            row = cur.fetchone()
         cur.execute(
             "UPDATE agent_runs SET status = 'cancelled', pending_action_id = NULL, summary = %s, updated_at = now() "
             "WHERE id = %s AND status = %s",
             ("Stopped: cancelled by the owner.", str(run_id), expected_status),
         )
         done = cur.rowcount == 1
-        conn.commit()
+        if done:
+            conn.commit()
+        else:
+            conn.rollback()
         cur.close()
-        return done
     finally:
         conn.close()
+    if done and row:
+        try:
+            from core import autonomy
+            autonomy.record_cancel_rejection(action_id, *row, decided_by=decided_by)
+        except Exception as e:
+            logger.warning("Cancelled run %s: its pending action was removed but not logged (%s)", run_id, type(e).__name__)
+    elif done and action_id:
+        logger.warning("The pending action of cancelled run %s was not found (already decided, expired or removed)", run_id)
+    return done
 
 
 def _flag_cancel(run_id: str) -> None:
@@ -438,15 +461,8 @@ def cancel_run(run_id: str, decided_by: Optional[Dict] = None) -> Optional[Dict]
         try:
             _flag_cancel(rid)
             if r["status"] == "waiting_approval" or _is_stale(r):
-                if _end_cancelled(rid, r["status"]):
+                if _end_cancelled(rid, r["status"], r.get("pending_action_id"), decided_by):
                     cancelled.append(rid)
-                    if r.get("pending_action_id"):
-                        try:
-                            from core import autonomy
-                            if autonomy.resolve_pending(r["pending_action_id"], approve=False, decided_by=decided_by) is None:
-                                logger.warning("The pending action of cancelled run %s was not found (already decided, expired or removed)", rid)
-                        except Exception as e:
-                            logger.warning("Could not reject the pending action of a cancelled run (non-fatal): %s", e)
                     continue
             stopping.append(rid)
         except Exception as e:

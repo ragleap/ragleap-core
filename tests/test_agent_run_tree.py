@@ -126,19 +126,44 @@ def test_the_tree_of_an_unknown_run_is_none_and_the_size_is_limited(monkeypatch)
 
 # ---------------- cancel ----------------
 
+def _pending(action_id):
+    """A real pending row, which the cancel must remove."""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM autonomy_pending WHERE action_id = %s", (action_id,))
+        cur.execute("INSERT INTO autonomy_pending (action_id, action_type, channel, target, content) "
+                    "VALUES (%s, 'send_webhook', 'webhook', 'ops', 'TEST-TREE')", (action_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _is_pending(action_id):
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM autonomy_pending WHERE action_id = %s", (action_id,))
+        return cur.fetchone() is not None
+    finally:
+        conn.close()
+
+
 def test_cancelling_a_run_waiting_for_approval_ends_it_and_rejects_the_action(rejected):
+    _pending("ABCD1234")
     rid = mk(status="waiting_approval", pending="ABCD1234")
     out = agent_loop.cancel_run(rid)
     assert out == {"run_id": rid, "cancelled": [rid], "stopping": [], "already_finished": []}
     got = agent_loop.get_run(rid)
     assert got["status"] == "cancelled" and got["pending_action_id"] is None and got["cancel_requested"] is True
     assert got["summary"] == "Stopped: cancelled by the owner."
-    assert rejected == [("ABCD1234", False)]
+    assert not _is_pending("ABCD1234")
     agent_loop.on_resolved("ABCD1234", True, "executed anyway")     # a late approval must not revive the run
     assert agent_loop.get_run(rid)["status"] == "cancelled"
 
 
 def test_cancel_goes_down_the_tree_and_leaves_finished_runs_alone(rejected):
+    _pending("EFGH5678")
     top = mk()
     child = mk(parent=top, depth=1, status="waiting_approval", pending="EFGH5678")
     grand = mk(parent=child, depth=2, status="done")
@@ -148,7 +173,7 @@ def test_cancel_goes_down_the_tree_and_leaves_finished_runs_alone(rejected):
     assert agent_loop.get_run(child)["status"] == "cancelled"
     done = agent_loop.get_run(grand)
     assert done["status"] == "done" and done["cancel_requested"] is False
-    assert rejected == [("EFGH5678", False)]
+    assert not _is_pending("EFGH5678")
 
 
 def test_a_running_run_without_a_live_thread_is_ended_at_once_a_fresh_one_is_only_flagged(rejected):

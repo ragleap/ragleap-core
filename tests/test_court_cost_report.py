@@ -70,6 +70,48 @@ def test_errors_are_counted_and_left_out():
     assert (m["cases"], m["scored"], m["errors"], m["tokens"]) == (5, 4, 1, 4400)
 
 
+def report_with_crash(case_id, **kw):
+    def flaky(case_input, config):
+        if case_input["id"] == case_id:
+            raise RuntimeError("private")
+        return executor(**kw)(case_input, config)
+    return ex.run_experiment(CASES, flaky)
+
+
+@pytest.mark.parametrize("crash_before", [False, True])
+def test_a_crashed_case_is_not_a_saving_or_a_recovered_case_an_increase(crash_before):
+    # The failed case previously had no supported claims or correct verdict/answer,
+    # so the loss of its tokens alone was previously misclassified as a saving.
+    clean = report(right=False, claims=0)
+    crashed = report_with_crash("arithmetic-pencils", right=False, claims=0)
+    before, after = (crashed, clean) if crash_before else (clean, crashed)
+    out = cr.compare(before, after)
+    assert out["verdict"] == "unmeasurable"
+    assert out["deltas"] == {"tokens": None, "supported_claims": None,
+                             "correct_verdicts": None, "correct_answers": None}
+    assert out["lost"] == []
+    assert out["unknown"] == ["supported_claims", "correct_verdicts", "correct_answers"]
+    assert out["before"] == cr.measures(before) and out["after"] == cr.measures(after)
+
+
+def test_equal_error_counts_with_different_scored_cases_are_unmeasurable():
+    first, second = (c["id"] for c in CASES[:2])
+    before = report_with_crash(first)
+    after = report_with_crash(second)
+    out = cr.compare(before, after)
+    assert out["before"]["errors"] == out["after"]["errors"] == 1
+    assert out["verdict"] == "unmeasurable" and out["deltas"]["tokens"] is None
+
+
+def test_same_scored_cases_remain_comparable_even_with_errors():
+    before = report_with_crash("arithmetic-pencils")
+    after = report_with_crash("arithmetic-pencils", tokens=500)
+    after["cases"].reverse()
+    out = cr.compare(before, after)
+    assert out["verdict"] == "saving" and out["deltas"]["tokens"] == -2200
+    assert out["before"]["errors"] == out["after"]["errors"] == 1
+
+
 def test_a_summary_edited_inside_a_saved_file_changes_nothing():
     rep = report()
     clean = cr.measures(rep)

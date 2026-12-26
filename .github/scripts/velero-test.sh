@@ -5,6 +5,10 @@
 # Meant for a GitHub runner. It refuses to run elsewhere unless FORCE=1.
 # Versions come from the environment (the workflow passes them): VELERO_VERSION, AWS_PLUGIN_VERSION, S3_IMAGE.
 set -euo pipefail
+# Upper bound for each Velero command that waits (install, backup, restore). A hang then fails with its own message
+# and the EXIT trap prints the diagnostics, instead of the job being cancelled without a log (issue 2201).
+# A whole normal run takes about 5 minutes, and 600 keeps one hang inside the workflow's 20 minute step limit.
+VELERO_WAIT_S="${VELERO_WAIT_S:-600}"
 
 CL=velero-test
 NS=ragleap-ops-test
@@ -276,7 +280,7 @@ echo "S3 stand-in image: $(kubectl -n velero get pod -l app=rustfs -o jsonpath='
 
 MADE=""
 for i in 1 2 3 4 5 6; do
-  if kubectl -n velero run awscli-mb --rm -i --restart=Never --image=amazon/aws-cli:latest \
+  if timeout 180 kubectl -n velero run awscli-mb --rm -i --restart=Never --image=amazon/aws-cli:latest \
        --env="AWS_ACCESS_KEY_ID=$ACCESS_KEY" --env="AWS_SECRET_ACCESS_KEY=$SECRET_KEY" --env="AWS_DEFAULT_REGION=us-east-1" \
        -- --endpoint-url http://rustfs:9000 s3 mb s3://velero; then MADE=yes; break; fi
   sleep 10
@@ -285,12 +289,13 @@ done
 
 echo "== installing Velero (file-system backup through the node agent)"
 printf '[default]\naws_access_key_id=%s\naws_secret_access_key=%s\n' "$ACCESS_KEY" "$SECRET_KEY" > /tmp/velero-creds
-velero install --provider aws \
+timeout "$VELERO_WAIT_S" velero install --provider aws \
   --image "velero/velero:$VELERO_VERSION" \
   --plugins "velero/velero-plugin-for-aws:$AWS_PLUGIN_VERSION" \
   --bucket velero --secret-file /tmp/velero-creds \
   --backup-location-config region=us-east-1,s3ForcePathStyle=true,s3Url=http://rustfs.velero.svc:9000 \
-  --use-volume-snapshots=false --use-node-agent --default-volumes-to-fs-backup --wait
+  --use-volume-snapshots=false --use-node-agent --default-volumes-to-fs-backup --wait \
+  || { fail "velero install did not finish (bounded by timeout ${VELERO_WAIT_S}s)"; exit 1; }
 PHASE=""
 for i in $(seq 1 24); do
   PHASE=$(kubectl -n velero get backupstoragelocation default -o jsonpath='{.status.phase}' 2>/dev/null || true)
@@ -303,15 +308,16 @@ echo "== workload: ragleap-ops chart (db and neo4j; app and voice at zero, priva
 kubectl create namespace "$NS"
 helm install ops "$OPS" -n "$NS" --set app.replicaCount=0 --set voice.replicaCount=0 --wait --timeout 600s
 kubectl -n "$NS" get pods,pvc
-kubectl -n "$NS" exec deploy/ragleap-db -- psql -U ragleap -d ragleap_core -v ON_ERROR_STOP=1 \
+timeout 120 kubectl -n "$NS" exec deploy/ragleap-db -- psql -U ragleap -d ragleap_core -v ON_ERROR_STOP=1 \
   -c "CREATE TABLE velero_probe (id int, note text);" \
   -c "INSERT INTO velero_probe VALUES (1, 'postgres-probe-row');" \
   -c "CHECKPOINT;" && record "PASS  wrote a probe row to Postgres" || { fail "could not write to Postgres"; exit 1; }
-kubectl -n "$NS" exec deploy/ragleap-neo4j -- cypher-shell -u neo4j -p ragleapgraph \
+timeout 120 kubectl -n "$NS" exec deploy/ragleap-neo4j -- cypher-shell -u neo4j -p ragleapgraph \
   "CREATE (:VeleroProbe {note: 'neo4j-probe-node'});" && record "PASS  wrote a probe node to Neo4j" || { fail "could not write to Neo4j"; exit 1; }
 
 echo "== backup"
-velero backup create probe-backup --include-namespaces "$NS" --default-volumes-to-fs-backup --wait
+timeout "$VELERO_WAIT_S" velero backup create probe-backup --include-namespaces "$NS" --default-volumes-to-fs-backup --wait \
+  || fail "velero backup did not finish within ${VELERO_WAIT_S}s"
 BPHASE=$(kubectl -n velero get backup probe-backup -o jsonpath='{.status.phase}' 2>/dev/null || true)
 if [ "$BPHASE" = "Completed" ]; then record "PASS  backup phase is Completed"; else fail "backup phase is '$BPHASE'"; fi
 PVB=$(kubectl -n velero get podvolumebackups -o jsonpath='{range .items[*]}{.status.phase}{"\n"}{end}' 2>/dev/null || true)
@@ -346,7 +352,8 @@ else
 fi
 
 echo "== restore"
-velero restore create probe-restore --from-backup probe-backup --wait
+timeout "$VELERO_WAIT_S" velero restore create probe-restore --from-backup probe-backup --wait \
+  || fail "velero restore did not finish within ${VELERO_WAIT_S}s"
 RPHASE=$(kubectl -n velero get restore probe-restore -o jsonpath='{.status.phase}' 2>/dev/null || true)
 if [ "$RPHASE" = "Completed" ]; then record "PASS  restore phase is Completed"; else fail "restore phase is '$RPHASE'"; fi
 if kubectl -n "$NS" wait --for=condition=Available deploy/ragleap-db --timeout=420s >/dev/null 2>&1; then record "PASS  ragleap-db is available after the restore"; else fail "ragleap-db is not available after the restore"; fi
@@ -355,7 +362,7 @@ if kubectl -n "$NS" wait --for=condition=Available deploy/ragleap-neo4j --timeou
 echo "== verify the data"
 ROW=""
 for i in 1 2 3 4 5 6; do
-  ROW=$(kubectl -n "$NS" exec deploy/ragleap-db -c db -- psql -U ragleap -d ragleap_core -At -c "SELECT note FROM velero_probe WHERE id = 1;" 2>/tmp/pg.err || true)
+  ROW=$(timeout 60 kubectl -n "$NS" exec deploy/ragleap-db -c db -- psql -U ragleap -d ragleap_core -At -c "SELECT note FROM velero_probe WHERE id = 1;" 2>/tmp/pg.err || true)
   [ "$ROW" = "postgres-probe-row" ] && break
   sleep 10
 done
@@ -364,7 +371,7 @@ if [ "$ROW" != "postgres-probe-row" ]; then echo "postgres stderr: $(cat /tmp/pg
 if [ "$ROW" = "postgres-probe-row" ]; then record "PASS  the Postgres probe row came back after the restore"; else fail "the Postgres probe row did not come back (got: $ROW)"; fi
 NODE=""
 for i in 1 2 3 4 5 6; do
-  NODE=$(kubectl -n "$NS" exec deploy/ragleap-neo4j -c neo4j -- cypher-shell -u neo4j -p ragleapgraph --format plain "MATCH (n:VeleroProbe) RETURN n.note;" 2>/tmp/n4.err || true)
+  NODE=$(timeout 60 kubectl -n "$NS" exec deploy/ragleap-neo4j -c neo4j -- cypher-shell -u neo4j -p ragleapgraph --format plain "MATCH (n:VeleroProbe) RETURN n.note;" 2>/tmp/n4.err || true)
   grep -q "neo4j-probe-node" <<< "$NODE" && break
   sleep 10
 done

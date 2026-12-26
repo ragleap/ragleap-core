@@ -283,10 +283,6 @@ def test_apply_racing_approve_from_another_thread_never_runs_on_a_half_made_appr
     assert ("rejected", "no_valid_approval") not in codes(bridge)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: Bridge.apply trusts the digest() of the object it is given and sends that object's fields to the "
-    "adapter. Only reachable by code that calls Bridge.apply directly; the four tools, the MCP server and the "
-    "console cannot reach it (the console applies the stored proposal)."))
 def test_apply_acts_only_on_the_proposal_the_person_approved():
     bridge, adapter, _ = make()
     p = propose(bridge)
@@ -298,12 +294,24 @@ def test_apply_acts_only_on_the_proposal_the_person_approved():
 
     other = SameDigest(**{**{f.name: getattr(p, f.name) for f in dataclasses.fields(Proposal)},
                           "value": 0.9, "expected_outcome": outcome(lo=0.85, hi=0.95)})
-    try:
+    with pytest.raises(ApprovalError, match="approved Proposal instance"):
         bridge.apply(other)
-    except ApprovalError:
-        pass
-    assert adapter.applied in ([], [("joint_1", "set_position_target", 0.5)]), (
-        f"the adapter got a value no person approved: {adapter.applied!r}; audit says digest {bridge.audit[-1].get('digest')}")
+    assert adapter.applied == []
+
+
+def test_approve_rejects_a_proposal_subclass_with_a_matching_digest():
+    bridge, _adapter, _ = make()
+    p = propose(bridge)
+
+    class SameDigest(Proposal):
+        def digest(self):
+            return p.digest()
+
+    other = SameDigest(**{**{f.name: getattr(p, f.name) for f in dataclasses.fields(Proposal)},
+                          "value": 0.9, "expected_outcome": outcome(lo=0.85, hi=0.95)})
+    with pytest.raises(ApprovalError, match="validated Proposal instance"):
+        bridge.approve(other, PERSON)
+    assert bridge._ledger[p.proposal_id]["state"] == "validated"
 
 
 # ---- the four tools and the MCP server
@@ -578,11 +586,8 @@ def test_a_stuck_audit_sink_does_not_delay_holding_the_device():
     assert seen == [True]
 
 
-# ---- findings
+# ---- findings and regressions
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: a stop() that lands while clear_stop() holds the lock is only logged, then clear_stop() clears the "
-    "flag, so the stop is lost and a later approved apply moves the device"))
 def test_a_stop_that_overlaps_clear_stop_is_not_lost():
     adapter = Gate("clear_stop")
     bridge, _, _ = make(adapter=adapter)
@@ -606,10 +611,8 @@ def test_a_stop_that_overlaps_clear_stop_is_not_lost():
     assert adapter.applied == []
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: a stop() that lands after a call's last stop check but before it releases the lock is logged as "
-    "stop_requested_while_busy and nothing holds the device; it stays unheld until some later call"))
 def test_a_stop_that_lands_as_an_apply_finishes_still_holds_the_device():
+    # Was a strict expected failure (#2182): the call now checks the flag again after it releases the lock.
     bridge, adapter, _ = make()
     p = approved(bridge)
     real_enforce, real_log = bridge._enforce_stop, bridge._log
@@ -637,6 +640,102 @@ def test_a_stop_that_lands_as_an_apply_finishes_still_holds_the_device():
         go.set()
     assert joined(worker) and box[0][0] == "ok"
     assert adapter.stopped, f"stop() returned but the adapter was never told (vel {adapter.vel!r}, target {adapter.target!r})"
+
+
+def test_a_stop_that_lands_as_clear_stop_finishes_still_holds_the_device():
+    # clear_stop() takes the lock itself, so it has the same window as a locked call (#2182).
+    bridge, adapter, _ = make()
+    bridge.stop()
+    assert adapter.stopped
+    real_enforce, real_log = bridge._enforce_stop, bridge._log
+    armed, inside, go = [False], threading.Event(), threading.Event()
+
+    def log(event, **fields):
+        real_log(event, **fields)
+        if event == "stop_cleared":
+            armed[0] = True  # the next _enforce_stop is clear_stop's last check, with the lock still held
+
+    def enforce():
+        real_enforce()
+        if armed[0]:
+            armed[0] = False
+            inside.set()
+            assert go.wait(HANG_S)
+
+    bridge._log, bridge._enforce_stop = log, enforce
+    worker, box = in_thread(bridge.clear_stop)
+    try:
+        assert inside.wait(HANG_S)
+        assert not adapter.stopped
+        stopper, _ = in_thread(bridge.stop)
+        assert joined(stopper)
+    finally:
+        go.set()
+    assert joined(worker) and box[0][0] == "ok"
+    assert adapter.stopped, "stop() returned during clear_stop() but the adapter was never told"
+    assert ("stop_requested_while_busy", None) in codes(bridge)
+
+
+class PauseInObserve(FakeJointAdapter):
+    """Once armed, the next observe_raw() pauses, so the call that made it keeps the bridge lock."""
+
+    def __init__(self):
+        super().__init__()
+        self.armed, self.inside, self.go = False, threading.Event(), threading.Event()
+
+    def observe_raw(self):
+        if self.armed:
+            self.armed = False
+            self.inside.set()
+            assert self.go.wait(HANG_S)
+        return super().observe_raw()
+
+
+def test_the_check_after_release_does_not_wait_when_another_call_has_the_lock():
+    # The other branch of #2182: when the lock is taken at the recheck, the finishing call returns at once and the
+    # call that has the lock holds the adapter in its own last check.
+    adapter = PauseInObserve()
+    bridge, _, _ = make(adapter=adapter)
+    p = approved(bridge)
+    real_enforce, real_log, real_after = bridge._enforce_stop, bridge._log, bridge._enforce_stop_after_release
+    armed, inside, go, released = [False], threading.Event(), threading.Event(), threading.Event()
+
+    def log(event, **fields):
+        real_log(event, **fields)
+        if event == "verified":
+            armed[0] = True
+
+    def enforce():
+        real_enforce()
+        if armed[0]:
+            armed[0] = False
+            inside.set()
+            assert go.wait(HANG_S)
+
+    def after():
+        if inside.is_set() and not released.is_set():  # only the outer apply's release; nested calls pass through
+            released.set()
+            assert adapter.inside.wait(HANG_S)  # the observer now has the lock
+        real_after()
+
+    bridge._log, bridge._enforce_stop, bridge._enforce_stop_after_release = log, enforce, after
+    worker, box = in_thread(lambda: bridge.apply(p))
+    observer = None
+    try:
+        assert inside.wait(HANG_S)
+        adapter.armed = True
+        observer, seen = in_thread(bridge.observe)  # waits for the lock the apply still holds
+        stopper, _ = in_thread(bridge.stop)
+        assert joined(stopper)
+        go.set()
+        assert released.wait(HANG_S)
+        assert joined(worker) and box[0][0] == "ok", "the finishing call waited for the lock another call held"
+        assert not adapter.stopped and observer.is_alive()
+    finally:
+        go.set()
+        adapter.go.set()
+    assert observer is not None and joined(observer) and seen[0][0] == "ok"
+    assert adapter.stopped, "the call that had the lock did not hold the adapter"
 
 
 class PauseInRunLoop(FakeJointAdapter):
@@ -678,11 +777,6 @@ def test_a_stop_inside_a_slice_is_recorded_as_a_stop():
     assert not isinstance(box[0][1], EnvelopeViolation)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: when an adapter error ends an apply after the command was sent (here adapter.stop() raises during a "
-    "stop from another thread), the audit has no record naming the proposal, only safe_stop entries with why= the "
-    "error type; the adapter contract says stop() never raises, and the same audit gap applies to any unexpected "
-    "adapter error during apply"))
 def test_an_apply_ended_by_an_adapter_error_during_stop_is_named_in_the_audit():
     bridge, adapter, p, _ = _stop_while_stop_raises()
     assert len(adapter.applied) == 1, "the command reached the adapter"
@@ -697,9 +791,6 @@ class AdvanceRaises(FakeJointAdapter):
         raise RuntimeError("adapter fault during a slice")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "finding: when advance() raises after the command was sent, apply ends in the generic error branch, which "
-    "logs only safe_stop with why=RuntimeError; no audit record names the proposal"))
 def test_an_apply_ended_by_an_adapter_error_in_a_slice_is_named_in_the_audit():
     adapter = AdvanceRaises()
     bridge, _, _ = make(adapter=adapter)
@@ -710,3 +801,19 @@ def test_an_apply_ended_by_an_adapter_error_in_a_slice_is_named_in_the_audit():
     after = bridge.audit[[e["event"] for e in bridge.audit].index("approved") + 1:]
     named = [e["event"] for e in after if e.get("proposal_id") == p.proposal_id]
     assert named, f"no audit record names {p.proposal_id} after its approval: {codes(bridge)!r}"
+
+
+def test_an_apply_ended_by_an_adapter_error_holds_the_device_before_it_is_logged():
+    adapter = AdvanceRaises()
+    seen = []
+
+    def sink(rec):
+        if rec["event"] == "failed":
+            seen.append(adapter.stopped)
+
+    bridge = Bridge(adapter, Envelope(BASE), org_id="org_demo", max_capability=Capability.CONTROL, clock=Clock(),
+                    audit_sink=sink)
+    p = approved(bridge)
+    with pytest.raises(RuntimeError):
+        bridge.apply(p)
+    assert seen == [True], f"adapter held when the failed record was logged: {seen!r}"

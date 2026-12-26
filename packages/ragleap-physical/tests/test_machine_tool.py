@@ -258,6 +258,19 @@ def test_the_step_is_checked_again_at_apply_time():
     assert e.value.code == "step" and adapter.offset == 4.0
 
 
+def test_taylor_wear_still_uses_the_existing_offset_envelope():
+    adapter = FakeMachineToolAdapter(seed=1, taylor_wear={
+        "V": 250.0, "C": 500.0, "n": 0.25, "t_cut_min": 0.1,
+        "sigma": 0.0, "burst_prob": 0.0,
+    })
+    b, adapter, _ = make(adapter)
+
+    assert code_of(lambda: propose(b, 4.5)) == "step"
+    assert adapter.applied == []
+    b.apply(approved(b, 4.0))
+    assert adapter.applied == [("tool_1", "set_tool_offset", 4.0)]
+
+
 def test_change_tool_cannot_be_put_in_the_envelope_either():
     with pytest.raises(ConfigError):
         Envelope(cfg(targets={"tool_1": dict(TOOL)}, allowed_commands=["change_tool"]))

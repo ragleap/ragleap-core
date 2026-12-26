@@ -73,7 +73,7 @@ Pygments==2.21.0
 PyJWT==2.15.1
 pymongo==4.19.0
 PyMySQL==1.2.3
-pypdf==6.21.4
+pypdf==7.3.1
 pytest-asyncio==1.4.0
 pytest==9.1.1
 python-dateutil==2.9.0.post0
@@ -115,4 +115,4 @@ uvicorn==0.54.0
 websockets==16.1.1
 xlrd==2.0.2
 xlsxwriter==3.2.9
-zeep==4.3.3
+zeep==5.0.0

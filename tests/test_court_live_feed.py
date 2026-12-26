@@ -31,7 +31,11 @@ def feed_of(b, **kw):
 
 
 def ids(frames):
-    return [int(f.split("\n")[0][4:]) for f in frames if f.startswith("id:")]
+    return [int(f.split("\n")[0].rsplit(":", 1)[-1]) for f in frames if f.startswith("id:") and "\nevent: reset\n" not in f]
+
+
+def cursor(frame):
+    return frame.split("\n")[0][4:]
 
 
 def test_a_frame_is_plain_sse_with_the_event_as_one_json_line():
@@ -49,10 +53,13 @@ def test_a_bad_event_gives_no_frame(event):
     assert lf.encode(event) is None
 
 
-def test_last_event_id_is_plain_digits_or_nothing():
+def test_last_event_id_accepts_new_cursors_and_legacy_plain_digits():
     assert lf.parse_last_event_id(None) == lf.parse_last_event_id("") == {"ok": True, "id": 0}
     assert lf.parse_last_event_id("42") == {"ok": True, "id": 42}
-    for bad in ("-1", "4 2", "4\n2", "1e3", "١٢", "9" * 13, 5, "abc"):
+    generation = "a" * 32
+    assert lf.parse_last_event_id(generation + ":42") == {"ok": True, "generation": generation, "id": 42}
+    for bad in ("-1", "4 2", "4\n2", "1e3", "١٢", "9" * 13, 5, "abc", generation + ":",
+                generation + ":42\n", generation + ":" + "9" * 13, "g" * 32 + ":1", generation + ":1:2"):
         assert lf.parse_last_event_id(bad) == {"ok": False, "error": "bad_last_event_id"}
 
 
@@ -72,11 +79,70 @@ def test_after_a_dropped_connection_nothing_is_missed_or_repeated():
     for _ in range(5):
         b.publish("t", "c", "stop", agent="a")
     first = feed_of(b)
-    seen = ids(first.poll(limit=3)["frames"])
+    frames = first.poll(limit=3)["frames"]
+    seen = ids(frames)
     first.close()
     b.publish("t", "c", "stop", agent="a")
-    second = feed_of(b, last_event_id=str(seen[-1]))
+    second = feed_of(b, last_event_id=cursor(frames[-1]))
     assert seen == [1, 2, 3] and ids(second.poll()["frames"]) == [4, 5, 6]
+
+
+@pytest.mark.parametrize("old_sequence,new_count", [(5, 1), (2, 2), (2, 5)])
+def test_reconnect_after_restart_replays_new_generation_even_after_ids_catch_up(old_sequence, new_count):
+    old = bus()
+    for _ in range(old_sequence):
+        old.publish("t", "c", "spawn")
+    last = cursor(feed_of(old).poll()["frames"][-1])
+    new = bus()
+    for _ in range(new_count):
+        new.publish("t", "c", "error")
+    feed = feed_of(new, last_event_id=last)
+    out = feed.poll()
+    assert "\nevent: reset\n" in out["frames"][0]
+    assert ids(out["frames"]) == list(range(1, new_count + 1))
+    assert out["last_id"] == new_count
+    assert lf.parse_last_event_id(cursor(out["frames"][0]))["id"] == 0
+    assert feed.poll()["frames"] == [lf.KEEPALIVE]
+    resumed = feed_of(new, last_event_id=cursor(out["frames"][-1]))
+    assert resumed.poll()["frames"] == [lf.KEEPALIVE]
+
+
+def test_legacy_cursor_ahead_of_new_sequence_recovers():
+    b = bus()
+    b.publish("t", "c", "error")
+    out = feed_of(b, last_event_id="5").poll()
+    assert "\nevent: reset\n" in out["frames"][0]
+    assert ids(out["frames"]) == [1]
+
+
+def test_connected_viewer_recovers_after_case_eviction_even_when_ids_catch_up():
+    b = bus(max_cases=1, max_events=2)
+    b.publish("t", "c", "spawn")
+    feed = feed_of(b)
+    assert ids(feed.poll()["frames"]) == [1]
+    b.publish("t", "another_case", "spawn")
+    assert feed.poll()["frames"] == [lf.KEEPALIVE]
+    for _ in range(3):
+        b.publish("t", "c", "error")
+    out = feed.poll(limit=1)
+    assert "\nevent: reset\n" in out["frames"][0]
+    assert out["frames"][1].startswith("event: gap")
+    assert ids(out["frames"]) == [2]
+    assert ids(feed.poll()["frames"]) == [3]
+    assert feed.poll()["frames"] == [lf.KEEPALIVE]
+
+
+def test_reset_is_sent_even_when_no_events_match_filters():
+    old = bus()
+    old.publish("t", "c", "spawn")
+    last = cursor(feed_of(old).poll()["frames"][0])
+    new = bus()
+    new.publish("t", "c", "error", agent="other")
+    feed = feed_of(new, last_event_id=last, agent="mine")
+    out = feed.poll()
+    assert len(out["frames"]) == 1 and "\nevent: reset\n" in out["frames"][0]
+    assert out["last_id"] == 1
+    assert feed.poll()["frames"] == [lf.KEEPALIVE]
 
 
 def test_filters_by_agent_package_and_side():
@@ -224,6 +290,21 @@ def test_a_package_that_is_open_and_quiet_is_stalled_but_a_closed_one_is_not():
     assert quiet == [{"alert": "package_stalled", "scope": "p1", "idle": 10}]
     assert lf.alerts(events, last_p1 + 9, stall_after=10)["alerts"] == []
     assert lf.alerts(events, last_p1 + 10)["alerts"] == []
+
+
+@pytest.mark.parametrize("status", ["package.closed", "package.stopped", "package.failed"])
+def test_terminal_packages_are_not_reported_as_stalled(status):
+    b = bus()
+    def publish(kind, **kw):
+        return b.publish("t", "c", kind, **kw)
+
+    publish("spawn", agent="worker", package="p1")
+    publish("model_call_end", agent="worker", package="p1", tokens_in=10, tokens_out=0)
+    publish("checkpoint", package="p1", status=status)
+    events = b.events("t", "c")
+    last_p1 = max(e["at"] for e in events if e.get("package") == "p1")
+
+    assert lf.alerts(events, last_p1 + 10, stall_after=10)["alerts"] == []
 
 
 @pytest.mark.parametrize("kw", [{"case_budget": 0}, {"case_budget": True}, {"package_budgets": {"p": 0}}, {"warn_at": 1},

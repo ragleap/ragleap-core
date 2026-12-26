@@ -10,10 +10,10 @@ The method splits a question into many small work packages (fission) and joins t
 
 A record is a dictionary with `kind` and `payload`.
 
-- `check` with `{"claim": "C1", "kind": "numbers", "ok": true, "unverified": 0}`: what the proof gates reported about the figures of a claim. A `locator` check is `{"claim": "C1", "kind": "locator", "ref": "E1", "ok": true}`. The latest check for the same claim (and evidence item) counts. Only an exact `true` passes.
-- The cross-examination records of court-crossexam.md: questions, answers, admissions and `unanswered` notes.
-- `note` with `{"package": id, "conclusion": text, "basis": [claim refs]}`: the conclusion of a package (the latest counts).
-- `note` with `{"package": id, "replication": "agree" or "disagree"}`: the result of an independent replication.
+- `check` with `{"checker": "numbers", "subject": "C1", "ok": true, "detail": {"checked": 1}}` and no tokens, as `prooflog.log_gate_result` writes it for an answer of the proof gate. A quote check is `{"checker": "quote", "subject": "C1", "ok": true, "detail": {"ref": "E1", "start": 0, "end": 5}}`: it is the locator of that evidence item. Any check of a claim whose `ok` is not exactly `true` keeps the claim open. The count of figures is not compared with the claim text here; `closure.py` does that.
+- The cross-examination records of court-crossexam.md: questions, answers, admissions and `unanswered` notes. A question is known by its id and its claim together. The id is the `digest` of the question's message, as `crossexam.py` writes it. The digest is not computed again here: a question on a claim of the package whose digest is text counts, even when `crossexam.state` skips or ignores its record. An answer, an admission or an `unanswered` note counts only when its claim is a claim of the package, and it settles only the question with the same id and the same claim that comes before it in the log. A record that settles no question still gives its reason or its assumption.
+- `note` with `{"package": id, "conclusion": text, "basis": [claim refs]}`: the conclusion of a package (the latest of that package counts).
+- `note` with `{"package": id, "replication": "agree" or "disagree"}`: the result of an independent replication (the latest of that package counts).
 - `note` with `{"package": id, "closure": "closed" or "stopped", "missing": [...]}`: written by the orchestrator from `decide`.
 
 A package is `{"id", "claims": [refs], "unit", "replication"}`. `unit` is `work` (default), `checker_call` or `citation`. `replication` is `none` (default) or `required`. The ids are 1 to 64 letters, digits, dots, colons, hyphens or underscores, there are at most 200 claims in a package and at most 10000 records. Claims are the ledger's: `{"ref": "C1", "status": "supported" or "unsupported" or "assumption", "evidence": ["E1"]}`.
@@ -22,7 +22,7 @@ A package is `{"id", "claims": [refs], "unit", "replication"}`. `unit` is `work`
 
 `package_closure(package, claims, records)` answers `closed: true` only when **all** of these hold:
 
-1. Every supported claim has its figures checked, none unverified (`figures_not_checked`, `unverified_figures`).
+1. Every supported claim has its figures checked (`figures_not_checked`) and no check that did not pass (`check_not_passed`).
 2. Every supported claim cites evidence (`no_evidence`) with a checked locator for each item (`no_locator`).
 3. No critic question on its claims is open (`question_open`), left unanswered at the round limit (`unsupported_after_round_limit`), or admitted as not in the file (`missing_evidence`, with the missing text).
 4. Its conclusion exists (`no_conclusion`), rests only on its own claims (`conclusion_outside_package`) and not on an assumption (`conclusion_rests_on_assumption`).

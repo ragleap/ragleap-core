@@ -8,7 +8,7 @@ Evidence tags: **[verified]** read in this repository (file named); **[measured]
 
 This note follows one change from a model's request to a checked result in simulation. It says who can take each step, where each check lives, and which files and tests show it. It is for people who review the bridge, and for anyone who proposes a different way to approve.
 
-It is not a safety certification. A passing test is an example, not a proof, and the approval model in `benchmarks/approval_model.py` is a hand-written abstract model, not a proof about the code. Nothing here controls real hardware: the bridge accepts only an adapter whose `simulated` flag is exactly `True`, and checks it again before every command [verified: `bridge.py`, `_says_simulated`; `docs/safety-invariants.md`, S13].
+It is not a safety certification. A passing test is an example, not a proof, and the approval model in `benchmarks/approval_model.py` is a hand-written abstract model, not a proof about the code. The same holds for the checked model of the proposal lifecycle in `docs/design/approval-model.md`. Nothing here controls real hardware: the bridge accepts only an adapter whose `simulated` flag is exactly `True`, and checks it again before every command [verified: `bridge.py`, `_says_simulated`; `docs/safety-invariants.md`, S13].
 
 Out of scope, always: life-safety systems, medical devices, vehicles on public roads, weapons, and anything that could hurt people without an independent hardware safety stop. This library is never a safety function.
 
@@ -44,7 +44,7 @@ A proposal has a state in the bridge's ledger. The states that the code uses are
    10. take a final observation and verify the expected outcome: the unit must match and the value must be inside the stated range. The state becomes `verified`, or `failed` if the outcome is not met.
 
    An error before the command is sent ends in `rejected`. An error after it, or any unexpected exception, sends the adapter to the safe state. The result carries the digest of the proposal and the digest of the envelope that was in force.
-5. **Stop** (`POST /v1/stop`, `Bridge.stop`). Needs no approval and no capability and never waits for a running apply. It sets its flag at once; it holds the adapter itself if nothing is running, and otherwise the running call does it.
+5. **Stop** (`POST /v1/stop`, `Bridge.stop`). Needs no approval and no capability and never waits for a running apply. It sets its flag at once; it holds the adapter itself if nothing is running, and otherwise the running call does it. While a call is running it also calls `adapter.refuse_commands()` at once, so the adapter refuses a command the running apply has not sent yet (#1339).
 6. **Clear stop** (`POST /v1/clear-stop`, `Bridge.clear_stop`). Operator only. Ending a stop moves every approval given before it back to `validated`, so an action that was approved earlier needs a fresh approval by a named person. A clear when nothing was stopped changes no approval (#1338).
 
 Tests that show the main steps: `tests/test_bridge.py::test_changed_after_approval_refused`, `tests/test_bridge.py::test_approval_is_single_use_replay_refused`, `tests/test_bridge.py::test_expired_approval_refused`, `tests/test_bridge.py::test_approver_must_be_a_named_id`, `tests/test_approval_model.py::test_requester_self_approval_transition_matches_real_bridge`, and the tests in `tests/test_stop_revokes_approvals.py`.
@@ -77,7 +77,7 @@ The MCP server serves only the four tools. The newer MCP protocol (2026-07-28) h
 
 ## 7. Known gaps and limits
 
-- A stop from another thread can still land between the bridge's last check and the adapter call. The adapters' refusal while stopped narrows this for the simulated adapters (#1339) [verified: S8].
+- An adapter that keeps the default `refuse_commands()`, which does nothing, can still receive a command that a stop from another thread overtook. Every control adapter in this package overrides it (#1339) [verified: S8].
 - A local client that holds all 32 console connection slots can delay a stop for up to the read timeout (5 seconds) [verified: S8].
 - The MCP server answers one request at a time; the bridge is not thread-safe [verified: `mcp_server.py`].
 - The audit records are kept in memory, within a limit, and can be sent to a sink that the caller provides (S11) [verified: `bridge.py`].

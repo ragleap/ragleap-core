@@ -28,7 +28,15 @@ class Adapter(ABC):
     ``stop()`` and ``clear_stop()`` never raise, and the observation keeps the same entities after both.
     A stopped control adapter raises ``ValueError`` from ``apply()`` and changes nothing until ``clear_stop()`` is called
     (checked by tests/test_adapter_stop_refusal.py). The Bridge cannot stop a call it has already made: the adapter must refuse.
+    ``Bridge.stop()`` calls ``refuse_commands()`` from any thread while an apply holds the bridge lock. After it returns, ``apply()``
+    raises ``ValueError`` until ``clear_stop()``. A control adapter checks this and sets the command under one lock that
+    ``refuse_commands()`` also takes, so a stop cannot land between the check and the write (issue 1339, checked by
+    tests/test_stop_at_adapter_call.py).
     """
+
+    # Internal Bridge hint: a per-call work limit, not an episode limit.
+    # None leaves the budget unchanged for adapters with no separate cap.
+    _max_steps_per_call: Optional[int] = None
 
     @property
     @abstractmethod
@@ -58,6 +66,16 @@ class Adapter(ABC):
     @abstractmethod
     def stop(self) -> None:
         """Go to the safe state (hold, zero velocity)."""
+
+    def refuse_commands(self) -> None:
+        """Refuse every ``apply()`` from now until ``clear_stop()``. Safe from any thread, never raises, changes no motion state.
+
+        It must never block on a device: no device I/O, only setting an in-memory flag under a short lock. A busy
+        ``Bridge.stop()`` waits for this call, so a call that blocks would hold up the stop.
+
+        The default does nothing, so an adapter that keeps it can still receive a command that a stop overtook.
+        Every control adapter in this package overrides it.
+        """
 
     @abstractmethod
     def clear_stop(self) -> None:

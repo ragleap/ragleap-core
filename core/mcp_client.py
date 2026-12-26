@@ -107,7 +107,9 @@ def _rpc(url: str, headers: Dict, payload: Dict, expect_id: Optional[int] = None
     text = resp.body.decode("utf-8", "replace")
     obj = None
     if "text/event-stream" in rheaders.get("content-type", ""):
-        for line in text.splitlines():
+        # SSE lines end only at CRLF, CR, or LF. str.splitlines() also treats
+        # Unicode separators inside valid JSON strings as line boundaries.
+        for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
             if line.startswith("data:"):
                 try:
                     cand = json.loads(line[5:].strip())

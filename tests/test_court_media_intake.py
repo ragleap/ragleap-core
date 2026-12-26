@@ -14,6 +14,17 @@ class MediaIntakeHeaderTests(unittest.TestCase):
             (".gif", b"GIF89a", "gif"),
             (".webp", b"RIFF\x10\x00\x00\x00WEBP", "webp"),
             (".pdf", b"%PDF-2.0\r", "pdf"),
+            (".mp3", b"ID3\x04\x00\x00\x00\x00\x00\x00", "mp3"),
+            (".mp3", b"\xff\xfb\x90\x64", "mp3"),
+            (".wav", b"RIFF\x24\x00\x00\x00WAVE", "wav"),
+            (".flac", b"fLaC", "flac"),
+            (".ogg", b"OggS\x00\x02", "ogg"),
+            (".oga", b"OggS\x00\x00", "ogg"),
+            (".mp4", b"\x00\x00\x00\x18ftypisom", "mp4"),
+            (".m4a", b"\x00\x00\x00\x18ftypM4A ", "m4a"),
+            (".mov", b"\x00\x00\x00\x18ftypqt  ", "quicktime"),
+            (".webm", b"\x1a\x45\xdf\xa3\x93\x42\x82\x88", "ebml"),
+            (".mkv", b"\x1a\x45\xdf\xa3\x93\x42\x82\x88", "ebml"),
         )
         for extension, prefix, kind in samples:
             with self.subTest(extension=extension, kind=kind):
@@ -32,12 +43,21 @@ class MediaIntakeHeaderTests(unittest.TestCase):
             "observed_kind": "pdf",
         })
 
+    def test_audio_and_video_container_mismatches_are_not_hidden(self):
+        self.assertEqual(inspect_header(".mp4", b"\x00\x00\x00\x18ftypM4A ")["status"],
+                         "header_does_not_match_extension")
+        self.assertEqual(inspect_header(".wav", b"OggS\x00\x02")["observed_kind"], "ogg")
+        self.assertEqual(inspect_header(".webp", b"RIFF\x10\x00\x00\x00WAVE")["status"],
+                         "header_does_not_match_extension")
+        self.assertEqual(inspect_header(".mov", b"\x00\x00\x00\x18ftypisom")["status"],
+                         "header_does_not_match_extension")
+
     def test_truncated_and_unknown_headers_abstain(self):
         for extension, prefix in (
             (".png", b"\x89PNG"),
             (".pdf", b"%PDF-1.70\n"),
             (".gif", b""),
-            (".webp", b"RIFF\x10\x00\x00\x00WAVE"),
+            (".webp", b"RIFF\x10\x00\x00\x00AVIF"),
         ):
             with self.subTest(extension=extension, prefix=prefix):
                 signal = inspect_header(extension, prefix)

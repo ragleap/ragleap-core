@@ -57,3 +57,13 @@ class LocatorTests(unittest.TestCase):
         for bounds in (None, {}, dict(kind="table"), dict(kind="pdf"), dict(kind="pdf", lines_per_page=[True])):
             with self.subTest(bounds=bounds):
                 self.assertEqual(validate_locator(loc, bounds)["error"], "locator_bounds_unavailable")
+
+
+def test_a_text_line_must_exist():
+    check = validate_locator
+    bounds = {"kind": "text", "lines": 3}
+    assert check({"kind": "text", "line": 3}, bounds) == {"ok": True, "locator": {"kind": "text", "line": 3}}
+    assert check({"kind": "text", "line": 4}, bounds)["ok"] is False
+    for bad in (0, -1, True, "1", 1.0):
+        assert check({"kind": "text", "line": bad}, bounds) == {"ok": False, "error": "bad_locator"}
+    assert check({"kind": "text", "line": 1}, {"kind": "text"}) == {"ok": False, "error": "locator_bounds_unavailable"}

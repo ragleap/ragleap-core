@@ -1331,6 +1331,16 @@
         }
        ]
       },
+      "refuse_commands": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
       "simulated": {
        "kind": "property"
       },
@@ -1780,6 +1790,16 @@
         }
        ]
       },
+      "refuse_commands": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
       "simulated": {
        "kind": "property"
       },
@@ -1972,6 +1992,16 @@
        ]
       },
       "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "refuse_commands": {
        "kind": "function",
        "params": [
         {
@@ -2359,6 +2389,16 @@
         }
        ]
       },
+      "refuse_commands": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
       "simulated": {
        "kind": "property"
       },
@@ -2536,6 +2576,16 @@
        ]
       },
       "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "refuse_commands": {
        "kind": "function",
        "params": [
         {
@@ -2731,6 +2781,16 @@
         }
        ]
       },
+      "refuse_commands": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
       "simulated": {
        "kind": "property"
       },
@@ -2899,6 +2959,16 @@
        ]
       },
       "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "refuse_commands": {
        "kind": "function",
        "params": [
         {
@@ -3158,6 +3228,11 @@
          "has_default": true,
          "kind": "KEYWORD_ONLY",
          "name": "thermal_drift_um_per_part"
+        },
+        {
+         "has_default": true,
+         "kind": "KEYWORD_ONLY",
+         "name": "taylor_wear"
         }
        ]
       },
@@ -3252,6 +3327,16 @@
        ]
       },
       "observe_raw": {
+       "kind": "function",
+       "params": [
+        {
+         "has_default": false,
+         "kind": "POSITIONAL_OR_KEYWORD",
+         "name": "self"
+        }
+       ]
+      },
+      "refuse_commands": {
        "kind": "function",
        "params": [
         {

@@ -15,22 +15,36 @@ MAX_REPLAY = 5000
 _FILTERS = ("agent", "package", "side")
 
 
-def encode(event):
-    """One SSE frame. Only a known kind and the fields the bus keeps are written, so a bad event cannot add a line."""
+def _generation(value):
+    return isinstance(value, str) and len(value) == 32 and all(c in "0123456789abcdef" for c in value)
+
+
+def encode(event, generation=None):
+    """One SSE frame. The optional generation distinguishes case lifetimes without changing event data."""
     if not (isinstance(event, dict) and event.get("kind") in observe.KINDS and type(event.get("id")) is int):
         return None
-    return "id: %d\nevent: %s\ndata: %s\n\n" % (event["id"], event["kind"], json.dumps(event, sort_keys=True, ensure_ascii=True))
+    if generation is not None and not _generation(generation):
+        return None
+    cursor = str(event["id"]) if generation is None else "%s:%d" % (generation, event["id"])
+    return "id: %s\nevent: %s\ndata: %s\n\n" % (cursor, event["kind"], json.dumps(event, sort_keys=True, ensure_ascii=True))
 
 
 KEEPALIVE = ": keepalive\n\n"
 
 
 def parse_last_event_id(value):
-    """The Last-Event-ID header: nothing means 0. Anything but plain digits is refused."""
+    """The Last-Event-ID header: an opaque generation:id cursor, legacy digits, or nothing."""
     if value is None or value == "":
         return {"ok": True, "id": 0}
-    if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 12:
-        return {"ok": True, "id": int(value)}
+    if isinstance(value, str) and value.isascii() and len(value) <= 45:
+        generation, sep, number = value.partition(":")
+        if not sep:
+            number, generation = generation, None
+        if number.isdigit() and len(number) <= 12 and (generation is None or _generation(generation)):
+            result = {"ok": True, "id": int(number)}
+            if generation is not None:
+                result["generation"] = generation
+            return result
     return {"ok": False, "error": "bad_last_event_id"}
 
 
@@ -45,7 +59,8 @@ class Feed:
     def __init__(self, bus, tenant, case, viewer, may_read, filters, after):
         self._bus, self._tenant, self._case = bus, tenant, case
         self._viewer, self._may_read, self._filters = viewer, may_read, filters
-        self._seen, self._closed = after, False
+        self._seen, self._closed = after["id"], False
+        self._generation = after.get("generation")
         self._news = threading.Event()
         self._stop = bus.subscribe(tenant, case, lambda event: self._news.set())
 
@@ -69,13 +84,21 @@ class Feed:
         if not allowed:
             self.close()
             return {"ok": False, "error": "forbidden"}
-        found = self._bus.events(self._tenant, self._case, after=self._seen)[:limit]
+        generation, newest, retained = self._bus.feed_snapshot(self._tenant, self._case)
         frames = []
+        if generation is not None:
+            changed = self._generation is not None and self._generation != generation
+            if changed or self._seen > newest:
+                # Legacy numeric cursors can detect a restart only while the new sequence is below the cursor.
+                self._seen = 0
+                frames.append('id: %s:0\nevent: reset\ndata: {"reason": "sequence_restarted"}\n\n' % generation)
+            self._generation = generation
+        found = [event for event in retained if event["id"] > self._seen][:limit]
         if found and found[0]["id"] > self._seen + 1:
             frames.append("event: gap\ndata: %s\n\n" % json.dumps({"missed_from": self._seen + 1, "missed_to": found[0]["id"] - 1}))
         for event in found:
             self._seen = event["id"]
-            frame = encode(event) if _wanted(event, self._filters) else None
+            frame = encode(event, generation) if _wanted(event, self._filters) else None
             if frame:
                 frames.append(frame)
         return {"ok": True, "frames": frames or [KEEPALIVE], "last_id": self._seen}
@@ -99,7 +122,7 @@ def open_feed(bus, tenant, case, viewer, may_read, last_event_id=None, agent=Non
         allowed = False
     feed = None
     if allowed:
-        feed = Feed(bus, tenant, case, viewer, may_read, {"agent": agent, "package": package, "side": side}, after["id"])
+        feed = Feed(bus, tenant, case, viewer, may_read, {"agent": agent, "package": package, "side": side}, after)
         if feed._stop is None:
             feed = None
     if feed is None:
@@ -130,11 +153,16 @@ def alerts(events, now, case_budget=None, package_budgets=None, stall_after=None
         p = totals["packages"].get(package)
         check(package, p["tokens_in"] + p["tokens_out"] if p else 0, package_budgets[package])
     if stall_after is not None:
-        closed = {e["package"] for e in events if e["kind"] == "checkpoint" and e.get("status") == "package.closed"
-                  and "package" in e}
+        finished = {
+            e["package"]
+            for e in events
+            if e["kind"] == "checkpoint"
+            and e.get("status") in {"package.closed", "package.stopped", "package.failed"}
+            and "package" in e
+        }
         for package in sorted(totals["packages"]):
             idle = now - totals["packages"][package]["last_at"]
-            if package not in closed and idle >= stall_after:
+            if package not in finished and idle >= stall_after:
                 out.append({"alert": "package_stalled", "scope": package, "idle": idle})
     return {"ok": True, "alerts": out}
 

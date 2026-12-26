@@ -166,3 +166,207 @@ def test_erasing_a_case_erases_its_counts():
     s.get_or_call("t", "c", "k", Fake())
     s.forget("t", "c")
     assert s.stats("t", "c") == {"calls": 0, "reused": 0, "tokens_spent": 0, "tokens_saved": 0}
+
+
+class Held:
+    """A call that says when it has started and returns only when it is released."""
+    def __init__(self, text="old", tokens=1, fails=False):
+        self.started, self.release = threading.Event(), threading.Event()
+        self.text, self.tokens, self.fails = text, tokens, fails
+
+    def __call__(self):
+        self.started.set()
+        assert self.release.wait(30)        # longer than the guards of the tests, so that a guard always fails first
+        if self.fails:
+            raise RuntimeError("text of the case")
+        return {"text": self.text, "tokens_in": self.tokens, "tokens_out": self.tokens}
+
+
+@pytest.fixture
+def start():
+    """start(store, call) runs get_or_call in a thread. It returns the thread and the list that gets the result.
+    At the end every held call is released, also when the test has failed."""
+    calls, threads = [], []
+
+    def run(s, call, accept=None, case="c", key="k"):
+        results = []
+        thread = threading.Thread(target=lambda: results.append(s.get_or_call("t", case, key, call, accept)), daemon=True)
+        calls.append(call)
+        threads.append(thread)
+        thread.start()
+        if isinstance(call, Held):
+            assert call.started.wait(5), "the call was not started"
+        return thread, results
+    yield run
+    for call in calls:
+        if isinstance(call, Held):
+            call.release.set()
+    for thread in threads:
+        thread.join(5)
+    assert not any(thread.is_alive() for thread in threads)
+
+
+def start_waiter(start, s, call):
+    """Start a caller with the same key and return when it is about to wait for the running call."""
+    running, waits = s._running[(("t", "c"), "k")], threading.Event()
+    wait = running.wait
+
+    def tell_and_wait(*args):
+        waits.set()
+        return wait(*args)
+    running.wait = tell_and_wait
+    thread, results = start(s, call)
+    assert waits.wait(5), "the caller did not wait"
+    return thread, results
+
+
+def finish(thread, call=None):
+    if call is not None:
+        call.release.set()
+    thread.join(5)
+    assert not thread.is_alive(), "the caller is still blocked"
+
+
+def kept(s):
+    """Everything the store holds, whatever the name of the attribute is."""
+    return {name: value for name, value in vars(s).items() if hasattr(value, "__len__") and len(value)}
+
+
+NOTHING = {"calls": 0, "reused": 0, "tokens_spent": 0, "tokens_saved": 0}
+OLD = {"ok": True, "text": "old", "reused": False, "tokens": 2}
+NEW = {"ok": True, "text": "new", "reused": False, "tokens": 4}
+
+
+def test_a_call_running_when_its_case_is_erased_answers_its_caller_and_leaves_nothing(start):
+    s, old = reuse.ReuseStore(), Held()
+    thread, results = start(s, old)
+    s.forget("t", "c")
+    finish(thread, old)
+    assert results == [OLD]
+    assert s.stats("t", "c") == NOTHING and kept(s) == {}
+    assert s.get_or_call("t", "c", "k", Fake("new", 2, 2)) == NEW
+    assert s.stats("t", "c") == {"calls": 1, "reused": 0, "tokens_spent": 4, "tokens_saved": 0}
+
+
+def test_every_running_call_of_an_erased_case_leaves_nothing(start):
+    s, first, second = reuse.ReuseStore(), Held(), Held("new", 2)
+    first_thread, first_results = start(s, first, key="k")
+    second_thread, second_results = start(s, second, key="other key")
+    s.forget("t", "c")
+    finish(first_thread, first)
+    finish(second_thread, second)
+    assert first_results == [OLD] and second_results == [NEW]
+    assert s.stats("t", "c") == NOTHING and kept(s) == {}
+
+
+def test_a_case_erased_while_its_answer_is_checked_leaves_nothing():
+    s = reuse.ReuseStore()
+
+    def accept(text):
+        s.forget("t", "c")
+        return True, ""
+    assert s.get_or_call("t", "c", "k", Fake("old", 1, 1), accept) == OLD
+    assert s.stats("t", "c") == NOTHING and kept(s) == {}
+
+
+def test_callers_waiting_when_the_case_is_erased_are_told_at_once_and_call_nothing(start):
+    s, old, f = reuse.ReuseStore(), Held(), Fake()
+    thread, results = start(s, old)
+    waiters = [start_waiter(start, s, f) for _ in range(2)]
+    s.forget("t", "c")
+    for waiter, _ in waiters:
+        finish(waiter)                      # the old call is not released yet
+    assert [told for _, told in waiters] == [[{"ok": False, "error": "forgotten"}]] * 2
+    assert f.calls == 0 and s.stats("t", "c") == NOTHING and results == []
+    finish(thread, old)
+    assert results == [OLD] and f.calls == 0 and s.stats("t", "c") == NOTHING and kept(s) == {}
+
+
+def test_a_call_after_the_erase_does_not_wait_and_the_old_one_does_not_touch_it(start):
+    s, old, new = reuse.ReuseStore(), Held(), Held("new", 2)
+    old_thread, old_results = start(s, old)
+    s.forget("t", "c")
+    new_thread, new_results = start(s, new)     # it starts while the old call is still running
+    running = s._running[(("t", "c"), "k")]
+    finish(old_thread, old)
+    assert old_results == [OLD]
+    assert s._running == {(("t", "c"), "k"): running} and s._running[(("t", "c"), "k")] is running
+    assert not running.is_set() and s.stats("t", "c") == NOTHING and s._items == {}
+    finish(new_thread, new)
+    assert new_results == [NEW] and s._running == {}
+    assert s.get_or_call("t", "c", "k", Fake()) == {"ok": True, "text": "new", "reused": True, "tokens": 0}
+    assert s.stats("t", "c") == {"calls": 1, "reused": 1, "tokens_spent": 4, "tokens_saved": 4}
+
+
+def test_a_call_after_the_erase_is_kept_when_the_old_one_returns_last(start):
+    s, old, new = reuse.ReuseStore(), Held(), Held("new", 2)
+    old_thread, old_results = start(s, old)
+    s.forget("t", "c")
+    new_thread, new_results = start(s, new)
+    finish(new_thread, new)
+    finish(old_thread, old)
+    assert new_results == [NEW] and old_results == [OLD] and s._running == {}
+    assert s.get_or_call("t", "c", "k", Fake()) == {"ok": True, "text": "new", "reused": True, "tokens": 0}
+    assert s.stats("t", "c") == {"calls": 1, "reused": 1, "tokens_spent": 4, "tokens_saved": 4}
+
+
+def test_erasing_a_case_twice_during_a_call_is_the_same_as_once(start):
+    s, old = reuse.ReuseStore(), Held()
+    thread, results = start(s, old)
+    s.forget("t", "c")
+    s.forget("t", "c")
+    finish(thread, old)
+    assert results == [OLD] and s.stats("t", "c") == NOTHING and kept(s) == {}
+
+
+def test_a_second_erase_also_covers_the_newer_call_and_its_waiter(start):
+    s, old, new, f = reuse.ReuseStore(), Held(), Held("new", 2), Fake()
+    old_thread, old_results = start(s, old)
+    s.forget("t", "c")
+    new_thread, new_results = start(s, new)
+    waiter, told = start_waiter(start, s, f)
+    s.forget("t", "c")
+    finish(waiter)                          # neither call is released yet
+    assert told == [{"ok": False, "error": "forgotten"}] and f.calls == 0
+    finish(new_thread, new)
+    finish(old_thread, old)
+    assert new_results == [NEW] and old_results == [OLD]
+    assert s.stats("t", "c") == NOTHING and kept(s) == {}
+
+
+@pytest.mark.parametrize("tenant,case", [("t", "d"), ("u", "c"), ("c", "t")])
+def test_erasing_another_case_does_not_touch_a_running_call(start, tenant, case):
+    s, old, f = reuse.ReuseStore(), Held(), Fake()
+    thread, results = start(s, old)
+    waiter, reused = start_waiter(start, s, f)
+    running = s._running[(("t", "c"), "k")]
+    s.forget(tenant, case)
+    assert s._running[(("t", "c"), "k")] is running and not running.is_set()
+    finish(thread, old)
+    finish(waiter)
+    assert results == [OLD] and reused == [{"ok": True, "text": "old", "reused": True, "tokens": 0}] and f.calls == 0
+    assert s.stats("t", "c") == {"calls": 1, "reused": 1, "tokens_spent": 2, "tokens_saved": 2}
+
+
+@pytest.mark.parametrize("fails,accept,answer", [
+    (True, None, {"ok": False, "error": "call_failed"}),
+    (False, lambda t: (False, "no"), {"ok": False, "error": "not_accepted", "tokens": 2})])
+def test_a_failed_or_rejected_call_of_an_erased_case_counts_nothing(start, fails, accept, answer):
+    s, old = reuse.ReuseStore(), Held(fails=fails)
+    thread, results = start(s, old, accept)
+    s.forget("t", "c")
+    finish(thread, old)
+    assert results == [answer] and s.stats("t", "c") == NOTHING and kept(s) == {}
+
+
+def test_the_store_holds_nothing_for_erased_cases_even_while_their_calls_run(start):
+    s, running = reuse.ReuseStore(), []
+    for case in ("c", "d", "e"):
+        s.get_or_call("t", case, "other key", Fake())
+        call = Held()
+        running.append((start(s, call, case=case)[0], call))
+        s.forget("t", case)
+        assert kept(s) == {}
+    for thread, call in running:
+        finish(thread, call)
+    assert kept(s) == {}

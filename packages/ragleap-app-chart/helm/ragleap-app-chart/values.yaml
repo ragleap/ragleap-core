@@ -90,3 +90,6 @@ defaultSecurityContext:
 ingress:
   clusterIssuer: letsencrypt-prod
   ingressClassName: nginx
+  # Namespace of your ingress controller. Empty (default) keeps exposed
+  # services closed by NetworkPolicy, so the Ingress cannot reach them.
+  controllerNamespace: ""

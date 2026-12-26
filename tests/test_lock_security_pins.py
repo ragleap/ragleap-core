@@ -23,10 +23,15 @@ def test_soupsieve_is_at_a_patched_version():
 def test_the_packages_with_fixes_found_by_the_image_scan_are_at_fixed_versions():
     # Trivy on the published image (first run of the publish workflow) reported these as fixable: certifi (critical),
     # oauthlib, pyasn1 and pypdf (high). The minimum is the first fixed version.
-    for name, minimum in (("certifi", (2026, 10, 18)), ("oauthlib", (4, 0, 1)), ("pyasn1", (0, 6, 5)), ("pypdf", (6, 21, 4))):
+    for name, minimum in (("certifi", (2026, 10, 18)), ("oauthlib", (4, 0, 1)), ("pyasn1", (0, 6, 5)), ("pypdf", (7, 2, 0)), ("zeep", (5, 0, 0))):
         v = pinned(name)
         assert v is not None and v >= minimum, "%s in requirements.lock must be %s or newer, found %s" % (name, minimum, v)
 
+
+def test_the_requirement_list_does_not_allow_an_affected_pypdf():
+    # pypdf before 7.2.0 can use very large amounts of memory on a crafted PDF (GHSA-vxwm-8m4v-3m2w).
+    text = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    assert re.search(r"^pypdf>=7\.2\.0$", text, re.M)
 
 def test_setuptools_is_pinned_to_a_release_with_fixed_bundled_copies():
     # The base image ships setuptools 79.0.1, which bundles jaraco.context 5.3.0 and wheel 0.45.1; the image scan flags both.
@@ -45,3 +50,10 @@ def test_the_packages_found_by_pip_audit_in_december_2026_are_at_fixed_versions(
 def test_a_lock_audit_workflow_checks_the_app_image_lock_file():
     wf = (ROOT / ".github" / "workflows" / "lock-audit.yml").read_text(encoding="utf-8")
     assert "pip-audit" in wf and "requirements.lock" in wf and "schedule:" in wf
+
+
+def test_the_app_does_not_use_pillow_imagemath():
+    # The lock audit ignores CVE-2026-137940 (no fixed Pillow release). That is only right while this holds.
+    for folder in ("core", "channels", "sandbox", "scripts"):
+        for source in (ROOT / folder).rglob("*.py"):
+            assert "ImageMath" not in source.read_text(encoding="utf-8"), source

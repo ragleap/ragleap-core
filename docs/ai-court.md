@@ -64,10 +64,10 @@ How many agents work on one case, and when they stop (#2058). The rules below ar
 
 | State | Parts |
 |---|---|
-| Built as libraries that no court run calls yet: | plans (`orchestrator.py`, `registry.py`), the control rods (`rods.py`), cross-examination (`crossexam.py`), the closure criteria (`closure.py`), the strategy ladder (`strategies.py`), the proof gates (`proof.py`) and the proof log (`prooflog.py`), replication (`replication.py`) |
-| Not built: | work packages (#1924), fusion (#1925), the court run (#1836), any model call |
+| Built as libraries that no court run calls yet: | plans (`orchestrator.py`, `registry.py`), work packages (`packages.py`), the control rods (`rods.py`), cross-examination (`crossexam.py`), the closure criteria (`closure.py`), the strategy ladder (`strategies.py`), the proof gates (`proof.py`) and the proof log (`prooflog.py`), replication (`replication.py`) |
+| Not built: | fusion (#1925), the court run (#1836), any model call |
 
-Some of these libraries use each other, and `replication.py` has a command line of its own.
+Some of these libraries use each other, and `replication.py` has a command line of its own. A first slice of the run loop, `run.py` (court-run.md), calls the ledger, the proof gates, the proof log, `package_flow.py`, `registry.py`, `rods.py`, `crossexam.py`, `critic_proposals.py`, `strategies.py` `hypothesis_proposals.py` and `packages.py`; nothing calls it yet.
 
 **Cross-examination** (court-crossexam.md). A question names one claim and one of nine words such as `why` or `where`. The answer is exactly one of a citation with a locator, a calculation that checks out, or an admission. A question that is still open at the end makes its claim count as unsupported. "Advocates may answer once" means one answer for each question; the number of rounds is limited.
 
@@ -83,8 +83,8 @@ Some of these libraries use each other, and `replication.py` has a command line 
 
 **Stop, split and join.** `closure.evaluate` only answers whether a package is closed. What follows from the answer is up to the caller:
 
-- A closed package is never split further; no code enforces that. A package of one checker call or one citation is never split further either; no code enforces that yet (#1924).
-- A package that cannot close within its budget stops with "cannot decide" and the exact list of what is missing. No code records this stop in the proof log yet. `resume.run_package` keeps a state `stopped` of its own, for a package whose step failed too often, which is another rule. A stop by a person is a `human` record that `rods.py` reads.
+- A closed package is never split further. A package of one checker call or one citation is never split further either. `package_flow.may_split` answers both questions; no code enforces the answer.
+- A package that cannot close within its budget stops with "cannot decide" and the exact list of what is missing. Two functions return a record of this stop, and the caller writes it to the proof log. `packages.result` returns a result with the outcome `no_result` and the reason `budget`, without the list of what is missing. `package_flow.decide` returns the payload of a note with the list, at most 50 lines. Neither writes to the log. `resume.run_package` keeps a state `stopped` of its own, for a package whose step failed too often, which is another rule. A stop by a person is a `human` record that `rods.py` reads.
 - Fusion of a side starts when all its packages are closed or stopped. No code enforces that yet (#1925).
 - Fusion of the whole court starts when all three sides are done. No code enforces that either (#1925).
 

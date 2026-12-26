@@ -16,26 +16,47 @@ permissions:
   contents: read
 jobs:
   smoke:
-    name: smoke (${{ matrix.image }})
-    runs-on: ubuntu-24.04
+    name: smoke (${{ matrix.arch }} / ${{ matrix.image }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
+        # The official archlinux:latest image has no linux/arm64 manifest.
         include:
-          - {image: 'ubuntu:22.04', family: apt}
-          - {image: 'ubuntu:24.04', family: apt}
-          - {image: 'debian:12', family: apt}
-          - {image: 'debian:13', family: apt}
-          - {image: 'kalilinux/kali-rolling:latest', family: apt}
-          - {image: 'parrotsec/core:latest', family: apt}
-          - {image: 'fedora:latest', family: dnf}
-          - {image: 'rockylinux:9', family: dnf}
-          - {image: 'almalinux:9', family: dnf}
-          - {image: 'amazonlinux:2023', family: dnf}
-          - {image: 'archlinux:latest', family: pacman}
+          - {arch: amd64, runner: ubuntu-24.04, image: 'ubuntu:22.04', family: apt}
+          - {arch: amd64, runner: ubuntu-24.04, image: 'ubuntu:24.04', family: apt}
+          - {arch: amd64, runner: ubuntu-24.04, image: 'debian:12', family: apt}
+          - {arch: amd64, runner: ubuntu-24.04, image: 'debian:13', family: apt}
+          - {arch: amd64, runner: ubuntu-24.04, image: 'kalilinux/kali-rolling:latest', family: apt}
+          - {arch: amd64, runner: ubuntu-24.04, image: 'parrotsec/core:latest', family: apt}
+          - {arch: amd64, runner: ubuntu-24.04, image: 'fedora:latest', family: dnf}
+          - {arch: amd64, runner: ubuntu-24.04, image: 'rockylinux:9', family: dnf}
+          - {arch: amd64, runner: ubuntu-24.04, image: 'almalinux:9', family: dnf}
+          - {arch: amd64, runner: ubuntu-24.04, image: 'amazonlinux:2023', family: dnf}
+          - {arch: amd64, runner: ubuntu-24.04, image: 'archlinux:latest', family: pacman}
+          - {arch: arm64, runner: ubuntu-24.04-arm, image: 'ubuntu:22.04', family: apt}
+          - {arch: arm64, runner: ubuntu-24.04-arm, image: 'ubuntu:24.04', family: apt}
+          - {arch: arm64, runner: ubuntu-24.04-arm, image: 'debian:12', family: apt}
+          - {arch: arm64, runner: ubuntu-24.04-arm, image: 'debian:13', family: apt}
+          - {arch: arm64, runner: ubuntu-24.04-arm, image: 'kalilinux/kali-rolling:latest', family: apt}
+          - {arch: arm64, runner: ubuntu-24.04-arm, image: 'parrotsec/core:latest', family: apt}
+          - {arch: arm64, runner: ubuntu-24.04-arm, image: 'fedora:latest', family: dnf}
+          - {arch: arm64, runner: ubuntu-24.04-arm, image: 'rockylinux:9', family: dnf}
+          - {arch: arm64, runner: ubuntu-24.04-arm, image: 'almalinux:9', family: dnf}
+          - {arch: arm64, runner: ubuntu-24.04-arm, image: 'amazonlinux:2023', family: dnf}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Verify runner architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          actual="$(uname -m)"
+          case "$EXPECTED_ARCH:$actual" in
+            amd64:x86_64|arm64:aarch64) ;;
+            *) echo "Expected $EXPECTED_ARCH runner, got $actual" >&2; exit 1 ;;
+          esac
       - name: Install and import the six libraries in ${{ matrix.image }}
         env:
           SMOKE_BREAK: '0'

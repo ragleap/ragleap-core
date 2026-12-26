@@ -14,15 +14,26 @@ lives in the bridge, in one place. The model cannot change the limits.
 - Exactly four tools for an AI agent: list sources, get an observation, get the envelope, propose an action.
   None of them can approve, apply, stop or change a limit. A small MCP server (standard library, loopback by
   default, optional bearer token) serves them. Tested against the official MCP Python SDK (`mcp>=1.28,<2`).
-  RagLeap's own MCP client was not read or tested: it may need changes (for example HTTPS).
+  RagLeap's own HTTP client is tested against this server over TLS with protocol `2025-06-18`. It refuses
+  private addresses by default; a local loopback test explicitly allowlists `127.0.0.1` and keeps certificate
+  verification enabled.
 - MuJoCo adapters as an optional extra: one observe-only, and one servo adapter that follows
   `set_position_target` in simulation, only through the bridge.
+  Caller-supplied MJCF must be self-contained XML and is limited to 1 MiB of UTF-8. The adapter rejects
+  every XML file attribute before MuJoCo parses the model; includes and external assets are not supported.
+  MuJoCo's XML reference (https://mujoco.readthedocs.io/en/latest/XMLreference.html) defines file-based
+  includes and assets; a local MuJoCo 4.1.0 run confirmed that from_xml_string resolves relative paths
+  from the process working directory and also accepts absolute include and mesh paths. The adapter has no trusted model directory,
+  so it rejects those references. Inline assets remain supported. This is an input limit, not a safety certification.
 - Workspace limits: a box in x, y, z that every tracked point must stay inside, checked on the starting state,
   on the dry run, and again on the real motion in short slices. If a workspace is set and the adapter cannot
   report positions, everything is refused. A two-link arm model (built-in stand-in and MuJoCo) exercises it.
 - A simulated machine tool (tool wear): the AI can only adjust a tool offset, in micrometres, inside an envelope (range,
   step size, minimum gap between changes). Changing the tool is a human action and is not a command. It is a model with
   invented numbers and says nothing about a real machine. See the [tool offset glossary](docs/industry/tool-offset-glossary.md).
+  An opt-in Taylor-style wear model accepts explicit `V`, `C`, `n` and `t_cut_min`; the wear curve, flank-wear limit,
+  clearance angle and scatter are assumptions, not a real process fit. Example values are illustrative only. The original
+  wear law remains the default, and the Bridge envelope still controls offsets.
 - Hardened after independent review (see the CHANGELOG): stricter input and prediction checks, no self-approval.
 - A three-joint arm model (MuJoCo XML in `examples/robots/`, plus a built-in stand-in), an offline ROS 2 observe-only mock that
   needs no ROS install, and a repeatability experiment in `benchmarks/` (exact replay within one installed environment;

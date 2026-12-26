@@ -20,14 +20,6 @@
   }
  },
  "callers": {
-  "core/action_senders.py": {
-   "refs": 2,
-   "modules": [
-    "smtplib"
-   ],
-   "class": "outbound-executor",
-   "plan": "D3 is done for HTTP: the webhook, Slack, CRM update and calendar senders are on core/http_client.py; only the SMTP sender (smtplib) is left, it has no shared-client seam: the design waits for the reviewer's written read."
-  },
   "core/code_exec.py": {
    "refs": 1,
    "modules": [
@@ -148,6 +140,14 @@
    ],
    "class": "operator-script",
    "plan": "None planned: an operator tool that reads a public GitHub count; stays classified."
+  },
+  "core/smtp_transport.py": {
+   "refs": 2,
+   "modules": [
+    "smtplib"
+   ],
+   "class": "outbound-executor",
+   "plan": "SMTP is not HTTP: the host is checked with the shared client's rules and smtplib dials only the checked addresses."
   }
  }
 }

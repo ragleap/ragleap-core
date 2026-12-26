@@ -130,8 +130,16 @@ against the live application.
 > fixes ([Kubernetes announcement](https://www.kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/)).
 > The Ingress API itself is not affected. The chart still defaults to
 > `ingressClassName: nginx`, and the ClusterIssuer example below uses the same
-> class: change both to the class of the controller you run. The chart has not
-> been tested with a replacement for `ingress-nginx`.
+> class: change both to the class of the controller you run. Since chart 0.6.5,
+> CI tests Ingress and TLS on kind with Traefik and a private test CA
+> (`ingress-tls-test`). Other controllers and Let's Encrypt are not tested.
+
+**Upgrading from 0.6.4 with Ingress enabled:** the old Certificate stays after
+`helm upgrade`. Delete it once:
+
+```bash
+kubectl delete certificate ragleap-app-tls-secret -n <namespace>
+```
 
 The Helm chart includes an optional Ingress + cert-manager Certificate
 (disabled by default via `ingress.enabled: false`). Enabling it requires:

@@ -19,7 +19,7 @@ PACKAGE="$ROOT/packages/ragleap-observability"
 JAVA_PROJECT="$ROOT/java/ragleap-observability"
 CHART="$PACKAGE/helm/ragleap-observability/Chart.yaml"
 INIT="$PACKAGE/src/ragleap_observability/__init__.py"
-EXPECTED_HELM_FILES=17
+EXPECTED_HELM_FILES=18
 
 for file in "$PACKAGE/pyproject.toml" "$JAVA_PROJECT/pom.xml" "$CHART" "$INIT"; do
   [[ -f "$file" ]] || { echo "ERROR: missing required file: $file" >&2; exit 2; }

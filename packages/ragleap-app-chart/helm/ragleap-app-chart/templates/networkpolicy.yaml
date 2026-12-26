@@ -37,5 +37,14 @@ spec:
               release: {{ $.Release.Name }}
         {{- end }}
     {{- end }}
+    {{- if and $svc.expose $.Values.ingress.controllerNamespace }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Values.ingress.controllerNamespace }}
+      ports:
+        - protocol: TCP
+          port: {{ $svc.port }}
+    {{- end }}
 ---
 {{- end }}

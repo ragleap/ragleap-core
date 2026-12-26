@@ -135,3 +135,37 @@ A record field that the proof log could not hold (a value that is not JSON, deep
 ## What it does not do
 
 It does not run a strategy, start an agent or call a model. It does not decide whether an answer is true, and a strategy it picks is a method to try, not a finding. It cannot tell a good strategy from a bad one beyond the order written in the data, and it trusts the registry it is given: a pull request review is what keeps the registry sensible. Ranked possibilities are only the votes the log holds, and the data that would settle a case is only what the log recorded as missing or unanswered. It never raises a limit, and any change to the sub-agent runner needs the security reviewer.
+
+## Recovery handoff fixture (#2288)
+
+`tests/test_court_strategy_handoff.py` adds a success case alongside the
+all-failing ladder simulation. The evidence is a synthetic arithmetic problem
+(12 boxes with 7 pens each). A scripted worker first proposes incorrect totals;
+the real checker refuses them, and the rods' progress rule records the reason
+for stopping the worker. The ladder then chooses a registered recovery strategy
+from that log. The fixture supplies a rewritten question to `registry.plan`,
+passes its `spawn_request` through `rods.admit_spawn` against the **same** log,
+and checks the corrected total independently. The chosen note records the
+diagnosis and strategy; no verified verdict is inferred from the choice or the
+successful calculation.
+
+The failed-budget case passes a replan made from the original cap to the rods,
+which still refuses the extra cumulative spend. The recorded choice means the
+ladder does not retry it, and returns `cannot decide` when no alternative fits.
+The pause case verifies that a human pause prevents any recovery choice.
+Unregistered specialists cannot be selected, and the supplied limits and
+registry data are unchanged.
+
+Run locally, without model, network, or database:
+
+```sh
+python -m pytest -q tests/test_court_strategy_handoff.py
+```
+
+This tests the API boundaries of the proposed handoff in step 6 of
+[court-run.md](court-run.md). Test code drives the handoff and supplies the new
+question; it is not the production orchestrator, does not establish durable
+log writes or a complete proof, and does not establish that NTH can independently
+generate a new method. The `registry.plan` vs. `orchestrator.plan` decision in
+that design remains open. Real model evaluation and the full run-loop integration
+remain outstanding; this only supplies offline fixture evidence for #2288.

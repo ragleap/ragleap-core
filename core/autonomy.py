@@ -39,6 +39,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
+from core import gate_registry, tool_rules
 from core.action_result import ActionResult
 from core.employees._db import get_connection
 from core.employees import learning as employee_learning
@@ -150,12 +151,12 @@ _FAILED_SEND_RE = re.compile(r": failed$")
 
 def result_failed(result) -> Optional[str]:
     """One reason code when the result of an action does not count as done, else None. An ActionResult (code and shell runs,
-    page fetches, office files, MCP calls) says so itself, and its text is never read: it can hold program output, page text or
-    an MCP server's answer. For any other result the text is read, and only the failure forms that are known and fixed are
-    recognised: the ': failed' ending of the notification, CRM and calendar senders, the generic send error, an unsupported
-    channel, a notification with no owner target, and the 'ERROR' prefix. NOT covered: the free-text refusals of the file tools;
-    those stay reported as before until they return a typed result (CS-004 in the 2026-11-29 package). A result outside these
-    forms is not proof that it worked."""
+    page fetches, office files, file tools, MCP calls) says so itself, and its text is never read: it can hold program output, page
+    text, file content or an MCP server's answer. For any other result the text is read, and only the failure forms that are known
+    and fixed are recognised: the ': failed' ending of the notification, CRM and calendar senders, the generic send error, an
+    unsupported channel, a notification with no owner target, and the 'ERROR' prefix. NOT covered: the free-text refusals of the
+    owner's document delete; those stay reported as before until they return a typed result (CS-004 in the 2026-11-29 package). A
+    result outside these forms is not proof that it worked."""
     if isinstance(result, ActionResult):
         return result.failure
     r = (str(result) if result is not None else "").strip()
@@ -466,6 +467,21 @@ def resolve_pending(action_id: str, approve: bool, decided_by: Optional[Dict] = 
     return process_approval_response(f"{'YES' if approve else 'NO'} {action_id}", decided_by=decided_by, expected_hash=action_hash)
 
 
+def record_cancel_rejection(action_id, action_type, channel, target, content, role, decided_by=None) -> None:
+    """Log a pending action that was removed because its run was cancelled, as an owner rejection is logged."""
+    log_autonomous_action(action_type, channel, target, content, "REJECTED by owner", approved=False, role=role,
+                          decided_by=decided_by, action_id=action_id)
+    employee_learning.learn_from_owner_approval(action_type, _log_content(channel, content), "REJECTED by owner",
+                                                approved=False)
+
+
+def _run_was_cancelled(cur, action_id: str) -> bool:
+    """True when the run that waits for this action was cancelled."""
+    cur.execute("SELECT 1 FROM agent_runs WHERE pending_action_id = %s AND (cancel_requested OR status = 'cancelled')",
+                (action_id,))
+    return cur.fetchone() is not None
+
+
 def _decision_instructions(action_id: str) -> str:
     """
     How the owner answers an approval request. APPROVAL_REPLIES=off (for deployments whose app
@@ -521,6 +537,12 @@ def policy_digest(settings: Optional[Dict] = None) -> str:
     return hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+def approval_policy(action_type: str, target: str, settings_digest: Optional[str] = None) -> str:
+    """The one digest an approval is given under: the settings, where this action goes and the tool's declared rules."""
+    from core import approval_context        # lazy: it imports the senders
+    return approval_context.digest(settings_digest or policy_digest(), action_type, target)
+
+
 def _approval_mac(key: bytes, key_id, action_id, ahash, policy, child_run_id=None) -> str:
     import hashlib
     msg = "|".join(("approval2", str(key_id), str(action_id), str(ahash), str(policy)))
@@ -545,7 +567,7 @@ def approval_binding(action_id, action_type, channel, target, content, subject, 
     field but not a rewritten hash). New child approvals require a key and append
     the signed run UUID to the signature. The owner's action reference is unchanged."""
     h = action_hash(action_id, action_type, channel, target, content, subject, role)
-    policy = policy or policy_digest()
+    policy = policy or approval_policy(action_type, target)
     key_id, keys = _signing_keys()
     if key_id is None:
         if child_run_id is not None:
@@ -607,7 +629,7 @@ def verify_approval(action_id, action_type, channel, target, content, subject, r
             return False, "signature_missing"      # a key is configured now: an unsigned row could be a downgrade
         else:
             ok_reason = "ok_hash_only"
-        now = current_policy if current_policy is not None else policy_digest()
+        now = current_policy if current_policy is not None else approval_policy(action_type, target)
         if not hmac.compare_digest(str(now), str(stored_policy)):
             return False, "policy_changed"          # the autonomy settings are not the ones it was approved under
         return True, ok_reason
@@ -620,11 +642,12 @@ def verify_approval(action_id, action_type, channel, target, content, subject, r
 
 
 _REFUSAL_TEXT = {
+    "run_cancelled": "the run that asked for it was cancelled",
     "child_not_waiting_yet": "the child has not finished saving its approval request",
     "child_unavailable": "the original child is no longer available for this action",
     "child_wait_mismatch": "the child is not waiting for this action",
     "hash_mismatch": "it does not match what was proposed",
-    "policy_changed": "your autonomy settings changed after it was proposed",
+    "policy_changed": "your autonomy settings changed, or where it goes or the rules of the tool, after it was proposed",
     "unbound_refused": "it was created before approvals were bound to the exact action",
     "tampered_hash_missing": "its stored record was altered: the signature is there but the hash is gone",
     "settings_unreadable": "the autonomy settings could not be read just now",
@@ -671,6 +694,8 @@ def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, sto
         if claim_cursor is None or before_send is None:
             return False, "check_failed"
         ok, why = _check_approval_child(claim_cursor, child_id, action_id, fields)
+    if ok and claim_cursor is not None and _run_was_cancelled(claim_cursor, action_id):
+        ok, why = False, "run_cancelled"
     if not ok:
         _audit_event("approval_mismatch", action_id=action_id, action_type=fields.get("action_type"), channel=fields.get("channel"),
                      child_run_id=child_id, reason=why)
@@ -728,14 +753,14 @@ def request_approval(action_type: str, channel: str, target: str,
 
 
 # File tools: the label (action_type) and the effect channel must always travel together.
-_FILE_CHANNEL_FOR_ACTION = {"write_file": "files_write", "delete_file": "files_delete", "request_access": "files_request"}
+_FILE_CHANNEL_FOR_ACTION = tool_rules.FILE_CHANNEL_FOR_ACTION
 _FORCED_ACTION_TYPES = tuple(_FILE_CHANNEL_FOR_ACTION)
 _FORCED_CHANNELS = tuple(_FILE_CHANNEL_FOR_ACTION.values())
 # Owner commands that always need approval too (#737). They are not agent tools: no planner tool and no TOOL_HANDLERS entry
 # exist for them, so only the owner's own chat command can propose one (tests/test_channel_documents.py checks that).
-_OWNER_COMMAND_CHANNEL_FOR_ACTION = {"delete_document": "document_delete"}
-_ALWAYS_ASK_ACTIONS = _FORCED_ACTION_TYPES + tuple(_OWNER_COMMAND_CHANNEL_FOR_ACTION)
-_ALWAYS_ASK_CHANNELS = _FORCED_CHANNELS + tuple(_OWNER_COMMAND_CHANNEL_FOR_ACTION.values())
+_OWNER_COMMAND_CHANNEL_FOR_ACTION = tool_rules.OWNER_COMMAND_CHANNEL_FOR_ACTION
+_ALWAYS_ASK_ACTIONS = tool_rules.ALWAYS_ASK_ACTIONS      # core/tool_rules.py is the one source
+_ALWAYS_ASK_CHANNELS = tool_rules.ALWAYS_ASK_CHANNELS
 
 
 def file_pair_error(action_type: str, channel: str) -> Optional[str]:
@@ -1157,6 +1182,11 @@ def execute_or_request(action_type: str, channel: str, target: str,
         _audit_event("action_forced_approval", content=content, reason="untrusted input, request_access, write_file or delete_file", action_type=action_type, channel=channel, role=role)
         mode = "semi"
 
+    if mode == "full" and gate_registry.asks_owner(action_type):
+        # the sealed registry can only make the gate stricter (core/gate_registry.py)
+        _audit_event("action_forced_approval", content=content, reason="the declared rules of the tool ask for approval", action_type=action_type, channel=channel, role=role)
+        mode = "semi"
+
     if mode == "full" and role:
         try:
             from core.employees.sensitivity import is_sensitive_role
@@ -1205,11 +1235,13 @@ def execute_or_request(action_type: str, channel: str, target: str,
         subject = subject or ""
         stored, ahash = None, None
         try:
-            pdigest = policy_digest()               # the settings this approval is given under
-        except SettingsUnreadable:
-            logger.error("Autonomy settings could not be read: no action was proposed and no approval message was sent.")
-            _audit_event("action_not_stored", action_type=action_type, channel=channel, target=target, role=role, reason="settings_unreadable")
-            return {"status": "error", "result": "the autonomy settings could not be read; nothing was proposed or sent"}
+            pdigest = approval_policy(action_type, target)   # what this approval is given under
+        except Exception as e:
+            why = "settings_unreadable" if isinstance(e, SettingsUnreadable) else "rules_unreadable"
+            what = "the autonomy settings" if why == "settings_unreadable" else "the rules of this tool"
+            logger.error("%s could not be read (%s): no action was proposed and no approval message was sent.", what, type(e).__name__)
+            _audit_event("action_not_stored", action_type=action_type, channel=channel, target=target, role=role, reason=why)
+            return {"status": "error", "result": "%s could not be read; nothing was proposed or sent" % what}
         conn = get_connection()
         try:
             cur = conn.cursor()
@@ -1236,6 +1268,13 @@ def execute_or_request(action_type: str, channel: str, target: str,
             _audit_event("action_not_stored", action_type=action_type, channel=channel, target=target, role=role)
             return {"status": "error", "result": "could not store the action for approval; nothing was sent"}
         action_id = stored
+        try:
+            from core import approval_context
+            where = approval_context.log_line(action_type, target)
+            if where:
+                _audit_event("action_destination", action_type=action_type, channel=channel, role=role, reason=where)
+        except Exception as e:                  # the record must not break the request
+            logger.warning("The destination of %s was not logged (%s)", action_id, type(e).__name__)
 
         _audit_event("action_proposed", content=content, action_id=action_id, action_type=action_type, channel=channel, target=target, role=role,
                      action_hash=ahash, child_run_id=child_run_id)

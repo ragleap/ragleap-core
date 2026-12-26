@@ -10,6 +10,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from core import action_senders as a
 from core import autonomy
 
+
+@pytest.fixture(autouse=True)
+def _no_dns_for_the_mail_host(monkeypatch):
+    # the check of SMTP_HOST has its own tests (tests/test_smtp_checked_address.py)
+    monkeypatch.setattr(a.smtp_transport, "checked_addresses", lambda host, port: ["192.0.2.1"])
+
 PUBLIC = [(2, 1, 6, "", ("93.184.216.34", 443))]
 ENV = {"WEBHOOK_TARGETS": "n8n=https://hooks.example.com/abc?x=1,crm=https://crm.example.com/in"}
 EMAIL_ENV = {
@@ -94,21 +100,21 @@ def test_slack_posts_when_configured():
 
 def test_email_empty_allowlist_sends_nothing():
     cls, _smtp_obj = _smtp()
-    with patch.dict(os.environ, {**EMAIL_ENV, "EMAIL_ALLOWED_RECIPIENTS": ""}), patch.object(a.smtplib, "SMTP", cls):
+    with patch.dict(os.environ, {**EMAIL_ENV, "EMAIL_ALLOWED_RECIPIENTS": ""}), patch.object(a.smtp_transport, "CheckedSMTP", cls):
         assert a.send_email("boss@acme.com", "hi") is False
     cls.assert_not_called()
 
 
 def test_email_unlisted_recipient_blocked():
     cls, _smtp_obj = _smtp()
-    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtplib, "SMTP", cls):
+    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtp_transport, "CheckedSMTP", cls):
         assert a.send_email("stranger@evil.com", "hi") is False
     cls.assert_not_called()
 
 
 def test_email_header_injection_and_multiple_recipients_blocked():
     cls, _smtp_obj = _smtp()
-    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtplib, "SMTP", cls):
+    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtp_transport, "CheckedSMTP", cls):
         assert a.send_email("boss@acme.com\nBcc: x@evil.com", "hi") is False
         assert a.send_email("boss@acme.com,x@evil.com", "hi") is False
     cls.assert_not_called()
@@ -116,7 +122,7 @@ def test_email_header_injection_and_multiple_recipients_blocked():
 
 def test_email_allowed_address_sends():
     cls, smtp = _smtp()
-    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtplib, "SMTP", cls):
+    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtp_transport, "CheckedSMTP", cls):
         assert a.send_email("boss@acme.com", "Hello body") is True
     smtp.starttls.assert_called_once()
     smtp.login.assert_called_once_with("u", "p")
@@ -126,7 +132,7 @@ def test_email_allowed_address_sends():
 
 def test_email_domain_allowlist_is_exact_domain():
     cls, _smtp_obj = _smtp()
-    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtplib, "SMTP", cls):
+    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtp_transport, "CheckedSMTP", cls):
         assert a.send_email("anyone@partner.com", "hi") is True
         assert a.send_email("x@notpartner.com", "hi") is False
         assert a.send_email("x@sub.partner.com", "hi") is False
@@ -134,7 +140,7 @@ def test_email_domain_allowlist_is_exact_domain():
 
 def test_email_subject_line_convention():
     cls, smtp = _smtp()
-    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtplib, "SMTP", cls):
+    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtp_transport, "CheckedSMTP", cls):
         a.send_email("boss@acme.com", "Subject: Order shipped\n\nYour order left.")
         a.send_email("boss@acme.com", "no subject line here")
     first, second = [c.args[0] for c in smtp.send_message.call_args_list]
@@ -145,7 +151,7 @@ def test_email_subject_line_convention():
 def test_email_smtp_failure_returns_false():
     cls, smtp = _smtp()
     smtp.send_message.side_effect = Exception("smtp down")
-    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtplib, "SMTP", cls):
+    with patch.dict(os.environ, EMAIL_ENV), patch.object(a.smtp_transport, "CheckedSMTP", cls):
         assert a.send_email("boss@acme.com", "hi") is False
 
 
@@ -1638,7 +1644,7 @@ def _send_email(content, cls):
     by the sibling _smtp() helper's class mock; the email tests touch no
     webhook/slack env or code path."""
     with patch.dict(os.environ, EMAIL_ENV, clear=True), \
-         patch.object(a.smtplib, "SMTP", cls):
+         patch.object(a.smtp_transport, "CheckedSMTP", cls):
         return a.send_email("boss@acme.com", content)
 
 
@@ -1768,7 +1774,7 @@ def _sent_context(env_extra=None, port="587"):
     ssl_cls = MagicMock()
     ssl_cls.return_value.__enter__.return_value = smtp
     env = {**EMAIL_ENV, "SMTP_PORT": port, **(env_extra or {})}
-    with patch.dict(os.environ, env), patch.object(a.smtplib, "SMTP", cls), patch.object(a.smtplib, "SMTP_SSL", ssl_cls):
+    with patch.dict(os.environ, env), patch.object(a.smtp_transport, "CheckedSMTP", cls), patch.object(a.smtp_transport, "CheckedSMTPSSL", ssl_cls):
         assert a.send_email("boss@acme.com", "hi") is True
     if port == "465":
         return ssl_cls.call_args.kwargs.get("context")

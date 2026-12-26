@@ -1050,7 +1050,7 @@
      "ref": "benchmarks/synthetic_bearing_maintenance/test_predictors.py::test_predictor_inputs_and_label_independence"
     }
    ],
-   "note": "REAL, Linux, Python 3.10.12, run by the maintainers on main after the benchmark was merged: the held-out counts and thresholds equal the contributor's table for both methods (the contributor reported the same on Windows with Python 3.12.10 and on Linux with Python 3.13.5); four tests in test_pinned_results.py pin the counts, the per-scenario counts, the sentence quoted here and the tables in EXPERIMENT.md, and each of five deliberate breaks is caught by a named test; the contributor's own break-check scripts detected 16 of 16 predictor mutations and 15 of 15 generator mutations. Scope: invented simulation-only data, one generator, five scenarios, development seeds 0 to 9 and held-out seeds 100 to 129 (150 runs); metrics are micro-aggregated sample counts, not confidence intervals; no claim about real equipment, costs or waste. Limit: the window of 8 samples and the forecast of 5 steps are fixed in the code and how they were chosen is not documented (the contributor was asked)."
+   "note": "REAL, Linux, Python 3.10.12, run by the maintainers on main after the benchmark was merged: the held-out counts and thresholds equal the contributor's table for both methods (the contributor reported the same on Windows with Python 3.12.10 and on Linux with Python 3.13.5); four tests in test_pinned_results.py pin the counts, the per-scenario counts, the sentence quoted here and the tables in EXPERIMENT.md, and each of five deliberate breaks is caught by a named test; the contributor's own break-check scripts detected 16 of 16 predictor mutations and 15 of 15 generator mutations. Scope: invented simulation-only data, one generator, five scenarios, development seeds 0 to 9 and held-out seeds 100 to 129 (150 runs); metrics are micro-aggregated sample counts, not confidence intervals; no claim about real equipment, costs or waste. Limit: the window of 8 samples and the forecast of 5 steps are fixed in the code. EXPERIMENT.md now describes the choice and an earlier feasibility prototype that had already evaluated seeds; read it before relying on the held-out comparison."
   },
   {
    "id": "C66",
@@ -1194,6 +1194,343 @@
    "status": "limitation",
    "evidence": [],
    "note": "The export route in docs/industry/sim-recording-replay.md is marked [unverified]."
+  },
+  {
+   "id": "C71",
+   "claim": "Each invariant has a deliberate break (one guard removed, the checker finds a trace)",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_every_invariant_holds_at_the_default_bounds"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_removing_one_guard_breaks_the_named_invariant"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_every_short_sequence_gives_the_same_answers_on_the_model_and_the_bridge"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_approval_lifecycle_model.py::test_the_bridge_refuses_the_last_step_of_each_counterexample"
+    }
+   ],
+   "note": "A hand-written abstract model, not a proof about the code."
+  },
+  {
+   "id": "C72",
+   "claim": "The lifecycle model is bounded (two proposals, a clock of three values, four approver ids), runs only `stop()` beside an apply, treats the adapter and the envelope checks as free choices",
+   "where": "CHANGELOG.md",
+   "status": "limitation",
+   "evidence": [],
+   "note": ""
+  },
+  {
+   "id": "C73",
+   "claim": "Negative result: the random policy was refused in 495 of its 800 steps, all with code step, and its mean return was no better than holding still.",
+   "where": "benchmarks/machine_tool_learning/BASELINES.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_a_fresh_run_reproduces_the_committed_results"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_counts_are_pinned"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_negative_results_are_true"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_table_in_the_report_matches_the_results"
+    }
+   ],
+   "note": "REAL, CPython 3.12.13 and 3.10.20, macOS 26.6.2 arm64, ragleap-physical 0.0.7 (this branch): both runs gave identical results apart from the environment block; test_learning_baselines.py reruns the experiment and compares it with baselines.json (integers exact, floats to a relative 1e-9); breakcheck_learning.py caught 18 of 18 one-line breaks. Scope: the invented FakeMachineToolAdapter with default parameters, one envelope, seeds 0 to 19, 20 episodes of 40 steps per policy; fixed policies, nothing learned; the approver is a named person's standing approval for the run, given with --approver and not stored in the results; no claim about real machines. Not yet run on Linux or Windows outside CI."
+  },
+  {
+   "id": "C74",
+   "claim": "Negative result: the proportional policy was refused with code range 281 times, in all 20 episodes.",
+   "where": "benchmarks/machine_tool_learning/BASELINES.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_a_fresh_run_reproduces_the_committed_results"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_counts_are_pinned"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_negative_results_are_true"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_learning_baselines.py::test_the_table_in_the_report_matches_the_results"
+    }
+   ],
+   "note": "REAL, same runs as C73. The tool wears past what the 60 um offset range can correct; changing the tool is a human action the wrapper does not offer; the policy is copied from benchmarks/thermal_drift_study.py and not tuned. Scope: the invented FakeMachineToolAdapter with default parameters, one envelope, seeds 0 to 19, 20 episodes of 40 steps per policy; fixed policies, nothing learned; the approver is a named person's standing approval for the run, given with --approver and not stored in the results; no claim about real machines. "
+  },
+  {
+   "id": "C75",
+   "claim": "The approval is a named person's standing approval for the run.",
+   "where": "docs/design/learning-wrapper.md",
+   "status": "limitation",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_creating_the_wrapper_without_an_approver_fails"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_an_approver_that_is_not_a_person_id_is_refused"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_the_audit_records_the_given_approver_for_every_applied_command"
+    },
+    {
+     "type": "test",
+     "ref": "benchmarks/machine_tool_learning/test_machine_tool_env.py::test_the_wrapper_refuses_a_non_simulated_adapter_when_it_is_built"
+    }
+   ],
+   "note": "The learning wrapper takes a required person: approver with no default and approves every validated proposal of the run in that person's name, given once at the start, so within the run only the envelope and the stop refuse. The wrapper checks only the form of the id; it cannot know that the person agreed. The Bridge has no standing approval (an open decision). It is acceptable only because the Bridge refuses any adapter whose simulated flag is not exactly True (S13); the tests show the given approver in the audit for every applied command and the refusal of a non-simulated adapter when the wrapper is built. It stays in benchmarks/ and is not a pattern for anything that is not simulation."
+  },
+  {
+   "id": "C76",
+   "claim": "an expected outcome in `deg`, `mm` or `bar` is refused with a `ValidationError` instead of being accepted and never verifying.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_canonical_units.py::test_an_expected_outcome_refuses_a_unit_that_observations_never_report"
+    }
+   ],
+   "note": "Simulation only."
+  },
+  {
+   "id": "C77",
+   "claim": "Every control adapter in this package checks the refusal and sets the command under one lock that `refuse_commands()` also takes, so the stop cannot land between the check and the write",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_stop_at_adapter_call.py::test_no_command_reaches_the_adapter_when_a_stop_from_another_thread_lands_at_the_call"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_stop_at_adapter_call.py::test_every_one_joint_control_adapter_refuses_a_command_a_stop_overtook"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_stop_at_adapter_call.py::test_apply_checks_the_stop_under_the_lock_that_refuse_commands_takes"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_stop_at_adapter_call.py::test_every_control_adapter_class_overrides_refuse_commands"
+    }
+   ],
+   "note": "Covers the simulated adapters in this package only; an adapter that keeps the default refuse_commands() is not covered."
+  },
+  {
+   "id": "C78",
+   "claim": "Tamper-evident, not tamper-proof: detecting tail truncation or a full-log rewrite requires keeping `(expected_count, expected_last_hash)` from `Bridge.audit_anchor()` outside the log.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_audit_integrity.py::test_verify_audit_detects_edit_reorder_insert_and_delete"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_audit_integrity.py::test_verify_audit_detects_rewritten_chain_when_anchored"
+    }
+   ],
+   "note": "The audit log is in memory; no durable store is claimed."
+  },
+  {
+   "id": "C79",
+   "claim": "`FakeEnergySiteAdapter` now reports an invented daily peak-tariff flag and dimensionless multiplier, plus the largest sampled site-power value.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_energy_adapter.py::test_tariff_schedule_uses_half_open_daily_boundaries"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_energy_adapter.py::test_sampled_peak_demand_retains_the_highest_site_power"
+    }
+   ],
+   "note": "Simulation only; the model and its parameters are invented. The multiplier is not a price."
+  },
+  {
+   "id": "C80",
+   "claim": "The simulated machine-tool adapter has a default-off `thermal_drift_um_per_part` parameter for the invented drift study",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_machine_tool.py::test_invented_thermal_bias_changes_measurements_but_not_wear_and_survives_tool_replacement"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_machine_tool.py::test_thermal_drift_parameter_must_be_finite_and_not_a_boolean"
+    }
+   ],
+   "note": "Simulation only; the model and its parameters are invented."
+  },
+  {
+   "id": "C81",
+   "claim": "`FakeHydraulicRotaryActuatorAdapter` is a simulation-only pressure-and-flow model with `T = P × D` output-torque capacity and `ω = Q ÷ D` speed.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_hydraulic_actuator.py::test_pressure_and_flow_determine_output_torque_and_speed"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_hydraulic_actuator.py::test_envelope_rejects_excess_output_torque_before_apply"
+    }
+   ],
+   "note": "Simulation only; the model and its parameters are invented."
+  },
+  {
+   "id": "C82",
+   "claim": "Its equations are `T_out = T_motor × ratio × efficiency` and `ω_out = ω_motor ÷ ratio`",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_geared_joint.py::test_ratio_and_efficiency_convert_motor_values_to_output_values"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_geared_joint.py::test_envelope_rejects_excess_output_torque_without_applying_the_target"
+    }
+   ],
+   "note": "Simulation only; the model and its parameters are invented."
+  },
+  {
+   "id": "C83",
+   "claim": "Its observed joint position and peak transmitted torque are checked by the existing output-side envelope.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_backlash_compliance.py::test_bridge_enforces_output_axis_limits_before_applying"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_backlash_compliance.py::test_envelope_rejects_peak_spring_torque_without_applying"
+    }
+   ],
+   "note": "Simulation only; the model and its parameters are invented."
+  },
+  {
+   "id": "C84",
+   "claim": "It predicts force without clamping, so the existing Bridge envelope can reject an over-limit close before it reaches the adapter.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_gripper.py::test_open_and_close_positions_have_expected_contact_force_without_clamping"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_gripper.py::test_bridge_rejects_force_above_limit_instead_of_clamping_or_applying"
+    }
+   ],
+   "note": "Simulation only; the model and its parameters are invented."
+  },
+  {
+   "id": "C85",
+   "claim": "cross-machine repeatability is not claimed",
+   "where": "README.md",
+   "status": "limitation",
+   "evidence": [],
+   "note": "A version matrix and a cross-platform workflow report fingerprints for one sampled trajectory."
+  },
+  {
+   "id": "C86",
+   "claim": "The conformance kit runs simulators only: an adapter whose `simulated` flag is not exactly `True` gets a `setup.plan` failure and no `apply()` or `dry_run()` call.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit_simulated_only.py::test_an_adapter_that_is_not_simulated_gets_no_command"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit_simulated_only.py::test_every_adapter_from_the_factory_is_checked_not_only_the_first"
+    }
+   ],
+   "note": "The flag is read when the factory returns an adapter; a later change within a check is not detected. The kit is not a certification."
+  },
+  {
+   "id": "C87",
+   "claim": "the Bridge passes each adapter call at most the adapter's own cap, and refuses a prediction that the cap cuts short",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_known_step_budget.py::test_a_large_step_budget_can_be_applied"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_known_step_budget.py::test_incomplete_capped_prediction_is_rejected_before_apply"
+    }
+   ],
+   "note": "Simulation only."
+  },
+  {
+   "id": "C88",
+   "claim": "the audit now records `stop_clear_overtaken` instead of `stop_cleared`; the stop stays on as before.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_stop_clear_overtaken.py::test_an_overtaken_clear_is_not_recorded_as_cleared"
+    }
+   ],
+   "note": "Simulation only."
+  },
+  {
+   "id": "C89",
+   "claim": "The simulated machine-tool adapter refuses bad constructor settings, and `dry_run()` and `advance()` refuse a bad end time or step budget with a `ValueError`; valid values behave as before.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_machine_settings.py::test_a_bad_number_setting_is_refused"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_machine_settings.py::test_a_bad_step_budget_is_refused_and_nothing_changes"
+    }
+   ],
+   "note": "Simulation only."
   }
  ]
 }

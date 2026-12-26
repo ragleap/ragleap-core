@@ -74,6 +74,7 @@ PROVIDER_BASE_URLS = {
     "demonroute": "https://api.demonroute.com/v1",
     "cheaperinference": "https://api.cheaperinference.com/v1",
     "hopscotch":  "https://api.hopscotchlabs.ai/v1",
+    "martllm":    "https://api.martllm.com/v1",
     "xai":        "https://api.x.ai/v1",
     "cohere":     "https://api.cohere.ai/v1",
     "perplexity": "https://api.perplexity.ai",

@@ -32,7 +32,6 @@ import ipaddress
 import logging
 import os
 import re
-import smtplib
 import ssl
 from datetime import datetime
 from email.message import EmailMessage
@@ -41,6 +40,7 @@ from urllib.parse import quote, urlencode, urlparse
 
 from core import egress_scope
 from core import http_client
+from core import smtp_transport
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +123,9 @@ SLACK_PREFIX = "https://hooks.slack.com/"
 
 def send_slack(target: str, content: str) -> bool:
     """`target` is only a label; the destination is always SLACK_WEBHOOK_URL."""
+    if egress_scope.not_default_tenant():      # one global account (core/egress_scope.py)
+        logger.error("Slack send refused: %s", egress_scope.NOT_FOR_THIS_TENANT)
+        return False
     try:
         url = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
         if not url.startswith(SLACK_PREFIX):
@@ -199,6 +202,9 @@ def _smtp_tls_context() -> ssl.SSLContext:
 
 def send_email(target: str, content: str) -> bool:
     """Optional first line 'Subject: ...' becomes the subject; rest is the body."""
+    if egress_scope.not_default_tenant():      # one global account (core/egress_scope.py)
+        logger.error("Email send refused: %s", egress_scope.NOT_FOR_THIS_TENANT)
+        return False
     try:
         host = os.environ.get("SMTP_HOST", "").strip()
         user = os.environ.get("SMTP_USER", "").strip()
@@ -222,18 +228,22 @@ def send_email(target: str, content: str) -> bool:
         port = int(os.environ.get("SMTP_PORT", "587") or 587)
         password = os.environ.get("SMTP_PASSWORD", "")
         tls = _smtp_tls_context()
+        addresses = smtp_transport.checked_addresses(host, port)
         if port == 465:
-            with smtplib.SMTP_SSL(host, port, timeout=20, context=tls) as smtp:
+            with smtp_transport.CheckedSMTPSSL(host, port, addresses, timeout=20, context=tls) as smtp:
                 if user:
                     smtp.login(user, password)
                 smtp.send_message(msg)
         else:
-            with smtplib.SMTP(host, port, timeout=20) as smtp:
+            with smtp_transport.CheckedSMTP(host, port, addresses, timeout=20) as smtp:
                 smtp.starttls(context=tls)
                 if user:
                     smtp.login(user, password)
                 smtp.send_message(msg)
         return True
+    except http_client.HttpClientError as e:
+        logger.error("Email send refused or failed: %s", e.reason)
+        return False
     except Exception:
         logger.error("Email send failed")
         return False
@@ -331,6 +341,9 @@ def send_crm_update(target: str, content: str) -> bool:
     exists here. Returns True only on a 2xx response; never raises and never
     logs the token, the request body, any response body, or any exception
     detail."""
+    if egress_scope.not_default_tenant():      # one global account (core/egress_scope.py)
+        logger.error("CRM update refused: %s", egress_scope.NOT_FOR_THIS_TENANT)
+        return False
     try:
         cfg = _crm_config()
         if not cfg:
@@ -485,6 +498,9 @@ def send_calendar_event(target: str, content: str) -> bool:
     comes from GOOGLE_CALENDAR_ID, never from the model. Returns True only
     on a 2xx response; never raises and never logs a token, a response body
     or exception detail."""
+    if egress_scope.not_default_tenant():      # one global account (core/egress_scope.py)
+        logger.error("Calendar event refused: %s", egress_scope.NOT_FOR_THIS_TENANT)
+        return False
     try:
         cfg = _calendar_config()
         if not cfg:

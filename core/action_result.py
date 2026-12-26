@@ -13,10 +13,10 @@ REASONS = frozenset({
     "refused_input",         # empty, too long, invalid characters, or a spec that breaks a rule
     "not_enabled",           # switched off, or no token
     "not_for_tenant",        # not available for the resolved tenant
-    "refused_target",        # the address or the request is not allowed (scheme, port, credentials, host, address class)
+    "refused_target",        # the address or the request is not allowed (scheme, port, credentials, host, address class, folder grant)
     "host_unreachable",      # the host did not resolve, or the request was never written (no connection, TLS failed)
     "sandbox_busy",
-    "sandbox_rejected",      # the sandbox answered, and refused before it started anything
+    "sandbox_rejected",      # the sandbox answered, and refused before it started or changed anything
     "sandbox_unreachable",   # no connection was made
     "outcome_unknown",       # the request may have been received, and no usable answer came back or the answer was that it failed
     "folder_full",           # the output folder has no room left

@@ -5,6 +5,10 @@ import random
 
 import pytest
 
+import json
+
+from core.court import crossexam as X
+from core.court import ledger, prooflog
 from core.court import package_flow as C
 
 PKG = {"id": "p1", "claims": ["C1", "C2"]}
@@ -23,14 +27,14 @@ class Log:
         self.records.append({"seq": len(self.records) + 1, "kind": kind, "agent": "", "payload": payload, "tokens": 0})
         return self
 
-    def numbers(self, claim, ok=True, unverified=0):
-        return self.add("check", {"claim": claim, "kind": "numbers", "ok": ok, "unverified": unverified})
+    def numbers(self, claim, ok=True, checked=0):
+        return self.add("check", {"checker": "numbers", "subject": claim, "ok": ok, "detail": {"checked": checked}})
 
     def locator(self, claim, ref, ok=True):
-        return self.add("check", {"claim": claim, "kind": "locator", "ref": ref, "ok": ok})
+        return self.add("check", {"checker": "quote", "subject": claim, "ok": ok, "detail": {"ref": ref, "start": 0, "end": 5}})
 
     def question(self, qid, claim):
-        return self.add("message", {"crossexam": "question", "round": 1, "message": {"id": qid, "claim": claim}})
+        return self.add("message", {"crossexam": "question", "round": 1, "message": {"digest": qid, "claim": claim}})
 
     def answer(self, qid, claim="C1", **more):
         return self.add("message", dict({"crossexam": "answer", "question": qid, "claim": claim}, **more))
@@ -90,35 +94,40 @@ def test_nothing_in_the_log_means_open_for_every_reason_that_applies():
 
 def test_every_figure_must_be_verified():
     log = good()
-    log.numbers("C1", ok=True, unverified=2)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "2")]
-    log.numbers("C1", ok=False, unverified=0)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "0")]                  # a failed check is not a pass even with a zero count
-    log.numbers("C1", ok=True, unverified="many")
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]                  # an unreadable count counts as one
-    log.numbers("C1", ok=True, unverified=-1)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]
-    log.numbers("C1", ok=True, unverified=0)
-    assert closure(log)["closed"] is True                                                 # the latest check wins
-    log.numbers("C1", ok="yes", unverified=0)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "0")]               # only an exact true passes
-    log.numbers("C1", ok=True, unverified=True)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]
     log.numbers("C3", ok=False)
-    assert closure(log)["closed"] is False and all(r["claim"] == "C1" for r in closure(log)["reasons"])    # a claim of another package changes nothing
+    assert closure(log)["closed"] is True                                                 # a claim of another package changes nothing
+    log.numbers("C1", ok="yes")
+    assert codes(closure(log)) == [("check_not_passed", "C1", "", "")]                   # only an exact true passes
+    log.numbers("C1")
+    assert codes(closure(log)) == [("check_not_passed", "C1", "", "")]                   # a later pass does not undo it, as in closure.py
+
+
+def test_only_the_form_of_the_gate_counts():
+    good_detail = {"checked": 1}
+    for detail, tokens, extra in (({"checked": -1}, 0, {}), ({"checked": True}, 0, {}), ({}, 0, {}), (good_detail, 5, {}),
+                                  (good_detail, 0, {"more": 1})):
+        log = Log().add("check", {"checker": "numbers", "subject": "C1", "ok": True, "detail": detail, **extra})
+        log.records[-1]["tokens"] = tokens
+        log.numbers("C2").locator("C1", "E1").locator("C1", "E2").locator("C2", "E1").conclusion(["C1"])
+        assert ("figures_not_checked", "C1", "", "") in codes(closure(log)), (detail, tokens, extra)
+    for bad in ({"ref": "E2", "start": 5, "end": 5}, {"ref": "E2", "start": -1, "end": 5}, {"ref": "x", "start": 0, "end": 5},
+                {"ref": "E2"}):
+        log = Log().numbers("C1").numbers("C2").locator("C1", "E1").locator("C2", "E1").conclusion(["C1"])
+        log.add("check", {"checker": "quote", "subject": "C1", "ok": True, "detail": bad})
+        assert ("no_locator", "C1", "E2", "") in codes(closure(log)), bad
 
 
 # ---------------------------------------------------------------- criterion 2: evidence and locators
 
 def test_every_claim_must_cite_evidence_with_a_checked_locator():
     log = good()
-    log.locator("C1", "E2", ok=False)
+    log.records = [r for r in log.records if r["payload"].get("detail", {}).get("ref") != "E2"]
     assert codes(closure(log)) == [("no_locator", "C1", "E2", "")]
-    log.locator("C1", "E2", ok=True)
+    log.locator("C1", "E2")
     assert closure(log)["closed"] is True
     log.locator("C1", "E2", ok=1)
-    assert codes(closure(log)) == [("no_locator", "C1", "E2", "")]
-    log.locator("C1", "E2", ok=True)
+    assert codes(closure(log)) == [("check_not_passed", "C1", "", "")]
+    log = good()
     cl = claims()
     cl[1]["evidence"] = ["E1", "E3"]
     assert codes(closure(log, cl=cl)) == [("no_locator", "C2", "E3", "")]
@@ -172,7 +181,7 @@ def test_no_critic_question_may_be_open():
     log.answer("q4", "C1")
     assert codes(closure(log)) == [("question_open", "C2", "", "q2")]
     log.add("message", {"crossexam": "question", "message": "not a dict"})
-    log.add("message", {"crossexam": "question", "message": {"id": 5, "claim": "C1"}})
+    log.add("message", {"crossexam": "question", "message": {"digest": 5, "claim": "C1"}})
     log.add("message", {"crossexam": "answer", "question": 5})
     assert codes(closure(log)) == [("question_open", "C2", "", "q2")]
 
@@ -231,11 +240,84 @@ def test_an_independent_replication_where_the_case_requires_it():
     log.replication("disagree")
     assert codes(closure(log, pkg)) == [("replication_disagrees", "", "", "")]
     log.replication("agree", package="other")
-    assert codes(closure(log, pkg)) == [("replication_missing", "", "", "")]
+    assert codes(closure(log, pkg)) == [("replication_disagrees", "", "", "")]
     log.replication("agree")
     assert closure(log, pkg)["closed"] is True
     log.replication("maybe")
     assert codes(closure(log, pkg)) == [("replication_disagrees", "", "", "")]
+
+
+# ---------------------------------------------------------------- two packages in one log: only the notes of a package count for it (#2244)
+
+P1, P2 = ({"id": "p1", "claims": ["C1"], "replication": "required"}, {"id": "p2", "claims": ["C2"], "replication": "required"})
+TWO = [{"ref": "C1", "status": "supported", "evidence": ["E1"]}, {"ref": "C2", "status": "supported", "evidence": ["E2"]}]
+
+
+def two_checked():
+    return Log().numbers("C1").locator("C1", "E1").numbers("C2").locator("C2", "E2")
+
+
+def assert_closed(log, *packages):
+    for pkg in packages:
+        assert codes(closure(log, pkg, TWO)) == [] and closure(log, pkg, TWO)["closed"] is True, pkg["id"]
+        assert C.decide(pkg, TWO, log.records, 0)["state"] == "closed", pkg["id"]
+        assert C.may_split(pkg, TWO, log.records) == {"ok": True, "split": False, "reason": "already_closed"}, pkg["id"]
+
+
+@pytest.mark.parametrize("order", [(P1, P2), (P2, P1)], ids=["p1-first", "p2-first"])
+def test_two_packages_are_both_closed_whichever_wrote_its_conclusion_last(order):
+    log = two_checked()
+    for pkg in order:
+        log.conclusion(pkg["claims"], package=pkg["id"])
+    assert_closed(log, *(dict(pkg, replication="none") for pkg in order))
+
+
+@pytest.mark.parametrize("order", [(P1, P2), (P2, P1)], ids=["p1-first", "p2-first"])
+def test_two_packages_are_both_closed_whichever_was_replicated_last(order):
+    log = two_checked()
+    for pkg in order:
+        log.conclusion(pkg["claims"], package=pkg["id"])
+    for pkg in order:
+        log.replication("agree", package=pkg["id"])
+    assert_closed(log, *order)
+
+
+def test_a_note_of_another_package_never_stands_in_and_never_hides_a_disagreement():
+    log = two_checked().conclusion(["C2"], package="p2").replication("agree", package="p2")
+    assert codes(closure(log, P1, TWO)) == [("no_conclusion", "", "", ""), ("replication_missing", "", "", "")]
+    log = two_checked().conclusion(["C1"]).replication("disagree").replication("agree", package="p2")
+    assert codes(closure(log, P1, TWO)) == [("replication_disagrees", "", "", "")]
+    assert C.decide(P1, TWO, log.records, 0)["report"] == {"verdict": "cannot decide", "missing": ["replication disagrees"]}
+
+
+def test_the_latest_note_of_the_same_package_still_counts_even_when_it_is_malformed():
+    log = two_checked().conclusion(["C1"]).replication("agree")
+    assert_closed(log, P1)
+    log.conclusion("C1")
+    assert codes(closure(log, P1, TWO)) == [("no_conclusion", "", "", "")]
+    log.conclusion(["C1"]).add("note", {"package": "p1", "conclusion": "no basis"})
+    assert codes(closure(log, P1, TWO)) == [("no_conclusion", "", "", "")]
+    log.conclusion(["C2"])
+    assert codes(closure(log, P1, TWO)) == [("conclusion_outside_package", "C2", "", "")]
+    log.conclusion(["C1"]).replication("maybe")
+    assert codes(closure(log, P1, TWO)) == [("replication_disagrees", "", "", "")]
+
+
+@pytest.mark.parametrize("package", [5, None, ["p1"], {"a": 1}, True, ""], ids=repr)
+def test_a_note_whose_package_is_not_the_id_of_a_package_changes_nothing(package):
+    log = two_checked().conclusion(["C1"]).replication("agree")
+    log.conclusion(["C2"], package=package)
+    assert_closed(log, P1)
+    log.replication("disagree", package=package)
+    assert_closed(log, P1)
+
+
+def test_fusion_reads_only_the_closure_notes_and_not_the_conclusions_or_replications():
+    sides = {"advocates": ["p1"], "critics": ["p2"], "bench": ["b1"]}
+    log = Log().conclusion(["C1"]).done("p1", "closed").replication("disagree").conclusion(["C2"], package="p2").done("p2", "stopped").replication("agree", package="p2").conclusion([])
+    out = C.fusion_status(sides, log.records)
+    assert out == C.fusion_status(sides, Log().done("p1", "closed").done("p2", "stopped").records)
+    assert out["sides"]["advocates"]["closed"] == ["p1"] and out["sides"]["critics"]["stopped"] == ["p2"] and out["sides"]["bench"]["waiting"] == ["b1"]
 
 
 # ---------------------------------------------------------------- a package closes step by step
@@ -268,12 +350,12 @@ def test_decide_closed_open_or_stop():
     done = C.decide(PKG, claims(), good().records, 0)
     assert done == {"ok": True, "state": "closed", "reasons": [], "payload": {"package": "p1", "closure": "closed", "missing": []}}
     log = Log()
-    log.numbers("C1", unverified=2).numbers("C2").locator("C1", "E1").locator("C2", "E1").question("q1", "C1").conclusion(["C1", "C2"])
+    log.numbers("C1").numbers("C1", ok=False).numbers("C2").locator("C1", "E1").locator("C2", "E1").question("q1", "C1").conclusion(["C1", "C2"])
     still = C.decide(PKG, claims(), log.records, 1)
     assert still["state"] == "open" and still["payload"] is None and len(still["reasons"]) == 3
     stop = C.decide(PKG, claims(), log.records, 0)
     assert stop["state"] == "stop" and stop["report"]["verdict"] == "cannot decide"
-    assert stop["report"]["missing"] == ["C1: unverified figures (2)", "C1: no locator E2", "C1: question open (q1)"]
+    assert stop["report"]["missing"] == ["C1: check not passed", "C1: no locator E2", "C1: question open (q1)"]
     assert stop["payload"] == {"package": "p1", "closure": "stopped", "missing": stop["report"]["missing"]}
     for bad in (-1, True, 1.5, "1", None, 10 ** 12 + 1):
         assert C.decide(PKG, claims(), log.records, bad) == {"ok": False, "error": "bad_budget"}
@@ -392,7 +474,7 @@ def test_nothing_raises_on_odd_input():
     rnd = random.Random(3)
     log = good()
     pool = [None, "", "x", "\ud800", 0, 1, -1, 10 ** 400, 2.5, float("nan"), True, [], [1], {}, {"a": 1}, [{}], (1,), object(), PKG, claims(), log.records,
-            {"advocates": ["a"], "critics": ["c"], "bench": ["b"]}, [{"kind": "check", "payload": {"claim": "C1", "kind": "numbers", "ok": True, "unverified": 10 ** 400}}],
+            {"advocates": ["a"], "critics": ["c"], "bench": ["b"]}, [{"kind": "check", "payload": {"checker": "numbers", "subject": "C1", "ok": True, "detail": {"checked": 10 ** 400}}}],
             [{"kind": "note", "payload": {"package": "p1", "conclusion": 5, "basis": [["C1"]]}}], [{"kind": "message", "payload": {"crossexam": "admission", "question": "q", "claim": "C1",
                                                                                                                                "type": "not_in_file", "missing": [object(), 5]}}]]
     for _ in range(1500):
@@ -438,14 +520,6 @@ def test_an_admission_counts_only_for_a_claim_of_this_package_whatever_the_type_
     assert closure(log)["closed"] is True and closure(log)["assumptions"] == []
 
 
-def test_the_count_of_unverified_figures_is_shown_up_to_a_billion_and_one_beyond():
-    log = good()
-    log.numbers("C1", ok=True, unverified=10 ** 9)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1000000000")]
-    log.numbers("C1", ok=True, unverified=10 ** 9 + 1)
-    assert codes(closure(log)) == [("unverified_figures", "C1", "", "1")]
-
-
 def test_a_claim_may_cite_two_hundred_evidence_items_and_a_package_may_carry_all_its_keys():
     cl = claims()
     cl[0]["evidence"] = ["E%d" % i for i in range(1, 201)]
@@ -460,3 +534,277 @@ def test_decide_answers_ok_for_every_state():
     log = Log()
     assert C.decide(PKG, claims(), log.records, 1)["ok"] is True and C.decide(PKG, claims(), log.records, 0)["ok"] is True
     assert C.decide(PKG, claims(), good().records, 0)["ok"] is True
+
+
+# ---------------------------------------------------------------- a question is its id and its claim: a record about another claim does not settle it (#2267)
+
+OPEN = ("question_open", "C1", "", "q1")
+KINDS = ["answer", "unanswered", "not_in_file", "assumption"]
+MISSING = object()                                                                         # the record has no claim at all
+
+
+def tell(log, kind, claim):
+    """Add a record of this kind about q1 and this claim."""
+    if kind in ("answer", "unanswered"):
+        getattr(log, kind)("q1", claim)
+    else:
+        log.admission("q1", claim, kind, ["m"] if kind == "not_in_file" else None)
+    if claim is MISSING:
+        del log.records[-1]["payload"]["claim"]
+    return log
+
+
+def said(kind, claim):
+    """The reasons that such a record gives when it counts."""
+    return {"answer": [], "unanswered": [("unsupported_after_round_limit", claim, "", "q1")], "not_in_file": [("missing_evidence", claim, "", "m")],
+            "assumption": [("conclusion_rests_on_assumption", claim, "", "")]}[kind]
+
+
+def assert_says(log, reasons, *assumptions):
+    out = closure(log)
+    assert codes(out) == reasons and out["assumptions"] == list(assumptions) and out["closed"] is (not reasons)
+
+
+def assumed(kind, claim):
+    return [claim] if kind == "assumption" else []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("claim", ["C3", MISSING, "", None, ["C1"], {"C1": 1}, 1], ids=["C3", "missing", "empty", "None", "list", "dict", "number"])
+def test_a_record_without_a_claim_of_the_package_changes_nothing(kind, claim):
+    assert_says(tell(good().question("q1", "C1"), kind, claim), [OPEN])
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_record_about_another_claim_of_the_package_counts_for_that_claim_only(kind):
+    assert_says(tell(good().question("q1", "C1"), kind, "C2"), [OPEN] + said(kind, "C2"), *assumed(kind, "C2"))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_record_that_fits_settles_the_question_even_when_the_question_is_recorded_again(kind):
+    log = tell(good().question("q1", "C1"), kind, "C1")
+    assert_says(log, said(kind, "C1"), *assumed(kind, "C1"))
+    assert_says(log.question("q1", "C1"), said(kind, "C1"), *assumed(kind, "C1"))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("wrong", [("answer", "C3"), ("unanswered", "C3"), ("unanswered", MISSING), ("not_in_file", "C3"), ("assumption", "C3")],
+                         ids=["answer", "unanswered", "unanswered-no-claim", "not_in_file", "assumption"])
+def test_a_wrong_record_never_removes_what_a_right_one_said(kind, wrong):
+    right = (kind, "C1")
+    for first, second in ((right, wrong), (wrong, right)):
+        assert_says(tell(tell(good().question("q1", "C1"), *first), *second), said(*right), *assumed(*right))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("order", [("C1", "C2"), ("C2", "C1")], ids=["C1-first", "C2-first"])
+def test_one_id_asked_on_two_claims_is_two_questions(kind, order):
+    log = good().question("q1", order[0]).question("q1", order[1])
+    assert_says(log, [OPEN, ("question_open", "C2", "", "q1")])
+    assert_says(tell(log, kind, "C2"), [OPEN] + said(kind, "C2"), *assumed(kind, "C2"))
+    assert_says(tell(log, kind, "C1"), said(kind, "C1") + said(kind, "C2"), *assumed(kind, "C1") + assumed(kind, "C2"))
+
+
+@pytest.mark.parametrize("order", [("C1", "C3"), ("C3", "C1")], ids=["C1-first", "C3-first"])
+def test_the_same_id_asked_on_a_claim_outside_the_package_changes_nothing(order):
+    log = good().question("q1", order[0]).question("q1", order[1])
+    assert_says(log, [OPEN])
+    assert_says(tell(log, "answer", "C3"), [OPEN])
+    assert_says(tell(log, "answer", "C1"), [])
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_record_before_its_question_keeps_its_reason_but_does_not_settle_the_question(kind):
+    log = tell(good(), kind, "C1")
+    assert_says(log, said(kind, "C1"), *assumed(kind, "C1"))                               # a reason needs no question in the log
+    assert_says(log.question("q1", "C1"), [OPEN] + said(kind, "C1"), *assumed(kind, "C1"))
+
+
+def test_an_unanswered_note_is_never_read_as_a_conclusion():
+    log = good().add("note", {"crossexam": "unanswered", "question": "q1", "claim": "C3", "package": "p1", "conclusion": "x", "basis": ["C9"]})
+    assert_says(log, [])
+
+
+@pytest.mark.parametrize("reply,code,detail", [({"calculation": {"expression": "2 * 3", "claimed": "6"}}, None, ""),
+                                               ({"admission": {"type": "not_in_file", "text": "the invoice"}}, "missing_evidence", "the invoice"),
+                                               ({"admission": {"type": "assumption", "text": "we assume it"}}, "conclusion_rests_on_assumption", ""),
+                                               (None, "unsupported_after_round_limit", "the id")], ids=["calculation", "not_in_file", "assumption", "expired"])
+def test_the_records_that_the_cross_examination_writes_count(reply, code, detail):
+    evidence, log = {"E1": {"sha256": "a" * 64, "bounds": None}}, good()
+
+    def write(out):
+        assert out["ok"] is True, out
+        log.records += out["entries"]                                                      # as written: Log.add would drop the agent
+        return out
+    write(X.next_round(log.records, 1))
+    qid = write(X.ask(log.records, claims(), evidence, case="3f2b8c1a-5d4e-4f6a-8b7c-9d0e1f2a3b4c", seq=1, critic="crit1", role="critic", to="adv1", claim="C1",
+                      ask="why"))["question"]
+    write(X.answer(log.records, evidence, question=qid, agent="adv1", role="advocate", **reply) if reply else X.expire(log.records))
+    assert_says(log, [(code, "C1", "", qid if detail == "the id" else detail)] if code else [], *(["C1"] if code == "conclusion_rests_on_assumption" else []))
+    state = X.state(log.records)
+    assert state["skipped"] == 0 and state["open"] == []                                   # the cross-examination reads the same records as settled
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("claim", ["C3", "C2"])
+def test_decide_and_may_split_see_the_question_that_is_still_open(kind, claim):
+    records = tell(good().question("q1", "C1"), kind, claim).records
+    assert C.may_split(PKG, claims(), records) == {"ok": True, "split": True, "reason": "open"}
+    assert C.decide(PKG, claims(), records, 1)["state"] == "open"
+    stop = C.decide(PKG, claims(), records, 0)
+    assert stop["state"] == "stop" and "C1: question open (q1)" in stop["report"]["missing"]
+
+
+# ---------------------------------------------------------------- questions as crossexam.py writes them: the id is the digest (#2269)
+
+THREE = claims() + [{"ref": "C3", "status": "supported", "evidence": ["E1"]}]
+OTHER = {"id": "p2", "claims": ["C3"]}
+FILE = {"E1": {"sha256": "a" * 64, "bounds": None}}
+REPLIES = {"calculation": {"calculation": {"expression": "2 * 3", "claimed": "6"}}, "not_in_file": {"admission": {"type": "not_in_file", "text": "the invoice"}},
+           "assumption": {"admission": {"type": "assumption", "text": "we assume it"}}}
+
+
+def write(log, out):
+    assert out["ok"] is True, out
+    log.records += out["entries"]                                                          # as written: Log.add would drop the agent
+    return out
+
+
+def started(limit=1):
+    """Two packages with nothing open, p1 (C1, C2) and p2 (C3), and the first round of the cross-examination."""
+    log = good().numbers("C3").locator("C3", "E1").conclusion(["C3"], "p2")
+    write(log, X.next_round(log.records, limit))
+    return log
+
+
+def ask(log, claim, seq=1):
+    return write(log, X.ask(log.records, THREE, FILE, case="3f2b8c1a-5d4e-4f6a-8b7c-9d0e1f2a3b4c", seq=seq, critic="crit1", role="critic", to="adv1", claim=claim,
+                            ask="why"))["question"]
+
+
+def reply(log, qid, kind="calculation"):
+    write(log, X.answer(log.records, FILE, question=qid, agent="adv1", role="advocate", **REPLIES[kind]))
+
+
+def is_open(claim, qid):
+    return ("question_open", claim, "", qid)
+
+
+def assert_all_say(log, reasons, package=PKG):
+    """The three functions agree: these are the reasons, and the package is closed only without one."""
+    out = closure(log, package, THREE)
+    assert codes(out) == reasons and out["closed"] is (not reasons)
+    assert C.may_split(package, THREE, log.records) == {"ok": True, "split": bool(reasons), "reason": "open" if reasons else "already_closed"}
+    assert [C.decide(package, THREE, log.records, left)["state"] for left in (1, 0)] == (["open", "stop"] if reasons else ["closed", "closed"])
+
+
+def test_a_real_open_question_keeps_the_package_open_and_is_named_in_the_stop_report():
+    log = started()
+    assert_all_say(log, [])
+    qid = ask(log, "C1")
+    state = X.state(log.records)
+    assert state["open"] == [qid] and state["skipped"] == 0
+    assert_all_say(log, [is_open("C1", qid)])
+    stop, line = C.decide(PKG, THREE, log.records, 0), "C1: question open (%s)" % qid
+    assert stop["report"]["missing"] == [line] and stop["payload"]["missing"] == [line] and len(line) == 84
+
+
+@pytest.mark.parametrize("kind,left", [("calculation", []), ("not_in_file", [("missing_evidence", "C1", "", "the invoice")]),
+                                       ("assumption", [("conclusion_rests_on_assumption", "C1", "", "")])], ids=["calculation", "not_in_file", "assumption"])
+def test_a_real_reply_settles_the_real_question(kind, left):
+    log = started()
+    qid = ask(log, "C1")
+    assert_all_say(log, [is_open("C1", qid)])
+    reply(log, qid, kind)
+    assert_all_say(log, left)
+    assert closure(log, cl=THREE)["assumptions"] == assumed(kind, "C1")
+    state = X.state(log.records)
+    assert state["open"] == [] and state["skipped"] == 0
+
+
+def test_a_real_question_that_expires_is_no_longer_open_but_unanswered():
+    log = started()
+    qid = ask(log, "C1")
+    assert_all_say(log, [is_open("C1", qid)])
+    write(log, X.expire(log.records))
+    assert_all_say(log, [("unsupported_after_round_limit", "C1", "", qid)])
+
+
+def test_a_real_question_on_the_claim_of_another_package_opens_that_package_only():
+    log = started()
+    qid = ask(log, "C3")
+    assert_all_say(log, [])
+    assert_all_say(log, [is_open("C3", qid)], OTHER)
+
+
+def test_two_real_questions_are_settled_one_by_one_also_in_a_later_round():
+    log = started(limit=2)
+    first, second = ask(log, "C1"), ask(log, "C2", seq=2)
+    assert_all_say(log, [is_open("C1", first), is_open("C2", second)])
+    reply(log, first)
+    assert_all_say(log, [is_open("C2", second)])
+    write(log, X.next_round(log.records, 2))
+    assert_all_say(log, [is_open("C2", second)])                                           # carried into the second round
+    reply(log, second)
+    assert_all_say(log, [])
+    assert X.state(log.records)["skipped"] == 0
+
+
+def test_the_id_of_a_question_is_read_from_the_digest_only():
+    log = started()
+    qid = ask(log, "C1")
+    msg = log.records[-1]["payload"]["message"]
+    msg["id"] = "q1"
+    assert_all_say(log, [is_open("C1", qid)])                                              # both keys: the digest counts
+    del msg["digest"]
+    assert_all_say(log, [])                                                                # an id alone is no question, as in crossexam.py
+
+
+@pytest.mark.parametrize("bad", [None, 5, 2.5, True, ["a" * 64], {"a": 1}], ids=["None", "int", "float", "bool", "list", "dict"])
+def test_a_digest_that_is_not_text_is_no_question_even_beside_an_id(bad):
+    log = started()
+    ask(log, "C1")
+    msg = log.records[-1]["payload"]["message"]
+    msg["digest"] = bad
+    assert_all_say(log, [])
+    msg["id"] = "q1"
+    assert_all_say(log, [])
+
+
+def test_a_question_changed_after_it_was_written_stays_open_under_its_recorded_digest():
+    log = started()
+    qid = ask(log, "C1")
+    log.records[-1]["payload"]["message"]["ask"] = "how"                                   # the text no longer fits the digest
+    state = X.state(log.records)
+    assert state["skipped"] == 1 and state["open"] == []                                   # the cross-examination does not count it
+    assert_all_say(log, [is_open("C1", qid)])
+
+
+def test_guard_real_records_are_not_changed():
+    log = started()
+    ask(log, "C1")
+    before = copy.deepcopy(log.records)
+    closure(log, cl=THREE), C.may_split(PKG, THREE, log.records), C.decide(PKG, THREE, log.records, 0)
+    assert log.records == before
+
+
+def test_the_records_that_the_gate_writes_close_a_package(monkeypatch):
+    """Issue #2270: the real writer, with the database replaced by a list."""
+    written = []
+    monkeypatch.setattr(ledger, "_run", lambda work: work(None))
+    monkeypatch.setattr(prooflog, "_write", lambda cur, case, items: (
+        written.extend({"kind": k, "payload": json.loads(text), "tokens": t} for k, agent, text, t in items), {"ok": True, "records": []})[1])
+    gate = {"ok": True, "checks": [{"kind": "quote", "ref": "E1", "start": 0, "end": 5}, {"kind": "numbers", "checked": 1}]}
+    prooflog.log_gate_result("3f2b8c1a-5d4e-4f6a-8b7c-9d0e1f2a3b4c", "agent1", "C1", gate)
+    written.append({"kind": "note", "payload": {"package": "p1", "conclusion": "x", "basis": ["C1"]}})
+    claim = {"ref": "C1", "status": "supported", "evidence": ["E1"]}
+    package = {"id": "p1", "claims": ["C1"]}
+    assert C.package_closure(package, [claim], written)["closed"] is True
+
+
+def test_only_the_numbers_and_quote_checkers_count():
+    log = Log().add("check", {"checker": "other", "subject": "C1", "ok": True, "detail": {"checked": 1}})
+    log.add("check", {"checker": "other", "subject": "C1", "ok": True, "detail": {"ref": "E1", "start": 0, "end": 5}})
+    log.add("check", {"checker": "quote", "subject": "C1", "ok": True, "detail": {"ref": [], "start": 0, "end": 5}})
+    got = codes(closure(log.conclusion(["C1"])))
+    assert ("figures_not_checked", "C1", "", "") in got and ("no_locator", "C1", "E1", "") in got

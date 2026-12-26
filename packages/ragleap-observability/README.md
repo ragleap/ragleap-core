@@ -1,4 +1,4 @@
-﻿# ragleap-observability
+# ragleap-observability
 
 Metrics, logs, and alerting for RagLeap Core -- Prometheus, Grafana,
 Loki, and AlertManager, wired against the real db/app/voice/neo4j
@@ -92,6 +92,13 @@ alerting has proven reliable, per the build order below.
   set (the install prints a warning). On an existing release, upgrading will
   not change it; use `grafana cli admin reset-admin-password` inside the pod,
   and note this leaves the chart's Secret out of sync.
+- Grafana data persistence is opt-in with `grafana.persistence.enabled=true`.
+  Existing releases store the database in the pod writable layer; enabling a
+  PVC does not migrate that database. Back up and restore existing data before
+  enabling persistence. With Helm 4, turning it on for an existing release fails
+  until you delete the Grafana Deployment first:
+  `kubectl delete deployment ragleap-grafana -n <namespace>`.
+  This removes the pod and its local database, so back up before it.
 - No canary or blue-green deployment strategy exists in this project
   -- every Deployment uses the Kubernetes default `RollingUpdate` or,
   for Prometheus specifically, an explicit `Recreate` (required by its
