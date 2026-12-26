@@ -261,7 +261,10 @@ class Bridge:
             return self._audit_seq, self._audit_head
 
     def _safe_stop(self, why: str) -> None:
-        self._stop_flag.set()
+        with self._stop_request_lock:
+            if not self._stop_flag.is_set():  # a new stop, so a clear_stop() that began earlier must not clear it
+                self._stop_generation += 1
+            self._stop_flag.set()
         try:
             self._adapter.stop()
             self._adapter_held = True
@@ -391,8 +394,10 @@ class Bridge:
             self._log("rejected", proposal_id=proposal.proposal_id, code="stopped")
             raise SafetyStop("the bridge is stopped")
         if not _says_simulated(self._adapter):  # S13 again at apply: the flag was read when the Bridge was built, it is read now, before any approval is used
-            self._log("rejected", proposal_id=proposal.proposal_id, code="not_simulated")
-            self._safe_stop("the adapter no longer says it is simulated")
+            try:
+                self._log("rejected", proposal_id=proposal.proposal_id, code="not_simulated")
+            finally:  # a failing audit sink must not keep the adapter from being held
+                self._safe_stop("the adapter no longer says it is simulated")
             raise CapabilityError("real hardware is not supported in this version")
         rec = self._ledger.get(proposal.proposal_id)
         if rec is None or rec["state"] != "approved":
@@ -457,9 +462,11 @@ class Bridge:
             raise SafetyStop("stopped while the command was running") from None
         except EnvelopeViolation as exc:
             rec["state"] = "rejected"
-            self._log("rejected", proposal_id=proposal.proposal_id, code=exc.code)
-            if actuated:
-                self._safe_stop(exc.code)
+            try:
+                self._log("rejected", proposal_id=proposal.proposal_id, code=exc.code)
+            finally:  # the order of the records is unchanged, but a failing audit sink must not keep the adapter from being held
+                if actuated:
+                    self._safe_stop(exc.code)
             raise
         except Exception as exc:
             rec["state"] = "failed"

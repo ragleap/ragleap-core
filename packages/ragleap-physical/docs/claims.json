@@ -1531,6 +1531,53 @@
     }
    ],
    "note": "Simulation only."
+  },
+  {
+   "id": "C90",
+   "claim": "A safe stop after an adapter error is no longer cleared by a `clear_stop()` that was already waiting.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_findings_2230_clear_stop.py::test_a_safe_stop_after_an_adapter_error_is_not_cleared_by_a_clear_that_was_already_waiting"
+    }
+   ],
+   "note": "Simulation only."
+  },
+  {
+   "id": "C91",
+   "claim": "A failing audit sink no longer keeps the adapter running after an envelope violation, or when the adapter stops saying it is simulated.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_findings_2184_audit_sink.py::test_rejected_record_precedes_the_hold_after_an_envelope_violation"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_hold_when_audit_sink_fails.py::test_the_adapter_is_held_when_the_sink_fails_on_the_not_simulated_record"
+    }
+   ],
+   "note": "Simulation only."
+  },
+  {
+   "id": "C92",
+   "claim": "The geared-joint, hydraulic, backlash and gripper adapters keep simulated time as `step * dt`, so a long run with a small time step is no longer rejected as `no_progress`.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_adapter_time_is_step_times_dt.py::test_simulated_time_is_step_times_dt_exactly"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_adapter_time_is_step_times_dt.py::test_a_long_run_with_a_small_time_step_is_applied_not_reported_as_no_progress"
+    }
+   ],
+   "note": "Simulation only."
   }
  ]
 }

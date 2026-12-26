@@ -7,6 +7,9 @@ All notable changes are listed here. Format: Keep a Changelog.
 ## [0.0.9] - 2026-12-26
 
 ### Fixed
+- A safe stop after an adapter error is no longer cleared by a `clear_stop()` that was already waiting.
+- A failing audit sink no longer keeps the adapter running after an envelope violation, or when the adapter stops saying it is simulated.
+- The geared-joint, hydraulic, backlash and gripper adapters keep simulated time as `step * dt`, so a long run with a small time step is no longer rejected as `no_progress`.
 - The simulated machine-tool adapter refuses bad constructor settings, and `dry_run()` and `advance()` refuse a bad end time or step budget with a `ValueError`; valid values behave as before.
 - When a new stop arrives while `clear_stop()` is running, the audit now records `stop_clear_overtaken` instead of `stop_cleared`; the stop stays on as before.
 - The geared-joint, hydraulic, backlash and gripper adapters now work with an envelope `max_steps` above 100000: the Bridge passes each adapter call at most the adapter's own cap, and refuses a prediction that the cap cuts short (#2321).
@@ -15,6 +18,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 - The conformance kit runs simulators only: an adapter whose `simulated` flag is not exactly `True` gets a `setup.plan` failure and no `apply()` or `dry_run()` call.
 
 ### Known limits
+- The conformance kit does not check every rule of the adapter contract: for example it passes an adapter whose `clear_stop()` resumes the earlier command.
 - An adapter that keeps the default `refuse_commands()` can still receive a command that a stop overtook (#1339).
 - On hosted Windows the console's answer to a refused busy request can be lost (#1336).
 - A pass of the conformance kit is an example, not a proof and not a safety certification.
