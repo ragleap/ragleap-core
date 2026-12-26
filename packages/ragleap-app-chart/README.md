@@ -87,6 +87,22 @@ services:
 The example Postgres service uses `/var/lib/postgresql/data` and sets
 `PGDATA` below that mounted directory.
 
+For persistent-volume provisioning, set `storageClassName` and `accessModes`
+on a service. If omitted, the chart keeps the `ReadWriteOnce` default and lets
+the cluster choose its default storage class. An explicit empty class name is
+preserved for clusters where the claim must not use the default class:
+
+```yaml
+services:
+  - name: shared-files
+    persistent: true
+    storageClassName: network-files
+    accessModes:
+      - ReadWriteMany
+```
+
+The selected storage class must support the requested access modes.
+
 ## Container health probes
 
 Each service can set Kubernetes-native startup, readiness, and liveness
