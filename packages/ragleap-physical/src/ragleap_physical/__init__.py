@@ -8,7 +8,7 @@ from .observation import Observation
 from .proposal import ExpectedOutcome, Proposal
 from .tools import PhysicalTools
 
-__version__ = "0.0.8"
+__version__ = "0.0.9"
 __all__ = ["AUDIT_GENESIS", "ApplyResult", "AuditVerifyResult", "Bridge", "Capability", "Envelope",
            "Observation", "ExpectedOutcome", "Proposal", "PhysicalTools", "PhysicalError", "ValidationError",
            "ConfigError", "EnvelopeViolation", "ApprovalError", "CapabilityError", "SafetyStop",

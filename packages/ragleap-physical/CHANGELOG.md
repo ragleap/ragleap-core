@@ -4,6 +4,8 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.9] - 2026-12-26
+
 ### Fixed
 - The simulated machine-tool adapter refuses bad constructor settings, and `dry_run()` and `advance()` refuse a bad end time or step budget with a `ValueError`; valid values behave as before.
 - When a new stop arrives while `clear_stop()` is running, the audit now records `stop_clear_overtaken` instead of `stop_cleared`; the stop stays on as before.
@@ -11,6 +13,12 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ### Added
 - The conformance kit runs simulators only: an adapter whose `simulated` flag is not exactly `True` gets a `setup.plan` failure and no `apply()` or `dry_run()` call.
+
+### Known limits
+- An adapter that keeps the default `refuse_commands()` can still receive a command that a stop overtook (#1339).
+- On hosted Windows the console's answer to a refused busy request can be lost (#1336).
+- A pass of the conformance kit is an example, not a proof and not a safety certification.
+- Cross-machine repeatability is not claimed: in one recorded run a sampled trajectory differed on Windows (#1129).
 
 ## [0.0.8] - 2026-12-24
 
