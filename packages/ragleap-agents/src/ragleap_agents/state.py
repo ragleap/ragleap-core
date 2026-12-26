@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -25,6 +26,7 @@ from typing import Any, Dict, Optional, Protocol
 
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _STATUSES = frozenset({"running", "awaiting_approval", "done", "rejected", "failed", "stopped"})
+_TERMINAL_STATUSES = frozenset({"done", "rejected", "failed", "stopped"})
 
 
 class StateStore(Protocol):
@@ -111,6 +113,7 @@ class SQLiteStateStore:
             os.close(os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600))
         with self._db() as db:
             db.execute("CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, state TEXT NOT NULL, updated REAL NOT NULL)")
+            db.execute("CREATE INDEX IF NOT EXISTS runs_updated ON runs(updated, run_id)")
 
     @contextlib.contextmanager
     def _db(self):
@@ -151,3 +154,54 @@ class SQLiteStateStore:
                 with contextlib.suppress(sqlite3.Error):
                     db.execute("ROLLBACK")
                 raise
+
+    def prune_terminal(self, older_than: float) -> int:
+        """Delete terminal runs last updated at or before the Unix timestamp.
+
+        Running and approval-paused runs are never removed. This is an explicit
+        maintenance operation; the store does not apply retention automatically.
+        Invalid stored rows are preserved for separate inspection.
+        This explicit scan holds a write transaction to prevent a concurrent
+        save from being removed based on stale state.
+        """
+        if isinstance(older_than, bool) or not isinstance(older_than, (int, float)):
+            raise ValueError("older_than must be a finite Unix timestamp")
+        try:
+            cutoff = float(older_than)
+        except (OverflowError, ValueError):
+            raise ValueError("older_than must be a finite Unix timestamp") from None
+        if not math.isfinite(cutoff):
+            raise ValueError("older_than must be a finite Unix timestamp")
+        removed = 0
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                after_updated = float("-inf")
+                after_run_id = ""
+                while True:
+                    rows = db.execute(
+                        "SELECT run_id, state, updated FROM runs WHERE updated <= ? "
+                        "AND (updated > ? OR (updated = ? AND run_id > ?)) "
+                        "ORDER BY updated, run_id LIMIT 500",
+                        (cutoff, after_updated, after_updated, after_run_id),
+                    ).fetchall()
+                    if not rows:
+                        break
+                    after_run_id, after_updated = rows[-1][0], rows[-1][2]
+                    doomed = []
+                    for run_id, text, _updated in rows:
+                        try:
+                            state = _parse(run_id, text)
+                        except ValueError:
+                            continue
+                        if state["status"] in _TERMINAL_STATUSES:
+                            doomed.append((run_id,))
+                    if doomed:
+                        db.executemany("DELETE FROM runs WHERE run_id = ?", doomed)
+                        removed += len(doomed)
+                db.execute("COMMIT")
+            except BaseException:
+                with contextlib.suppress(sqlite3.Error):
+                    db.execute("ROLLBACK")
+                raise
+        return removed
