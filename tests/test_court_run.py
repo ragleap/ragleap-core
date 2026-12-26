@@ -425,3 +425,22 @@ def test_final_adds_nothing_when_the_thinker_already_asked_the_problem():
     got = run_case(new_case(), "How many units were sold?", think, good, final=True)
     assert got["state"] == "closed" and got["claims"] == ["C1"]
     assert run_case(new_case(), "p", think, good, final=1) == {"ok": False, "error": "bad_request"}
+
+
+def sum_answer(expression, text="Sales were {c1} units."):
+    return lambda q, e, r: dict(good(q, e, r), text=text, calculations=[{"expression": expression}])
+
+
+def test_the_code_works_out_a_sum_that_the_agent_only_wrote_down():
+    cid = new_case()
+    got = run_case(cid, "p", think, sum_answer("(30 * 50 + 10 * 90) / (30 + 10)"))
+    assert got["state"] == "closed", got
+    assert L.list_claims(cid)["claims"][0]["text"] == "Sales were 60 units."
+
+
+@pytest.mark.parametrize("expression, text, why", [
+    ("1200", "Sales were {c1} units.", "bad_calculation"), ("1 / 0", "{c1}", "bad_calculation"), ("open(1, 2)", "{c1}", "bad_calculation"),
+    ("600 * 2", "Sales were {c2} units.", "unfilled_result")])
+def test_a_sum_that_cannot_be_worked_out_is_sent_back(expression, text, why):
+    got = run_case(new_case(), "p", think, sum_answer(expression, text))
+    assert got["state"] == "cannot decide" and got["open"][0]["why"] == [why], got

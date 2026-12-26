@@ -8,6 +8,8 @@ With `imagine`, a run that cannot decide asks for new hypotheses, which stay unv
 With `packages=True` (needs a registry), each planned question is a work package in the log, and each ends with its claim or with why it has none.
 With `fits(question, claim, evidence)`, a claim must answer its question before the proof gate.
 With a trusted `relevance` checker, remaining claim checks, rebuttals and the original problem must be addressed before closure.
+A calculation given without "claimed" is worked out here, and "{c1}", "{c2}" ... in the text become the results, so that no model
+does the arithmetic. Which numbers go into the formula is still the model's choice.
 With `final=True`, the problem itself is also a question (id "final"), so the run has to answer what was asked, not only its parts.
 With `bench`, distinct host-configured judge families vote on a closed run, and `proof.admit_verdict` checks the verdict."""
 import re
@@ -15,7 +17,7 @@ from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
-from core.court import critic_proposals, crossexam, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
+from core.court import critic_proposals, crossexam, forensics, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
 from core.court import tokens as tokens_
 from core.court import packages as work
 from core.court import registry as teams
@@ -200,6 +202,27 @@ def _cited(forms, lines):
         return ""
 
 
+def _work_out(answer):
+    """(the answer with each unclaimed calculation worked out and put into the text, None), or (answer, why it cannot be)."""
+    given = answer.get("calculations")
+    if not isinstance(given, list):
+        return answer, None
+    text, done = answer["text"], []
+    for number, item in enumerate(given[:MAX_QUESTIONS], 1):
+        if not isinstance(item, dict) or "claimed" in item:
+            done.append(item)
+            continue
+        expression = item.get("expression")
+        value = forensics.calculate(expression) if isinstance(expression, str) else {"ok": False}
+        if not value["ok"] or len(forensics.numbers_in(expression)) < 2:            # a bare figure is not a calculation
+            return answer, "bad_calculation"
+        text = text.replace("{c%d}" % number, value["decimal"])
+        done.append(dict(item, claimed=value["decimal"]))
+    if "{c" in text or not _text(text):
+        return answer, "unfilled_result"
+    return dict(answer, text=text, calculations=done), None
+
+
 def _cross_examine(case_id, claims, criticise, defend, relevance):
     """One round: the critic proposes questions on each claim, the claim's agent answers, then the round is closed.
     `claims` are the ledger rows. Returns None, or the error that stopped it."""
@@ -348,6 +371,10 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
             if not isinstance(got, dict) or not _text(got.get("text")):
                 need = got.get("missing") if isinstance(got, dict) else None
                 reasons[qid] = ["missing: " + need.strip()] if _text(need) else ["no_answer"]
+                continue
+            got, problem_with_sum = _work_out(got)
+            if problem_with_sum:
+                reasons[qid] = [problem_with_sum]
                 continue
             candidate = {k: got.get(k, []) for k in ("evidence", "calculations", "quotes")}
             candidate["text"] = got["text"]
