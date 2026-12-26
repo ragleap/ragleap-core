@@ -65,7 +65,7 @@ services:
     # the actual mounted volume or data silently won't persist.
     env:
       - name: PGDATA
-        value: /var/lib/postgresql/data/pgdata
+        value: /var/lib/postgresql/data/pgdata-empty
       - name: POSTGRES_PASSWORD
         value: test-password-not-for-production
 
