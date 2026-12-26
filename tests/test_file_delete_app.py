@@ -1,6 +1,6 @@
 """App side of deleting a file (tool delete_file): the two switches, plan checks, the file check bound to the action,
 approval always (even in full mode), the human display, what is logged, and the exact call to the runner.
-The runner and the database are replaced; nothing here touches a disk, Docker or the network."""
+The runner and the database are replaced. Some tests open loopback sockets; no Docker, no network, and no user file is touched."""
 import datetime
 import json
 import pathlib
@@ -8,7 +8,13 @@ import pathlib
 import pytest
 
 from core import agent_loop, autonomy, file_access
+from core.action_result import ActionResult
 from core.employees import actions
+from tests.test_action_result import listener, no_proxy, refused_connection  # noqa: F401
+from tests.test_file_tools import check_request
+from tests.test_file_write_app import (  # noqa: F401
+    ANSWER_IDS, CHANGE_ANSWERS, FAILED, INVALID, LONG_PATH, LONG_TRASH, NO_GRANT, answering, audited, changed_bound, check_every_error_is_classed,
+    check_outcome, not_answered, said, sandbox_runner)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 A = "a" * 64
@@ -245,6 +251,11 @@ def test_dispatch_and_the_exact_call_to_the_runner(on, monkeypatch):
     assert "head" not in emitted[0][1]
 
 
+def test_the_whole_request_of_a_delete(on, monkeypatch):
+    check_request(monkeypatch, lambda: file_access.delete_file("notes", BOUND),
+                  {"op": "delete", "grant": "notes", "path": "old.txt", "expect_sha256": A})
+
+
 @pytest.mark.parametrize("reply,want", [
     ((403, {"error": "writing is off"}), "writing is off"),
     ((403, {"error": "this grant is read-only"}), "read-only"),
@@ -280,10 +291,119 @@ def test_a_runner_crash_never_raises(on, monkeypatch):
     def crash(*a, **k):
         raise RuntimeError("down")
     monkeypatch.setattr(file_access.requests, "post", crash)
-    assert "nothing was moved" in file_access.delete_file("notes", BOUND)
+    out = file_access.delete_file("notes", BOUND)
+    assert "may or may not have been moved" in out and "nothing was moved" not in out
 
 
 def test_the_docs_describe_the_delete_tool_and_its_switch():
     text = (ROOT / "docs" / "file-access.md").read_text()
     assert "FILE_DELETE_ENABLED" in text and "delete_file" in text and "{{" not in text and "{%" not in text
     assert "Nothing gives the agent a delete tool yet" not in text
+
+
+# ---------------- what became of the file: typed results ----------------
+
+@pytest.mark.parametrize("name,answer,effect,reason,why", CHANGE_ANSWERS, ids=ANSWER_IDS)
+def test_each_answer_of_the_runner_says_what_became_of_a_delete(on, monkeypatch, audited, name, answer, effect, reason, why):  # noqa: F811
+    seen = answering(monkeypatch, answer)
+    check_outcome(file_access.delete_file("notes", BOUND), "File delete", "moved", effect, reason, why)
+    assert len(seen) == 1 and audited == []
+
+
+@pytest.mark.parametrize("name,answer,_effect,_reason,why", CHANGE_ANSWERS, ids=ANSWER_IDS)
+def test_stat_raw_keeps_its_plain_reasons(on, monkeypatch, name, answer, _effect, _reason, why):
+    answering(monkeypatch, answer)
+    assert file_access.stat_raw("notes", "a.txt") == (None, why)
+
+
+# What the deleter script (sandbox/runner.py) says when it stopped before it moved the file, and what it says after, or at a point that
+# does not show which.
+BEFORE_THE_MOVE = [
+    "not a file", "that path is not allowed", "a symbolic link is in that path", "that path is outside the granted folder",
+    "the file is gone; preview again", "that file is too large to delete safely (limit 200000 bytes)",
+    "the file changed since the preview", "the trash folder is not usable", "the trash is full; the owner must empty it",
+    "the file changed while deleting; nothing was moved"]
+NOT_BEFORE_THE_MOVE = ["the file is not where it should be after the move; check the trash",
+                       "the trashed copy does not match; check the trash", "could not delete: PermissionError"]
+
+
+def test_every_error_of_the_deleter_is_on_the_right_side_of_the_move():
+    check_every_error_is_classed(sandbox_runner.FILE_DELETER, BEFORE_THE_MOVE, NOT_BEFORE_THE_MOVE, "os.replace(target, trash_path)")
+
+
+@pytest.mark.parametrize("error", BEFORE_THE_MOVE)
+def test_an_error_before_the_file_is_moved_says_nothing_was_moved(on, monkeypatch, audited, error):  # noqa: F811
+    answering(monkeypatch, said(error))
+    check_outcome(file_access.delete_file("notes", BOUND), "File delete", "moved", "not_run", "sandbox_rejected", error)
+    assert audited == []
+
+
+@pytest.mark.parametrize("error", NOT_BEFORE_THE_MOVE)
+def test_an_error_that_can_follow_the_move_does_not_say_that_nothing_was_moved(on, monkeypatch, audited, error):  # noqa: F811
+    answering(monkeypatch, said(error))
+    check_outcome(file_access.delete_file("notes", BOUND), "File delete", "moved", "unknown", "outcome_unknown", error)
+    assert audited == []
+
+
+@pytest.mark.parametrize("result", [None, [1], {}, {"op": "delete", "trash": "x"}, {"op": "delete", "deleted": "yes"}],
+                         ids=["none", "a list", "empty", "no deleted field", "deleted is not a yes"])
+def test_an_answer_that_does_not_say_that_the_file_moved_is_unknown(on, monkeypatch, caplog, audited, result):  # noqa: F811
+    answering(monkeypatch, Resp(200, {"ok": True, "result": result}))
+    check_outcome(file_access.delete_file("notes", BOUND), "File delete", "moved", "unknown", "outcome_unknown", FAILED)
+    assert audited == [] and [r for r in caplog.records if r.name == "core.file_access"]
+
+
+def test_a_refused_connection_is_a_delete_that_did_not_happen(on, monkeypatch):
+    answering(monkeypatch, refused_connection())
+    check_outcome(file_access.delete_file("notes", BOUND), "File delete", "moved", "not_run", "sandbox_unreachable", FAILED)
+
+
+@pytest.mark.parametrize("hold", [False, True], ids=["connection closed", "read timeout"])
+def test_a_delete_whose_request_was_received_and_not_answered_is_unknown(on, monkeypatch, listener, hold):  # noqa: F811
+    r, request = not_answered(monkeypatch, listener, hold, lambda: file_access.delete_file("notes", BOUND))
+    assert b"old.txt" in request
+    check_outcome(r, "File delete", "moved", "unknown", "outcome_unknown", FAILED)
+
+
+@pytest.mark.parametrize("grant,content,reason,text", [
+    ("notes", "nope", "refused_input", INVALID),
+    ("notes", "[]", "refused_input", INVALID),
+    ("notes", changed_bound(BOUND, path=5), "refused_input", INVALID),
+    ("notes", changed_bound(BOUND, path="../x"), "refused_input", INVALID),
+    ("notes", changed_bound(BOUND, sha="zz"), "refused_input", INVALID),
+    ("ro", BOUND, "refused_target", NO_GRANT),
+    ("nope", BOUND, "refused_target", NO_GRANT),
+    (None, BOUND, "refused_target", NO_GRANT),
+], ids=["not JSON", "not an object", "no path", "bad path", "sha", "read grant", "unknown grant", "no grant"])
+def test_a_delete_refused_in_the_app_is_typed_and_makes_no_call(on, monkeypatch, audited, grant, content, reason, text):  # noqa: F811
+    seen = answering(monkeypatch, RuntimeError("not expected"))
+    r = file_access.delete_file(grant, content)
+    assert autonomy.result_failed(r) == reason and r.effect == "not_run"
+    assert r == "File delete: " + text and seen == [] and audited == []
+
+
+def test_a_delete_with_the_switch_off_is_typed(on, monkeypatch):
+    seen = answering(monkeypatch, RuntimeError("not expected"))
+    monkeypatch.delenv("FILE_DELETE_ENABLED")
+    r = file_access.delete_file("notes", BOUND)
+    assert autonomy.result_failed(r) == "not_enabled" and r.effect == "not_run"
+    assert r == "File delete: refused (deleting files is not enabled)" and seen == []
+
+
+# path, trash name in the answer of the runner, trash name in the event, last line of the text
+DELETES = [
+    ("old.txt", f".ragleap-trash/{STAMP}/old.txt", f".ragleap-trash/{STAMP}/old.txt",
+     f"Trash id {STAMP}. The owner can put it back on the server: ragleap files trash restore notes {STAMP}"),
+    (LONG_PATH, LONG_TRASH, LONG_TRASH[:200], "Trash id x. The owner can put it back on the server: ragleap files trash restore notes x"),
+    ("old.txt", "", None, f"sha256 {A[:16]}, 12 bytes"),
+]
+
+
+@pytest.mark.parametrize("path,trash,audited_trash,last", DELETES, ids=["with a trash id", "long names", "without a trash id"])
+def test_a_delete_that_worked_is_done_and_audited(on, monkeypatch, audited, path, trash, audited_trash, last):  # noqa: F811
+    answering(monkeypatch, Resp(200, {"ok": True, "result": {"deleted": True, "old_sha256": A, "size": 12, "trash": trash}}))
+    r = file_access.delete_file("notes", changed_bound(BOUND, path=path))
+    assert isinstance(r, ActionResult) and r.effect == "done" and autonomy.result_failed(r) is None
+    assert r.splitlines()[:3] == ["File moved to the trash (not erased).", f"grant notes, file {path}", f"sha256 {A[:16]}, 12 bytes"]
+    assert r.splitlines()[-1] == last and len(r.splitlines()) == (4 if trash else 3)
+    assert audited == [("file_delete", {"grant": "notes", "path": path[:200], "old_sha256": A, "size": 12, "trash": audited_trash})]
