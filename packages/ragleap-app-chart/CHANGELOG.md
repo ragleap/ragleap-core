@@ -5,6 +5,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Per-service `nodeSelector`, `tolerations`, and `affinity` pod placement settings.
+- Persistent services can choose `storageClassName` and `accessModes`; the default remains `ReadWriteOnce`.
+- Per-service `startupProbe`, `readinessProbe`, and `livenessProbe` values pass through to the container when supplied.
+
+### Fixed
+
+- Helm now rejects duplicate or invalid service names, unknown and self dependencies, incomplete `initChown` settings, and autoscaling configurations that cannot work with the chart's single persistent claim or resource requests.
+- Added a values schema for service and scaling field types and bounds.
+
+### Added
+
+- Persistent services can set `mountPath` to mount their PVC where the image expects its data. The default remains `/data`; the optional permission initializer uses the same path.
+
 ## [0.3.3] - 2026-12-24
 
 ### Fixed
@@ -77,8 +92,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Known limitations
 
-- The hardcoded `/data` mount path (see Fixed #2 above) is a real generic risk, not just a postgres-specific quirk -- any persistent service whose image doesn't default its data directory to `/data` needs an explicit env override (or a future chart enhancement to make the mount path itself configurable per-service, not yet built).
-- `initChown` requires the service to also declare its own `securityContext.runAsUser` -- if a service sets `initChown: true` without `runAsUser`, the rendered chown command would be malformed (empty UID). Not currently validated by the chart; a real user mistake here would fail at apply-time, not before.
+- The volume mount path defaults to `/data`; services whose image expects another directory should set `mountPath`.
+- `initChown` without a numeric `securityContext.runAsUser` is now rejected while rendering instead of producing a malformed permission command.
 
 
 ### Added
