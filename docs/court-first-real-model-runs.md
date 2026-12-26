@@ -44,3 +44,19 @@ Five new cases, not used to tune the prompts, with the expected answers written 
 **One model alone did better: 5 of 5, against 3 of 5.** The loop said "cannot decide" in all five cases, so its three right endings do not show that it judged them. It also needed 73 model calls and about 39 minutes, against 5 calls and about 80 seconds.
 
 The main cause seen: every critic question asked "why". In this setup a sum does not answer "why" and a citation answer is refused, so such a question could not be answered and its claim stayed open.
+
+## Second comparison, after citing a line became possible
+
+Seven cases: the five above and two new ones. Critics were also told to stay quiet unless an answer could change the claim.
+
+| Case | Expected | One model alone | The loop (NTH) |
+|---|---|---|---|
+| Parts made by two machines | 70 | right | wrong: never asked for the difference |
+| New logo and more visits | cause not proven | right | right ending |
+| Invoice not fully paid | not proven | right | right ending |
+| Refund date | yes | right | wrong: closed on three facts, no claim said yes |
+| Two logs with different dates | cannot decide | right | right ending |
+| Boxes left in a store | 150 | right | wrong: the model wrote 160, the sum check refused it |
+| Fertiliser and yield | not proven | right | right ending |
+
+**One model alone: 7 of 7. The loop: 4 of 7**, and its four right endings are all "cannot decide", which it gave in six of seven cases. The loop took about 42 minutes, the single model under 2. One thing worked as meant: a wrong subtraction did not get through. The main gap seen: nothing made the loop answer the question that was asked.

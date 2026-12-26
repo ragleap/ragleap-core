@@ -53,3 +53,4 @@ It shows that the parts are connected. It shows **nothing about how well a model
 ## Open decision
 
 `orchestrator.plan` (specialist cards) and `registry.plan` (registry data) both propose a team. This design uses `registry.plan`; the other stays until maintainers decide.
+With `final=True` the problem itself is also a question, answered after its parts.

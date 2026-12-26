@@ -406,3 +406,22 @@ def test_a_why_question_can_be_answered_by_citing_a_line_that_exists(line, state
     got = run_case(new_case(), "p", think, good, criticise=critic, defend=reply, relevance=relevance)
     assert got["state"] == state, got
     assert seen == ["Sales were 1200 units in 2020." if line == 1 else ""]
+
+
+@pytest.mark.parametrize("registry", [None, team_registry()])
+def test_with_final_the_problem_itself_must_be_answered(registry):
+    asked = []
+
+    def answer(question, evidence, reasons):
+        asked.append(question)
+        return good(question, evidence, reasons) if question.startswith("How") else {"missing": "a cause"}
+
+    got = run_case(new_case(), "Why did sales change?", think, answer, registry=registry, packages=registry is not None, final=True)
+    assert got["state"] == "cannot decide" and asked[:2] == ["How many units were sold?", "Why did sales change?"]
+    assert [o["id"] for o in got["open"]] == ["final"]
+
+
+def test_final_adds_nothing_when_the_thinker_already_asked_the_problem():
+    got = run_case(new_case(), "How many units were sold?", think, good, final=True)
+    assert got["state"] == "closed" and got["claims"] == ["C1"]
+    assert run_case(new_case(), "p", think, good, final=1) == {"ok": False, "error": "bad_request"}
