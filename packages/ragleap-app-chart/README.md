@@ -87,6 +87,33 @@ services:
 The example Postgres service uses `/var/lib/postgresql/data` and sets
 `PGDATA` below that mounted directory.
 
+## Container health probes
+
+Each service can set Kubernetes-native startup, readiness, and liveness
+probes. The chart passes the probe fields through to the container; omit a
+probe to leave it unset:
+
+```yaml
+services:
+  - name: api
+    image: example/api:1
+    port: 8080
+    startupProbe:
+      tcpSocket:
+        port: 8080
+      periodSeconds: 5
+      failureThreshold: 12
+    readinessProbe:
+      httpGet:
+        path: /ready
+        port: 8080
+      periodSeconds: 5
+    livenessProbe:
+      exec:
+        command: ["test", "-f", "/tmp/healthy"]
+      periodSeconds: 10
+```
+
 ## Autoscaling and disruption budgets
 
 Each service can optionally enable a HorizontalPodAutoscaler and a PodDisruptionBudget. Both are off by default.

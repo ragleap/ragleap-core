@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Per-service `startupProbe`, `readinessProbe`, and `livenessProbe` values pass through to the container when supplied.
+
 ### Fixed
 
 - Helm now rejects duplicate or invalid service names, unknown and self dependencies, incomplete `initChown` settings, and autoscaling configurations that cannot work with the chart's single persistent claim or resource requests.

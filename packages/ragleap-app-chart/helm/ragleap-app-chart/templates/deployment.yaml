@@ -50,6 +50,18 @@ spec:
           {{- end }}
           ports:
             - containerPort: {{ $svc.port }}
+          {{- if $svc.startupProbe }}
+          startupProbe:
+            {{- toYaml $svc.startupProbe | nindent 12 }}
+          {{- end }}
+          {{- if $svc.readinessProbe }}
+          readinessProbe:
+            {{- toYaml $svc.readinessProbe | nindent 12 }}
+          {{- end }}
+          {{- if $svc.livenessProbe }}
+          livenessProbe:
+            {{- toYaml $svc.livenessProbe | nindent 12 }}
+          {{- end }}
           {{- if $svc.env }}
           env:
             {{- toYaml $svc.env | nindent 12 }}

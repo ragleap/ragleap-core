@@ -32,6 +32,9 @@
           "command": {"type": "array", "items": {"type": "string"}},
           "args": {"type": "array", "items": {"type": "string"}},
           "env": {"type": "array", "items": {"type": "object"}},
+          "startupProbe": {"type": "object"},
+          "readinessProbe": {"type": "object"},
+          "livenessProbe": {"type": "object"},
           "resources": {"type": "object"},
           "securityContext": {
             "type": "object",
