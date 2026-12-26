@@ -5,6 +5,10 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `SQLiteStateStore.prune_terminal(unix_timestamp)` explicitly deletes old terminal runs while preserving running, approval-paused, and invalid stored rows.
+
 ## [0.8.1] - 2026-12-21
 
 Design: #1897. Agent fingerprint, written by Subhadip Paul (GitHub `Subhadip-Paul2006`) in PR #1909, with a regression fix.

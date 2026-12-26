@@ -106,6 +106,16 @@ stores have it, and a store with only `save`/`load` cannot make the claim atomic
 `resume()` raises `ResumeError` if the run is unknown (or belongs to another scope), not awaiting approval,
 or the decision does not match the pending call, so an approval cannot be replayed.
 
+`SQLiteStateStore` keeps saved records until you remove them. To apply an
+explicit retention cutoff, call `prune_terminal(unix_timestamp)`; it removes
+only old `done`, `rejected`, `failed`, and `stopped` runs, and leaves running
+or approval-paused runs untouched. This operation does not run automatically.
+For example, `store.prune_terminal(time.time() - 30 * 24 * 60 * 60)` removes
+terminal runs at least 30 days old. The maintenance scan holds a write
+transaction, so run it outside latency-sensitive operations. Deleted SQLite
+pages become reusable by the database but may not immediately shrink the file
+on disk.
+
 ## Tenant scope (0.5.1)
 
 If one process serves several tenants, give every run a scope. A run then belongs to exactly that scope, and nobody else can approve, reject or read it.
