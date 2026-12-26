@@ -32,6 +32,69 @@ def test_state_survives_a_new_store_object(tmp_path):
     assert SQLiteStateStore(p).load("r1") == make()
 
 
+def test_prune_terminal_removes_only_old_finished_runs(tmp_path):
+    p = tmp_path / "s.db"
+    store = SQLiteStateStore(p)
+    terminal = ["done", "rejected", "failed", "stopped"]
+    for index, status in enumerate(terminal):
+        store.save(f"finished{index}", make(run_id=f"finished{index}", status=status))
+    store.save("running", make(run_id="running", status="running"))
+    store.save("paused", make(run_id="paused", status="awaiting_approval"))
+    store.save("recent", make(run_id="recent", status="done"))
+
+    con = sqlite3.connect(str(p))
+    con.execute("UPDATE runs SET updated = 1 WHERE run_id != 'recent'")
+    con.execute("UPDATE runs SET updated = 9999999999 WHERE run_id = 'recent'")
+    con.commit()
+    con.close()
+
+    assert store.prune_terminal(100) == len(terminal)
+    assert all(store.load(f"finished{index}") is None for index in range(len(terminal)))
+    assert store.load("running")["status"] == "running"
+    assert store.load("paused")["status"] == "awaiting_approval"
+    assert store.load("recent")["status"] == "done"
+
+
+def test_prune_terminal_preserves_corrupt_old_rows(tmp_path):
+    p = tmp_path / "s.db"
+    store = SQLiteStateStore(p)
+    store.save("r1", make())
+    _tamper(p, "r1", "not json")
+    con = sqlite3.connect(str(p))
+    con.execute("UPDATE runs SET updated = 1 WHERE run_id = 'r1'")
+    con.commit()
+    con.close()
+
+    assert store.prune_terminal(100) == 0
+    con = sqlite3.connect(str(p))
+    assert con.execute("SELECT state FROM runs WHERE run_id = 'r1'").fetchone()[0] == "not json"
+    con.close()
+
+
+def test_prune_terminal_batches_large_sets_with_identical_timestamps(tmp_path):
+    p = tmp_path / "s.db"
+    store = SQLiteStateStore(p)
+    rows = [
+        (f"terminal-{index:04d}", json.dumps(make(run_id=f"terminal-{index:04d}", status="done")), 1)
+        for index in range(1001)
+    ]
+    con = sqlite3.connect(str(p))
+    con.executemany("INSERT INTO runs (run_id, state, updated) VALUES (?, ?, ?)", rows)
+    con.commit()
+    con.close()
+
+    assert store.prune_terminal(100) == len(rows)
+    assert store.load("terminal-0000") is None
+    assert store.load("terminal-1000") is None
+
+
+@pytest.mark.parametrize("bad", [True, False, None, "100", 10**1000, float("inf"), float("-inf"), float("nan")])
+def test_prune_terminal_rejects_invalid_cutoffs(tmp_path, bad):
+    store = SQLiteStateStore(tmp_path / "s.db")
+    with pytest.raises(ValueError, match="finite Unix timestamp"):
+        store.prune_terminal(bad)
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
 def test_a_new_database_file_is_private(tmp_path):
     p = tmp_path / "s.db"
