@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Upgrading
+
+- The default Postgres service now mounts its volume at `/var/lib/postgresql/data`, with `PGDATA` moved to match. CI upgrades from 0.3.3 and checks that a row written before the upgrade is still there.
+- `replicaCount: 0` is now rejected. Earlier versions ran one replica for that value.
+
 ### Added
 
 - Per-service `nodeSelector`, `tolerations`, and `affinity` pod placement settings.

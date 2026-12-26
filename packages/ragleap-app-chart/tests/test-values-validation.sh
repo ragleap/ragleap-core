@@ -71,7 +71,7 @@ services:
     image: example/api:1
     port: 8080
 YAML
-expect_failure invalid-name "Does not match pattern" -f "$TMP_DIR/invalid-name.yaml"
+expect_failure invalid-name "does not match pattern" -f "$TMP_DIR/invalid-name.yaml"
 
 cat >"$TMP_DIR/unknown-dependency.yaml" <<'YAML'
 services:
@@ -103,7 +103,7 @@ services:
     securityContext:
       runAsUser: app
 YAML
-expect_failure initChown-nonnumeric "Does not match pattern" -f "$TMP_DIR/init-chown-nonnumeric.yaml"
+expect_failure initChown-nonnumeric "does not match pattern" -f "$TMP_DIR/init-chown-nonnumeric.yaml"
 
 cat >"$TMP_DIR/hpa-bounds.yaml" <<'YAML'
 services:
