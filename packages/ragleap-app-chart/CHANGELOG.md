@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Updated package status versions and the graph/RAG test totals. Added a regression test that checks the README versions against package metadata.
+
 ## [0.3.3] - 2026-12-24
 
 ### Fixed
