@@ -33,7 +33,8 @@ class _Running(threading.Event):
 class ReuseStore:
     """Do the same call once. Identical calls running at the same time wait for the first. Only answers that pass
     `accept` are kept. A call that calls itself with the same key would wait until forget(). A call that
-    is running when its case is forgotten answers its own caller only: it is not kept and not counted."""
+    is forgotten before it finalizes returns "forgotten" to its original caller as well as its waiters:
+    its answer is not kept or counted."""
 
     def __init__(self, max_entries=256):
         self._max = max(1, int(max_entries))
@@ -86,29 +87,33 @@ class ReuseStore:
                 raise ValueError
         except Exception:           # the message is not kept: it may hold case text
             with self._lock:
-                if not done.forgotten:
-                    self._count(scope, calls=1)
-            return {"ok": False, "error": "call_failed"}
+                if done.forgotten:
+                    return {"ok": False, "error": "forgotten"}
+                self._count(scope, calls=1)
+                return {"ok": False, "error": "call_failed"}
         cost = t_in + t_out
         try:
             accepted = accept is None or accept(text)[0] is True
         except Exception:
             accepted = False
         with self._lock:
-            if not done.forgotten:
-                self._count(scope, calls=1, tokens_spent=cost)
-            if accepted and not done.forgotten and len(text) <= MAX_TEXT:
+            # Finalize the response under the same lock as forget(): either the call
+            # is already forgotten, or its outcome is committed before erasure.
+            if done.forgotten:
+                return {"ok": False, "error": "forgotten"}
+            self._count(scope, calls=1, tokens_spent=cost)
+            if accepted and len(text) <= MAX_TEXT:
                 items = self._items.setdefault(scope, OrderedDict())
                 items[key] = (text, cost)
                 while len(items) > self._max:
                     items.popitem(last=False)
-        if not accepted:
-            return {"ok": False, "error": "not_accepted", "tokens": cost}
-        return {"ok": True, "text": text, "reused": False, "tokens": cost}
+            if not accepted:
+                return {"ok": False, "error": "not_accepted", "tokens": cost}
+            return {"ok": True, "text": text, "reused": False, "tokens": cost}
 
     def forget(self, tenant, case):
-        """Drop a case's answers and counts (when it is erased). Its running calls are not kept or counted, and callers
-        waiting for them get "forgotten" at once."""
+        """Drop a case's answers and counts (when it is erased). Waiting callers get "forgotten" at once.
+        A running call that has not finalized returns "forgotten" when it finishes, without keeping or counting its answer."""
         scope = (tenant, case)
         with self._lock:
             self._items.pop(scope, None)
