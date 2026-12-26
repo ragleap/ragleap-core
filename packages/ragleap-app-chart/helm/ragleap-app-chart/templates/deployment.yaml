@@ -1,4 +1,5 @@
 {{- range $svc := .Values.services }}
+{{- $mountPath := $svc.mountPath | default "/data" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,13 +23,13 @@ spec:
       initContainers:
         - name: fix-permissions
           image: busybox:1.36
-          command: ["sh", "-c", "chown -R {{ $svc.securityContext.runAsUser }}:{{ $svc.securityContext.runAsUser }} /data"]
+          command: ["chown", "-R", "{{ $svc.securityContext.runAsUser }}:{{ $svc.securityContext.runAsUser }}", {{ $mountPath | quote }}]
           securityContext:
             runAsUser: 0
             runAsNonRoot: false
           volumeMounts:
             - name: data
-              mountPath: /data
+              mountPath: {{ $mountPath | quote }}
       {{- end }}
       containers:
         - name: {{ $svc.name }}
@@ -52,7 +53,7 @@ spec:
           {{- if $svc.persistent }}
           volumeMounts:
             - name: data
-              mountPath: /data
+              mountPath: {{ $mountPath | quote }}
           {{- end }}
       {{- if $svc.persistent }}
       volumes:

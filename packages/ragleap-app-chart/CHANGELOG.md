@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Persistent services can set `mountPath` to mount their PVC where the image expects its data. The default remains `/data`; the optional permission initializer uses the same path.
+
 ## [0.3.3] - 2026-12-24
 
 ### Fixed
@@ -77,7 +81,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Known limitations
 
-- The hardcoded `/data` mount path (see Fixed #2 above) is a real generic risk, not just a postgres-specific quirk -- any persistent service whose image doesn't default its data directory to `/data` needs an explicit env override (or a future chart enhancement to make the mount path itself configurable per-service, not yet built).
+- The volume mount path defaults to `/data`; services whose image expects another directory should set `mountPath`.
 - `initChown` requires the service to also declare its own `securityContext.runAsUser` -- if a service sets `initChown: true` without `runAsUser`, the rendered chown command would be malformed (empty UID). Not currently validated by the chart; a real user mistake here would fail at apply-time, not before.
 
 
