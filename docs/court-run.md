@@ -22,6 +22,17 @@ The loop calls a function for each role. In the simulation that function is a sc
 
 ## Question relevance and verified judge configuration
 
+An optional independent host callback, `critic_materiality(question, claim, proposal, evidence)`,
+checks whether an answer to a structurally valid critic proposal could change the claim it
+challenges. Its first argument is the question the checked claim answers; the other arguments
+are copies of the ledger claim, typed critic proposal and case evidence. Only literal `False`
+excludes a verified non-material question from cross-examination. A missing, raised or
+indeterminate decision keeps the question for ordinary adjudication; a separate substantive
+defense and original-problem relevance check still apply. Every decision from the configured
+checker is recorded in the case proof log. This is a host-supplied rubric boundary, not a
+semantic judge built into the loop, nor evidence that a real model makes better decisions.
+
+
 `relevance(stage, question, candidate, evidence)` must be a trusted, independently configured checker, not a field supplied by the advocate, critic, or thinker. Only the boolean `True` accepts the candidate. The stages are:
 
 - `claim` (when `fits` is not supplied): the exact subquestion, proposed text, citations, quotes and calculations; the evidence argument is restricted to the cited items. The ordinary proof gate remains mandatory.
