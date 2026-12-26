@@ -8,6 +8,7 @@ With `imagine`, a run that cannot decide asks for new hypotheses, which stay unv
 With `packages=True` (needs a registry), each planned question is a work package in the log, and each ends with its claim or with why it has none.
 With `fits(question, claim, evidence)`, a claim must answer its question before the proof gate.
 With a trusted `relevance` checker, remaining claim checks, rebuttals and the original problem must be addressed before closure.
+With `final=True`, the problem itself is also a question (id "final"), so the run has to answer what was asked, not only its parts.
 With `bench`, distinct host-configured judge families vote on a closed run, and `proof.admit_verdict` checks the verdict."""
 import re
 from collections import Counter
@@ -266,7 +267,7 @@ def _cross_examine(case_id, claims, criticise, defend, relevance):
 
 
 def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None, ladder=None,
-             registered=None, imagine=None, report=False, bench=None, packages=False, fits=None, relevance=None, bench_families=None):
+             registered=None, imagine=None, report=False, bench=None, packages=False, fits=None, relevance=None, bench_families=None, final=False):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     If supplied, fits(question, claim, evidence) is the per-claim relevance check. Its existing refusal contract is unchanged.
@@ -284,6 +285,8 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
     if type(packages) is not bool or packages and registry is None:
         return {"ok": False, "error": "bad_request"}
     if fits is not None and not callable(fits):
+        return {"ok": False, "error": "bad_request"}
+    if type(final) is not bool:
         return {"ok": False, "error": "bad_request"}
     if ((relevance is not None and (not callable(relevance)
             or any(relevance is role for role in (think, answer, criticise, defend, *(bench or [])))))
@@ -317,6 +320,10 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
                 questions[item["id"]] = item["question"]
                 added.append(item["id"])
                 items.append(item)
+        if final and number == 1 and "final" not in questions and problem not in questions.values():
+            questions["final"] = problem                         # asked after the parts
+            added.append("final")
+            items.append({"id": "final", "question": problem})
         if team and items:
             reasons.update(team.plan(items))
             if packages:
