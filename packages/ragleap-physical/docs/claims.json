@@ -1467,6 +1467,70 @@
    "status": "limitation",
    "evidence": [],
    "note": "A version matrix and a cross-platform workflow report fingerprints for one sampled trajectory."
+  },
+  {
+   "id": "C86",
+   "claim": "The conformance kit runs simulators only: an adapter whose `simulated` flag is not exactly `True` gets a `setup.plan` failure and no `apply()` or `dry_run()` call.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit_simulated_only.py::test_an_adapter_that_is_not_simulated_gets_no_command"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit_simulated_only.py::test_every_adapter_from_the_factory_is_checked_not_only_the_first"
+    }
+   ],
+   "note": "The flag is read when the factory returns an adapter; a later change within a check is not detected. The kit is not a certification."
+  },
+  {
+   "id": "C87",
+   "claim": "the Bridge passes each adapter call at most the adapter's own cap, and refuses a prediction that the cap cuts short",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_known_step_budget.py::test_a_large_step_budget_can_be_applied"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_known_step_budget.py::test_incomplete_capped_prediction_is_rejected_before_apply"
+    }
+   ],
+   "note": "Simulation only."
+  },
+  {
+   "id": "C88",
+   "claim": "the audit now records `stop_clear_overtaken` instead of `stop_cleared`; the stop stays on as before.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_stop_clear_overtaken.py::test_an_overtaken_clear_is_not_recorded_as_cleared"
+    }
+   ],
+   "note": "Simulation only."
+  },
+  {
+   "id": "C89",
+   "claim": "The simulated machine-tool adapter refuses bad constructor settings, and `dry_run()` and `advance()` refuse a bad end time or step budget with a `ValueError`; valid values behave as before.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_machine_settings.py::test_a_bad_number_setting_is_refused"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_machine_settings.py::test_a_bad_step_budget_is_refused_and_nothing_changes"
+    }
+   ],
+   "note": "Simulation only."
   }
  ]
 }
