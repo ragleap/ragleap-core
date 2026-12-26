@@ -68,6 +68,25 @@ helm upgrade --install app ./ragleap-app-chart \
 
 This admits every pod in that namespace, on the service port only.
 
+## Persistent volume mount paths
+
+Persistent services mount their PVC at `/data` by default. Set `mountPath`
+when an image expects its data directory elsewhere; the chart uses the same
+path for the service and its optional `initChown` container:
+
+```yaml
+services:
+  - name: database
+    persistent: true
+    mountPath: /var/lib/postgresql/data
+    initChown: true
+    securityContext:
+      runAsUser: 999
+```
+
+The example Postgres service uses `/var/lib/postgresql/data` and sets
+`PGDATA` below that mounted directory.
+
 ## Autoscaling and disruption budgets
 
 Each service can optionally enable a HorizontalPodAutoscaler and a PodDisruptionBudget. Both are off by default.

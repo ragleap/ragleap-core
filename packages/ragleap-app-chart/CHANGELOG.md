@@ -10,6 +10,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Helm now rejects duplicate or invalid service names, unknown and self dependencies, incomplete `initChown` settings, and autoscaling configurations that cannot work with the chart's single persistent claim or resource requests.
 - Added a values schema for service and scaling field types and bounds.
 
+### Added
+
+- Persistent services can set `mountPath` to mount their PVC where the image expects its data. The default remains `/data`; the optional permission initializer uses the same path.
+
 ## [0.3.3] - 2026-12-24
 
 ### Fixed
@@ -82,7 +86,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Known limitations
 
-- The hardcoded `/data` mount path (see Fixed #2 above) is a real generic risk, not just a postgres-specific quirk -- any persistent service whose image doesn't default its data directory to `/data` needs an explicit env override (or a future chart enhancement to make the mount path itself configurable per-service, not yet built).
+- The volume mount path defaults to `/data`; services whose image expects another directory should set `mountPath`.
 - `initChown` without a numeric `securityContext.runAsUser` is now rejected while rendering instead of producing a malformed permission command.
 
 
