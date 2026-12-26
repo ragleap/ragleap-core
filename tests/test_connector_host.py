@@ -199,7 +199,8 @@ ALLOWED_HOST_REFERENCES = {"core/autonomy.py": ("from core.connector_host.policy
                            "core/gate_registry.py": ("from core.connector_host import builtin_declarations",
                                                      "from core.connector_host.registry import DeclarationRegistry",
                                                      "from core.connector_host.builtin_declarations import ID_PREFIX",
-                                                     "from core.connector_host.policy import BUILTIN_EFFECT, OwnerPolicy, resolve_policy")}
+                                                     "from core.connector_host.policy import BUILTIN_EFFECT\n",
+                                                     "from core.connector_host.policy import OwnerPolicy, resolve_policy")}
 
 
 def test_nothing_in_the_product_imports_the_connector_host_yet():

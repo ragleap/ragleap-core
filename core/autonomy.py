@@ -537,6 +537,12 @@ def policy_digest(settings: Optional[Dict] = None) -> str:
     return hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()
 
 
+def approval_policy(action_type: str, target: str, settings_digest: Optional[str] = None) -> str:
+    """The one digest an approval is given under: the settings, where this action goes and the tool's declared rules."""
+    from core import approval_context        # lazy: it imports the senders
+    return approval_context.digest(settings_digest or policy_digest(), action_type, target)
+
+
 def _approval_mac(key: bytes, key_id, action_id, ahash, policy, child_run_id=None) -> str:
     import hashlib
     msg = "|".join(("approval2", str(key_id), str(action_id), str(ahash), str(policy)))
@@ -561,7 +567,7 @@ def approval_binding(action_id, action_type, channel, target, content, subject, 
     field but not a rewritten hash). New child approvals require a key and append
     the signed run UUID to the signature. The owner's action reference is unchanged."""
     h = action_hash(action_id, action_type, channel, target, content, subject, role)
-    policy = policy or policy_digest()
+    policy = policy or approval_policy(action_type, target)
     key_id, keys = _signing_keys()
     if key_id is None:
         if child_run_id is not None:
@@ -623,7 +629,7 @@ def verify_approval(action_id, action_type, channel, target, content, subject, r
             return False, "signature_missing"      # a key is configured now: an unsigned row could be a downgrade
         else:
             ok_reason = "ok_hash_only"
-        now = current_policy if current_policy is not None else policy_digest()
+        now = current_policy if current_policy is not None else approval_policy(action_type, target)
         if not hmac.compare_digest(str(now), str(stored_policy)):
             return False, "policy_changed"          # the autonomy settings are not the ones it was approved under
         return True, ok_reason
@@ -641,7 +647,7 @@ _REFUSAL_TEXT = {
     "child_unavailable": "the original child is no longer available for this action",
     "child_wait_mismatch": "the child is not waiting for this action",
     "hash_mismatch": "it does not match what was proposed",
-    "policy_changed": "your autonomy settings changed after it was proposed",
+    "policy_changed": "your autonomy settings changed, or where it goes or the rules of the tool, after it was proposed",
     "unbound_refused": "it was created before approvals were bound to the exact action",
     "tampered_hash_missing": "its stored record was altered: the signature is there but the hash is gone",
     "settings_unreadable": "the autonomy settings could not be read just now",
@@ -1229,11 +1235,13 @@ def execute_or_request(action_type: str, channel: str, target: str,
         subject = subject or ""
         stored, ahash = None, None
         try:
-            pdigest = policy_digest()               # the settings this approval is given under
-        except SettingsUnreadable:
-            logger.error("Autonomy settings could not be read: no action was proposed and no approval message was sent.")
-            _audit_event("action_not_stored", action_type=action_type, channel=channel, target=target, role=role, reason="settings_unreadable")
-            return {"status": "error", "result": "the autonomy settings could not be read; nothing was proposed or sent"}
+            pdigest = approval_policy(action_type, target)   # what this approval is given under
+        except Exception as e:
+            why = "settings_unreadable" if isinstance(e, SettingsUnreadable) else "rules_unreadable"
+            what = "the autonomy settings" if why == "settings_unreadable" else "the rules of this tool"
+            logger.error("%s could not be read (%s): no action was proposed and no approval message was sent.", what, type(e).__name__)
+            _audit_event("action_not_stored", action_type=action_type, channel=channel, target=target, role=role, reason=why)
+            return {"status": "error", "result": "%s could not be read; nothing was proposed or sent" % what}
         conn = get_connection()
         try:
             cur = conn.cursor()
@@ -1260,6 +1268,13 @@ def execute_or_request(action_type: str, channel: str, target: str,
             _audit_event("action_not_stored", action_type=action_type, channel=channel, target=target, role=role)
             return {"status": "error", "result": "could not store the action for approval; nothing was sent"}
         action_id = stored
+        try:
+            from core import approval_context
+            where = approval_context.log_line(action_type, target)
+            if where:
+                _audit_event("action_destination", action_type=action_type, channel=channel, role=role, reason=where)
+        except Exception as e:                  # the record must not break the request
+            logger.warning("The destination of %s was not logged (%s)", action_id, type(e).__name__)
 
         _audit_event("action_proposed", content=content, action_id=action_id, action_type=action_type, channel=channel, target=target, role=role,
                      action_hash=ahash, child_run_id=child_run_id)

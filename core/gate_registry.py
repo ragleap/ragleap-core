@@ -1,5 +1,6 @@
 """What the sealed registry of declared tools says about approval. The gate uses the answer only to get STRICTER: it can turn
-full mode into "ask the owner", never the other way. For a built-in tool, any trouble answering means "ask". An action type
+full mode into "ask the owner", never the other way. For a built-in tool, any trouble answering means "ask",
+and nothing can be proposed until the rules can be read (core/approval_context.py). An action type
 that is not a built-in tool has no declaration, and the gate's other rules decide it as before."""
 import logging
 from functools import lru_cache
@@ -17,13 +18,19 @@ def _registry():
     return registry
 
 
+def _declared(action_type: str):
+    """The declaration of this built-in tool, or None for an action type that is no tool."""
+    from core.connector_host.builtin_declarations import ID_PREFIX
+    from core.connector_host.policy import BUILTIN_EFFECT
+    return _registry().get(ID_PREFIX + action_type) if action_type in BUILTIN_EFFECT else None
+
+
 def asks_owner(action_type: str) -> bool:
     try:
-        from core.connector_host.builtin_declarations import ID_PREFIX
-        from core.connector_host.policy import BUILTIN_EFFECT, OwnerPolicy, resolve_policy
-        if action_type not in BUILTIN_EFFECT:
+        from core.connector_host.policy import OwnerPolicy, resolve_policy
+        declared = _declared(action_type)
+        if declared is None:
             return False
-        declared = _registry().get(ID_PREFIX + action_type)
         # grants and the allow lists are the gate's own checks; here only "does the declaration ask for approval"
         policy = resolve_policy(declared.to_dict(), action_type,
                                 OwnerPolicy(mode="full", granted_operations=frozenset({action_type})),
@@ -32,3 +39,9 @@ def asks_owner(action_type: str) -> bool:
     except Exception as e:
         logger.error("The declared rules of %s could not be read (%s): asking the owner", action_type, type(e).__name__)
         return True
+
+
+def rules_hash(action_type: str) -> str:
+    """The hash of the declared rules of this one tool, "" for an action type that is no tool. Raises if unreadable."""
+    declared = _declared(action_type)
+    return "" if declared is None else declared.hash

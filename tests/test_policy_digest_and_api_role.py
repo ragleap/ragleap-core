@@ -104,7 +104,7 @@ def test_verify_approval_rejects_prior_binding_when_sensitive_role_env_changes(m
     monkeypatch.setattr(autonomy, "_settings_for_digest", lambda: dict(BASE_SETTINGS))
 
     args = ("ABCD1234", "followup", "telegram", "999", "hello", "subj", "custom_role")
-    pd_before = autonomy.policy_digest()
+    pd_before = autonomy.approval_policy("followup", "999")
     ahash, asig = autonomy.approval_binding(*args, policy=pd_before)
 
     assert autonomy.verify_approval(*args, ahash, asig, pd_before) == (True, "ok")
