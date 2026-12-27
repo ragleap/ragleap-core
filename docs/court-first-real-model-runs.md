@@ -95,3 +95,17 @@ Twelve harder cases were first given to the model alone, with answers written be
 | Unpaid amount | 3000 | right | cannot decide |
 
 **Both got 2 of 8.** The loop said "cannot decide" every time: it gave no wrong final answer and also no number. It refused several wrong sums, but it let a claim naming a signer through as supported, and only a critic question kept it open. It took about 5.7 hours against 11 minutes on the same PC.
+
+## Code does the sums
+
+After the change that lets the code work out a formula, the loop ran again on three of the harder cases. For a fair comparison the model alone was also given a calculator: it wrote the formula and code worked it out.
+
+| Case | Expected | One model alone | One model and a calculator | The loop (NTH) |
+|---|---|---|---|---|
+| Average price | 60 | wrong | right | right |
+| Warehouse count | 543 | wrong | wrong | right |
+| Minutes to fill a tank | 40 | wrong | right | cannot decide |
+
+**On these three the loop and the model with a calculator tie, 2 of 3 each.** Much of the gain over the model alone comes from the calculator. The loop took 6 to 11 minutes a case, the single model under one.
+
+Over all twelve harder cases the model with a calculator got 8 right, graded by hand. The loop has not been run on all twelve. These are single runs of one small model, and the code was changed after seeing results on the same cases.
