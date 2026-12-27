@@ -1,5 +1,6 @@
 """ragleap-trace: standard-library-only tracing with hard limits and privacy-safe defaults."""
 
+from ._background import BackgroundExporter
 from ._span import (
     DENIED_KEYS,
     MAX_ATTRIBUTES,
@@ -15,6 +16,7 @@ from .rag import RagTraceAdapter
 __version__ = "0.1.0"
 
 __all__ = [
+    "BackgroundExporter",
     "DENIED_KEYS",
     "MAX_ATTRIBUTES",
     "MAX_KEY_LEN",
