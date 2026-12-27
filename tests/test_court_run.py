@@ -444,3 +444,31 @@ def test_the_code_works_out_a_sum_that_the_agent_only_wrote_down():
 def test_a_sum_that_cannot_be_worked_out_is_sent_back(expression, text, why):
     got = run_case(new_case(), "p", think, sum_answer(expression, text))
     assert got["state"] == "cannot decide" and got["open"][0]["why"] == [why], got
+
+
+def valued(value):
+    return lambda q, e, r: dict(good(q, e, r), value=value)
+
+
+@pytest.mark.parametrize("mine, other, state", [("1200", "1,200", "closed"), ("1200", "1200.0", "closed"), ("Yes.", "yes", "closed"),
+                                                ("1200", "900", "cannot decide"), ("yes", "cannot decide", "cannot decide"),
+                                                ("cannot decide", "cannot decide", "cannot decide"), (None, "1200", "cannot decide"),
+                                                ("1200", None, "cannot decide")])
+def test_a_run_closes_only_when_a_second_agent_reaches_the_same_value(mine, other, state):
+    seen = []
+
+    def second(problem, evidence):
+        seen.append((problem, len(evidence)))
+        return other
+
+    got = run_case(new_case(), "How many units were sold?", think, valued(mine), final=True, second=second)
+    assert got["state"] == state, got
+    assert seen == [("How many units were sold?", 1)]
+
+
+def test_the_second_agent_needs_final_and_a_broken_one_keeps_the_run_open():
+    for extra in ({}, {"final": True, "second": 1}):
+        kwargs = dict({"second": lambda p, e: "1"}, **extra)
+        assert run_case(new_case(), "p", think, good, **kwargs) == {"ok": False, "error": "bad_request"}
+    got = run_case(new_case(), "How many units were sold?", think, valued("1200"), final=True, second=lambda *a: 1 / 0, report=True)
+    assert got["state"] == "cannot decide" and "second agent" in got["report"]
