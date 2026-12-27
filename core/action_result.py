@@ -18,11 +18,12 @@ REASONS = frozenset({
     "sandbox_busy",
     "sandbox_rejected",      # the sandbox answered, and refused before it started or changed anything
     "sandbox_unreachable",   # no connection was made
-    "outcome_unknown",       # the request may have been received, and no usable answer came back
+    "outcome_unknown",       # the request may have been received, and no usable answer came back or the answer was that it failed
     "folder_full",           # the output folder has no room left
     "unsafe_path",           # the output path did not pass the folder check
     "timed_out",             # the work ran past its time cap
     "too_large",             # the output is over its size cap
+    "handshake_failed",      # the server did not complete the handshake, so the call itself was never sent
 })
 
 
