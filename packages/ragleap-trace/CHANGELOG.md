@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- Opt-in bounded JSONL rotation with byte limits and finite numbered backups; default append behavior remains unchanged.
+
 ## [0.1.0] - 2026-11-06
 ### Added
 - `Tracer`, `Span`, `traced`, `InMemoryExporter`, `JsonlExporter` (core).
