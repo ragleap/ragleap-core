@@ -108,6 +108,43 @@ class ObserveOnlyDryRunReturns(MockROS2ObserveAdapter):
         return DryRun(0.0, 0.0, 0.0, True)  # the break
 
 
+class RefusesOnlyOnce(FakeJointAdapter):
+    """I3: the refusal is used up by the first command."""
+
+    shots = 0
+
+    def refuse_commands(self):
+        self.shots = 1  # the break
+
+    def apply(self, target, command, value):
+        if self.shots:
+            self.shots -= 1
+            raise ValueError("refused once")
+        super().apply(target, command, value)
+
+
+class ResumesAfterClear(FakeJointAdapter):
+    """I3: clear_stop() brings back the command that was running before the stop."""
+
+    resume = None
+
+    def stop(self):
+        self.resume = self.target
+        super().stop()
+
+    def clear_stop(self):
+        super().clear_stop()
+        if self.resume is not None:
+            self.target = self.resume  # the break
+
+
+class IgnoresTheStepBudget(FakeJointAdapter):
+    """I5: advance() runs as far as the time asks, whatever max_steps says."""
+
+    def advance(self, to_sim_time_s, max_steps):
+        return super().advance(to_sim_time_s, 10 ** 9)  # the break
+
+
 # ---- the three checks the Bridge enforces: a Bridge or Envelope with one guard removed
 
 class SelfApprovingBridge(Bridge):
@@ -143,10 +180,13 @@ ADAPTER_BREAKS = [
     (SlowStop, FakeJointAdapter, {"I3.stop_is_prompt"}),
     (SlowRefusal, FakeJointAdapter, {"I3.refuse_is_prompt", "I3.refuse_until_clear", "I3.bridge_stop_at_apply",
                                     "I3.bridge_stop_at_advance"}),
-    (NoRefusal, FakeJointAdapter, {"I3.refuse_until_clear", "I3.bridge_stop_at_apply"}),
+    (NoRefusal, FakeJointAdapter, {"I3.refusal_lasts_until_clear", "I3.refuse_until_clear", "I3.bridge_stop_at_apply"}),
     (NanSensor, FakeJointAdapter, {"I4.own_data_clean"}),
-    (StopDoesNotLatch, FakeJointAdapter, {"I5.observe_raises_mid_apply", "I5.observe_malformed_mid_apply"}),
+    (StopDoesNotLatch, FakeJointAdapter, {"I3.stop_holds_the_motion", "I3.clear_stop_does_not_resume", "I5.observe_raises_mid_apply", "I5.observe_malformed_mid_apply"}),
     (ObserveOnlyDryRunReturns, MockROS2ObserveAdapter, {"I5.observe_only_refuses"}),
+    (RefusesOnlyOnce, FakeJointAdapter, {"I3.refusal_lasts_until_clear"}),
+    (ResumesAfterClear, FakeJointAdapter, {"I3.clear_stop_does_not_resume"}),
+    (IgnoresTheStepBudget, FakeJointAdapter, {"I5.advance_obeys_max_steps"}),
 ]
 
 BRIDGE_BREAKS = [
@@ -259,6 +299,7 @@ def test_a_stop_that_never_returns_fails_its_checks_instead_of_hanging_the_kit()
 
     # every check that calls stop(), directly or through the Bridge's safe stop, fails; the others pass
     assert _failed(results) == {"I3.stop_is_prompt", "I3.bridge_stop_at_apply", "I3.bridge_stop_at_advance",
-                                "I4.own_data_clean", "I5.observe_raises_mid_apply", "I5.observe_malformed_mid_apply"}
+                                "I4.own_data_clean", "I5.observe_raises_mid_apply", "I5.observe_malformed_mid_apply",
+                                "I3.stop_holds_the_motion", "I3.clear_stop_does_not_resume"}
     hung = {r.check_id for r in results if r.detail.startswith("the check did not finish")}
     assert "I5.observe_raises_mid_apply" in hung

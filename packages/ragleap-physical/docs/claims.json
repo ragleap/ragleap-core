@@ -1616,6 +1616,23 @@
      "ref": "tests/test_audit_sink_faults.py::test_an_approval_that_returned_an_error_does_not_stand"
     }
    ]
+  },
+  {
+   "id": "C95",
+   "claim": "The conformance kit has four more checks: a refusal lasts until the stop is cleared, `stop()` holds the motion, `clear_stop()` does not resume the old command, and `advance()` obeys its step budget.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Each new check has a broken adapter that fails it. A pass is an example, not a proof.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit_breaks.py::test_each_adapter_break_fails_exactly_its_checks"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit.py::test_every_built_in_adapter_conforms"
+    }
+   ]
   }
  ]
 }
