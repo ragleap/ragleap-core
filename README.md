@@ -289,7 +289,7 @@ This repo is honest about being early. Status words used here: Released, Pre-alp
 | Phone (`ragleap-phone`) | Pre-alpha media library. Never tried on a real network or PBX. Not a phone product. |
 | Physical (`ragleap-physical`) | Pre-alpha, simulation only, not for real machines. |
 | Video (`ragleap-video`) | Planned. The package is a placeholder with no code. |
-| AI court | In design ([docs/ai-court.md](docs/ai-court.md), #1831). The case file, ledger, checkers, token budget and proof gates are in v0.14.0 as code and tables, off by default; nothing in the app calls them yet. |
+| [Nth agentic system](https://ragleap.com/nth.html) (AI court) | In design ([docs/ai-court.md](docs/ai-court.md), #1831, #2079). Parts, including a first run loop, are released as library code in v0.14.8; the app does not call them. Early [tests](https://github.com/ragleap/ragleap-core/blob/main/docs/court-first-real-model-runs.md) show no win over one model with a calculator yet. |
 | Managed cloud | There is no planned RagLeap-managed cloud SaaS launch. |
 
 ## Why RagLeap exists
@@ -874,7 +874,7 @@ same live API.
 - [ ] Triggers and autonomy controls in the dashboard
 - [ ] Slack and email inbound, SMS, and the web widget (these need a public HTTPS address)
 - [ ] Live verification of more LLM providers (see #10)
-- [ ] AI court: a court of agents that shows its evidence and its doubts. In design (#1831, [docs/ai-court.md](docs/ai-court.md))
+- [ ] Nth agentic system (AI court): many agents that show their evidence and their doubts. In design (#1831, #2079, [ragleap.com/nth.html](https://ragleap.com/nth.html))
 
 See [ROADMAP.md](ROADMAP.md) for the full phase-by-phase history.
 
