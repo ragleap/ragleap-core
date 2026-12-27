@@ -1213,6 +1213,9 @@ class SQLiteStore:
         clause, params = _scope_clause(scope)
         with self._tx() as db:
             n = db.execute(f"DELETE FROM memories WHERE {clause}", params).rowcount
+            # pending proposals (review.py) hold text too; the table exists only if a queue was used
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'proposals'").fetchone():
+                db.execute(f"DELETE FROM proposals WHERE {clause}", params)
             if scope.subject is None and scope.agent is None and scope.session is None:
                 db.execute("DELETE FROM usage WHERE tenant = ?", [scope.tenant])  # tenant-wide: forget the counters too
             self._log("memory.erase", scope, {"count": n})
