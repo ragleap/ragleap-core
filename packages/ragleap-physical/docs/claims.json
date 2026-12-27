@@ -1619,6 +1619,23 @@
   },
   {
    "id": "C95",
+   "claim": "The conformance kit has four more checks: a refusal lasts until the stop is cleared, `stop()` holds the motion, `clear_stop()` does not resume the old command, and `advance()` obeys its step budget.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Each new check has a broken adapter that fails it. A pass is an example, not a proof.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit_breaks.py::test_each_adapter_break_fails_exactly_its_checks"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit.py::test_every_built_in_adapter_conforms"
+    }
+   ]
+  },
+  {
+   "id": "C96",
    "claim": "When a new stop arrives while a clear is running, the console now answers the clear with 409 `still_stopped` and `stopped: true` instead of 200 and `stopped: false` (#2431).",
    "where": "CHANGELOG.md",
    "status": "verified",

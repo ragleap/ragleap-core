@@ -241,6 +241,8 @@ class MujocoServoAdapter(MujocoAdapter):
     def stop(self) -> None:
         super().stop()
         self._hold()
+        self._d.qvel[:] = 0.0  # hold means zero velocity, as the adapter contract says
+        self._mj.mj_forward(self._m, self._d)
 
     def refuse_commands(self) -> None:
         with self._command_lock:

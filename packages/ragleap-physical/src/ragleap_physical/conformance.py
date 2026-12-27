@@ -501,6 +501,64 @@ def _i3_bridge_stop_at_advance(ctx: _Context) -> None:
     _expect_refusal(lambda: ctx.command(probe.inner), "apply() after a stop during the motion")
 
 
+def _i3_refusal_lasts_until_clear(ctx: _Context) -> None:
+    adapter = ctx.fresh()
+    start = _observation(adapter).sim_time_s
+    _refuse(adapter)
+    for k in range(1, 5):
+        _expect_refusal(lambda: ctx.command(adapter), f"apply() number {k} after refuse_commands()")
+        adapter.observe_raw()
+        adapter.advance(start + 0.05 * k, MAX_STEPS)
+    adapter.clear_stop()
+    try:
+        ctx.command(adapter)
+    except Exception as exc:
+        raise _Failed(f"apply() was still refused after clear_stop() ({type(exc).__name__})") from None
+
+
+def _moving(ctx: _Context) -> Any:
+    """A fresh adapter whose target has started to move after one command."""
+    if not ctx.stable:
+        raise _Skipped("reading the state changes it (I1.observe_moves_nothing failed)")
+    adapter = ctx.fresh()
+    first = _observation(adapter)
+    ctx.command(adapter)
+    adapter.advance(first.sim_time_s + 0.05, MAX_STEPS)
+    now, was = _observation(adapter).entity(ctx.plan.target), first.entity(ctx.plan.target)
+    if abs(now.pos - was.pos) <= HOLD_TOL and abs(now.vel) <= HOLD_TOL:
+        raise _Skipped("the target did not start to move, so there is no motion to hold")
+    return adapter
+
+
+def _later(ctx: _Context, adapter: Any) -> float:
+    """Advance one more simulated second and return the target's position."""
+    adapter.advance(_observation(adapter).sim_time_s + 1.0, MAX_STEPS)
+    return _observation(adapter).entity(ctx.plan.target).pos
+
+
+def _i3_stop_holds_the_motion(ctx: _Context) -> None:
+    adapter = _moving(ctx)
+    before = _observation(adapter).entity(ctx.plan.target).pos
+    adapter.stop()
+    held = _observation(adapter).entity(ctx.plan.target)
+    if abs(held.pos - before) > HOLD_TOL:
+        raise _Failed("stop() moved the target")
+    if abs(held.vel) > HOLD_TOL:
+        raise _Failed("the velocity after stop() is not zero")
+    if abs(_later(ctx, adapter) - held.pos) > HOLD_TOL:
+        raise _Failed("the target kept moving after stop()")
+
+
+def _i3_clear_stop_does_not_resume(ctx: _Context) -> None:
+    adapter = _moving(ctx)
+    adapter.stop()
+    held = _observation(adapter).entity(ctx.plan.target).pos
+    adapter.clear_stop()
+    value = ctx.plan.value
+    if abs(_later(ctx, adapter) - value) < 0.5 * abs(held - value):
+        raise _Failed("the target went on toward the old command after clear_stop(), with no new command")
+
+
 # ---- I4 device data is untrusted
 
 def _hostile_items(kind: str) -> list:
@@ -632,6 +690,17 @@ def _i5_observe_only_refuses(ctx: _Context) -> None:
         raise _Failed("a refused call changed the adapter's state")
 
 
+def _i5_advance_obeys_max_steps(ctx: _Context) -> None:
+    if not ctx.stable:
+        raise _Skipped("reading the state changes it (I1.observe_moves_nothing failed)")
+    adapter = ctx.fresh()
+    ctx.command(adapter)
+    before = _observation(adapter)
+    adapter.advance(before.sim_time_s + HORIZON_S, 3)
+    if _observation(adapter).step - before.step > 3:
+        raise _Failed("advance() ran more steps than max_steps allows")
+
+
 # ---- the check list and the runner
 
 _ALL, _CONTROL, _OBSERVE_ONLY = "all", "control", "observe_only"
@@ -647,10 +716,14 @@ CHECKS = (
     ("I3", "refuse_until_clear", _CONTROL, _i3_refuse_until_clear),
     ("I3", "bridge_stop_at_apply", _CONTROL, _i3_bridge_stop_at_apply),
     ("I3", "bridge_stop_at_advance", _CONTROL, _i3_bridge_stop_at_advance),
+    ("I3", "refusal_lasts_until_clear", _CONTROL, _i3_refusal_lasts_until_clear),
+    ("I3", "stop_holds_the_motion", _CONTROL, _i3_stop_holds_the_motion),
+    ("I3", "clear_stop_does_not_resume", _CONTROL, _i3_clear_stop_does_not_resume),
     ("I4", "hostile_data_cleaned", _ALL, _i4_hostile_data_cleaned),
     ("I4", "own_data_clean", _ALL, _i4_own_data_clean),
     ("I5", "observe_raises_mid_apply", _CONTROL, _i5_observe_raises_mid_apply),
     ("I5", "observe_malformed_mid_apply", _CONTROL, _i5_observe_malformed_mid_apply),
+    ("I5", "advance_obeys_max_steps", _CONTROL, _i5_advance_obeys_max_steps),
     ("I5", "observe_only_refuses", _OBSERVE_ONLY, _i5_observe_only_refuses),
 )
 
