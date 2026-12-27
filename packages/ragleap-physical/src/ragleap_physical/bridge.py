@@ -574,11 +574,15 @@ class Bridge:
                             self._stop_flag.clear()
                         else:
                             self._stop_flag.set()
+                    revoked = []
                     if was_stopped:
                         for pid, rec in self._ledger.items():
                             if rec["state"] == "approved":
                                 rec["state"], rec["approval"] = "validated", None
-                                self._log("approval_revoked_by_stop", proposal_id=pid)
+                                revoked.append(pid)
+                    # revoke every approval before the first record, so a failing audit sink cannot leave one behind
+                    for pid in revoked:
+                        self._log("approval_revoked_by_stop", proposal_id=pid)
                     self._log("stop_clear_overtaken" if overtaken else "stop_cleared")
                 finally:
                     self._enforce_stop()
