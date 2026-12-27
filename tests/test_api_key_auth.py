@@ -41,6 +41,19 @@ def test_health_exempt_even_when_key_set(client, monkeypatch):
     assert r.status_code == 200
 
 
+async def _database_answers():
+    """Stands in for core.readiness.is_ready, so no check, thread or remembered result is left behind (tests/test_readiness.py has the real one)."""
+    return True
+
+
+def test_ready_exempt_even_when_key_set(client, monkeypatch):
+    _set_key(monkeypatch, "s3cret")
+    monkeypatch.setattr(api_module.readiness, "is_ready", _database_answers)
+    r = client.get("/ready")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ready"}
+
+
 def _mocked_employees_call(client, headers=None):
     with patch.object(api_module.employee_roles, "seed_default_roles"), \
          patch.object(api_module.employee_memory, "seed_default_memory_seeds"), \
