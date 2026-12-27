@@ -56,3 +56,5 @@ It shows that the parts are connected. It shows **nothing about how well a model
 With `final=True` the problem itself is also a question, answered after its parts.
 
 A calculation that an agent gives without `claimed` is worked out by the code (`forensics.calculate`), and `{c1}`, `{c2}` in the text become the results. The formula and its numbers are still the agent's choice and are not checked against the evidence here.
+
+With `second` (and `final=True`), a run that would close asks another agent for its own value without showing it any claim, and closes only when the two values are equal. Two agents can still be wrong in the same way.
