@@ -7,6 +7,10 @@ This package is under active development - more backends will be added
 over time. See the
 [roadmap](https://github.com/ragleap/ragleap-core/wiki/Roadmap) for status.
 
+## Security notice: orjson (December 2026)
+
+`orjson` has critical vulnerabilities with no fixed release ([details](https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/)). The `chroma` extra installs it, because `chromadb` depends on it, and upgrading does not help. If your application handles data from people you do not trust, consider another backend until `chromadb` or `orjson` fixes this.
+
 ## Available backends
 
 | Backend | Extra | Notes |
