@@ -3,14 +3,15 @@ import pytest
 from helpers import BASE, Clock, propose
 from test_break_it_approval_and_stop import PERSON, approved
 from test_console import Running, call
+from test_stop_clear_overtaken import StopDuringClear
 
 from ragleap_physical import Bridge, Capability, Envelope
 from ragleap_physical.adapters import FakeJointAdapter
 from ragleap_physical.errors import PhysicalError
 
 
-def build(event):
-    adapter, armed = FakeJointAdapter(), [False]
+def build(event, adapter=None):
+    adapter, armed = adapter or FakeJointAdapter(), [False]
 
     def sink(record):
         if armed[0] and record["event"] == event:
@@ -112,3 +113,56 @@ def test_the_console_does_not_claim_a_stop_when_the_adapter_failed(sink_also_fai
     with Running(bridge) as console:
         status, _ = call(console.base, "/v1/stop", {})
     assert status == 500
+
+
+@pytest.mark.parametrize("sink_fails, missing", [(False, {}), (True, {"audit_recorded": False})],
+                         ids=["working_sink", "failing_sink"])
+def test_the_console_answers_still_stopped_when_a_new_stop_overtook_the_clear(sink_fails, missing):
+    bridge, adapter, armed = build("stop_clear_overtaken", adapter=StopDuringClear())
+    bridge.stop()
+    adapter.bridge = bridge
+    armed[0] = sink_fails
+    with Running(bridge) as console:
+        status, body = call(console.base, "/v1/clear-stop", {})
+    assert adapter.stopped and bridge._stop_flag.is_set()
+    assert status == 409, body
+    message = body["error"].pop("message")
+    assert isinstance(message, str) and message
+    assert body == {"error": {"code": "still_stopped"}, "stopped": True, **missing}
+
+
+class ClearBreaks(StopDuringClear):
+    """Once ``fails`` names a call, that adapter call raises. A failing stop is the one that holds the adapter again after the clear."""
+
+    fails = None
+
+    def stop(self):
+        if self.fails == "stop":
+            raise RuntimeError("adapter fault")
+        super().stop()
+
+    def clear_stop(self):
+        super().clear_stop()
+        if self.fails == "clear_stop":
+            raise RuntimeError("adapter fault")
+
+
+@pytest.mark.parametrize("fails, sink_fails", [("clear_stop", False), ("stop", False), ("stop", True)],
+                         ids=["the_clear_fails", "holding_again_fails", "holding_again_and_sink_fail"])
+def test_an_overtaken_clear_stays_an_error_when_the_adapter_failed(fails, sink_fails):
+    bridge, adapter, armed = build("stop_clear_overtaken", adapter=ClearBreaks())
+    bridge.stop()
+    adapter.bridge, adapter.fails, armed[0] = bridge, fails, sink_fails
+    with Running(bridge) as console:
+        status, body = call(console.base, "/v1/clear-stop", {})
+    assert status == 500 and body["error"]["code"] == "internal"
+    assert bridge._stop_flag.is_set()
+
+
+def test_a_stop_and_a_clear_with_no_race_are_answered_with_200():
+    bridge, adapter, _ = build(None)
+    with Running(bridge) as console:
+        for _ in range(2):  # a stop that is already in force is answered in the same way
+            assert call(console.base, "/v1/stop", {}) == (200, {"stopped": True})
+        assert call(console.base, "/v1/clear-stop", {}) == (200, {"stopped": False})
+    assert not adapter.stopped
