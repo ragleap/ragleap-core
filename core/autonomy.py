@@ -40,7 +40,7 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
 from core import gate_registry, tool_rules
-from core.action_result import ActionResult
+from core.action_result import ActionResult, result_for_storage
 from core.employees._db import get_connection
 from core.employees import learning as employee_learning
 
@@ -183,9 +183,7 @@ def log_autonomous_action(action_type: str, channel: str, target: str,
     decided_by is the person (or the owner's chat) who approved or rejected it, as
     {"name", "role", "kind", "user_id"}; an action that ran on its own has none."""
     _typed = result if isinstance(result, ActionResult) else None      # cutting the text below loses the type
-    if action_type in ("list_files", "read_file"):
-        # Keep only the fixed first line (size, truncation). The log never stores file contents.
-        result = (result or "").split("\n", 1)[0]
+    result = result_for_storage(action_type, result)
     _r = result or ""
     _why = result_failed(_r if _typed is None else _typed) if approved else None
     _outcome = "rejected" if not approved else ("error" if _why else "executed")
@@ -361,7 +359,9 @@ def _approval_preview(channel: str, content: str, limit: int = 300) -> str:
 
 
 def _log_content(channel: str, content: str) -> str:
-    """What the action log and the learning store keep. A file write keeps its path and hashes, never the text."""
+    """What the action log and the learning store keep. File previews keep only their path; writes keep path and hashes."""
+    if channel == "files_preview":
+        return (content or "").split("\n", 1)[0]
     if channel == "files_delete":
         dd = _delete_bundle(content)
         if dd is not None:
