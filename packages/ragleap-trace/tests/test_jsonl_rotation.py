@@ -230,3 +230,32 @@ def test_rotation_rename_failure_closes_exporter(tmp_path, monkeypatch):
         exp.export({"n": 2})
     exp.close()
     assert rows(p) == [{"n": 0}]
+
+
+def test_rotating_descriptor_uses_binary_flag_on_every_open(tmp_path, monkeypatch):
+    # Model the Windows CRT binary flag without asking POSIX to interpret it.
+    # This verifies flag propagation, not native Windows filesystem behavior.
+    native_binary = getattr(os, "O_BINARY", 0)
+    binary_flag = native_binary or (1 << 29)
+    monkeypatch.setattr(os, "O_BINARY", binary_flag, raising=False)
+    original_open = os.open
+    calls = []
+
+    def observe(path, flags, mode=0o777, **kwargs):
+        calls.append((os.fspath(path), flags))
+        actual_flags = flags if native_binary else flags & ~binary_flag
+        return original_open(path, actual_flags, mode, **kwargs)
+
+    monkeypatch.setattr(os, "open", observe)
+    default = JsonlExporter(tmp_path / "default.jsonl")
+    default.close()
+    path = tmp_path / "rotating.jsonl"
+    rotating = JsonlExporter(path, max_bytes=line_bytes({"n": 0}), backup_count=1)
+    rotating.export({"n": 0})
+    rotating.export({"n": 1})
+    rotating.close()
+    assert not calls[0][1] & binary_flag
+    assert len(calls[1:]) == 2
+    assert all(flags & binary_flag for _, flags in calls[1:])
+    assert rows(path) == [{"n": 1}]
+    assert rows(backup(path, 1)) == [{"n": 0}]
