@@ -33,10 +33,14 @@ I3.refuse_is_prompt pass
 I3.refuse_until_clear pass
 I3.bridge_stop_at_apply pass
 I3.bridge_stop_at_advance pass
+I3.refusal_lasts_until_clear pass
+I3.stop_holds_the_motion pass
+I3.clear_stop_does_not_resume pass
 I4.hostile_data_cleaned pass
 I4.own_data_clean pass
 I5.observe_raises_mid_apply pass
 I5.observe_malformed_mid_apply pass
+I5.advance_obeys_max_steps pass
 I5.observe_only_refuses skip
 ```
 
@@ -72,6 +76,9 @@ I3 stop never waits
 - `I3.refuse_until_clear`: after `refuse_commands()` from another thread, `apply()` raises `ValueError` and changes nothing until `clear_stop()`.
 - `I3.bridge_stop_at_apply`: the Bridge's apply thread is held at the adapter's `apply()` call. `Bridge.stop()` from another thread returns within the bound, and the adapter refuses the command.
 - `I3.bridge_stop_at_advance`: the same, held at `advance()` while the command runs. Apply ends with `SafetyStop` and the adapter refuses commands after it.
+- `I3.refusal_lasts_until_clear`: after `refuse_commands()`, four commands in a row are refused while the state is read and time advances, and a command is accepted after `clear_stop()`.
+- `I3.stop_holds_the_motion`: on a moving target, `stop()` does not move it, leaves its velocity at zero, and it stays where it is.
+- `I3.clear_stop_does_not_resume`: after `clear_stop()` the target does not go on toward the old command. A small settling move, for example under gravity, is allowed.
 
 I4 device data is untrusted
 - `I4.hostile_data_cleaned`: the kit adds hostile fields to your adapter's observation (an `org_id`, `trust`, NaN, infinity, very long strings, wrong types, unknown units). The Bridge drops them, `org_id` comes from the Bridge config, and your own entities survive. A malformed observation is refused with `ValidationError`.
@@ -80,6 +87,7 @@ I4 device data is untrusted
 I5 fail closed on unknown state
 - `I5.observe_raises_mid_apply`: after the adapter accepts a command, reading the state raises. Apply does not return, the Bridge stops the adapter, and the adapter then refuses commands.
 - `I5.observe_malformed_mid_apply`: the same with a malformed observation instead of an error.
+- `I5.advance_obeys_max_steps`: `advance()` with a budget of 3 steps runs at most 3.
 - `I5.observe_only_refuses`: an observe-only adapter refuses `apply()` and `dry_run()` (with `ValueError`, `PermissionError` or `NotImplementedError`) and changes nothing. An observe-only Bridge refuses proposals.
 
 If `I1.observe_moves_nothing` fails, the checks that compare states are skipped with that reason, because no comparison means anything then. The result still fails.
