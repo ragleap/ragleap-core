@@ -9,6 +9,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `hopscotch` is now in the provider base-URL table (`https://api.hopscotchlabs.ai/v1`).
 - `martllm` is now in the provider base-URL table (`https://api.martllm.com/v1`).
 
+### Fixed
+- In-memory and Redis query-embedding caches now distinguish delimiter-containing `(model, query)` pairs; Redis keys hash both values rather than exposing query text.
+
 ## [0.16.0] - 2026-11-13
 
 ### Upgrade note
