@@ -11,6 +11,7 @@ database cannot be reached. The endpoint needs no key, so it says nothing about 
     database is noticed also when the old check never ends. At most MAX_ABANDONED given-up checks are alive at a time, so there are never
     more than 1 + MAX_ABANDONED threads and connections, however many calls arrive.
   * the result is kept for CACHE_SECONDS.
+  * log lines are written by a thread of their own, one at a time: a log handler that blocks holds at most this one extra thread.
 Only a change of state is logged, with the type of the error and never its text, which can contain the host and the user.
 """
 import asyncio
@@ -34,14 +35,14 @@ STATEMENT_TIMEOUT_MS = 1000
 CONNECT_ARGS = {"connect_timeout": 2, "keepalives": 1, "keepalives_idle": 1, "keepalives_interval": 1, "keepalives_count": 2,
                 "tcp_user_timeout": 2000}       # the last one is in milliseconds
 _lock = threading.Lock()
-_state = {}
+_state = {"logging": False}  # True while a log thread is active. reset() leaves it alone: that thread clears it when it ends.
 _abandoned = set()          # the given-up checks whose thread has not ended
 
 
 def reset() -> None:
     """Forget the last result and every check. The first failure after a start is a change of state, so it is logged."""
     with _lock:
-        _state.update(ready=True, until=0.0, check=None, started=0.0)
+        _state.update(ready=True, until=0.0, check=None, started=0.0, unlogged=None)
         _abandoned.clear()
 
 
@@ -71,11 +72,31 @@ def _record(current, error: str, **changes) -> None:
             return
         changed = _state["ready"] != (not error)
         _state.update(changes, ready=not error)
-    # After the lock is released: a slow log handler must not block the event loop, which takes the lock for every call.
-    if changed and error:
-        logger.warning("The database readiness check failed (%s); GET /ready answers 503.", error)
-    elif changed:
-        logger.info("The database readiness check passes again.")
+        if changed:
+            _state["unlogged"] = error      # replaces a change not written yet: that one is skipped, the last line tells the last state
+        if _state["unlogged"] is not None and not _state["logging"]:
+            try:
+                threading.Thread(target=_write_log, name="readiness-log", daemon=True).start()
+                _state["logging"] = True
+            except RuntimeError:            # no thread available: the next result tries again
+                pass
+
+
+def _write_log() -> None:
+    """The body of the log thread. A slow log handler blocks only this thread: not the event loop, not a check, and not the lock."""
+    while True:
+        with _lock:
+            error, _state["unlogged"] = _state["unlogged"], None
+            if error is None:
+                _state["logging"] = False   # in the same step, or a change in between would find a thread that no longer looks
+                return
+        try:
+            if error:
+                logger.warning("The database readiness check failed (%s); GET /ready answers 503.", error)
+            else:
+                logger.info("The database readiness check passes again.")
+        except BaseException:               # a broken log handler must not stop the later lines
+            pass
 
 
 def _run(check, started: float) -> None:
@@ -121,6 +142,8 @@ async def is_ready() -> bool:
         try:
             return await asyncio.wait_for(asyncio.wrap_future(check), remaining)
         except asyncio.TimeoutError:
-            pass
+            with _lock:                                 # the check may have ended just now: give the answer that later callers get
+                if _state["check"] is not check and _state["until"] > time.monotonic():
+                    return _state["ready"]
     _record(check, "TimeoutError")
     return False

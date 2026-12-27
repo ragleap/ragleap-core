@@ -124,12 +124,14 @@ def readiness(monkeypatch):
 
 @pytest.fixture
 def settle():
-    """Wait for the threads started since the test began: a check may write its log line just after the answer was sent."""
+    """Wait for the threads started since the test began, and for those they start: a log line may be written after the answer was sent."""
     before = set(threading.enumerate())
 
     def wait():
-        for thread in set(threading.enumerate()) - before:
-            thread.join(5)
+        deadline = time.monotonic() + 5
+        while (started := set(threading.enumerate()) - before) and time.monotonic() < deadline:
+            for thread in started:
+                thread.join(max(0, deadline - time.monotonic()))
 
     return wait
 
@@ -144,6 +146,36 @@ def database(readiness, settle, monkeypatch):
     settle()
 
 
+class SlowHandler(logging.Handler):
+    """A synchronous log handler that blocks in every line while `gate` is not set."""
+
+    def __init__(self):
+        super().__init__()
+        self.gate = threading.Event()
+        self.gate.set()
+        self.entered = threading.Event()        # a line has arrived while the gate was closed
+        self.left = threading.Event()           # and such a line has been let through
+        self.levels = []
+
+    def emit(self, record):
+        self.levels.append(record.levelname)
+        if not self.gate.is_set():
+            self.entered.set()
+            self.gate.wait(HANG_LIMIT)
+            self.left.set()
+
+
+@pytest.fixture
+def slow_log(database, readiness, caplog):
+    """Depends on `database`, so the gate is open again before that fixture waits for the threads."""
+    handler = SlowHandler()
+    caplog.set_level(logging.INFO, logger=readiness.logger.name)
+    readiness.logger.addHandler(handler)
+    yield handler
+    handler.gate.set()
+    readiness.logger.removeHandler(handler)
+
+
 @pytest.fixture
 def client():
     return TestClient(api.app)
@@ -151,6 +183,26 @@ def client():
 
 def outcome(response):
     return response.status_code, response.json()
+
+
+def wait_until(condition):
+    """Wait a bounded time. The caller asserts afterwards, so a condition that never holds fails there."""
+    deadline = time.monotonic() + 5
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.005)
+
+
+def threads_named(name):
+    return [t for t in threading.enumerate() if t.name == name]
+
+
+def readiness_lines(caplog, count):
+    """The records of the module, after a bounded wait for `count` of them. For a test in which a hung check makes settle() useless."""
+    def lines():
+        return [r for r in caplog.records if "readiness" in r.name]
+
+    wait_until(lambda: len(lines()) >= count and not threads_named("readiness-log"))
+    return lines()
 
 
 def in_one_loop(exercise):
@@ -267,31 +319,35 @@ def test_only_a_change_of_state_is_logged(client, database, settle, readiness, m
     assert lines == [("WARNING", True), ("INFO", False)]
 
 
-def test_no_log_line_is_written_while_the_lock_is_held(client, database, settle, readiness, monkeypatch):
+def test_no_log_line_is_written_while_the_lock_is_held(client, database, settle, readiness, monkeypatch, caplog):
     """A slow log handler must not hold the lock: the event loop takes it for every call."""
     monkeypatch.setattr(readiness, "CACHE_SECONDS", 0.0)
     seen = []
 
     class Handler(logging.Handler):
         def emit(self, record):
-            seen.append((record.levelname, readiness._lock.locked()))
+            free = readiness._lock.acquire(timeout=1)       # not locked(): another thread may hold it for a moment
+            if free:
+                readiness._lock.release()
+            seen.append((record.levelname, free))
 
     handler = Handler()
-    monkeypatch.setattr(readiness.logger, "level", logging.INFO)
+    caplog.set_level(logging.INFO, logger=readiness.logger.name)
     readiness.logger.addHandler(handler)
     try:
         database.fail_at = "connect"
-        client.get("/ready")                # the thread of the check logs the failure
+        client.get("/ready")                # the failure
         settle()
         database.fail_at = None
         client.get("/ready")                # and the recovery
         settle()
         monkeypatch.setattr(readiness, "DEADLINE_SECONDS", 0.2)
         database.hang_at = "connect"
-        client.get("/ready")                # a caller logs the timeout
+        client.get("/ready")                # and the timeout, which a caller notices
+        wait_until(lambda: len(seen) == 3)
     finally:
         readiness.logger.removeHandler(handler)
-    assert seen == [("WARNING", False), ("INFO", False), ("WARNING", False)]
+    assert seen == [("WARNING", True), ("INFO", True), ("WARNING", True)]
 
 
 # ---- a check that hangs ----
@@ -390,7 +446,7 @@ def test_a_late_call_logs_the_timeout_when_no_earlier_caller_did(database, readi
         assert await readiness.is_ready() is False
 
     asyncio.run(exercise())
-    assert ["TimeoutError" in r.getMessage() for r in caplog.records if "readiness" in r.name] == [True]
+    assert ["TimeoutError" in r.getMessage() for r in readiness_lines(caplog, 1)] == [True]
 
 
 # ---- a check that never returns ----
@@ -413,6 +469,7 @@ def test_a_given_up_check_that_ends_later_changes_nothing(client, database, sett
     monkeypatch.setattr(readiness, "DEADLINE_SECONDS", 0.1)
     database.hang_at = "connect"
     assert client.get("/ready").status_code == 503
+    assert len(readiness_lines(caplog, 1)) == 1         # written before the next change, which could replace it
     database.hang_at = None
     monkeypatch.setattr(readiness, "DEADLINE_SECONDS", 8.0)
     monkeypatch.setattr(readiness, "ABANDON_SECONDS", 0)
@@ -421,6 +478,7 @@ def test_a_given_up_check_that_ends_later_changes_nothing(client, database, sett
     def remembered():
         return dict(readiness._state), [r.getMessage() for r in caplog.records if "readiness" in r.name]
 
+    readiness_lines(caplog, 2)
     before = remembered()
     assert len(before[1]) == 2              # not ready, then ready again
     database.fail_at = fail_at
@@ -532,7 +590,7 @@ def test_a_caller_that_goes_away_does_not_stop_the_check_for_the_others(database
 
 # ---- a check that breaks in an unexpected way ----
 
-def test_an_error_that_is_not_an_exception_still_ends_the_check(client, database, readiness, monkeypatch, caplog):
+def test_an_error_that_is_not_an_exception_still_ends_the_check(client, database, settle, readiness, monkeypatch, caplog):
     def stop(dsn, **kwargs):
         raise ThreadStopped("marker-message")
 
@@ -542,34 +600,216 @@ def test_an_error_that_is_not_an_exception_still_ends_the_check(client, database
         started = time.monotonic()
         assert outcome(client.get("/ready")) == (503, NOT_READY)
         assert time.monotonic() - started < 5       # well before the deadline of 8 seconds
+    settle()
     assert "ThreadStopped" in caplog.text and "marker-message" not in caplog.text
     time.sleep(0.1)
     assert outcome(client.get("/ready")) == (200, READY)
 
 
-def test_the_callers_get_an_answer_also_when_the_log_line_fails(database, readiness, monkeypatch):
+@pytest.mark.parametrize("error", [ValueError, ThreadStopped])
+def test_the_callers_get_an_answer_also_when_the_log_line_fails(database, settle, readiness, monkeypatch, caplog, error):
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(readiness, "CACHE_SECONDS", 0.0)
+    attempts = []
+
     def broken(*args):
-        raise ValueError("the log is broken")
+        attempts.append(args)
+        raise error("the log is broken")
 
     monkeypatch.setattr(readiness.logger, "warning", broken)
     database.fail_at = "connect"
     check = concurrent.futures.Future()
     readiness._state.update(check=check, started=time.monotonic())
-    with pytest.raises(ValueError):
-        readiness._run(check, readiness._state["started"])
+    readiness._run(check, readiness._state["started"])
     assert check.done() and check.result() is False
     assert readiness._state["check"] is None
+    settle()
+    assert len(attempts) == 1
+    database.fail_at = None
+    assert asyncio.run(readiness.is_ready()) is True
+    settle()
+    assert "passes again" in caplog.text        # one broken line does not end the logging
 
 
-def test_not_ready_when_no_thread_can_be_started(database, readiness, monkeypatch, caplog):
+def refuse_threads(patch, name):
+    """No thread with this name can be started. Returns the list of the refused ones."""
+    start, refused = threading.Thread.start, []
+
     def refuse(self):
-        raise RuntimeError("cannot start new thread")
+        if self.name == name:
+            refused.append(self)
+            raise RuntimeError("cannot start new thread")
+        start(self)
 
+    patch.setattr(threading.Thread, "start", refuse)
+    return refused
+
+
+def test_not_ready_when_no_thread_can_be_started(database, settle, readiness, monkeypatch, caplog):
     with monkeypatch.context() as patch:
-        patch.setattr(threading.Thread, "start", refuse)
+        refused = refuse_threads(patch, "readiness")
         assert asyncio.run(readiness.is_ready()) is False
+        assert len(refused) == 1
+    settle()
     assert "RuntimeError" in caplog.text
     assert asyncio.run(readiness.is_ready()) is True
+
+
+# ---- a log handler that blocks ----
+
+def test_a_blocked_log_handler_does_not_stop_the_event_loop_at_a_timeout(database, slow_log, readiness, monkeypatch):
+    monkeypatch.setattr(readiness, "DEADLINE_SECONDS", 0.2)
+    database.hang_at = "connect"
+    slow_log.gate.clear()
+    ticks = []
+
+    async def tick():
+        while True:
+            ticks.append(time.monotonic())
+            await asyncio.sleep(0.01)
+
+    async def exercise():
+        ticker = asyncio.create_task(tick())
+        started = time.monotonic()
+        assert await readiness.is_ready() is False
+        assert time.monotonic() - started < 0.2 + MARGIN
+        assert await asyncio.to_thread(slow_log.entered.wait, 5)       # the warning is being written, and blocks
+        assert await readiness.is_ready() is False
+        await asyncio.sleep(0.05)
+        ticker.cancel()
+        assert not slow_log.left.is_set()                               # all of the above happened while it was blocked
+        assert max(b - a for a, b in zip(ticks, ticks[1:])) < MARGIN
+
+    asyncio.run(exercise())
+    assert slow_log.levels == ["WARNING"]
+
+
+def test_a_blocked_log_handler_does_not_change_the_answer_of_the_first_caller(database, slow_log, settle, readiness, monkeypatch):
+    """The caller that started the check and one that reads its kept result must not get different answers."""
+    monkeypatch.setattr(readiness, "CACHE_SECONDS", 0.0)
+    database.fail_at = "connect"
+    assert asyncio.run(readiness.is_ready()) is False
+    settle()
+    assert slow_log.levels == ["WARNING"]
+    monkeypatch.setattr(readiness, "CACHE_SECONDS", 60.0)
+    monkeypatch.setattr(readiness, "DEADLINE_SECONDS", 2.0)
+    database.fail_at = None
+    slow_log.gate.clear()
+
+    async def exercise():
+        first = asyncio.create_task(readiness.is_ready())
+        assert await asyncio.to_thread(slow_log.entered.wait, 5)       # the recovery is being written, and blocks
+        later = await readiness.is_ready()
+        assert (await first, later) == (True, True)
+        assert not slow_log.left.is_set()
+
+    asyncio.run(exercise())
+    assert len(database.calls) == 2                                     # the later caller did get the kept result
+    assert slow_log.levels == ["WARNING", "INFO"]
+
+
+@pytest.mark.parametrize("changes", [20, 21])
+def test_changes_during_a_blocked_log_line_use_one_thread_and_only_the_last_is_written(database, slow_log, settle, readiness,
+                                                                                       monkeypatch, changes):
+    monkeypatch.setattr(readiness, "CACHE_SECONDS", 0.0)
+    monkeypatch.setattr(readiness, "DEADLINE_SECONDS", 2.0)
+    slow_log.gate.clear()
+
+    async def exercise():
+        for n in range(changes):
+            ready = n % 2 == 1              # the first change is a failure
+            database.fail_at = None if ready else "connect"
+            assert await readiness.is_ready() is ready
+            if n == 0:
+                assert await asyncio.to_thread(slow_log.entered.wait, 5)
+            assert len(threads_named("readiness-log")) == 1
+        return ready
+
+    ready = asyncio.run(exercise())
+    wait_until(lambda: not threads_named("readiness"))
+    assert threads_named("readiness") == []             # no check is held up by the log
+    assert slow_log.levels == ["WARNING"] and not slow_log.left.is_set()
+    slow_log.gate.set()
+    settle()
+    assert len(slow_log.levels) == 2                    # the blocked line, then only the latest change
+    assert slow_log.levels[-1] == ("INFO" if ready else "WARNING")
+
+
+def test_a_caller_whose_wait_ends_just_after_the_check_gets_the_kept_result(database, settle, readiness, monkeypatch):
+    """The result is kept a moment before the waiting caller hears of it. A slow start of the log thread makes that moment long."""
+    monkeypatch.setattr(readiness, "CACHE_SECONDS", 0.0)
+    database.fail_at = "connect"
+    assert asyncio.run(readiness.is_ready()) is False
+    settle()
+    monkeypatch.setattr(readiness, "CACHE_SECONDS", 60.0)
+    monkeypatch.setattr(readiness, "DEADLINE_SECONDS", 0.2)
+    database.fail_at = None
+    start = threading.Thread.start
+
+    def slow_start(self):
+        if self.name == "readiness-log":
+            time.sleep(0.5)
+        start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", slow_start)
+
+    async def exercise():
+        return await readiness.is_ready(), await readiness.is_ready()
+
+    assert asyncio.run(exercise()) == (True, True)
+    assert len(database.calls) == 2
+
+
+def test_a_failure_whose_log_thread_could_not_be_started_is_logged_by_a_later_check(database, slow_log, settle, readiness, monkeypatch):
+    monkeypatch.setattr(readiness, "CACHE_SECONDS", 0.0)
+    database.fail_at = "connect"
+    with monkeypatch.context() as patch:
+        refuse_threads(patch, "readiness-log")
+        assert asyncio.run(readiness.is_ready()) is False
+    settle()
+    assert slow_log.levels == []
+    assert asyncio.run(readiness.is_ready()) is False       # no change of state, but the line is still to be written
+    settle()
+    assert slow_log.levels == ["WARNING"]
+    assert asyncio.run(readiness.is_ready()) is False
+    settle()
+    assert slow_log.levels == ["WARNING"]                   # and it is written once
+
+
+def test_a_reset_during_a_blocked_log_line_does_not_add_a_second_log_thread(database, slow_log, settle, readiness, monkeypatch):
+    monkeypatch.setattr(readiness, "CACHE_SECONDS", 0.0)
+    database.fail_at = "connect"
+    slow_log.gate.clear()
+    assert asyncio.run(readiness.is_ready()) is False
+    assert slow_log.entered.wait(5)
+    readiness.reset()
+    assert asyncio.run(readiness.is_ready()) is False
+    assert len(threads_named("readiness-log")) == 1
+    slow_log.gate.set()
+    settle()
+    assert slow_log.levels == ["WARNING", "WARNING"]        # the line of the time after the reset is not lost
+
+
+@pytest.mark.parametrize("problem", ["fails", "hangs"])
+def test_the_answer_is_the_same_when_the_log_thread_cannot_be_started(database, slow_log, settle, readiness, monkeypatch, problem):
+    monkeypatch.setattr(readiness, "CACHE_SECONDS", 0.0)
+    if problem == "fails":
+        database.fail_at = "connect"
+    else:
+        monkeypatch.setattr(readiness, "DEADLINE_SECONDS", 0.2)
+        database.hang_at = "connect"
+    with monkeypatch.context() as patch:
+        refused = refuse_threads(patch, "readiness-log")
+        assert asyncio.run(readiness.is_ready()) is False
+        wait_until(lambda: refused)
+        assert refused                      # the line was handed to that thread, not written by the check or the caller
+    database.fail_at = database.hang_at = None
+    database.release.set()
+    settle()
+    monkeypatch.setattr(readiness, "DEADLINE_SECONDS", 8.0)
+    assert asyncio.run(readiness.is_ready()) is True
+    settle()
+    assert slow_log.levels[-1:] == ["INFO"]             # a later change is logged again
 
 
 @pytest.mark.parametrize("fail_at, expected", [(None, (200, READY)), ("connect", (503, NOT_READY))])
