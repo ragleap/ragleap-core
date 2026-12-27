@@ -16,6 +16,51 @@ with tracer.span("retrieve", top_k=5) as s:
 async def answer(...): ...
 ```
 
+## Optional bounded background export (unreleased)
+
+Synchronous exporters remain the default. To keep a slow exporter off the caller's
+thread, wrap one exporter and give the wrapper exclusive ownership of it:
+
+```python
+from ragleap_trace import BackgroundExporter, InMemoryExporter, Tracer
+
+background = BackgroundExporter(InMemoryExporter(), capacity=256, overflow="drop_newest")
+tracer = Tracer([background])
+try:
+    tracer.record("retrieve", hits=4)
+    drained = background.flush(timeout=1.0)
+finally:
+    stopped = background.close(timeout=5.0)
+# Check drained/stopped and background.stats to account for delivery and loss.
+```
+
+- One daemon worker attempts accepted records in FIFO admission order. At most
+  `capacity` records are pending in the queue, plus one in flight. The caller
+  does not wait for a free queue slot or for delegate I/O.
+- When full, `drop_newest` discards the incoming record; `drop_oldest` discards
+  the oldest *pending* record, never the one in flight.
+- `background.stats` is a consistent count-only snapshot: `exported`, `failed`,
+  `overflow_dropped`, `closed_dropped`, `close_failures`, `pending`, `in_flight`
+  and `dropped` (failed + overflow + closed). Asynchronous failures/drops belong
+  to the wrapper, not `tracer.dropped`; no exception message or span is logged.
+- `flush(timeout)` returns true when records admitted before the call have
+  settled (exported, failed, or discarded). It does not wait for later records
+  or invoke a delegate-specific flush. True is **not** a delivery guarantee.
+- `close(timeout)` stops admission immediately, drains accepted records, and
+  calls the delegate's optional `close()` once, on the worker. It returns true
+  only if the worker ended, even if records or delegate close failed; inspect
+  counters. False means it is still alive; pending records may continue to
+  drain, and close can be retried. Calls after close are counted and dropped.
+  Timeouts are finite nonnegative seconds, default 5.
+- Python cannot interrupt arbitrary blocked delegate code. A permanently
+  blocked delegate (including its close method) can leave the daemon worker
+  alive; a timeout never claims otherwise. Call close explicitly; no automatic
+  delivery at process exit, no retries, and no fork-safety guarantee. Construct
+  the wrapper after forking and do not share its delegate independently.
+- Copies the finished Tracer record and its attributes before returning; direct
+  callers must supply that same flat record shape. Existing privacy rules and
+  synchronous behavior are unchanged. No network exporter is provided.
+
 ## Using it with ragleap-rag
 
 ```python
@@ -59,7 +104,7 @@ and every break must make the tests fail. These tests are not part of the wheel.
 - Only `str`, `int`, `float`, `bool` attribute values are kept; objects are dropped, never `repr()`'d. NaN/inf are dropped.
 - Limits: name 128, key 64, 32 attributes per span, strings cut at 256 characters. Dropped attributes are counted in `dropped_attributes`.
 - Keys such as `prompt`, `answer`, `query`, `file_name`, `password`, `token` are never recorded (case-insensitive, `-` equals `_`).
-- Exporter errors never reach your code; they are counted in `tracer.dropped`.
+- Synchronous exporter errors never reach your code; they are counted in `tracer.dropped`. The optional background wrapper accounts for its own errors and drops separately.
 - `JsonlExporter` creates files with mode 0600 and refuses an existing file readable by group/others.
 
 ## What it does not do (honest limits)
@@ -86,6 +131,8 @@ What ragleap-trace protects, against what, and what it does not. It is a local l
 | Events paired with the wrong query | Pairing is per thread and per asyncio task | Thread and asyncio tests; real RagLeap integration tests | Two streams interleaved in one thread or task can pair wrongly |
 | Silent data loss when ragleap-rag changes an event | Contract tests fail if an event key the adapter relies on disappears | Integration contract tests; breaks simulate renamed keys | Only the keys the adapter uses are checked |
 | Supply chain | No runtime dependencies (`dependencies = []`); the CI actions are pinned to commit SHAs; releases are published from the release workflow through PyPI trusted publishing (no stored token) | `pyproject.toml`; the workflow files; the TestPyPI dry run published through trusted publishing, and its files carry a provenance record naming the repository, workflow and environment | You still trust the PyPI account and the GitHub repository; there is no signature beyond that provenance record |
+
+The unreleased opt-in wrapper limits pending records and reports background delivery failures and drops separately. It cannot interrupt a blocked delegate, and synchronous export is unchanged.
 
 **Out of scope in 0.1.0:** hostile code in the same process, multi-tenant separation (no tenant tagging), retention policies, network exporters, sampling, and opt-in content capture (which would need ragleap-security and fail closed).
 
