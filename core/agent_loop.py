@@ -345,11 +345,19 @@ def _end_cancelled(run_id: str, expected_status: str, action_id: Optional[str] =
     if done and row:
         try:
             from core import autonomy
-            autonomy.record_cancel_rejection(action_id, *row, decided_by=decided_by)
+            autonomy.record_cancel_rejection(action_id, *row, decided_by=decided_by, run_id=str(run_id))
         except Exception as e:
             logger.warning("Cancelled run %s: its pending action was removed but not logged (%s)", run_id, type(e).__name__)
     elif done and action_id:
-        logger.warning("The pending action of cancelled run %s was not found (already decided, expired or removed)", run_id)
+        # The pending row was already gone: an approval claimed the action first, so it ran (or is running) on a run
+        # that is now cancelled. Record that overlap from the cancel side too (#2339); the execution side tries the
+        # same gate after the outcome is known, and exactly one of the two emits. The outcome is not known here.
+        try:
+            from core import autonomy
+            autonomy.record_cancel_overlap(str(run_id), action_id, outcome="unknown")
+        except Exception as e:
+            logger.warning("Cancelled run %s: its claimed action %s was not recorded as an overlap (%s)",
+                           run_id, action_id, type(e).__name__)
     return done
 
 
@@ -673,7 +681,7 @@ def _drive(run: Dict, service, role: Optional[str]) -> Optional[Dict]:
         res = execute_or_request(
             action_type=valid["tool"], channel=valid["channel"], target=valid["target"],
             content=valid["content"], subject=valid["subject"], role=role, force_semi=force,
-            child_run_id=child_id,
+            child_run_id=child_id, run_id=run.get("id"),
         )
         status = res.get("status")
         step = {"tool": valid["tool"], "target": valid["target"], "content": valid["content"][:600],

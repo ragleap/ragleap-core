@@ -176,7 +176,7 @@ def result_failed(result) -> Optional[str]:
 def log_autonomous_action(action_type: str, channel: str, target: str,
                            content: str, result: str, approved: bool = True,
                            role: Optional[str] = None, decided_by: Optional[Dict] = None,
-                           action_id: Optional[str] = None) -> None:
+                           action_id: Optional[str] = None, run_id: Optional[str] = None) -> None:
     """Log an autonomous action. Table keeps unbounded history; callers
     wanting production's "last 200" behavior should query with LIMIT.
     role is optional and nullable -- older callers/rows keep working.
@@ -188,7 +188,7 @@ def log_autonomous_action(action_type: str, channel: str, target: str,
     _why = result_failed(_r if _typed is None else _typed) if approved else None
     _outcome = "rejected" if not approved else ("error" if _why else "executed")
     _d = decided_by or {}
-    _audit_event("action_" + _outcome, content=content, action_id=action_id, action_type=action_type,
+    _audit_event("action_" + _outcome, content=content, action_id=action_id, run_id=run_id, action_type=action_type,
                  channel=channel, target=target, role=role, outcome=_outcome, reason=_why,
                  effect=_typed.effect if _why and _typed is not None else None,
                  autonomous=bool(approved and not decided_by), approver=_d.get("name"),
@@ -467,10 +467,10 @@ def resolve_pending(action_id: str, approve: bool, decided_by: Optional[Dict] = 
     return process_approval_response(f"{'YES' if approve else 'NO'} {action_id}", decided_by=decided_by, expected_hash=action_hash)
 
 
-def record_cancel_rejection(action_id, action_type, channel, target, content, role, decided_by=None) -> None:
+def record_cancel_rejection(action_id, action_type, channel, target, content, role, decided_by=None, run_id=None) -> None:
     """Log a pending action that was removed because its run was cancelled, as an owner rejection is logged."""
     log_autonomous_action(action_type, channel, target, content, "REJECTED by owner", approved=False, role=role,
-                          decided_by=decided_by, action_id=action_id)
+                          decided_by=decided_by, action_id=action_id, run_id=run_id)
     employee_learning.learn_from_owner_approval(action_type, _log_content(channel, content), "REJECTED by owner",
                                                 approved=False)
 
@@ -480,6 +480,88 @@ def _run_was_cancelled(cur, action_id: str) -> bool:
     cur.execute("SELECT 1 FROM agent_runs WHERE pending_action_id = %s AND (cancel_requested OR status = 'cancelled')",
                 (action_id,))
     return cur.fetchone() is not None
+
+
+def record_cancel_overlap(run_id, action_id, action_type=None, outcome="unknown", tenant_id=None) -> bool:
+    """Record, exactly once, that an approved action ran on a run that was cancelled (#2339).
+
+    Both sides of the race call this: the execution path after the outcome is known, and the cancel path when it finds
+    the action already claimed (its pending row gone, so #2265 could not remove it). The audit stream has no unique
+    key, so the gate is a conditional state change: one UPDATE flips agent_runs.cancel_overlap_action_id to this
+    action, scoped to the run and its tenant, and only the caller whose update flips it (rowcount 1) emits
+    action_executed_on_cancelled_run. The marker lives on the run row because the pending row is deleted at claim
+    time, before the action runs; it holds the last recorded action, so a later action of the same run can still be
+    recorded, while a retried resolve or a double cancel of the same action cannot emit twice. tenant_id comes from
+    the run row server-side when the caller does not pass the one it read from that row; a caller naming another
+    tenant flips nothing. Ids, type and outcome only: no content, result body or approver. The audit line is a log
+    write and cannot join the marker transaction, so it is emitted right after the commit. Never raises; True when
+    this call emitted the event."""
+    if not run_id or not action_id:
+        return False
+    if outcome not in ("executed", "error", "unknown"):
+        outcome = "unknown"
+    try:
+        conn = get_connection()
+        try:
+            if getattr(conn, "autocommit", False) is True:
+                conn.autocommit = False
+            cur = conn.cursor()
+            if tenant_id is None:
+                cur.execute("SELECT tenant_id FROM agent_runs WHERE id = %s", (str(run_id),))
+                row = cur.fetchone()
+                if row is None:
+                    conn.rollback()
+                    cur.close()
+                    return False
+                tenant_id = row[0]
+            cur.execute(
+                "UPDATE agent_runs SET cancel_overlap_action_id = %s "
+                "WHERE id = %s AND tenant_id = %s AND cancel_overlap_action_id IS DISTINCT FROM %s",
+                (action_id, str(run_id), tenant_id, action_id),
+            )
+            won = cur.rowcount == 1
+            conn.commit()
+            cur.close()
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.warning("Could not record the cancel overlap for action %s on run %s (%s); "
+                       "is db/schema.sql applied?", action_id, run_id, type(e).__name__)
+        return False
+    if won:
+        _audit_event("action_executed_on_cancelled_run", run_id=str(run_id), action_id=action_id,
+                     action_type=action_type, outcome=outcome, tenant_id=tenant_id)
+    return won
+
+
+def _record_overlap_if_cancelled(run_id, action_id, action_type, result) -> None:
+    """Execution side of #2339: after an approved action's outcome is known, re-read the run (by the id captured at
+    claim time, before a cancel could clear the pending pointer); if it was cancelled while the action was in
+    flight, try to record the overlap. The final outcome also stays on action_executed / action_error."""
+    if not run_id:
+        return
+    try:
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT cancel_requested, status, tenant_id FROM agent_runs WHERE id = %s", (str(run_id),))
+            row = cur.fetchone()
+            cur.close()
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.warning("Could not re-read run %s after action %s (%s); a cancel overlap may be unrecorded",
+                       run_id, action_id, type(e).__name__)
+        return
+    if not row or not (row[0] or row[1] == "cancelled"):
+        return
+    if isinstance(result, ActionResult) and result.effect == "unknown":
+        outcome = "unknown"
+    elif result_failed(result):
+        outcome = "error"
+    else:
+        outcome = "executed"
+    record_cancel_overlap(run_id, action_id, action_type=action_type, outcome=outcome, tenant_id=row[2])
 
 
 def _decision_instructions(action_id: str) -> str:
@@ -1123,7 +1205,8 @@ def execute_delegation(parent: Dict, plan: Dict, service, role: Optional[str]) -
 def execute_or_request(action_type: str, channel: str, target: str,
                         content: str, execute_fn: Optional[Callable] = None,
                         subject: str = "", role: Optional[str] = None,
-                        force_semi: bool = False, *, child_run_id: Optional[str] = None) -> Dict:
+                        force_semi: bool = False, *, child_run_id: Optional[str] = None,
+                        run_id: Optional[str] = None) -> Dict:
     """
     Core autonomy dispatcher.
     - off mode: skip
@@ -1140,6 +1223,7 @@ def execute_or_request(action_type: str, channel: str, target: str,
 
     Returns: {"status": "executed"|"pending_approval"|"skipped"|"error", ...}
     """
+    run_id = run_id or child_run_id     # the run this action belongs to, for the audit events (#2339)
     settings = get_autonomy_settings()
     mode = settings["mode"]
     actions = settings["actions"]
@@ -1147,33 +1231,33 @@ def execute_or_request(action_type: str, channel: str, target: str,
 
     bad_pair = file_pair_error(action_type, channel)
     if bad_pair:
-        _audit_event("action_skipped", content=content, reason="action_type and channel do not match", action_type=action_type, channel=channel, role=role)
+        _audit_event("action_skipped", content=content, reason="action_type and channel do not match", action_type=action_type, channel=channel, role=role, run_id=run_id)
         return {"status": "error", "result": bad_pair}
 
     if mode == "off":
-        _audit_event("action_skipped", content=content, reason="autonomy off", action_type=action_type, channel=channel, role=role)
+        _audit_event("action_skipped", content=content, reason="autonomy off", action_type=action_type, channel=channel, role=role, run_id=run_id)
         return {"status": "skipped", "result": "autonomy off"}
 
     if actions and action_type not in actions:
-        _audit_event("action_skipped", content=content, reason="action not allowed", action_type=action_type, channel=channel, role=role)
+        _audit_event("action_skipped", content=content, reason="action not allowed", action_type=action_type, channel=channel, role=role, run_id=run_id)
         return {"status": "skipped", "result": f"{action_type} not in allowed actions"}
 
     if channels and channel not in channels:
-        _audit_event("action_skipped", content=content, reason="channel not allowed", action_type=action_type, channel=channel, role=role)
+        _audit_event("action_skipped", content=content, reason="channel not allowed", action_type=action_type, channel=channel, role=role, run_id=run_id)
         return {"status": "skipped", "result": f"{channel} not in allowed channels"}
 
     if channel == "files_write":
         # Bind the write to the real preview first (read-only). A refused or identical preview creates nothing.
         content, why = _bind_file_write(target, content)
         if content is None:
-            _audit_event("action_skipped", content=why, reason="write not possible", action_type=action_type, channel=channel, role=role)
+            _audit_event("action_skipped", content=why, reason="write not possible", action_type=action_type, channel=channel, role=role, run_id=run_id)
             return {"status": "skipped", "result": why}
 
     if channel == "files_delete":
         # Bind the delete to the real file (read-only stat). A missing or refused file creates nothing.
         content, why = _bind_file_delete(target, content)
         if content is None:
-            _audit_event("action_skipped", content=why, reason="delete not possible", action_type=action_type, channel=channel, role=role)
+            _audit_event("action_skipped", content=why, reason="delete not possible", action_type=action_type, channel=channel, role=role, run_id=run_id)
             return {"status": "skipped", "result": why}
 
     if mode == "full" and (force_semi or action_type in _ALWAYS_ASK_ACTIONS or channel in _ALWAYS_ASK_CHANNELS):
@@ -1218,7 +1302,7 @@ def execute_or_request(action_type: str, channel: str, target: str,
             else:
                 result = _send_via_channel(channel, target, content)
             log_autonomous_action(action_type, channel, target, content, result if isinstance(result, str) else str(result),
-                                  approved=True, role=role)
+                                  approved=True, role=role, run_id=run_id)
             why = result_failed(result)
             if why:
                 failed = {"status": "error", "reason": why, "result": result}
@@ -1227,7 +1311,7 @@ def execute_or_request(action_type: str, channel: str, target: str,
                 return failed
             return {"status": "executed", "result": result}
         except Exception as e:
-            log_autonomous_action(action_type, channel, target, content, f"ERROR: {e}", approved=True, role=role)
+            log_autonomous_action(action_type, channel, target, content, f"ERROR: {e}", approved=True, role=role, run_id=run_id)
             logger.error(f"Autonomous action {action_type} failed: {e}")
             return {"status": "error", "result": "action failed; see server logs"}
 
@@ -1276,7 +1360,7 @@ def execute_or_request(action_type: str, channel: str, target: str,
         except Exception as e:                  # the record must not break the request
             logger.warning("The destination of %s was not logged (%s)", action_id, type(e).__name__)
 
-        _audit_event("action_proposed", content=content, action_id=action_id, action_type=action_type, channel=channel, target=target, role=role,
+        _audit_event("action_proposed", content=content, action_id=action_id, run_id=run_id, action_type=action_type, channel=channel, target=target, role=role,
                      action_hash=ahash, child_run_id=child_run_id)
         sent = request_approval(action_type, channel, target, content, action_id, role=role, ref=ahash)
         return {"status": "pending_approval", "action_id": action_id, "approval_sent": sent}
@@ -1379,6 +1463,11 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
             return f"Action {action_id} not found or already processed."
 
         action_type, channel, target, content, subject, role, expired, ahash, asig, apol = row
+        # Take the run id now, while the pending row is locked: a cancel can clear the run's
+        # pending pointer before the outcome is known, and the audit events still have to join to the run (#2339).
+        cur.execute("SELECT id FROM agent_runs WHERE pending_action_id = %s LIMIT 1", (action_id,))
+        _run_row = cur.fetchone()
+        run_id = str(_run_row[0]) if _run_row else None
         if eh is not None:
             stored = (ahash or "").lower()
             if not stored or len(stored) < len(eh) or not hmac.compare_digest(stored[:len(eh)].encode("utf-8"), eh.encode("utf-8")):
@@ -1388,7 +1477,7 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
         if not approved:
             _claim_and_release()
             log_autonomous_action(action_type, channel, target, content, "REJECTED by owner", approved=False, role=role,
-                                  decided_by=decided_by, action_id=action_id)
+                                  decided_by=decided_by, action_id=action_id, run_id=run_id)
             employee_learning.learn_from_owner_approval(
                 action_type, _log_content(channel, content), "REJECTED by owner", approved=False
             )
@@ -1399,7 +1488,7 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
             _claim_and_release()
             # An old request is not a current decision: the situation may have changed since it was asked.
             log_autonomous_action(action_type, channel, target, content, "EXPIRED: not run", approved=False, role=role,
-                                  decided_by=decided_by, action_id=action_id)
+                                  decided_by=decided_by, action_id=action_id, run_id=run_id)
             _notify_agent_loop(action_id, False, "", action_type)
             return (f"Action {action_id} expired (it waited longer than {_approval_expiry_hours()} hours) and was not run. "
                     "Ask for it again if you still want it.")
@@ -1426,14 +1515,14 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
             if result in _TRANSIENT_REFUSAL_REASONS:
                 _rollback_and_close()
                 log_autonomous_action(action_type, channel, target, content, f"REFUSED: {text} ({result})",
-                                      approved=False, role=role, decided_by=decided_by, action_id=action_id)
+                                      approved=False, role=role, decided_by=decided_by, action_id=action_id, run_id=run_id)
                 # Intentionally do NOT call _notify_agent_loop here: the pending row was rolled back
                 # and kept active for owner retry once the transient outage clears, so notifying the
                 # agent loop as rejected would prematurely terminate/unblock the waiting run.
                 return f"Action {action_id} was NOT run: {text} ({result}). The request is still pending; retry once the issue is resolved."
             _claim_and_release()
             log_autonomous_action(action_type, channel, target, content, f"REFUSED: {text} ({result})",
-                                  approved=False, role=role, decided_by=decided_by, action_id=action_id)
+                                  approved=False, role=role, decided_by=decided_by, action_id=action_id, run_id=run_id)
             _notify_agent_loop(action_id, False, "", action_type)
             return f"Action {action_id} was NOT run: {text} ({result}). Ask for it again."
 
@@ -1446,8 +1535,9 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
     finally:
         _close_db()
 
+    _record_overlap_if_cancelled(run_id, action_id, action_type, result)
     log_autonomous_action(action_type, channel, target, content, result, approved=True, role=role,
-                          decided_by=decided_by, action_id=action_id)
+                          decided_by=decided_by, action_id=action_id, run_id=run_id)
     employee_learning.learn_from_owner_approval(
         action_type, _log_content(channel, content), result, approved=True
     )
