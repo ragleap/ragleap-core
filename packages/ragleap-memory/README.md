@@ -2,12 +2,13 @@
 
 Durable, tenant-scoped long-term memory for LLM applications. Alpha. **Not independently audited**: see `docs/threat-model.md` for exactly what is and is not defended. Single-tenant use is simply one fixed `Scope`.
 
-## What is in 0.4.0
+## What is in 0.5.0
 
 - `SQLiteStore`: one SQLite file (or memory), FTS5 keyword search, no server. Needs SQLite built with FTS5; the store refuses to start without it.
 - Every call takes a `Scope` (from ragleap-security) and is filtered by it inside the SQL. A tenant-wide scope sees its whole tenant; a narrower scope sees only its own subject, agent and session.
 - Typed entries (`episode`, `fact`, `summary`) with a trust label (`untrusted`, `model`, `owner`). New entries default to `untrusted`.
 - `supersede` for facts that change (history is kept), `forget`, `export`, `erase` (removes the text from the file), `sweep_expired`, and an optional `AuditLog` that records operations without entry text.
+- New in 0.5.0: a **review queue** and two **agent tools** (`memory_search`, `memory_propose`). See below.
 - New in 0.4.0: **consolidation with cost caps**: groups of old entries become one summary entry, written by a summarizer function that you provide, with a dry run first, a per-tenant daily cap and `restore` to undo. See below. A 0.3.1 database file is opened as it is (two counter columns are added in place).
 - New in 0.3.1: **encrypted export and import** of a memory file with a key, a key ring or a passphrase, through ragleap-security. Optional extra `crypto`. See below. No schema change.
 - New in 0.3.0: optional **vector and hybrid search** over vectors your own embedder produces, with a per-tenant daily cap on embedding. Opt-in; keyword search stays the default. See below. A 0.2.0 database file is migrated in place on first open.
@@ -136,6 +137,46 @@ store = ShardedStore("memory-dir", max_open=64, quota_entries=100_000)
 
 `ShardedStore` has the same methods as `SQLiteStore` (`compact` takes a scope) and routes by `scope.tenant`. Each tenant gets its own file named by a hash of the tenant id; the directory is set to mode 0700 and files are 0600. A tenant-wide `erase` deletes the tenant's files. At most `max_open` files stay open (least recently used are closed and reopen on demand). Options such as the audit log, quotas and `token_estimator` are passed to every shard, so quotas apply per tenant. Separate files stop a large tenant from slowing a small one's index; they are **not** a stronger security boundary than the scope filter, because both live in the same directory with the same file permissions.
 
+## Review queue and agent tools (0.5.0)
+
+What an agent proposes is not memory until a person approves it.
+
+```python
+from ragleap_memory import ReviewQueue, SQLiteStore, text_hash
+from ragleap_security import Scope
+
+store = SQLiteStore("memory.db")
+queue = ReviewQueue(store)
+acme = Scope("acme")
+
+queue.propose(acme, "Invoices are sent on Friday", source="agent", proposed_by="billing-bot")
+
+for p in queue.list(acme):
+    print(p.text)  # show this to the reviewer
+    queue.approve(acme, p.id, approver="priya", text_hash=text_hash(p.text))  # only after they agree
+```
+
+For agents (`pip install "ragleap-memory[tools]"`):
+
+```python
+from ragleap_memory.tools import memory_tools
+
+tools = memory_tools(store, queue, acme)  # memory_search and memory_propose
+```
+
+With ragleap-agents, declare both policies, because a tool without one is treated as tainting and outbound:
+
+```python
+from ragleap_agents import Policy, ToolPolicy
+
+policy = Policy(tools={
+    "memory_search": ToolPolicy(taints=True, outbound=False),    # stored text may be untrusted
+    "memory_propose": ToolPolicy(taints=False, outbound=False),  # it cannot change memory
+})
+```
+
+What this does not do: `approver` is a name you pass, not a login, so authenticate the reviewer yourself. A person can still approve poisoned text. Proposals are not part of `export` and do not count towards token quotas.
+
 ## Verifying it yourself
 
 ```
@@ -144,6 +185,6 @@ pytest
 python scripts/mutation_check.py   # breaks one protection at a time; every mutation must be killed
 ```
 
-## Not in 0.4.0
+## Not in 0.5.0
 
-A faster or approximate vector index, scheduled or automatic consolidation, retention and decay policies, importance-based ranking, Postgres, encryption at rest, a review queue and the ragleap-agents adapter are planned (issue #900). Search quality, keyword or vector, has not been measured on any benchmark.
+A faster or approximate vector index, scheduled or automatic consolidation, retention and decay policies, importance-based ranking, Postgres, encryption at rest and a review page are planned (issue #900). Search quality, keyword or vector, has not been measured on any benchmark.
