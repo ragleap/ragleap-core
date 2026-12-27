@@ -1578,6 +1578,23 @@
     }
    ],
    "note": "Simulation only."
+  },
+  {
+   "id": "C93",
+   "claim": "`clear_stop()` revokes every earlier approval before it writes the audit records, so a failing audit sink can no longer leave an approval behind.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Simulation only.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_audit_sink_faults.py::test_every_earlier_approval_is_revoked_even_when_the_sink_raises_during_clear_stop"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_audit_sink_faults.py::test_no_command_approved_before_the_stop_reaches_the_adapter_after_such_a_clear"
+    }
+   ]
   }
  ]
 }

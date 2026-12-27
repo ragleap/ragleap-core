@@ -4,6 +4,9 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- `clear_stop()` revokes every earlier approval before it writes the audit records, so a failing audit sink can no longer leave an approval behind.
+
 ## [0.0.9] - 2026-12-26
 
 ### Fixed
