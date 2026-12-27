@@ -109,3 +109,22 @@ After the change that lets the code work out a formula, the loop ran again on th
 **On these three the loop and the model with a calculator tie, 2 of 3 each.** Much of the gain over the model alone comes from the calculator. The loop took 6 to 11 minutes a case, the single model under one.
 
 Over all twelve harder cases the model with a calculator got 8 right, graded by hand. The loop has not been run on all twelve. These are single runs of one small model, and the code was changed after seeing results on the same cases.
+
+## Eight cases side by side
+
+The same model for all three, one run each, graded by hand. The loop's runs used the code that works out sums.
+
+| Case | Expected | One model alone | One model and a calculator | The loop (NTH) |
+|---|---|---|---|---|
+| Warehouse count | 543 | wrong | wrong | right |
+| Order with a cancelled price notice | 960 | wrong | wrong | cannot decide (wrong) |
+| Three days of pay | 5600 | wrong | wrong | cannot decide (wrong) |
+| Average price | 60 | right | right | right |
+| Who signed | cannot decide | wrong | right | right |
+| Did batch 8 pass | cannot decide | right | right | right |
+| Minutes to fill a tank | 40 | wrong | right | cannot decide (wrong) |
+| Unpaid amount | 3000 | right | right | cannot decide (wrong) |
+
+**One model alone 3 of 8, one model and a calculator 5 of 8, the loop 4 of 8.** The loop also took far longer. It is not ahead.
+
+A serious weakness: the loop marked false claims as supported (a total of 1080, a pay of 5400, a named signer, an invoice total of 6000). Working out the sums in code adds to this: the result of a wrong formula is correct arithmetic, so the gate passes it.
