@@ -17,6 +17,7 @@ import sys
 from core.court import experiments
 
 KNOWN_ANSWER_OUTCOMES = ("both_correct", "both_wrong_same", "both_wrong_different", "split")
+ANSWER_OUTCOMES = KNOWN_ANSWER_OUTCOMES + ("missing", "error", "not_applicable")
 
 
 def _fail(code, **more):
@@ -52,6 +53,50 @@ def _known_answer(first, second):
     return "split"
 
 
+def _answer_status(case):
+    """Recompute the answer score from the saved answer, not its stored verdict or score."""
+    if case["status"] == "error":
+        return "error"
+    expected, answer = case.get("expected_answer"), case.get("answer")
+    if expected is None:
+        return "not_applicable"
+    if answer is None or not answer.strip():
+        return "missing"
+    return "correct" if experiments._answers_match(answer, expected) else "wrong"
+
+
+def _answer_agreement(first, second):
+    """Compare the actual answers separately from the legacy verdict-only counters."""
+    f, s = _answer_status(first), _answer_status(second)
+    same = None
+    if "error" in (f, s):
+        outcome = "error"
+    elif "not_applicable" in (f, s):
+        outcome = "not_applicable"
+    elif "missing" in (f, s):
+        outcome = "missing"
+    else:
+        same = experiments._answers_match(first["answer"], second["answer"])
+        if f == s == "correct":
+            outcome = "both_correct"
+        elif f == s == "wrong":
+            outcome = "both_wrong_same" if same else "both_wrong_different"
+        else:
+            outcome = "split"
+    return {"first": f, "second": s, "same_answer": same, "outcome": outcome}
+
+
+def _answer_summary(rows):
+    """Count all pair outcomes, but exclude unavailable answers from the agreement rate."""
+    compared = [r for r in rows if r["same_answer"] is not None]
+    same = sum(r["same_answer"] is True for r in compared)
+    return {
+        **{outcome: sum(r["outcome"] == outcome for r in rows) for outcome in ANSWER_OUTCOMES},
+        "compared": len(compared), "same_answer": same,
+        "agreement_rate": same / len(compared) if compared else None,
+    }
+
+
 def agreement(first, second):
     """Compare two saved `court_experiment_report`s of the same cases. Neither input is changed.
     Only cases scored on both sides count toward agreement; an error on either side is counted apart."""
@@ -71,7 +116,8 @@ def agreement(first, second):
             return _fail("case_mismatch", case_id=cid)
         both = f["status"] == "scored" and s["status"] == "scored"
         row = {"case_id": cid, "both_scored": both, "verdict_first": f["verdict"], "verdict_second": s["verdict"],
-               "same_verdict": None, "same_cited_evidence": None, "known_answer": None}
+               "same_verdict": None, "same_cited_evidence": None, "known_answer": None,
+               "answer_agreement": _answer_agreement(f, s)}
         if both:
             row["same_verdict"] = f["verdict"] == s["verdict"]
             cf, cs = _cited(f), _cited(s)
@@ -93,6 +139,7 @@ def agreement(first, second):
     }
     for outcome in KNOWN_ANSWER_OUTCOMES:
         summary[outcome] = sum(1 for r in scored if r["known_answer"] == outcome)
+    summary["answer_agreement"] = _answer_summary([r["answer_agreement"] for r in rows])
     mf, ms = _model(first), _model(second)
     return {"ok": True, "kind": "court_replication_agreement", "version": experiments.REPORT_VERSION,
             "first": {"mode": first["mode"], "seed": first["seed"], "model": mf},
