@@ -4,6 +4,9 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- With a failing audit sink, the console now answers a stop or clear that took effect with the state and `audit_recorded: false` instead of an error, and `approve()` withdraws an approval it cannot record (#2412).
+
 ## [0.0.10] - 2026-12-27
 
 ### Fixed
