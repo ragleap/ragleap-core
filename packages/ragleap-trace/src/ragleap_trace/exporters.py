@@ -106,7 +106,9 @@ class JsonlExporter:
 
     def _open_rotating(self) -> int:
         expected = self._slot(self._rotation_path)
-        flags = os.O_RDWR | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        # Windows CRT text-mode translation would break encoded byte accounting.
+        flags = (os.O_RDWR | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
         if expected is None:
             flags |= os.O_CREAT | os.O_EXCL
         fd = os.open(self._rotation_path, flags, 0o600)
