@@ -52,6 +52,8 @@ It does arithmetic on the numbers it is given. A speed limit is an assumption of
 
 `feasible_travel(from_lat, from_lon, to_lat, to_lon, seconds, max_speed_mps)` asks whether someone could be at the first place and then at the second that many seconds later, if they cannot move faster than the given speed (a caller's assumption). The answer is `impossible` only when even the shortest possible distance is too far, `possible` only when even the longest possible distance can be covered, and `unclear` otherwise. It also returns the distance, the shortest and longest possible distances, the reach and the speed needed.
 
+It checks one journey with one elapsed time. It takes no statements, so it cannot name statements that conflict. When the times are windows, durations or gaps, when other statements must hold as well, or when the order of the two events is not known, use the timeline solver: see [When to use which travel check](court-timelines.md#when-to-use-which-travel-check). The solver takes its shortest and longest distances from this function, and the tests in `tests/test_court_timelines.py` compare the two.
+
 ## Error codes
 
 `bad_point`, `bad_polygon`, `not_simple`, `bad_direction`, `bad_latitude`, `bad_longitude`, `bad_bearing`, `bad_distance`, `bad_seconds` and `bad_speed`.
