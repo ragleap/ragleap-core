@@ -253,7 +253,14 @@ class Bridge:
                 del self.audit[:extra]  # memory cap; the sink (if any) has every entry
             sink_rec = dict(rec) if self._sink else None
         if self._sink and sink_rec is not None:
-            self._sink(sink_rec)
+            try:
+                self._sink(sink_rec)
+            except Exception as exc:
+                try:
+                    setattr(exc, "_from_audit_sink", True)  # lets the console tell a record failure from a failed action
+                except AttributeError:
+                    pass
+                raise
 
     def audit_anchor(self) -> tuple[int, str]:
         """Return ``(seq, last_hash)`` for the latest audit record logged by this bridge."""
@@ -379,7 +386,15 @@ class Bridge:
             raise ApprovalError("proposal has expired")
         rec["approval"] = {"approver": approver, "digest": rec["digest"], "t": self._clock()}
         rec["state"] = "approved"
-        self._log("approved", proposal_id=proposal.proposal_id, approver=approver, digest=rec["digest"])
+        try:
+            self._log("approved", proposal_id=proposal.proposal_id, approver=approver, digest=rec["digest"])
+        except BaseException:  # the approver is told it failed, so the approval must not stand
+            rec["state"], rec["approval"] = "validated", None
+            try:
+                self._log("approval_withdrawn", proposal_id=proposal.proposal_id)
+            except Exception:  # the record is kept in memory; the first error is the one to report
+                pass
+            raise
         return rec["digest"]
 
     # ---- apply

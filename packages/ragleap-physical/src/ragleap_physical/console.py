@@ -307,9 +307,19 @@ def make_console(bridge: Bridge, tokens: Mapping[str, str], host: str = "127.0.0
             if self.path in {"/v1/stop", "/v1/clear-stop"}:
                 if obj:
                     return self._err(400, "keys", "unexpected fields")
-                if self.path == "/v1/stop":
-                    return self._domain(lambda: (bridge.stop(), self._send(200, {"stopped": True})))  # type: ignore[func-returns-value]  # a sequence of two calls
-                return self._domain(lambda: (bridge.clear_stop(), self._send(200, {"stopped": False})))  # type: ignore[func-returns-value]  # a sequence of two calls
+                stopping = self.path == "/v1/stop"
+
+                def stop_or_clear() -> None:
+                    try:
+                        bridge.stop() if stopping else bridge.clear_stop()
+                    except Exception as exc:
+                        # only the audit sink failed: answer with the state the Bridge is in, not with an error
+                        if not getattr(exc, "_from_audit_sink", False) or exc.__context__ is not None:
+                            raise
+                        return self._send(200, {"stopped": bridge._stop_flag.is_set(), "audit_recorded": False})
+                    self._send(200, {"stopped": stopping})
+
+                return self._domain(stop_or_clear)
 
             def approve() -> None:
                 p = self._proposal(obj, {"proposal_id", "digest"})
