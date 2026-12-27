@@ -62,10 +62,39 @@ and every break must make the tests fail. These tests are not part of the wheel.
 - Exporter errors never reach your code; they are counted in `tracer.dropped`.
 - `JsonlExporter` creates files with mode 0600 and refuses an existing file readable by group/others.
 
+## Opt-in JSONL rotation (unreleased)
+
+```python
+exporter = JsonlExporter("traces.jsonl", max_bytes=1_048_576, backup_count=3)
+```
+
+Without `max_bytes`, append behavior remains unbounded. A positive integer limit
+counts encoded JSONL bytes including the newline. The nonnegative integer
+`backup_count` is the number of numbered backups (default 0); with a limit
+and zero backups only the active file is kept. On overflow, the active file
+becomes `.1`, older backups move up and the oldest is removed. Writes exactly
+at the boundary are allowed. One span larger than the limit is refused before
+rotation, never truncated; the Tracer counts the error as dropped.
+
+Use one rotating exporter/writer at a time for an exclusive trace path and its
+numbered backup slots in a trusted directory. On POSIX the immediate directory
+must be owner-controlled (not group/other-writable); existing trace slots
+must be private single-link regular files, and new files use mode 0600.
+Existing oversized files, incomplete final active lines and extra numbered
+backups from a different configuration are refused. To change the retention
+limits, close the exporter and move old traces separately before reopening.
+Export after close still raises; recoverable partial writes are rolled back
+to the previous complete line, and a filesystem failure after rollover starts
+closes the exporter. Unsafe
+preflight checks refuse the write without moving any existing files.
+No guarantee of transactional rotation on filesystem failure, crash durability,
+coordination across processes, hostile directory mutation, or Windows ACL
+validation. This option does not change the old unbounded path.
+
 ## What it does not do (honest limits)
 
 - The key denylist is defense in depth, not a guarantee: a value under an innocent key is recorded as you gave it. Do not put secrets or personal data in attributes.
-- No retention or rotation in 0.1.0: the JSONL file grows until you remove it.
+- The default remains unbounded: opt-in rotation above is not a retention guarantee across independent writers or manual file changes.
 - No opt-in content capture, no sampling, no network exporters, no multi-tenant tagging.
 - Verified in CI (3.10, 3.12): the core and the adapter's unit tests. The adapter is also verified against a real RagLeap in CI (Python 3.11, Postgres 16 with pgvector, fake embedder and generator; see Integration tests). Not verified: real LLM providers (the usage keys in the tests come from a fake shaped like the real providers), vector backends other than pgvector, spans handed between threads, Windows file permissions.
 
