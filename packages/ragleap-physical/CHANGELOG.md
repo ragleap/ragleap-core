@@ -4,8 +4,17 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.10] - 2026-12-27
+
 ### Fixed
 - `clear_stop()` revokes every earlier approval before it writes the audit records, so a failing audit sink can no longer leave an approval behind.
+
+### Known limits
+- With a failing audit sink, the console can report an error for a stop, clear or approval that took effect (#2412).
+- An adapter that keeps the default `refuse_commands()` can still receive a command that a stop overtook (#1339).
+- The conformance kit does not check every rule of the adapter contract, and a pass is not a safety certification.
+- On hosted Windows the console's answer to a refused busy request can be lost (#1336).
+- Cross-machine repeatability is not claimed.
 
 ## [0.0.9] - 2026-12-26
 
