@@ -440,7 +440,7 @@ def test_a_statement_that_fails_rolls_everything_back(monkeypatch):
 
     def failing(work):
         def wrapped(cur):
-            res = work(cur)
+            work(cur)
             raise RuntimeError("after the insert")
         return real(wrapped)
     monkeypatch.setattr(L, "_run", failing)

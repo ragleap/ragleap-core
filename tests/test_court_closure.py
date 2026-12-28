@@ -933,7 +933,7 @@ def test_gate_locator_must_match_the_persisted_claim_locator():
     w.entries += gate_entries("C1", result)
     package = closed(evaluate(w))
     assert package["coverage"]["located_by_gate"] == 1
-    assert package["coverage"]["citations_located"] == 1
+    assert package["coverage"]["citations_located"] == 3  # includes the two located citations on C2
 
     w.row("C1")["evidence_locators"]["E1"] = {"kind": "pdf", "page": 1, "line": 3}
     assert only(evaluate(w), "citation_without_locator")["evidence"] == ["E1"]
@@ -1655,7 +1655,9 @@ def test_the_module_is_plain_code_that_reads_and_writes_nothing():
             called.add(node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", ""))
         elif isinstance(node, ast.ExceptHandler):
             assert node.type is not None and "Exception" not in ast.unparse(node.type), "a blanket except hides mistakes"
-    assert {"crossexam", "forensics", "prooflog"} <= courts <= {"crossexam", "forensics", "messages", "prooflog"}
+    assert {"crossexam", "forensics", "locators", "prooflog"} <= courts <= {
+        "crossexam", "forensics", "locators", "messages", "prooflog"
+    }
     assert {"canonical", "record_digest"} <= used <= {"canonical", "record_digest", "GENESIS", "MAX_PAYLOAD"}
     assert not {m.split(".")[0] for m in modules} & {"core", "os", "io", "pathlib", "socket", "subprocess", "urllib", "http", "requests", "httpx", "psycopg",
                                                      "psycopg2", "time", "datetime", "random", "logging", "importlib"}
