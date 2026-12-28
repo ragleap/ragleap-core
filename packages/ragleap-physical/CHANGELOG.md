@@ -4,9 +4,54 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-28
+
 ### Fixed
+- `stop()` on the MuJoCo servo adapter now leaves the velocity at zero; before, the observation kept reporting motion and it carried on briefly after `clear_stop()`.
+- A MuJoCo servo `stop()` that arrives while a step is running no longer leaves a joint velocity behind.
+- With a failing audit sink, the console now answers a stop or clear that took effect with the state and `audit_recorded: false` instead of an error, and `approve()` withdraws an approval it cannot record (#2412).
+- When a new stop arrives while a clear is running, the console now answers the clear with 409 `still_stopped` and `stopped: true` instead of 200 and `stopped: false` (#2431).
+
+### Added
+- The conformance kit has four more checks: a refusal lasts until the stop is cleared, `stop()` holds the motion, `clear_stop()` does not resume the old command, and `advance()` obeys its step budget.
+
+### Known limits
+- An adapter that keeps the default `refuse_commands()` can still receive a command that a stop overtook (#1339).
+- The conformance kit does not check how an adapter validates its input, and a pass is not a safety certification.
+- On hosted Windows the console's answer to a refused busy request can be lost (#1336).
+- Cross-machine repeatability is not claimed.
+
+## [0.0.10] - 2026-12-27
+
+### Fixed
+- `clear_stop()` revokes every earlier approval before it writes the audit records, so a failing audit sink can no longer leave an approval behind.
+
+### Known limits
+- With a failing audit sink, the console can report an error for a stop, clear or approval that took effect (#2412).
+- An adapter that keeps the default `refuse_commands()` can still receive a command that a stop overtook (#1339).
+- The conformance kit does not check every rule of the adapter contract, and a pass is not a safety certification.
+- On hosted Windows the console's answer to a refused busy request can be lost (#1336).
+- Cross-machine repeatability is not claimed.
+
+## [0.0.9] - 2026-12-26
+
+### Fixed
+- A safe stop after an adapter error is no longer cleared by a `clear_stop()` that was already waiting.
+- A failing audit sink no longer keeps the adapter running after an envelope violation, or when the adapter stops saying it is simulated.
+- The geared-joint, hydraulic, backlash and gripper adapters keep simulated time as `step * dt`, so a long run with a small time step is no longer rejected as `no_progress`.
+- The simulated machine-tool adapter refuses bad constructor settings, and `dry_run()` and `advance()` refuse a bad end time or step budget with a `ValueError`; valid values behave as before.
 - When a new stop arrives while `clear_stop()` is running, the audit now records `stop_clear_overtaken` instead of `stop_cleared`; the stop stays on as before.
 - The geared-joint, hydraulic, backlash and gripper adapters now work with an envelope `max_steps` above 100000: the Bridge passes each adapter call at most the adapter's own cap, and refuses a prediction that the cap cuts short (#2321).
+
+### Added
+- The conformance kit runs simulators only: an adapter whose `simulated` flag is not exactly `True` gets a `setup.plan` failure and no `apply()` or `dry_run()` call.
+
+### Known limits
+- The conformance kit does not check every rule of the adapter contract: for example it passes an adapter whose `clear_stop()` resumes the earlier command.
+- An adapter that keeps the default `refuse_commands()` can still receive a command that a stop overtook (#1339).
+- On hosted Windows the console's answer to a refused busy request can be lost (#1336).
+- A pass of the conformance kit is an example, not a proof and not a safety certification.
+- Cross-machine repeatability is not claimed: in one recorded run a sampled trajectory differed on Windows (#1129).
 
 ## [0.0.8] - 2026-12-24
 
@@ -31,6 +76,8 @@ All notable changes are listed here. Format: Keep a Changelog.
 - The MCP server ignores spaces and tabs around the values of the MCP-Protocol-Version, Mcp-Method and Mcp-Name headers, and it refuses a stateless request that lacks the protocol version or the client capabilities in its `_meta` with error -32602 and HTTP 400 (a request is stateless if its `_meta` carries the protocol version, if its MCP-Protocol-Version header names 2026-07-28, or if it is a server/discover request). Requests of the handshake versions are answered exactly as before.
 
 ### Added
+- An adapter conformance kit (#1204, AI-assisted): `ragleap_physical.conformance` checks one simulator adapter against five safety invariants (I1 nothing moves before approval, I2 the check is repeated at apply, I3 stop never waits, I4 device data is untrusted, I5 fail closed on unknown state) in 16 checks, through the adapter's methods and a Bridge built over it with wide test limits. A third party calls `check_adapter(factory)` or `assert_conforms(factory)` from its own pytest and can publish the result; a result names the check and the error type, never an error message or a device value. `tests/test_conformance_kit.py` runs it on every built-in adapter in the case table of `tests/test_adapter_conformance.py`. Every check has a deliberate break in `tests/test_conformance_kit_breaks.py`: a built-in adapter with one small change or, for the three checks the Bridge enforces, a Bridge or Envelope with one guard removed. Each test asserts the exact set of checks that fail. How-to: `docs/conformance-kit.md`, whose example is run by `tests/test_conformance_kit_doc.py`. The kit is not exported from `ragleap_physical.__all__`, so the public API snapshot does not change, and no safety file changes.
+- Limits of the conformance kit: simulation only. It does not test real hardware, timing on real devices, or a stop that lands inside a running adapter method (it never runs two adapter methods at once). It moves only the first target, by one small step. Every check has a time bound, but the setup (the factory call and the first read of the adapter) does not. It was run on macOS 26.6.2 with Python 3.12.13 and 3.10.20 only.
 - Simulator recording replay: `SimRecordingReplayAdapter` (`adapters/sim_recording.py`, guide `docs/industry/sim-recording-replay.md`) replays a recorded simulator run as observations, for example joint data exported from a ROS 2 or Gazebo simulation. The recording is JSON Lines: a header that names every channel and its unit, then one row per time with a number for every channel. It is observe-only (no target; `apply()` and `dry_run()` refuse with `PermissionError`), needs the standard library only, and has no ROS import and no network code. The caller's `RecordingSpec` declares each channel's unit, range and scale, and the file must match it. The observation shows the latest row at or before the replay time, `data_age_s`, `recording_ended` (1 once the clock is past the last row, where the last values hold) and `data_stale` (1 when the shown row is older than `stale_after_s`). `read_recording(directory, name)` reads a file only from inside the directory it is given. An adapter conformance case is added; nothing is exported from `ragleap_physical.adapters`, so the public API snapshot does not change.
 - The simulator recording replay refuses a recording whose header names a channel that was not declared, leaves out a declared channel or gives a unit that differs from the declaration, and refuses NaN, Infinity, booleans, numbers longer than 32 characters, values outside the declared range and a time that does not strictly increase. Each refusal is a `RecordingError` (a `CsvError`, so a `ValueError`) whose message names only the line number and the declared channel. Caps that a caller cannot raise: 5,000,000 bytes, 100,000 rows, 64 channels and 8,192 characters per line.
 - Limits of the simulator recording replay: it does not read ROS 2 bags (MCAP or sqlite3) or Gazebo logs, TF frames or any message type other than scalar numbers, it does not pace the replay in real time, and the route from a ROS 2 bag to its format is described but untested; it was run on macOS with Python 3.12.13 and 3.10.20 only.

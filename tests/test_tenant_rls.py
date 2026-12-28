@@ -68,6 +68,7 @@ def world():
     _admin("CREATE DATABASE %s" % DBNAME)
     try:
         _run_file("schema.sql", DBNAME)
+        _run_file("schema.sql", DBNAME)  # the additive application schema must be safe to reapply
         _run_file("tenant_rls.sql", DBNAME)
         _admin("ALTER ROLE ragleap_app LOGIN PASSWORD '%s'" % APP_PW)
         _admin("ALTER ROLE ragleap_backup LOGIN PASSWORD '%s'" % BACKUP_PW)

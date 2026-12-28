@@ -16,7 +16,8 @@ export class QueryEmbeddingCache {
   }
 
   private key(query: string, model: string): string {
-    return `${model}:${query}`;
+    // An array keeps the two parts apart: "a:b" + "c" must not equal "a" + "b:c".
+    return JSON.stringify([model, query]);
   }
 
   get(query: string, model: string): number[] | null {

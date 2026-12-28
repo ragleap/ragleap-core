@@ -45,3 +45,7 @@ No version number is a safety certification, a statement about real hardware, or
 3. The changelog heading carries the real upload day in UTC.
 4. The tag starts the upload to PyPI. A PyPI version number can never be reused and its files can never be edited, so a mistake costs a new version.
 5. The files on PyPI are checked again against git and against the TestPyPI files, and the result is written down.
+
+## Credit in release notes
+
+The notes of every release list each outside contributor by GitHub name, what they worked on and the numbers of their pull requests. A contributor who asks not to be named is left out.

@@ -1,13 +1,20 @@
-"""Opt-in, bounded header observations for court media intake."""
+"""Opt-in, bounded header observations for court media intake.
+
+Only a short caller-supplied prefix is inspected. This module never opens,
+parses, or executes a file and its results are not authenticity judgments.
+"""
 
 from typing import Literal, TypedDict
 
 TOOL_NAME = "ragleap.court.media_intake"
 TOOL_VERSION = "1.0.0"
-MAX_HEADER_BYTES = 12
+MAX_HEADER_BYTES = 16
 MAX_EXTENSION_LENGTH = 8
 
-FileKind = Literal["png", "jpeg", "gif", "webp", "pdf"]
+FileKind = Literal[
+    "png", "jpeg", "gif", "webp", "pdf", "mp3", "wav", "flac",
+    "ogg", "mp4", "m4a", "quicktime", "ebml",
+]
 HeaderStatus = Literal[
     "header_matches_extension",
     "header_does_not_match_extension",
@@ -23,6 +30,16 @@ _KINDS: dict[str, FileKind] = {
     ".gif": "gif",
     ".webp": "webp",
     ".pdf": "pdf",
+    ".mp3": "mp3",
+    ".wav": "wav",
+    ".flac": "flac",
+    ".ogg": "ogg",
+    ".oga": "ogg",
+    ".mp4": "mp4",
+    ".m4a": "m4a",
+    ".mov": "quicktime",
+    ".webm": "ebml",
+    ".mkv": "ebml",
 }
 _PDF_VERSIONS = tuple(f"%PDF-{version}".encode("ascii") for version in (
     "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "2.0"
@@ -50,6 +67,25 @@ def _identify(header: bytes) -> FileKind | None:
         return "webp"
     if header[:8] in _PDF_VERSIONS and header[8:9] in (b"\r", b"\n"):
         return "pdf"
+    if header.startswith(b"ID3"):
+        return "mp3"
+    if len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0:
+        return "mp3"
+    if header.startswith(b"fLaC"):
+        return "flac"
+    if header.startswith(b"OggS"):
+        return "ogg"
+    if header.startswith(b"RIFF") and header[8:12] == b"WAVE":
+        return "wav"
+    if header.startswith(b"\x1a\x45\xdf\xa3"):
+        return "ebml"
+    if header[4:8] == b"ftyp" and len(header) >= 12:
+        brand = header[8:12]
+        if brand in (b"M4A ", b"M4B "):
+            return "m4a"
+        if brand == b"qt  ":
+            return "quicktime"
+        return "mp4"
     return None
 
 

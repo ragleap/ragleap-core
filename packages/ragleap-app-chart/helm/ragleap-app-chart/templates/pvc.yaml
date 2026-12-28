@@ -8,7 +8,10 @@ metadata:
     {{- include "ragleap-app-chart.serviceLabels" (dict "Release" $.Release "service" $svc) | nindent 4 }}
 spec:
   accessModes:
-    - ReadWriteOnce
+    {{- toYaml ($svc.accessModes | default (list "ReadWriteOnce")) | nindent 4 }}
+  {{- if hasKey $svc "storageClassName" }}
+  storageClassName: {{ $svc.storageClassName | quote }}
+  {{- end }}
   resources:
     requests:
       storage: {{ $svc.storage | default "1Gi" }}

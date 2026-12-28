@@ -8,6 +8,7 @@ The validator accepts a typed locator and **trusted bounds for the same already-
 | `image` | `x`, `y`, `w`, `h`, zero-based pixels | `width`, `height` |
 | `pdf` | `page`, `line`, one-based | `lines_per_page` sequence |
 | `table` | `row`, `column`, one-based | `columns_per_row` sequence |
+| `text` | `line`, one-based | `lines`, the count of lines of the text item |
 | `disk_image` | `path`, relative ASCII member identifier | Immutable `members` set from an admitted manifest |
 
 Offsets are safe JSON integers. Bounds are normalized to bounded JSON values; disk-image members are sorted relative identifiers, not paths opened by this code. Paths are at most 512 characters and never interpreted as filesystem paths. Unknown bounds yield `locator_bounds_unavailable`, malformed locators `bad_locator`, malformed bounds `bad_locator_bounds`, and nonexistent positions `locator_out_of_bounds`.

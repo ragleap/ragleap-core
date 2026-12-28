@@ -785,3 +785,13 @@ CREATE TABLE IF NOT EXISTS court_evidence_grades (
 );
 ALTER TABLE court_evidence_grades ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
 CREATE INDEX IF NOT EXISTS court_evidence_grades_evidence_idx ON court_evidence_grades (evidence_id, id DESC);
+
+-- Tool call limits: one row per counter (per run or per day, per tool). Additive; apply AFTER ragleap_tenant() exists.
+CREATE TABLE IF NOT EXISTS tool_usage (
+    id BIGSERIAL PRIMARY KEY,
+    counter_key TEXT NOT NULL,
+    value BIGINT NOT NULL DEFAULT 0 CHECK (value >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE tool_usage ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+CREATE UNIQUE INDEX IF NOT EXISTS tool_usage_key_uidx ON tool_usage (tenant_id, counter_key);

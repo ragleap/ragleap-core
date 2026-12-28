@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+- Optional `BackgroundExporter` with a bounded pending queue, one daemon worker,
+  explicit drop-newest/drop-oldest policies, observable counts, and timeout-bounded
+  flush and close. Synchronous exporters remain unchanged. A timeout reports that
+  a blocked worker may remain alive; delivery and forced cancellation are not
+  guaranteed.
+- Opt-in bounded JSONL rotation with byte limits and finite numbered backups; default append behavior remains unchanged.
+
 ## [0.1.0] - 2026-11-06
 ### Added
 - `Tracer`, `Span`, `traced`, `InMemoryExporter`, `JsonlExporter` (core).

@@ -115,14 +115,15 @@ def test_a_changed_built_in_declaration_is_rejected_by_the_registry():
     assert e.value.code == "declaration_conflict"
 
 
-def test_the_module_is_not_imported_by_the_product_yet():
+def test_only_the_gate_registry_imports_the_module():
+    # Gate step 2 (deliberate change): the gate reads the declarations through core/gate_registry.py, and nothing else does.
     hits = []
     for p in list((ROOT / "core").rglob("*.py")) + list((ROOT / "channels").rglob("*.py")):
         if "connector_host" in p.parts:
             continue
         if "builtin_declarations" in p.read_text(encoding="utf-8", errors="ignore"):
-            hits.append(str(p))
-    assert hits == []
+            hits.append(p.relative_to(ROOT).as_posix())
+    assert hits == ["core/gate_registry.py"]
 
 
 # ---------------------------------------------------------------- delegate (P0-G)

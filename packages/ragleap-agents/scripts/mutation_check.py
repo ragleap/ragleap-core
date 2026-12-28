@@ -322,7 +322,8 @@ MUTATIONS = [
     ('fingerprint: every digest matches', [(A, 'matches = hmac.compare_digest(stored, self.fingerprint())', 'matches = True')]),
     ('fingerprint: an uncomputable digest matches', [(A, 'except (TypeError, ValueError, RecursionError):\n            matches = False', 'except (TypeError, ValueError, RecursionError):\n            matches = True')]),
     ('fingerprint: a refusal is not audited', [(A, 'self._audit_fingerprint_event(state, "resume.refused", reason="agent_changed")', 'pass')]),
-    ('fingerprint: a refusal looks unknown', [(A, 'raise ResumeError("the agent changed since the run was paused")', 'raise ResumeError("unknown run")')]),
+    ('fingerprint: a refusal looks unknown', [(A, 'raise AgentChangedError("the agent changed since the run was paused")', 'raise ResumeError("unknown run")')]),
+    ('fingerprint: a refusal is a plain ResumeError', [(A, 'raise AgentChangedError("the agent changed', 'raise ResumeError("the agent changed')]),
     ('fingerprint: the audit prefix is longer', [(A, '{"run_id_prefix": state["run_id"][:12], **data}', '{"run_id_prefix": state["run_id"][:13], **data}')]),
     ('fingerprint: the audit has no scope', [(A, '{"run_id_prefix": state["run_id"][:12], **data},\n                              Scope.parse(key) if key else None)', '{"run_id_prefix": state["run_id"][:12], **data},\n                              None)')]),
 ]

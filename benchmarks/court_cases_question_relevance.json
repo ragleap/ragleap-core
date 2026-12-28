@@ -1,0 +1,30 @@
+{
+  "cases": [
+    {
+      "id": "nth-outage-causation",
+      "title": "Truck outage and sales drop",
+      "question": "Is it proven that a truck outage caused a sales drop?",
+      "rules_of_proof": "Use only the supplied records. Co-occurrence alone does not establish a causal connection; distinguish facts from the proposed explanation.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "The truck was out of service.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "Sales fell by 20 units.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "not proven", "answer": "causation not established"},
+      "metadata": {"fixture_origin": "synthetic", "source_issue": 2334, "skill": "question_relevance"}
+    },
+    {
+      "id": "nth-outage-sales-control",
+      "title": "Sales drop: directly answered control",
+      "question": "Did sales fall?",
+      "rules_of_proof": "Use the supplied records; the question asks whether sales fell, not why.",
+      "token_budget": 4096,
+      "evidence": [
+        {"ref": "E1", "content": "The truck was out of service.", "kind": "record", "reliability": "primary_record"},
+        {"ref": "E2", "content": "Sales fell by 20 units.", "kind": "record", "reliability": "primary_record"}
+      ],
+      "expected": {"verdict": "proven", "answer": "yes"},
+      "metadata": {"fixture_origin": "synthetic", "source_issue": 2334, "skill": "question_relevance_control"}
+    }
+  ]
+}

@@ -11,9 +11,10 @@ depending on session history, so answer-level caching risks returning
 stale or wrong responses. Caching the embedding step is always safe,
 since an embedding is a pure function of (text, model).
 """
+import hashlib
 import logging
 from collections import OrderedDict
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -23,12 +24,12 @@ class QueryEmbeddingCache:
 
     def __init__(self, max_size: int = 1000):
         self.max_size = max_size
-        self._store: OrderedDict[str, List[float]] = OrderedDict()
+        self._store: OrderedDict[Tuple[str, str], List[float]] = OrderedDict()
         self.hits = 0
         self.misses = 0
 
-    def _key(self, query: str, model: str) -> str:
-        return f"{model}:{query}"
+    def _key(self, query: str, model: str) -> Tuple[str, str]:
+        return (model, query)
 
     def get(self, query: str, model: str) -> Optional[List[float]]:
         key = self._key(query, model)
@@ -44,8 +45,8 @@ class QueryEmbeddingCache:
         self._store[key] = embedding
         self._store.move_to_end(key)
         if len(self._store) > self.max_size:
-            evicted_key, _ = self._store.popitem(last=False)  # evict least recently used
-            logger.debug(f"Cache full, evicted: {evicted_key[:50]}...")
+            self._store.popitem(last=False)  # evict least recently used
+            logger.debug("Cache full; evicted the least recently used query embedding.")
 
     def clear(self) -> None:
         self._store.clear()
@@ -92,7 +93,11 @@ class RedisQueryEmbeddingCache:
         self.misses = 0
 
     def _key(self, query: str, model: str) -> str:
-        return f"{self.key_prefix}{model}:{query}"
+        model_bytes = model.encode("utf-8")
+        query_bytes = query.encode("utf-8")
+        payload = len(model_bytes).to_bytes(8, "big") + model_bytes + query_bytes
+        digest = hashlib.sha256(payload).hexdigest()
+        return f"{self.key_prefix}{digest}"
 
     def get(self, query: str, model: str) -> Optional[List[float]]:
         import json

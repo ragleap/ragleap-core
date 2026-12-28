@@ -106,3 +106,6 @@ Follow-up actions and owners:
 No security-specific alert rules, no incident table or timer, no central log
 store in the Docker Compose install, no audit retention setting. These are
 tracked as engineering work. Until then, use this page and your own tools.
+For a repeatable pre-release review of dependencies, secrets, validation,
+authorization, and retention, see the
+[internal security self-review checklist](security-self-review.md).

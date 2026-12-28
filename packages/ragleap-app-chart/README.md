@@ -68,6 +68,96 @@ helm upgrade --install app ./ragleap-app-chart \
 
 This admits every pod in that namespace, on the service port only.
 
+## Persistent volume mount paths
+
+Persistent services mount their PVC at `/data` by default. Set `mountPath`
+when an image expects its data directory elsewhere; the chart uses the same
+path for the service and its optional `initChown` container:
+
+```yaml
+services:
+  - name: database
+    persistent: true
+    mountPath: /var/lib/postgresql/data
+    initChown: true
+    securityContext:
+      runAsUser: 999
+```
+
+The example Postgres service uses `/var/lib/postgresql/data` and sets
+`PGDATA` below that mounted directory.
+
+For persistent-volume provisioning, set `storageClassName` and `accessModes`
+on a service. If omitted, the chart keeps the `ReadWriteOnce` default and lets
+the cluster choose its default storage class. An explicit empty class name is
+preserved for clusters where the claim must not use the default class:
+
+```yaml
+services:
+  - name: shared-files
+    persistent: true
+    storageClassName: network-files
+    accessModes:
+      - ReadWriteMany
+```
+
+The selected storage class must support the requested access modes.
+
+## Workload placement
+
+Set pod placement controls per service when a workload needs a particular
+node pool or must tolerate node taints. The chart passes these Kubernetes
+pod-spec fields through as configured:
+
+```yaml
+services:
+  - name: batch
+    image: example/batch:1
+    port: 8080
+    nodeSelector:
+      workload: batch
+    tolerations:
+      - key: workload
+        operator: Equal
+        value: batch
+        effect: NoSchedule
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: kubernetes.io/arch
+                  operator: In
+                  values: ["arm64"]
+```
+
+## Container health probes
+
+Each service can set Kubernetes-native startup, readiness, and liveness
+probes. The chart passes the probe fields through to the container; omit a
+probe to leave it unset:
+
+```yaml
+services:
+  - name: api
+    image: example/api:1
+    port: 8080
+    startupProbe:
+      tcpSocket:
+        port: 8080
+      periodSeconds: 5
+      failureThreshold: 12
+    readinessProbe:
+      httpGet:
+        path: /ready
+        port: 8080
+      periodSeconds: 5
+    livenessProbe:
+      exec:
+        command: ["test", "-f", "/tmp/healthy"]
+      periodSeconds: 10
+```
+
 ## Autoscaling and disruption budgets
 
 Each service can optionally enable a HorizontalPodAutoscaler and a PodDisruptionBudget. Both are off by default.
@@ -93,5 +183,6 @@ Notes:
 
 - When autoscaling is enabled the Deployment omits `replicas`, so `helm upgrade` does not reset the autoscaler's count.
 - Autoscaling needs metrics-server in the cluster.
+- CPU autoscaling requires a CPU request in the service or chart defaults. Persistent services cannot enable HPA because the chart uses one `ReadWriteOnce` claim per service.
 - A PDB with `minAvailable: 1` on a single-replica service blocks voluntary node drains.
 - Scale-up was verified on `kind`. Scale-down and PDB behaviour during a real drain were not tested.

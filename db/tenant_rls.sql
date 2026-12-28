@@ -187,6 +187,11 @@ ALTER TABLE http_destination_counters ENABLE ROW LEVEL SECURITY;
 ALTER TABLE http_destination_counters FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS ragleap_tenant_isolation ON http_destination_counters;
 CREATE POLICY ragleap_tenant_isolation ON http_destination_counters FOR ALL USING (tenant_id = ragleap_tenant()) WITH CHECK (tenant_id = ragleap_tenant());
+
+ALTER TABLE tool_usage ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tool_usage FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS ragleap_tenant_isolation ON tool_usage;
+CREATE POLICY ragleap_tenant_isolation ON tool_usage FOR ALL USING (tenant_id = ragleap_tenant()) WITH CHECK (tenant_id = ragleap_tenant());
 ALTER TABLE court_cases ENABLE ROW LEVEL SECURITY;
 ALTER TABLE court_cases FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS ragleap_tenant_isolation ON court_cases;

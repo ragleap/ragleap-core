@@ -5,6 +5,23 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+Design: #2393. A review queue, so what an agent proposes waits for a person, and two ready-made tools for agents.
+
+### Read first
+- **None for existing calls**, except that `erase` now also deletes proposals of that scope.
+- The queue is a new table, `proposals`, created on first use. The schema version stays 3, and 0.4.0 and 0.3.1 can open, search, write and erase such a file (checked). **Their `erase` does not delete proposals**: erase with 0.5.0 or later if the file has a queue.
+
+### Added
+- `ReviewQueue(store)` for `SQLiteStore` and `ShardedStore`: `propose`, `list`, `approve`, `reject`, `expire`. A proposal is never a memory entry. `approve` needs the hash of the text the reviewer saw (`text_hash`) and writes the entry and closes the proposal in one transaction. Trust is `model` unless the approver names another level.
+- A proposal that is approved, rejected or expired keeps no text.
+- Text with control characters or most invisible characters (for example direction overrides and tag characters) is refused, so a reviewer is not shown less than what is stored. Zero-width joiner and non-joiner are allowed.
+- Limits: 4 KiB per proposal, 200 pending per exact scope, the same text refused while pending and for 30 days after a rejection, pending proposals expire after 30 days.
+- Audit events `memory.proposed`, `memory.approved`, `memory.rejected`, `memory.expired`: ids and counts, never text.
+- `ragleap_memory.tools.memory_tools(store, queue, scope)`: `memory_search` and `memory_propose`. Optional extra `tools` (`ragleap-tools>=0.5.0`). The scope is fixed by the caller.
+- `tests/test_review.py`, `tests/test_tools.py`; 37 more mutations (`review:`).
+
 ## [0.4.0] - 2026-12-13
 
 Design: #1766. Consolidation with cost caps: groups of old entries of one scope become one summary entry, written by a summarizer function that you provide. Nothing runs by itself and nothing changes unless you ask.

@@ -4,7 +4,7 @@ from core.employees._db import get_connection
 
 
 def insert_bound(action_id, action_type, channel, target, content, subject="", role=None, age_hours=0):
-    pd = autonomy.policy_digest()                        # read the settings ONCE: the signature and the stored digest must be the same value
+    pd = autonomy.approval_policy(action_type, target)                        # read the settings ONCE: the signature and the stored digest must be the same value
     h, sig = autonomy.approval_binding(action_id, action_type, channel, target, content, subject, role, policy=pd)
     conn = get_connection()
     cur = conn.cursor()

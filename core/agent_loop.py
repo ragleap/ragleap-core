@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from core import budget, subagents
+from core import budget, subagents, tool_rules
 from core.employees import actions
 from core.employees._db import get_connection
 
@@ -40,8 +40,8 @@ SUMMARY_MAX_TOKENS = 400
 OBS_CAP = 1500
 OBS_PROMPT_CAP = 4000
 TEXT_CAP = 2000
-OUTBOUND_TOOLS = frozenset({"send_webhook", "send_slack", "send_email", "update_crm_record", "schedule_event", "mcp_call", "fetch_page", "write_file", "delete_file"})
-TAINTING_TOOLS = frozenset({"fetch_page", "mcp_call", "list_files", "read_file", "preview_change"})
+OUTBOUND_TOOLS = tool_rules.OUTBOUND_BUILTINS      # core/tool_rules.py is the one source
+TAINTING_TOOLS = tool_rules.TAINTING_BUILTINS
 RUN_STATUSES = ("running", "waiting_approval", "done", "failed", "rejected", "budget", "cancelled")
 FINISHED_STATUSES = ("done", "failed", "rejected", "budget", "cancelled")
 CANCEL_STALE_SECONDS = 900   # a run still "running" this long after its last update has no live thread (for example after a restart)

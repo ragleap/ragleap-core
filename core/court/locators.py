@@ -43,6 +43,7 @@ _FIELDS = {
     "pdf": ("page", "line"),
     "disk_image": ("path",),
     "table": ("row", "column"),
+    "text": ("line",),
 }
 _MAX_NUMBER = 2**53 - 1
 _MAX_BOUNDS_ITEMS = 10000
@@ -127,9 +128,17 @@ def validate_locator(locator: object, bounds: object) -> dict:
     if kind == "image" and not (locator["w"] and locator["h"]):
         return {"ok": False, "error": "bad_locator"}
 
+    if kind == "text" and not locator["line"]:
+        return {"ok": False, "error": "bad_locator"}
+
     if type(bounds) is not dict or bounds.get("kind") != kind:
         return {"ok": False, "error": "locator_bounds_unavailable"}
-    if kind in ("video", "audio"):
+    if kind == "text":
+        lines = bounds.get("lines")
+        if not _number(lines):
+            return {"ok": False, "error": "locator_bounds_unavailable"}
+        inside = locator["line"] <= lines
+    elif kind in ("video", "audio"):
         duration = bounds.get("duration_ms")
         if not _number(duration):
             return {"ok": False, "error": "locator_bounds_unavailable"}

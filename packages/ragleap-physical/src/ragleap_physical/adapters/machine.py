@@ -41,6 +41,27 @@ def _checked_time_target(value: float) -> float:
     if not valid:
         raise ValueError("to_sim_time_s must be finite and not negative")
     return float(value)
+
+
+def _setting(value, name: str, high: float | None = None):
+    """A finite real number from zero up (to ``high`` if given). Returned unchanged, so valid settings behave as before."""
+    try:
+        valid = (not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+                 and value >= 0 and (high is None or value <= high))
+    except (OverflowError, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise ValueError(f"{name} must be a finite number from zero" + ("" if high is None else f" to {high}"))
+    return value
+
+
+def _whole(value, name: str, low: int | None = None) -> int:
+    """An integer that is not a boolean, at least ``low`` if given."""
+    if isinstance(value, bool) or not isinstance(value, int) or (low is not None and value < low):
+        raise ValueError(f"{name} must be an integer" + ("" if low is None else f" of at least {low}"))
+    return value
+
+
 class _TaylorWearModel:
     """Opt-in Taylor tool-life curve; curve shape and wear-to-error conversion are assumptions.
 
@@ -131,6 +152,10 @@ class FakeMachineToolAdapter(Adapter):
                  base: float = 0.35, accel: float = 0.00035, burst_prob: float = 0.004, tol: float = 10.0,
                  thermal_drift_um_per_part: float = 0.0,
                  taylor_wear: Mapping[str, Any] | None = None) -> None:
+        seed, measure_every = _whole(seed, "seed"), _whole(measure_every, "measure_every", 1)
+        meas_sigma, proc_sigma = _setting(meas_sigma, "meas_sigma"), _setting(proc_sigma, "proc_sigma")
+        base, accel, tol = _setting(base, "base"), _setting(accel, "accel"), _setting(tol, "tol")
+        burst_prob = _setting(burst_prob, "burst_prob", 1)
         self._rng = random.Random(seed)
         self.seed, self.meas_sigma, self.proc_sigma, self.measure_every = seed, meas_sigma, proc_sigma, measure_every
         self.base, self.accel, self.burst_prob, self.tol = base, accel, burst_prob, tol
@@ -190,6 +215,8 @@ class FakeMachineToolAdapter(Adapter):
         if target != self.TARGET or command != "set_tool_offset":
             raise ValueError("unsupported target or command")
         value = _finite_value(value)
+        _setting(until_sim_time_s, "until_sim_time_s")
+        _whole(max_steps, "max_steps", 0)
         return DryRun(value, 0.0, 0.0, True, per_joint={})
 
     def apply(self, target: str, command: str, value: float) -> None:
@@ -204,6 +231,7 @@ class FakeMachineToolAdapter(Adapter):
 
     def advance(self, to_sim_time_s: float, max_steps: int) -> bool:
         to_sim_time_s = _checked_time_target(to_sim_time_s)
+        _whole(max_steps, "max_steps", 0)
         n = 0
         while self.t < to_sim_time_s - 1e-9 and n < max_steps and not self.stopped:
             self._make_part()
