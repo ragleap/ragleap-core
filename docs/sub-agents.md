@@ -60,6 +60,8 @@ The gate decides every start (`authorize_spawn` in `core/autonomy.py`) and write
 
 The Runs tab of the dashboard shows sub-agent runs under their parent and has a Cancel run button (it asks for a second click). `GET /agent-runs/{id}/tree` shows a run with its children. `POST /agent-runs/{id}/cancel` stops a run and everything below it. AUDIT lines `subagent_started`, `subagent_finished` and `agent_run_cancel` are written.
 
+`GET /agent-runs` returns 50 runs by default and supports keyset pagination with `limit` (maximum 200), the existing `status` filter, and the `next_cursor` returned by the previous response. Ordering is stable by creation time and run ID. The response keeps its `runs` field and adds `next_cursor`; the cursor is `null` when no further page exists. Invalid cursors return HTTP 422.
+
 ## Limits to know
 
 - One delegation at a time per run: a parent waits for its child. The limit of children working at the same moment matters when several requests delegate together.
