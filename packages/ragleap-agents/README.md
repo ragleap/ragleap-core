@@ -111,12 +111,15 @@ or the decision does not match the pending call, so an approval cannot be replay
 `SQLiteStateStore` keeps saved records until you remove them. To apply an
 explicit retention cutoff, call `prune_terminal(unix_timestamp)`; it removes
 only old `done`, `rejected`, `failed`, and `stopped` runs, and leaves running
-or approval-paused runs untouched. This operation does not run automatically.
+or approval-paused runs untouched. A run updated exactly at the cutoff is
+included. The cutoff applies to all scopes and tenants stored in this SQLite
+file; this operation does not run automatically.
 For example, `store.prune_terminal(time.time() - 30 * 24 * 60 * 60)` removes
 terminal runs at least 30 days old. The maintenance scan holds a write
 transaction, so run it outside latency-sensitive operations. Deleted SQLite
 pages become reusable by the database but may not immediately shrink the file
-on disk.
+on disk. Deleted run text may remain readable in the database file until its
+space is reused or the file is vacuumed, so this is not secure erasure.
 
 ## Tenant scope (0.5.1)
 

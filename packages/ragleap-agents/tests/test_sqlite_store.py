@@ -55,6 +55,23 @@ def test_prune_terminal_removes_only_old_finished_runs(tmp_path):
     assert store.load("recent")["status"] == "done"
 
 
+def test_prune_terminal_includes_cutoff_but_keeps_newer_terminal_runs(tmp_path):
+    p = tmp_path / "s.db"
+    store = SQLiteStateStore(p)
+    store.save("at-cutoff", make(run_id="at-cutoff", status="done"))
+    store.save("after-cutoff", make(run_id="after-cutoff", status="done"))
+
+    con = sqlite3.connect(str(p))
+    con.execute("UPDATE runs SET updated = 50 WHERE run_id = 'at-cutoff'")
+    con.execute("UPDATE runs SET updated = 50.01 WHERE run_id = 'after-cutoff'")
+    con.commit()
+    con.close()
+
+    assert store.prune_terminal(50) == 1
+    assert store.load("at-cutoff") is None
+    assert store.load("after-cutoff")["status"] == "done"
+
+
 def test_prune_terminal_preserves_corrupt_old_rows(tmp_path):
     p = tmp_path / "s.db"
     store = SQLiteStateStore(p)
