@@ -52,9 +52,8 @@ Design notes:
 - insert_chunk/insert_document/delete_document all pass refresh=True.
   This trades a little indexing throughput for immediate read-after-write
   consistency, which matters for tests and for RagLeap's own
-  insert-then-search usage pattern; a high-throughput bulk-ingest path
-  can be added later using the bulk API without refresh=True per call,
-  but is not implemented here (see known limitations).
+  insert-then-search usage pattern. bulk_insert_chunks() is opt-in and
+  lets callers batch chunks with an explicit refresh choice.
 - supports_sparse() returns False. OpenSearch *does* support real
   full-text/BM25 search via `match` queries on text-mapped fields, and
   even hybrid dense+sparse search via search pipelines, but neither
@@ -64,10 +63,6 @@ Design notes:
   hybrid-index note).
 
 Known limitations (stated honestly, not silently ignored):
-- No bulk-insert path yet - insert_chunk() indexes one document at a
-  time via the single-document index API, refreshed per call. Fine for
-  the moderate chunk counts this package's other backends are tested
-  with, but not optimized for very large ingests.
 - delete_document() issues a delete_by_query against the chunks index
   plus a direct delete against the documents-registry index; like
   RedisBackend's manual scan-then-delete, this is two real requests
@@ -76,11 +71,12 @@ Known limitations (stated honestly, not silently ignored):
 import datetime
 import json
 import logging
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional
 
 from ragleap.vectorstores.base import VectorBackend
 
 logger = logging.getLogger(__name__)
+MAX_BULK_BATCH_SIZE = 1000
 
 
 class OpenSearchBackend(VectorBackend):
@@ -250,6 +246,106 @@ class OpenSearchBackend(VectorBackend):
             },
             refresh=True,
         )
+
+    def bulk_insert_chunks(
+        self,
+        chunks: Iterable[Dict],
+        *,
+        batch_size: int = 500,
+        refresh: bool = False,
+    ) -> Dict:
+        """Index chunks through OpenSearch's bulk API in bounded batches.
+
+        Each item has the same fields as ``insert_chunk``:
+        ``document_id``, ``document_name``, ``chunk_index``, ``text``,
+        ``token_count``, ``embedding``, and optional ``metadata``.
+        Existing single-item methods keep their read-after-write refresh
+        behavior. This opt-in bulk method defaults to no refresh; pass
+        ``refresh=True`` when callers need immediate search visibility.
+
+        Returns counts of successfully indexed chunks and item-level
+        failures. A failure includes the document and chunk identifiers,
+        status, and error type, but not the raw server error message.
+        Transport-level failures raise from the OpenSearch client.
+        """
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int):
+            raise TypeError("batch_size must be an integer")
+        if not 1 <= batch_size <= MAX_BULK_BATCH_SIZE:
+            raise ValueError(
+                f"batch_size must be between 1 and {MAX_BULK_BATCH_SIZE}"
+            )
+
+        indexed = 0
+        failures = []
+        batch = []
+
+        def send_batch(items):
+            nonlocal indexed
+            body = []
+            for chunk in items:
+                document_id = str(chunk["document_id"])
+                chunk_index = chunk["chunk_index"]
+                body.extend((
+                    {"index": {"_index": self.index_name, "_id": f"{document_id}:{chunk_index}"}},
+                    {
+                        "embedding": chunk["embedding"],
+                        "document_id": document_id,
+                        "document_name": chunk["document_name"],
+                        "chunk_index": chunk_index,
+                        "token_count": chunk.get("token_count") or 0,
+                        "text": chunk["text"],
+                        "metadata": json.dumps(chunk.get("metadata") or {}),
+                        **(
+                            {"tenant_id": str(chunk["metadata"]["tenant_id"])}
+                            if chunk.get("metadata") and chunk["metadata"].get("tenant_id") is not None
+                            else {}
+                        ),
+                    },
+                ))
+
+            response = self._client.bulk(body=body, refresh=refresh)
+            items_response = response.get("items")
+            if not isinstance(items_response, list) or len(items_response) != len(items):
+                raise RuntimeError(
+                    "OpenSearch bulk response did not include one result per chunk"
+                )
+
+            for chunk, item_result in zip(items, items_response):
+                result = item_result.get("index", {})
+                error = result.get("error")
+                if error:
+                    failures.append({
+                        "document_id": str(chunk["document_id"]),
+                        "chunk_index": chunk["chunk_index"],
+                        "status": result.get("status"),
+                        "error_type": error.get("type") if isinstance(error, dict) else type(error).__name__,
+                    })
+                else:
+                    indexed += 1
+
+        for chunk in chunks:
+            if not isinstance(chunk, dict):
+                raise TypeError("each chunk must be a dictionary")
+            missing = {
+                "document_id", "document_name", "chunk_index",
+                "text", "token_count", "embedding",
+            } - chunk.keys()
+            if missing:
+                raise ValueError(f"chunk is missing required fields: {sorted(missing)}")
+            metadata = chunk.get("metadata")
+            if metadata is not None and not isinstance(metadata, dict):
+                raise TypeError("chunk metadata must be a dictionary")
+            if isinstance(chunk["chunk_index"], bool) or not isinstance(chunk["chunk_index"], int):
+                raise TypeError("chunk_index must be an integer")
+            batch.append(chunk)
+            if len(batch) == batch_size:
+                send_batch(batch)
+                batch = []
+
+        if batch:
+            send_batch(batch)
+
+        return {"indexed": indexed, "failures": failures}
 
     def search_dense(self, embedding: List[float], top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
         if not embedding:

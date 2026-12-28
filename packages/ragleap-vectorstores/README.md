@@ -82,3 +82,11 @@ from ragleap_vectorstores import OpenSearchBackend
 # use_ssl=True for a secured cluster.
 backend = OpenSearchBackend(opensearch_url="http://localhost:9200")
 ```
+
+For large ingestion jobs, `OpenSearchBackend.bulk_insert_chunks()` accepts an
+iterable of chunk dictionaries with the same fields as `insert_chunk()`. It
+uses bounded batches (default 500, maximum 1,000), returns an indexed count
+and item-level failures with document/chunk identifiers, and defaults to
+`refresh=False` for throughput. Pass `refresh=True` when the bulk-written
+chunks must be searchable immediately. The existing `insert_chunk()` method
+continues to refresh each write for read-after-write behavior.
