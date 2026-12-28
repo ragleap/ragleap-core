@@ -41,6 +41,30 @@ SaaS platform**, which this document does not have visibility into in
 detail — that needs its own dedicated review, likely with a lawyer, not
 just an engineering write-up.
 
+#### Package-level data flow: `ragleap-graph`
+
+This table describes the open-source graph package, not the commercial
+service. It is based on the current `GraphIndex` write path and
+`AuditLogger`; it is not a full application or provider audit.
+
+| Data | Processing and destination | Retention and deletion |
+|---|---|---|
+| `document_id`, `title`, `namespace`, and `user_id` supplied to `upsert_document()` | Stored as properties on the Neo4j `Document` node. `namespace` and `user_id` also partition graph keys and queries. | Neo4j retains them until an operator removes them. The package has no public document-erasure method or automatic expiry. |
+| Chunk text supplied by the caller | The default regex path extracts candidate entity names locally. The Neo4j write queries do not persist the raw chunk body. With `method="llm"` or relation extraction enabled, chunk text is sent to the configured `ragleap-rag` generation provider. With `cross_chunk_relations=True`, the package sends the concatenated document text for an additional relation pass. For those provider calls, supplied `domain_terms` are also included in the request. | The package does not control the configured provider's request retention or deletion. Caller-side logs are outside this package-level data map. Review the provider's terms before sending sensitive text. |
+| Extracted entity names and types; relation endpoints and types | Written to Neo4j as entity and relation data, with document links and aggregate weights. These derived values can still identify a person or reveal sensitive facts even though the graph write path does not persist raw chunk bodies. | No public erase operation or TTL is provided. Re-upserting replaces per-document links and contribution records, but it is not a complete document-erasure procedure. |
+| Optional audit fields: `user_id`, `namespace`, action, `document_id`, entity count, and detail | If `AuditConfig.database_url` is set, `AuditLogger` writes these fields to the caller's PostgreSQL database. It does not include chunk text in the audit row. | The logger creates no purge job or retention policy. The operator must set and verify PostgreSQL retention and backup handling. |
+| Neo4j and PostgreSQL connection settings | `GraphConfig` and `AuditConfig` receive connection values from the caller and pass them to their respective clients. The library does not load credentials from a secret manager. | The application that constructs these configs is responsible for storing and rotating credentials. |
+
+`namespace` and `user_id` are query and key fields, not authentication.
+The calling application must bind them to its authenticated user or tenant;
+passing the same field values is not an authorization check.
+
+The current graph package has no public `delete_document()` or
+`delete_namespace()` operation and no automatic retention window. Operators
+who need erasure must manage Neo4j directly and account for shared aggregate
+edges as well as document-linked records. A manual database deletion should
+be reviewed against the deployed schema and tested on a backup first.
+
 ### A2. GDPR principles — honest current state, not aspirational
 
 | Principle | Current state | Gap |
