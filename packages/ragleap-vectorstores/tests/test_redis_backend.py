@@ -69,6 +69,70 @@ def test_missing_search_module_raises(tmp_path):
         b.init_schema(dimensions=3)
 
 
+def _backend_with_index_error(monkeypatch, error):
+    import redis
+
+    class FakeIndex:
+        created = False
+
+        def info(self):
+            raise error
+
+        def create_index(self, schema, definition):
+            self.created = True
+
+    class FakeClient:
+        def __init__(self):
+            self.index = FakeIndex()
+
+        def execute_command(self, *args):
+            return [{b"name": b"search"}]
+
+        def ft(self, index_name):
+            return self.index
+
+    client = FakeClient()
+    monkeypatch.setattr(redis, "from_url", lambda *args, **kwargs: client)
+    backend = object.__new__(RedisBackend)
+    backend.redis_url = "redis://example.invalid/0"
+    backend.index_name = "test_index"
+    backend.key_prefix = "test:chunk:"
+    backend._tenant_field = True
+    return backend, client.index
+
+
+def test_init_schema_creates_index_only_for_known_missing_index(monkeypatch):
+    import redis
+
+    backend, index = _backend_with_index_error(
+        monkeypatch,
+        redis.exceptions.ResponseError("Unknown Index name test_index"),
+    )
+
+    backend.init_schema(dimensions=3)
+
+    assert index.created is True
+
+
+@pytest.mark.parametrize(
+    "error_factory",
+    [
+        lambda redis: redis.exceptions.ResponseError("permission denied"),
+        lambda redis: redis.exceptions.ConnectionError("connection refused"),
+    ],
+)
+def test_init_schema_propagates_unrelated_index_inspection_errors(monkeypatch, error_factory):
+    import redis
+
+    error = error_factory(redis)
+    backend, index = _backend_with_index_error(monkeypatch, error)
+
+    with pytest.raises(type(error), match=str(error)):
+        backend.init_schema(dimensions=3)
+
+    assert index.created is False
+
+
 def test_insert_and_search_dense_shape(backend):
     _seed(backend)
     results = backend.search_dense([0.1, 0.2, 0.3], top_k=5)

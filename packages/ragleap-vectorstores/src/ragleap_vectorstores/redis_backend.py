@@ -230,8 +230,9 @@ class RedisBackend(VectorBackend):
                 )
             logger.info(f"RedisBackend: index '{self.index_name}' already exists, reusing it")
             return
-        except Exception:
-            pass  # index doesn't exist yet - fall through and create it
+        except redis.exceptions.ResponseError as exc:
+            if "unknown index name" not in str(exc).lower():
+                raise
 
         schema = (
             TagField("document_id", case_sensitive=True),
