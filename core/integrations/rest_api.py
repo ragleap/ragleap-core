@@ -140,7 +140,7 @@ class RestAPIConnector(BaseDatabaseConnector):
     def test_connection(self) -> Tuple[bool, str]:
         try:
             endpoint = self.data_source.api_endpoint
-            headers = self.data_source.api_headers or {}
+            headers = dict(self.data_source.api_headers or {})
 
             if self.data_source.api_key:
                 headers['Authorization'] = f'Bearer {self.data_source.api_key}'
@@ -163,7 +163,7 @@ class RestAPIConnector(BaseDatabaseConnector):
     def fetch_data(self, user_identifier: str = None) -> List[Dict]:
         try:
             endpoint = self.data_source.api_endpoint
-            headers = self.data_source.api_headers or {}
+            headers = dict(self.data_source.api_headers or {})
 
             if self.data_source.api_key:
                 headers['Authorization'] = f'Bearer {self.data_source.api_key}'
