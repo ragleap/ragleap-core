@@ -176,6 +176,9 @@ class RestAPIConnector(BaseDatabaseConnector):
             if not response.ok:
                 raise RuntimeError(f"API returned status {response.status}")
 
+            if response.status == 204:
+                return []
+
             data = response.json()
             if not getattr(self.data_source, "single_page", False):
                 _check_not_paged(response, data)
