@@ -267,6 +267,10 @@ class OpenSearchBackend(VectorBackend):
         failures. A failure includes the document and chunk identifiers,
         status, and error type, but not the raw server error message.
         Transport-level failures raise from the OpenSearch client.
+
+        Input is validated as it is consumed, not materialized in advance.
+        If a later chunk is invalid after an earlier batch was sent, the
+        earlier batch may already be indexed; this operation is not atomic.
         """
         if isinstance(batch_size, bool) or not isinstance(batch_size, int):
             raise TypeError("batch_size must be an integer")
@@ -311,14 +315,37 @@ class OpenSearchBackend(VectorBackend):
                 )
 
             for chunk, item_result in zip(items, items_response):
-                result = item_result.get("index", {})
-                error = result.get("error")
-                if error:
+                result = (
+                    item_result.get("index")
+                    if isinstance(item_result, dict) and set(item_result) == {"index"}
+                    else None
+                )
+                if not isinstance(result, dict):
                     failures.append({
                         "document_id": str(chunk["document_id"]),
                         "chunk_index": chunk["chunk_index"],
-                        "status": result.get("status"),
-                        "error_type": error.get("type") if isinstance(error, dict) else type(error).__name__,
+                        "status": None,
+                        "error_type": "malformed_bulk_item",
+                    })
+                    continue
+
+                error = result.get("error")
+                status = result.get("status")
+                valid_status = (
+                    type(status) is int and 200 <= status < 300
+                )
+                if error or not valid_status:
+                    if isinstance(error, dict) and isinstance(error.get("type"), str):
+                        error_type = error["type"]
+                    elif error:
+                        error_type = type(error).__name__
+                    else:
+                        error_type = "unexpected_status"
+                    failures.append({
+                        "document_id": str(chunk["document_id"]),
+                        "chunk_index": chunk["chunk_index"],
+                        "status": status if type(status) is int else None,
+                        "error_type": error_type,
                     })
                 else:
                     indexed += 1

@@ -135,3 +135,49 @@ def test_bulk_insert_chunks_rejects_incomplete_response():
 
     with pytest.raises(RuntimeError, match="one result per chunk"):
         make_backend(client).bulk_insert_chunks([chunk("doc-a", 0)])
+
+
+@pytest.mark.parametrize(
+    "item_result",
+    [
+        {},
+        {"index": {"status": 503}},
+        {"index": {"status": "201"}},
+        {"index": {"status": True}},
+    ],
+)
+def test_bulk_insert_chunks_does_not_count_malformed_or_non_2xx_items_as_indexed(
+    item_result,
+):
+    client = BulkClient([{"errors": False, "items": [item_result]}])
+
+    result = make_backend(client).bulk_insert_chunks([chunk("doc-a", 0)])
+
+    assert result == {
+        "indexed": 0,
+        "failures": [{
+            "document_id": "doc-a",
+            "chunk_index": 0,
+            "status": item_result.get("index", {}).get("status")
+            if type(item_result.get("index", {}).get("status")) is int
+            else None,
+            "error_type": (
+                "unexpected_status"
+                if isinstance(item_result.get("index"), dict)
+                else "malformed_bulk_item"
+            ),
+        }],
+    }
+
+
+def test_bulk_insert_chunks_documents_partial_write_when_later_input_is_invalid():
+    client = BulkClient()
+    backend = make_backend(client)
+    valid = chunk("doc-a", 0)
+    invalid = {"document_id": "doc-b"}
+
+    with pytest.raises(ValueError, match="missing required fields"):
+        backend.bulk_insert_chunks([valid, invalid], batch_size=1)
+
+    assert len(client.calls) == 1
+    assert client.calls[0]["body"][1]["document_id"] == "doc-a"
