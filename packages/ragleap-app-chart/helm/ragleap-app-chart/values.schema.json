@@ -1,0 +1,98 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["services"],
+  "properties": {
+    "services": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "image", "port"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+          },
+          "image": {"type": "string", "minLength": 1},
+          "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "replicaCount": {"type": "integer", "minimum": 1},
+          "persistent": {"type": "boolean"},
+          "mountPath": {"type": "string", "pattern": "^/[^\\s]*$"},
+          "storage": {"type": "string", "minLength": 1},
+          "storageClassName": {"type": "string"},
+          "accessModes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod"]
+            }
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "uniqueItems": true
+          },
+          "expose": {"type": "boolean"},
+          "hostname": {"type": "string", "minLength": 1},
+          "command": {"type": "array", "items": {"type": "string"}},
+          "args": {"type": "array", "items": {"type": "string"}},
+          "env": {"type": "array", "items": {"type": "object"}},
+          "nodeSelector": {"type": "object"},
+          "tolerations": {"type": "array", "items": {"type": "object"}},
+          "affinity": {"type": "object"},
+          "startupProbe": {"type": "object"},
+          "readinessProbe": {"type": "object"},
+          "livenessProbe": {"type": "object"},
+          "resources": {"type": "object"},
+          "securityContext": {
+            "type": "object",
+            "properties": {
+              "runAsUser": {
+                "oneOf": [
+                  {"type": "integer", "minimum": 0},
+                  {"type": "string", "pattern": "^[0-9]+$"}
+                ]
+              }
+            }
+          },
+          "initChown": {"type": "boolean"},
+          "autoscaling": {
+            "type": "object",
+            "properties": {
+              "enabled": {"type": "boolean"},
+              "minReplicas": {"type": "integer", "minimum": 1},
+              "maxReplicas": {"type": "integer", "minimum": 1},
+              "targetCPUUtilizationPercentage": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              }
+            }
+          },
+          "pdb": {
+            "type": "object",
+            "properties": {
+              "enabled": {"type": "boolean"},
+              "minAvailable": {
+                "oneOf": [
+                  {"type": "integer", "minimum": 0},
+                  {"type": "string", "pattern": "^(100|[1-9]?[0-9])%$"}
+                ]
+              }
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "defaultResources": {"type": "object"},
+    "defaultSecurityContext": {"type": "object"},
+    "ingress": {"type": "object"}
+  },
+  "additionalProperties": true
+}

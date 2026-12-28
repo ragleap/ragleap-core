@@ -1,6 +1,7 @@
 """Write path: every learn_from_* entry point + auto_learn_from_all, ported from skill_context.py."""
 import logging
 
+from core.action_result import result_for_storage
 from core.employees import memory, profile
 from core.employees._db import get_connection
 
@@ -58,6 +59,10 @@ def learn_from_owner_approval(action_type, action_detail, outcome, approved: boo
     rejected this kind of action before" as context for a role
     considering a similar action again.
     """
+    outcome = result_for_storage(action_type, outcome)
+    if action_type == "preview_change":
+        # The first line is the path; never learn the proposed replacement text.
+        action_detail = result_for_storage(action_type, action_detail)
     if approved:
         text = f"OWNER APPROVED ACTION [{action_type}]: {action_detail[:300]}\nOutcome: {outcome[:200]}"
         tags = ["learned_pattern", "approval", "owner_approved", action_type]

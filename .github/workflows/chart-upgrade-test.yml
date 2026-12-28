@@ -2,7 +2,7 @@ name: chart-upgrade-test
 
 # Upgrade test for the ragleap-ops chart: install a PUBLISHED version from PyPI on a throwaway kind cluster, write data,
 # helm upgrade to the chart in this checkout, and check that the databases were not restarted and the data survived.
-# Manual (workflow_dispatch, with a from_version input) or when a PR changes this file or the script. Not a required check.
+# Manual (workflow_dispatch, with a from_version input) or when a PR changes the ragleap-ops chart or this test. Not a required check.
 on:
   workflow_dispatch:
     inputs:
@@ -15,6 +15,8 @@ on:
     paths:
       - .github/workflows/chart-upgrade-test.yml
       - .github/scripts/chart-upgrade-test.sh
+      - packages/ragleap-ops/helm/**
+      - packages/ragleap-ops/pyproject.toml
 
 permissions:
   contents: read

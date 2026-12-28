@@ -11,6 +11,10 @@ pip install ragleap-rag
 uv add ragleap-rag[gemini]
 ```
 
+## Security notice: orjson (December 2026)
+
+`orjson` has critical vulnerabilities with no fixed release ([details](https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/)). ragleap-rag does not depend on it, but older `pinecone` and `pymilvus` releases install it. If you use those extras, upgrade to `pinecone>=11.1.0` and `pymilvus>=3.0.5`, then run `pip uninstall orjson` if nothing else needs it. Do not downgrade `orjson`: older versions may be affected too.
+
 ## Quickstart
 
 You'll need two things: a PostgreSQL database with the
@@ -550,6 +554,7 @@ Database connections are pooled internally (min 1, max 10 by default) rather tha
 Query embeddings are also cached in memory (LRU, 1000 entries by default) - repeated identical questions skip a redundant embedding call. This caches embeddings only, never full answers, since with conversation memory the same question can legitimately produce different answers depending on session history. Check cache effectiveness with rag.cache_stats(), or disable with cache_enabled=False.
 
 For multi-process deployments (multiple Gunicorn or Celery workers), the in-memory cache doesn't help across processes - each worker has its own separate cache, so a hit in one worker is invisible to the others. Setting `cache_backend="redis"` (with the `[redis]` extra and a `redis_url`) shares the query embedding cache across all worker processes via Redis, with a configurable `cache_ttl_seconds` (default 86400 = 24h).
+Redis cache keys are fixed-length hashes of the model and query pair; the raw query text is not included in the key.
 
 ```python
 rag = RagLeap(
@@ -634,7 +639,7 @@ See `examples/05_celery_background_tasks.py` for the full runnable version.
 ## How it fits together
 
 <!-- AUTO-STATS:START -->
-**Current: v0.16.0** · 504 tests collected
+**Current: v0.12.10** · 308 tests
 <!-- AUTO-STATS:END -->
 
 <img src="https://mermaid.ink/svg/Zmxvd2NoYXJ0IFRECiAgICBjbGFzc0RlZiBpbmdlc3QgZmlsbDojMWUzYTVmLHN0cm9rZTojNGE5MGQ5LGNvbG9yOiNmZmYKICAgIGNsYXNzRGVmIHF1ZXJ5IGZpbGw6IzNkMjY0NSxzdHJva2U6I2E4NTVmNyxjb2xvcjojZmZmCiAgICBjbGFzc0RlZiBzdG9yZSBmaWxsOiMxYTRkM2Esc3Ryb2tlOiMyMmM1NWUsY29sb3I6I2ZmZgoKICAgIHN1YmdyYXBoIEluZ2VzdFsiSW5nZXN0aW9uIl0KICAgICAgICBTb3VyY2VzWyJUZXh0LCAyOCBmb3JtYXRzLDxici8-VVJMcywgaW1hZ2VzLCBhdWRpbywgdmlkZW8iXTo6OmluZ2VzdAogICAgICAgIFNvdXJjZXMgLS0-IEluZ2VzdDFbInJhZy5pbmdlc3QoLi4uKTxici8-Y2h1bmsgLT4gZW1iZWQgLT4gc3RvcmUiXTo6OmluZ2VzdAogICAgZW5kCgogICAgSW5nZXN0MSAtLT4gVmVjdG9yU3RvcmVbIlZlY3RvciBiYWNrZW5kIChwbHVnZ2FibGUpPGJyLz5wZ3ZlY3RvciBkZWZhdWx0LCBvciBGQUlTUy9QaW5lY29uZS88YnIvPldlYXZpYXRlL1FkcmFudC9NaWx2dXMgdmlhIHZlY3Rvcl9iYWNrZW5kPSJdOjo6c3RvcmUKCiAgICBzdWJncmFwaCBRdWVyeVsiUXVlcnkiXQogICAgICAgIEFza1sicmFnLmFzayguLi4pIl06OjpxdWVyeSAtLT4gUmV3cml0ZVsicXVlcnlfcmV3cml0ZT0gKG9wdGlvbmFsKTxici8-Y29udGV4dHVhbCwgaHlkZSwgbXVsdGlfcXVlcnkiXTo6OnF1ZXJ5CiAgICAgICAgUmV3cml0ZSAtLT4gSHlicmlkWyJIeWJyaWQgcmV0cmlldmU8YnIvPmRlbnNlICsgc3BhcnNlIChSUkYpIl06OjpxdWVyeQogICAgICAgIEh5YnJpZCAtLT4gR2VuWyJHZW5lcmF0aW9uPGJyLz50ZW1wIC8gcHJvbXB0IC8gcmVzcG9uc2VfZm9ybWF0Il06OjpxdWVyeQogICAgICAgIEdlbiAtLT4gRmFsbGJhY2tbIkZhbGxiYWNrIGNoYWluPGJyLz5vbiBwcmltYXJ5IHByb3ZpZGVyIGZhaWx1cmUiXTo6OnF1ZXJ5CiAgICAgICAgR2VuIC0tPiBDb3N0WyJDb3N0IHRyYWNraW5nICsgZ3VhcmRyYWlsczxici8-cmVhbCB0b2tlbiB1c2FnZSAtPiBjb3N0X3VzZCJdOjo6cXVlcnkKICAgICAgICBDb3N0IC0tPiBNZW1vcnlbIkNvbnZlcnNhdGlvbiBtZW1vcnkgKFBvc3RncmVzKTxici8-b3B0aW9uYWwgc2Vzc2lvbl9pZCJdOjo6cXVlcnkKICAgIGVuZAoKICAgIFZlY3RvclN0b3JlIC0tPiBIeWJyaWQK" alt="ragleap-rag request pipeline" width="100%">

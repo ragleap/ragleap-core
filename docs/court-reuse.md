@@ -9,7 +9,7 @@ Status: **library only, nothing calls it yet** (issue #2083 part 1, part of #207
 - `get_or_call(tenant, case, key, call, accept)` makes a call once. Identical calls at the same time wait for the first. Failed and rejected answers are not kept.
 - `summarize(tenant, case, source, evidence_id, model, prompt_version, summarizer)` summarizes a source once. The summary must cite the evidence id. A changed source, model or prompt version is a new summary.
 - `key_of(...)` is exact: no lower-casing or space folding.
-- `forget(tenant, case)` drops a case. A call of the case that is still running gives its answer to its own caller only: it is not kept and not counted. Callers waiting for that call get `forgotten`. A call that starts after `forget` is a new call. `stats(tenant, case)` shows calls, reuses, tokens spent and saved.
+- `forget(tenant, case)` drops a case. Waiting callers get `forgotten` at once. If erasure happens before the original call finalizes its outcome under the store lock, it returns `{"ok": false, "error": "forgotten"}` when it finishes, even if the model fails or its answer is rejected. It does not return the old text or token count, and the store does not keep or count it. An outcome finalized before erasure cannot be recalled; `forget` does not cancel the running function. A call that starts after `forget` is a new call. `stats(tenant, case)` shows calls, reuses, tokens spent and saved.
 
 ## Measures
 

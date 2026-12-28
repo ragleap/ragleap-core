@@ -14,7 +14,10 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from core import agent_loop, autonomy, file_access
+from core.action_result import ActionResult
 from core.employees import actions
+from tests.test_file_tools import (  # noqa: F401
+    HOSTILE, READ_ANSWERS, READ_IDS, answering, check_read_outcome, check_request, check_run_taint, drive, said)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("sandbox_runner_preview", ROOT / "sandbox" / "runner.py")
@@ -270,6 +273,11 @@ def test_the_call_sends_only_op_grant_path_and_text(on, monkeypatch):
     assert "a" * 16 in out and "a" * 17 not in out
 
 
+def test_the_whole_request_of_a_preview(on, monkeypatch):
+    check_request(monkeypatch, lambda: file_access.preview_change("notes", "todo.txt\nnew!"),
+                  {"op": "preview", "grant": "notes", "path": "todo.txt", "text": "new!"})
+
+
 def test_refusals_and_errors_are_plain(on, monkeypatch):
     assert "read-only" in file_access.preview_change("ro", "a.txt\nx")
     assert "refused" in file_access.preview_change("nope", "a.txt\nx")
@@ -295,3 +303,58 @@ def test_dispatch_taint_and_external_content(on, monkeypatch):
     sample = file_access._format_preview("notes", "a.txt", {"exists": True, "old_size": 1, "new_size": 2, "added": 1,
                                                              "removed": 0, "diff": "+x\n"})
     assert agent_loop._taints("preview_change", "executed"), sample
+
+
+# ---------------- what became of a preview: typed results ----------------
+
+LABEL = "File change preview"
+
+
+@pytest.mark.parametrize("name,answer,effect,reason,text", READ_ANSWERS, ids=READ_IDS)
+def test_each_answer_of_the_runner_says_what_became_of_a_preview(on, monkeypatch, name, answer, effect, reason, text):
+    answering(monkeypatch, answer)
+    check_read_outcome(file_access.preview_change("notes", "a.txt\nx"), "preview_change", LABEL, effect, reason, text)
+
+
+@pytest.mark.parametrize("grant,content,reason,text", [
+    ("notes", "  ", "refused_input", "refused (bad path)"),
+    ("notes", None, "refused_input", "refused (bad path)"),
+    ("notes", "../a.txt\nx", "refused_input", "refused (bad path)"),
+    ("ro", "a.txt\nx", "refused_target", "refused (this grant is read-only)"),
+    ("nope", "a.txt\nx", "refused_target", "refused (unknown grant)"),
+    (None, "a.txt\nx", "refused_target", "refused (unknown grant)"),
+], ids=["empty", "not text", "bad path", "read grant", "unknown grant", "no grant"])
+def test_a_preview_refused_in_the_app_is_typed_and_makes_no_call(on, monkeypatch, grant, content, reason, text):
+    seen = answering(monkeypatch, RuntimeError("not expected"))
+    check_read_outcome(file_access.preview_change(grant, content), "preview_change", LABEL, "not_run", reason, text)
+    assert seen == []
+
+
+def test_a_preview_with_the_tools_off_is_typed(on, monkeypatch):
+    monkeypatch.delenv("FILE_TOOLS_ENABLED")
+    check_read_outcome(file_access.preview_change("notes", "a.txt\nx"), "preview_change", LABEL, "not_run", "not_enabled",
+                       "refused (not enabled)")
+
+
+def test_an_error_before_the_preview_call_is_logged_and_unknown(on, monkeypatch, caplog):
+    def broken():
+        raise RuntimeError("boom")
+    monkeypatch.setattr(file_access, "grant_names", broken)
+    check_read_outcome(file_access.preview_change("notes", "a.txt\nx"), "preview_change", LABEL, "unknown", "outcome_unknown",
+                       "failed; see server logs.")
+    assert [r for r in caplog.records if r.name == "core.file_access"]
+
+
+def test_a_preview_is_done_whatever_the_file_says(on, monkeypatch):
+    answering(monkeypatch, Resp(200, {"ok": True, "result": {"op": "preview", "exists": True, "added": 1, "removed": 0,
+                                                             "diff": "+build: failed"}}))
+    r = file_access.preview_change("notes", "a.txt\nx")
+    assert autonomy.result_failed(r) is None and r.endswith("+build: failed")
+    assert isinstance(r, ActionResult) and r.effect == "done"
+
+
+@pytest.mark.parametrize("answer,tainted", [(said(HOSTILE), True), (Resp(500, {}), True), (Resp(429, {}), False)],
+                         ids=["script error", "500", "busy"])
+def test_a_failed_preview_still_taints_the_run_unless_nothing_was_read(on, drive, monkeypatch, answer, tainted):  # noqa: F811
+    answering(monkeypatch, answer)
+    check_run_taint(drive("preview_change", "notes", "a.txt\nx"), "error", tainted)

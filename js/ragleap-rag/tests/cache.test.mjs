@@ -22,6 +22,16 @@ test("cache key includes the embedding model", () => {
   assert.equal(cache.get("same query", "model-b"), null);
 });
 
+test("a colon in the model or the query does not mix up entries", () => {
+  const cache = new QueryEmbeddingCache();
+
+  cache.set("secret query:b", "provider", [0.1]);
+
+  assert.equal(cache.get("b", "provider:secret query"), null);
+  cache.set("b", "provider:secret query", [0.2]);
+  assert.deepEqual(cache.get("secret query:b", "provider"), [0.1]);
+});
+
 test("cache evicts the least recently used entry", () => {
   const cache = new QueryEmbeddingCache(2);
 

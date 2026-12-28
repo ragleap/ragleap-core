@@ -8,6 +8,10 @@ With `imagine`, a run that cannot decide asks for new hypotheses, which stay unv
 With `packages=True` (needs a registry), each planned question is a work package in the log, and each ends with its claim or with why it has none.
 With `fits(question, claim, evidence)`, a claim must answer its question before the proof gate.
 With a trusted `relevance` checker, remaining claim checks, rebuttals and the original problem must be addressed before closure.
+A calculation given without "claimed" is worked out here, and "{c1}", "{c2}" ... in the text become the results, so that no model
+does the arithmetic. Which numbers go into the formula is still the model's choice.
+With `second(problem, evidence)` (needs `final=True`), a run that would close asks a second agent, which sees no claim, for its own value;
+unless it equals the "value" of the final answer the run is "cannot decide". Agreement lowers the risk of a wrong close, it is not proof.
 With `final=True`, the problem itself is also a question (id "final"), so the run has to answer what was asked, not only its parts.
 With `bench`, distinct host-configured judge families vote on a closed run, and `proof.admit_verdict` checks the verdict."""
 import re
@@ -15,7 +19,7 @@ from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
-from core.court import critic_proposals, crossexam, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
+from core.court import critic_proposals, crossexam, forensics, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
 from core.court import tokens as tokens_
 from core.court import packages as work
 from core.court import registry as teams
@@ -200,6 +204,52 @@ def _cited(forms, lines):
         return ""
 
 
+def _same_value(mine, other):
+    """True only for two equal known values: equal numbers, or the same words."""
+    words = [" ".join(v.lower().replace(",", "").split()).rstrip(".") if isinstance(v, str) else "" for v in (mine, other)]
+    if not all(words) or "cannot decide" in words:
+        return False
+    numbers = [forensics.parse_number(w) for w in words]
+    if all(n is not None for n in numbers):
+        return numbers[0] == numbers[1]
+    return words[0] == words[1]
+
+
+def _second_opinion(case_id, problem, evidence, second, mine, out):
+    other = _call(second, problem, [dict(e) for e in evidence])
+    other = other if isinstance(other, str) else ""
+    out["value"], out["second_value"] = mine if isinstance(mine, str) else "", other[:MAX_TEXT]
+    if _same_value(mine, other):
+        return None
+    out["state"] = "cannot decide"
+    out["open"] = out["open"] + [{"id": "final", "question": problem, "why": ["second_disagrees"]}]
+    noted = prooflog.append(case_id, "note", "orchestrator", {"missing": ["the second agent did not reach the same value"]})
+    return None if noted["ok"] else noted
+
+
+def _work_out(answer):
+    """(the answer with each unclaimed calculation worked out and put into the text, None), or (answer, why it cannot be)."""
+    given = answer.get("calculations")
+    if not isinstance(given, list):
+        return answer, None
+    text, done = answer["text"], []
+    for number, item in enumerate(given[:MAX_QUESTIONS], 1):
+        if not isinstance(item, dict) or "claimed" in item:
+            done.append(item)
+            continue
+        expression = item.get("expression")
+        value = forensics.calculate(expression) if isinstance(expression, str) else {"ok": False}
+        if not value["ok"] or len(forensics.numbers_in(expression)) < 2:            # a bare figure is not a calculation
+            return answer, "bad_calculation"
+        text = text.replace("{c%d}" % number, value["decimal"])
+        if isinstance(answer.get("value"), str):
+            answer = dict(answer, value=answer["value"].replace("{c%d}" % number, value["decimal"]))
+        done.append(dict(item, claimed=value["decimal"]))
+    if "{c" in text or not _text(text):
+        return answer, "unfilled_result"
+    return dict(answer, text=text, calculations=done), None
+
+
 def _cross_examine(case_id, claims, criticise, defend, relevance):
     """One round: the critic proposes questions on each claim, the claim's agent answers, then the round is closed.
     `claims` are the ledger rows. Returns None, or the error that stopped it."""
@@ -267,7 +317,7 @@ def _cross_examine(case_id, claims, criticise, defend, relevance):
 
 
 def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None, ladder=None,
-             registered=None, imagine=None, report=False, bench=None, packages=False, fits=None, relevance=None, bench_families=None, final=False):
+             registered=None, imagine=None, report=False, bench=None, packages=False, fits=None, relevance=None, bench_families=None, final=False, second=None):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     If supplied, fits(question, claim, evidence) is the per-claim relevance check. Its existing refusal contract is unchanged.
@@ -286,6 +336,9 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
         return {"ok": False, "error": "bad_request"}
     if fits is not None and not callable(fits):
         return {"ok": False, "error": "bad_request"}
+    if second is not None and not (callable(second) and final is True and second is not answer):
+        return {"ok": False, "error": "bad_request"}
+    values = {}
     if type(final) is not bool:
         return {"ok": False, "error": "bad_request"}
     if ((relevance is not None and (not callable(relevance)
@@ -349,6 +402,10 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
                 need = got.get("missing") if isinstance(got, dict) else None
                 reasons[qid] = ["missing: " + need.strip()] if _text(need) else ["no_answer"]
                 continue
+            got, problem_with_sum = _work_out(got)
+            if problem_with_sum:
+                reasons[qid] = [problem_with_sum]
+                continue
             candidate = {k: got.get(k, []) for k in ("evidence", "calculations", "quotes")}
             candidate["text"] = got["text"]
             cited = candidate["evidence"]
@@ -374,6 +431,7 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
                 return logged
             if result["ok"]:
                 claims[qid] = result["ref"]
+                values[qid] = got.get("value")
                 reasons.pop(qid, None)
                 if team:
                     failed = team.end(qid, claim=result["ref"])
@@ -405,6 +463,11 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
                 return failed
         team.finish()
     out = _finish(case_id, problem, questions, claims, reasons, done, criticise, defend, relevance, evidence)
+    if second and out["ok"] and out["state"] == "closed":
+        mine = next((values.get(q) for q, text in questions.items() if text == problem), None)
+        failed = _second_opinion(case_id, problem, evidence, second, mine, out)
+        if failed:
+            return failed
     asked = {ref: questions[qid] for qid, ref in claims.items()}
     if out["ok"]:
         for item in out["open"]:

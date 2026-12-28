@@ -1,7 +1,8 @@
 """request_access: the agent can only ask. It never supplies a path, always needs approval, grants nothing."""
 import pytest
 
-from core import autonomy, file_access
+from core import autonomy, file_access, tenant
+from core.action_result import ActionResult
 from core.employees import actions
 
 
@@ -91,3 +92,27 @@ def test_even_in_full_mode_a_request_waits_for_the_owner(monkeypatch):
     res = autonomy.execute_or_request(
         action_type="request_access", channel="files_request", target="docs", content="why")
     assert res["status"] == "pending_approval", res
+
+
+# ---------------- typed results ----------------
+
+def check_refused(r, wording):
+    assert autonomy.result_failed(r) == "refused_input"
+    assert isinstance(r, ActionResult) and r.effect == "not_run"
+    assert r == f"Access request: refused ({wording})"
+
+
+@pytest.mark.parametrize("name", ["../etc", "", None, "a" * 33])
+def test_a_request_with_a_bad_name_is_refused_and_typed(name):
+    check_refused(file_access.access_request_text(name), "bad grant name")
+
+
+def test_a_name_that_is_too_long_with_its_tenant_is_refused_and_typed(monkeypatch):
+    monkeypatch.setenv("MULTI_TENANT_ENABLED", "true")
+    with tenant.use_tenant("acme"):
+        check_refused(file_access.access_request_text("x" * 30), "the grant name is too long once the tenant is added; use a shorter name")
+
+
+def test_an_approved_request_is_done(on):
+    r = autonomy._send_via_channel("files_request", "docs", "why")
+    assert isinstance(r, ActionResult) and r.effect == "done" and autonomy.result_failed(r) is None

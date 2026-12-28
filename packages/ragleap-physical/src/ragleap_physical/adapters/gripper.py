@@ -194,8 +194,8 @@ class FakeGripperAdapter(Adapter):
         count = 0
         while self.t < target_time - 1e-9 and count < steps and not self.stopped:
             self.position, self.velocity = self._advance_position(self.position, self.target)
-            self.t += self.dt_s
             self.step += 1
+            self.t = self.step * self.dt_s  # not t += dt: the sum drifts from step * dt and the Bridge reads the drift as no progress
             count += 1
         return self.t >= target_time - 1e-9
 

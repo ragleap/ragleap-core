@@ -8,7 +8,7 @@ the package.
 """
 from ragleap.vectorstores.base import VectorBackend
 
-__version__ = "0.7.1"
+__version__ = "0.8.0"
 
 __all__ = ["VectorBackend", "__version__"]
 
