@@ -48,6 +48,7 @@ import base64
 import itertools
 import json
 import logging
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -215,11 +216,23 @@ class McpConfig:
             if entry not in cleaned:
                 cleaned.append(entry)
         self.allowed_tools = cleaned
-        for attr in ("max_result_chars", "max_description_chars", "max_schema_chars",
-                     "total_timeout", "op_timeout", "max_response_bytes"):
+        for attr in ("max_result_chars", "max_description_chars", "max_schema_chars", "max_response_bytes"):
             value = getattr(self, attr)
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-                raise McpConfigError(f"{attr} must be a positive number")
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise McpConfigError(f"{attr} must be a positive integer")
+        for attr in ("total_timeout", "op_timeout"):
+            value = getattr(self, attr)
+            try:
+                valid_timeout = (
+                    not isinstance(value, bool)
+                    and isinstance(value, (int, float))
+                    and math.isfinite(float(value))
+                    and value > 0
+                )
+            except OverflowError:
+                valid_timeout = False
+            if not valid_timeout:
+                raise McpConfigError(f"{attr} must be a finite positive number")
         if self.policy is not None:
             if not isinstance(self.policy, McpPolicy):
                 raise McpConfigError("policy must be an McpPolicy")
