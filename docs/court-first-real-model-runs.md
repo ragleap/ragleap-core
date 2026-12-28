@@ -148,3 +148,19 @@ A much simpler setup, without the loop: two models each answer alone with a calc
 In 4 of the 11 "cannot decide" cases that was the right outcome. Graded by hand; in one case a model's written answer was counted instead of its formula.
 
 **What this shows, and no more:** on these small cases, asking for agreement removed the wrong answers and gave up many right ones. One run each, 18 cases. Two models can share a mistake, so this is not a guarantee.
+
+## Three models, twelve new cases
+
+Answers fixed before the run: `qwen2.5:7b`, `llama3.1:8b` and `gemma2:9b`, each alone with a calculator.
+
+| 12 cases | Answered right | Answered wrong | Cannot decide |
+|---|---|---|---|
+| `qwen2.5:7b` alone | 6 | 4 | 2 |
+| `llama3.1:8b` alone | 5 | 5 | 2 |
+| `gemma2:9b` alone | 5 | 4 | 3 |
+| First two must agree | 4 | **1** | 7 |
+| All three must agree | 3 | 0 | 9 |
+
+**Two models can agree on the same wrong answer**: both subtracted returned units instead of adding them. The third model disagreed. With three, no wrong answer got through here, and only 3 of 12 were answered.
+
+Also seen: two models filled in a formula while answering "cannot decide", and the test script used the formula. The court's function now lets "cannot decide" stand. The table shows the script as it ran.
