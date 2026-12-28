@@ -99,7 +99,7 @@ def test_loop_prompt_keeps_prior_step_results_as_a_prefix():
     first = {"tool": "read_file", "target": "notes.txt", "observation": "first result",
              "status": "executed"}
     second = {"tool": "read_file", "target": "more.txt", "observation": "second result",
-              "status": "executed"}
+              "status": "pending_approval"}
     one_step_prompt = agent_loop._build_prompt({**base, "steps": [first]}, tools, 3)
     two_step_prompt = agent_loop._build_prompt({**base, "steps": [first, second]}, tools, 2)
 
@@ -107,15 +107,43 @@ def test_loop_prompt_keeps_prior_step_results_as_a_prefix():
     two_step_prefix = two_step_prompt.split("You may take up to", 1)[0]
     assert two_step_prefix.startswith(one_step_prefix)
     assert (
-        "STEP 1\nACTION: read_file -> notes.txt\nRESULT:\n"
+        "STEP 1\nACTION: read_file -> notes.txt\nSTATUS: executed\nRESULT:\n"
         "<observation>\nfirst result\n</observation>" in two_step_prompt
     )
     assert two_step_prompt.index("STEP 2") < two_step_prompt.index("You may take up to")
-    assert "executed" not in two_step_prompt
+    assert "STATUS: executed" in two_step_prompt
+    assert "STATUS: pending_approval" in two_step_prompt
     assert two_step_prompt.endswith(
         'Reply with ONLY one JSON object: {"tool": "<action name or done>", "target": "<per the action>", '
         '"content": "<the message, code, command or reason>", "subject": "<email subject, optional>"}'
     )
+
+
+def test_loop_prompt_limits_each_step_target_to_120_characters():
+    target = "x" * 121
+
+    result = agent_loop._step_results_block([{
+        "tool": "read_file",
+        "target": target,
+        "status": "executed",
+        "observation": "result",
+    }])
+
+    assert "ACTION: read_file -> " + ("x" * 120) in result
+    assert "x" * 121 not in result
+
+
+@pytest.mark.parametrize(
+    "status", ["executed", "pending_approval", "skipped", "error", "refused"]
+)
+def test_loop_prompt_keeps_step_status(status):
+    result = agent_loop._step_results_block([{
+        "tool": "send_message",
+        "status": status,
+        "observation": "result",
+    }])
+
+    assert f"STATUS: {status}" in result
 
 
 def test_run_allocates_its_id_before_the_first_planning_call(monkeypatch):

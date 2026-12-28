@@ -533,9 +533,10 @@ def _step_results_block(steps: List[Dict]) -> str:
     parts, used = [], 0
     for i, step in enumerate(steps, 1):
         tool = _neutral(str(step.get("tool") or "unknown"), "step")
-        target = str(step.get("target") or "")
+        target = " ".join(str(step.get("target") or "").split())[:120]
         action = f"{tool} -> {_neutral(target, 'step')}" if target else tool
-        head = f"STEP {i}\nACTION: {action}\nRESULT:\n"
+        status = _neutral(str(step.get("status") or "unknown"), "step")
+        head = f"STEP {i}\nACTION: {action}\nSTATUS: {status}\nRESULT:\n"
         observation = _neutral(str(step.get("observation") or "(no text result)"), "observation")[:OBS_CAP]
         chunk = f"{head}<observation>\n{observation}\n</observation>\nEND STEP"
         if used + len(chunk) > OBS_PROMPT_CAP:
