@@ -21,6 +21,8 @@ def value_of(reply):
         return "", "no_reply"
     formula = reply.get("formula")
     formula = formula.replace(",", "").strip() if isinstance(formula, str) else ""
+    if _clean(reply.get("answer")) == "cannot decide":          # seen in a real run: a formula was filled in beside this answer
+        return "cannot decide", ""
     if len(formula) <= MAX_TEXT and _FORMULA.fullmatch(formula):
         got = forensics.calculate(formula)
         return (got["decimal"], "") if got["ok"] else ("", "bad_formula")

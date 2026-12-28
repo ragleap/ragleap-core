@@ -76,3 +76,9 @@ def test_the_outcome_is_noted_in_the_log():
             conn.commit()
         finally:
             conn.close()
+
+
+def test_cannot_decide_beside_a_formula_stays_cannot_decide():
+    reply = {"formula": "500 + 500", "answer": "Cannot decide."}
+    assert A.value_of(reply) == ("cannot decide", "")
+    assert decide(says(**reply), says(formula="1000"))["state"] == "cannot decide"
