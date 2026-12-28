@@ -84,7 +84,7 @@ def test_deadline_with_fake_clock():
         d.check("work")
 
 
-@pytest.mark.parametrize("bad", [-1, True, "5", None])
+@pytest.mark.parametrize("bad", [-1, True, "5", None, float("nan"), float("inf"), float("-inf")])
 def test_deadline_rejects_bad_seconds(bad):
     with pytest.raises(ValueError):
         Deadline(bad)
