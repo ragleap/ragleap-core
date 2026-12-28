@@ -188,7 +188,11 @@ class RestAPIConnector(BaseDatabaseConnector):
                         return data[key]
                 return [data]
 
-            return []
+            if data is None:
+                return []
+            raise RuntimeError(
+                "REST API returned unsupported JSON type: %s" % type(data).__name__
+            )
 
         except http_client.HttpClientError as e:
             logger.error(f"REST API fetch refused or failed ({e.code})")
