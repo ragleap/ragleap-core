@@ -64,6 +64,10 @@ class ResumeError(ValueError):
     """resume() was called wrongly: unknown run, run not awaiting approval, or a bad decision."""
 
 
+class AgentChangedError(ResumeError):
+    """resume() was refused because the agent is not the one that paused the run. The run stays paused."""
+
+
 ANSWER_CAP = 800  # characters of a child's answer returned to the parent
 MAX_VIA = 3  # a nested pause passes through at most this many child runs (the depth ceiling)
 EXECUTED_CAP = 20  # entries kept in an executed_before_pause list
@@ -423,7 +427,7 @@ class Agent:
             matches = False
         if not matches:
             self._audit_fingerprint_event(state, "resume.refused", reason="agent_changed")
-            raise ResumeError("the agent changed since the run was paused")
+            raise AgentChangedError("the agent changed since the run was paused")
 
     def _audit_fingerprint_event(self, state: Dict[str, Any], event: str, **data: Any) -> None:
         """Record only scope, a short run identifier, and fixed event metadata."""
