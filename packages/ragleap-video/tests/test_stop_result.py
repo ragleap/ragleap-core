@@ -54,3 +54,40 @@ def test_times_out_of_order_are_refused():
 def test_record_is_frozen():
     with pytest.raises(dataclasses.FrozenInstanceError):
         make().frames_delivered = 4
+
+
+@pytest.mark.parametrize("name", ["frames_delivered", "frames_dropped_after_withdrawal"])
+@pytest.mark.parametrize("value", [-1, True, 1.5, "1"])
+def test_frame_counts_must_be_nonnegative_integers(name, value):
+    with pytest.raises(ValueError, match="non-negative integer"):
+        make(**{name: value})
+
+
+@pytest.mark.parametrize("name", ["withdrawn_at", "gate_closed_at", "stopped_at", "stop_bound"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_required_times_and_bound_must_be_finite(name, value):
+    with pytest.raises(ValueError):
+        make(**{name: value})
+
+
+@pytest.mark.parametrize("name", ["last_frame_delivered_at", "last_frame_emitted_at"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_optional_frame_times_must_be_finite(name, value):
+    with pytest.raises(ValueError, match="finite or None"):
+        make(**{name: value})
+
+
+@pytest.mark.parametrize("name,value", [
+    ("stop_bound", 0),
+    ("stop_bound", -1),
+    ("last_frame_delivered_at", 10.01),
+    ("last_frame_emitted_at", 10.06),
+])
+def test_invalid_bound_and_frame_time_ordering_are_refused(name, value):
+    with pytest.raises(ValueError):
+        make(**{name: value})
+
+
+def test_zero_frame_counts_are_valid():
+    item = make(frames_delivered=0, frames_dropped_after_withdrawal=0)
+    assert item.frames_delivered == item.frames_dropped_after_withdrawal == 0
