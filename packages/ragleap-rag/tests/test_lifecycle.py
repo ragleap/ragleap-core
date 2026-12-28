@@ -1,5 +1,4 @@
-"""Tests for document lifecycle: list_documents, delete_document,
-update_document — including the known metadata-loss limitation."""
+"""Tests for document lifecycle: list_documents, delete_document, and update_document."""
 
 
 def test_list_documents_returns_ingested_docs(rag):
@@ -72,28 +71,24 @@ def test_update_document_renames_when_filename_given(rag):
     assert docs[updated.document_id] == "new-name.txt"
 
 
-def test_update_document_known_limitation_metadata_is_lost(rag, database_url):
-    """
-    Documents a REAL, currently-open limitation (see README/Part 5
-    pending list): update_document() is delete + re-ingest, and does
-    not forward the original document's metadata to the new one. This
-    test locks in current (unfixed) behavior so a future fix is a
-    deliberate, visible change to this test — not a silent behavior
-    change nobody notices.
-    """
+def test_update_document_preserves_metadata_by_default(rag):
     original = rag.ingest_text(filename="tagged.txt", text="content", metadata={"tenant": "acme"})
     updated = rag.update_document(original.document_id, text="content v2")
+    docs = {d["document_id"]: d for d in rag.list_documents()}
+    assert docs[updated.document_id]["metadata"] == {"tenant": "acme"}
 
-    import psycopg2
-    conn = psycopg2.connect(database_url)
-    cur = conn.cursor()
-    cur.execute("SELECT metadata FROM documents WHERE id = %s", (updated.document_id,))
-    stored_metadata = cur.fetchone()[0]
-    cur.close()
-    conn.close()
 
-    assert stored_metadata == {}, (
-        "If this fails, update_document() now preserves metadata — "
-        "great! Update this test to assert the new (better) behavior "
-        "and remove the known-limitation note in the README."
+def test_update_document_replaces_metadata_when_supplied(rag):
+    original = rag.ingest_text(filename="tagged.txt", text="content", metadata={"tenant": "acme"})
+    updated = rag.update_document(
+        original.document_id, text="content v2", metadata={"tenant": "globex"}
     )
+    docs = {d["document_id"]: d for d in rag.list_documents()}
+    assert docs[updated.document_id]["metadata"] == {"tenant": "globex"}
+
+
+def test_update_document_can_clear_metadata(rag):
+    original = rag.ingest_text(filename="tagged.txt", text="content", metadata={"tenant": "acme"})
+    updated = rag.update_document(original.document_id, text="content v2", metadata={})
+    docs = {d["document_id"]: d for d in rag.list_documents()}
+    assert docs[updated.document_id]["metadata"] == {}

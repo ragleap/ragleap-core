@@ -672,22 +672,39 @@ class RagLeap:
             logger.warning(f"delete_document: no document found with id {document_id}")
         return deleted
 
-    def update_document(self, document_id: str, text: str, filename: Optional[str] = None) -> IngestResult:
+    def update_document(
+        self,
+        document_id: str,
+        text: str,
+        filename: Optional[str] = None,
+        metadata: Optional[Dict] = None,
+    ) -> IngestResult:
         """
         Replace a document's content. This is implemented as delete +
         re-ingest under the hood, not an in-place edit - chunk boundaries
         and embeddings for the old content are not preserved, and the
         document gets a new document_id. Use filename= to also rename it;
-        omit to keep the existing filename.
+        omit to keep the existing filename. Existing metadata is preserved
+        unless metadata= is supplied; pass {} to clear it.
         """
-        existing_filename = filename
+        existing_filename = self._vector_backend.get_document_filename(document_id)
         if existing_filename is None:
-            existing_filename = self._vector_backend.get_document_filename(document_id)
-            if existing_filename is None:
+            raise ValueError(f"No document found with id {document_id}")
+
+        if metadata is None:
+            try:
+                metadata = self._vector_backend.get_document_metadata(document_id)
+            except NotImplementedError as exc:
+                raise NotImplementedError(
+                    "update_document requires a vector backend that can read document metadata"
+                ) from exc
+            if metadata is None:
                 raise ValueError(f"No document found with id {document_id}")
+        elif not isinstance(metadata, dict):
+            raise TypeError("metadata must be a dictionary or None")
 
         self.delete_document(document_id)
-        return self.ingest_text(existing_filename, text)
+        return self.ingest_text(filename or existing_filename, text, metadata=metadata)
 
     async def aingest(self, filename: str, raw_bytes: bytes, metadata: Optional[Dict] = None) -> IngestResult:
         """

@@ -11,6 +11,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - In-memory and Redis query-embedding caches now distinguish delimiter-containing `(model, query)` pairs; Redis keys hash both values rather than exposing query text.
+- `update_document()` now preserves the original document metadata by default. Pass `metadata={...}` to replace it or `metadata={}` to clear it.
 
 ## [0.16.0] - 2026-11-13
 

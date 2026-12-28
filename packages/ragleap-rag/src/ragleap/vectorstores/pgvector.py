@@ -189,3 +189,11 @@ class PgVectorBackend(VectorBackend):
             row = cur.fetchone()
             cur.close()
         return row[0] if row else None
+
+    def get_document_metadata(self, document_id: str) -> Optional[Dict]:
+        with self._pool.get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT metadata FROM documents WHERE id = %s", (document_id,))
+            row = cur.fetchone()
+            cur.close()
+        return dict(row[0] or {}) if row else None

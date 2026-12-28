@@ -63,3 +63,15 @@ class VectorBackend(ABC):
         """Return a document's stored filename, or None if it doesn't exist.
         Used by update_document() when no explicit filename= is given."""
 
+    def get_document_metadata(self, document_id: str) -> Optional[Dict]:
+        """Return a document's metadata, or None if it doesn't exist.
+
+        Backends that support update_document() must override this method.
+        It is not abstract so existing custom backends remain instantiable;
+        update_document() fails before deleting anything if metadata cannot
+        be read.
+        """
+        raise NotImplementedError(
+            "this vector backend does not support reading document metadata"
+        )
+
