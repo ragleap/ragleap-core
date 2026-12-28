@@ -101,12 +101,21 @@ def _backend_with_index_error(monkeypatch, error):
     return backend, client.index
 
 
-def test_init_schema_creates_index_only_for_known_missing_index(monkeypatch):
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Unknown Index name test_index",
+        "Index not found: test_index",
+        "SEARCH_INDEX_NOT_FOUND test_index",
+        "No such index: test_index",
+    ],
+)
+def test_init_schema_creates_index_only_for_known_missing_index(monkeypatch, message):
     import redis
 
     backend, index = _backend_with_index_error(
         monkeypatch,
-        redis.exceptions.ResponseError("Unknown Index name test_index"),
+        redis.exceptions.ResponseError(message),
     )
 
     backend.init_schema(dimensions=3)
