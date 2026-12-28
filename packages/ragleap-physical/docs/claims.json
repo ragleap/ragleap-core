@@ -1650,6 +1650,19 @@
      "ref": "tests/test_audit_sink_faults.py::test_an_overtaken_clear_stays_an_error_when_the_adapter_failed"
     }
    ]
+  },
+  {
+   "id": "C97",
+   "claim": "A MuJoCo servo `stop()` that arrives while a step is running no longer leaves a joint velocity behind.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Simulation only.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_mujoco_servo_stop.py::test_a_speed_written_by_a_step_that_was_running_at_stop_is_cleared_when_advance_ends"
+    }
+   ]
   }
  ]
 }
