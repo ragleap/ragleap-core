@@ -134,7 +134,14 @@ class SQLiteRateLimiter(_Limiter):
         self._setup(rate, burst, max_keys)
         self._clock = clock
         self.path = os.fspath(path)
-        os.close(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600))
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, 0o600)
+            else:
+                os.chmod(self.path, 0o600)
+        finally:
+            os.close(fd)
         conn = self._connect()
         try:
             conn.execute("CREATE TABLE IF NOT EXISTS buckets (key TEXT PRIMARY KEY, tokens REAL NOT NULL, updated REAL NOT NULL)")
