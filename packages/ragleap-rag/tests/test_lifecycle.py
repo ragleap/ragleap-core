@@ -78,6 +78,41 @@ def test_update_document_preserves_metadata_by_default(rag):
     assert docs[updated.document_id]["metadata"] == {"tenant": "acme"}
 
 
+def test_update_document_keeps_legacy_behavior_when_backend_cannot_read_metadata(
+    monkeypatch, caplog
+):
+    from ragleap import RagLeap
+
+    class LegacyBackend:
+        def get_document_filename(self, _document_id):
+            return "legacy.txt"
+
+        def get_document_metadata(self, _document_id):
+            raise NotImplementedError
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._vector_backend = LegacyBackend()
+    rag._require_tenant = False
+    captured = {}
+    result = object()
+
+    monkeypatch.setattr(RagLeap, "delete_document", lambda self, _document_id: True)
+
+    def capture_ingest(self, filename, text, metadata=None):
+        captured.update(filename=filename, text=text, metadata=metadata)
+        return result
+
+    monkeypatch.setattr(RagLeap, "ingest_text", capture_ingest)
+
+    assert rag.update_document("document-id", text="content v2") is result
+    assert captured == {
+        "filename": "legacy.txt",
+        "text": "content v2",
+        "metadata": {},
+    }
+    assert "cannot read document metadata" in caplog.text
+
+
 def test_update_document_replaces_metadata_when_supplied(rag):
     original = rag.ingest_text(filename="tagged.txt", text="content", metadata={"tenant": "acme"})
     updated = rag.update_document(

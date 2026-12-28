@@ -694,10 +694,12 @@ class RagLeap:
         if metadata is None:
             try:
                 metadata = self._vector_backend.get_document_metadata(document_id)
-            except NotImplementedError as exc:
-                raise NotImplementedError(
-                    "update_document requires a vector backend that can read document metadata"
-                ) from exc
+            except NotImplementedError:
+                logger.warning(
+                    "update_document: vector backend cannot read document metadata; "
+                    "re-ingesting with empty metadata"
+                )
+                metadata = {}
             if metadata is None:
                 raise ValueError(f"No document found with id {document_id}")
         elif not isinstance(metadata, dict):

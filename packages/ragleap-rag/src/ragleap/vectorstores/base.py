@@ -68,8 +68,8 @@ class VectorBackend(ABC):
 
         Backends that support update_document() must override this method.
         It is not abstract so existing custom backends remain instantiable;
-        update_document() fails before deleting anything if metadata cannot
-        be read.
+        update_document() logs a warning and retains its legacy empty-metadata
+        behavior if a backend cannot read stored metadata.
         """
         raise NotImplementedError(
             "this vector backend does not support reading document metadata"

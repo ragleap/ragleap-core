@@ -234,7 +234,7 @@ answer = rag.ask("What is our PTO policy?", metadata_filter={"tenant": "acme"})
 
 Filtering uses Postgres JSONB containment (metadata @> filter), backed by a GIN index - so it scales, and metadata can hold any JSON-serializable structure, not just flat tenant IDs. metadata is also returned by list_documents().
 
-`update_document()` preserves the original document's metadata by default. Pass `metadata={...}` to replace it, or `metadata={}` to clear it.
+`update_document()` preserves the original document's metadata by default when the vector backend supports metadata reads. Pass `metadata={...}` to replace it, or `metadata={}` to clear it. A backend that cannot read metadata logs a warning and keeps the legacy behavior of re-ingesting with empty metadata.
 
 ## Query rewriting
 
