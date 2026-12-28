@@ -1,0 +1,68 @@
+"""AI court: answer first, then verify by agreement (issue #2460, docs/court-agreement.md).
+Two or more solvers answer the same problem without seeing each other. Code works out any formula. A value is returned only when every
+solver gives the same one; otherwise the result is "cannot decide". The solvers are functions passed in; nothing here calls a model."""
+import re
+
+from core.court import forensics, prooflog
+
+MIN_SOLVERS, MAX_SOLVERS = 2, 5
+MAX_TEXT = 200
+_FORMULA = re.compile(r"[0-9+\-*/(). ]*[0-9][0-9+\-*/(). ]*", re.ASCII)
+
+
+def _clean(value):
+    return " ".join(value.lower().replace(",", "").split()).rstrip(".") if isinstance(value, str) else ""
+
+
+def value_of(reply):
+    """(value, why there is none) for one reply {"formula", "answer"}. A formula of numbers and operators is worked out by the code; words
+    in the formula field are ignored and the answer is read."""
+    if not isinstance(reply, dict):
+        return "", "no_reply"
+    formula = reply.get("formula")
+    formula = formula.replace(",", "").strip() if isinstance(formula, str) else ""
+    if len(formula) <= MAX_TEXT and _FORMULA.fullmatch(formula):
+        got = forensics.calculate(formula)
+        return (got["decimal"], "") if got["ok"] else ("", "bad_formula")
+    answer = reply.get("answer")
+    answer = str(answer) if type(answer) is int else answer
+    word = _clean(answer)
+    if not word or len(word) > MAX_TEXT:
+        return "", "no_answer"
+    return word, ""
+
+
+def _same(first, other):
+    numbers = [forensics.parse_number(first), forensics.parse_number(other)]
+    if all(n is not None for n in numbers):
+        return numbers[0] == numbers[1]
+    return first == other
+
+
+def decide(problem, evidence, solvers, case_id=None):
+    """`solvers` is {name: function(problem, evidence)}, 2 to 5 different functions. Returns {"ok": True, "state": "agreed" | "cannot decide",
+    "value": text, "answers": [{"name", "value", "why"}]}. With `case_id` the outcome is noted in the proof log. Agreement is not proof: the
+    solvers can share a mistake, and nothing here shows that they are independent."""
+    if not (isinstance(problem, str) and problem.strip() and isinstance(evidence, list) and all(isinstance(e, dict) for e in evidence)
+            and isinstance(solvers, dict) and MIN_SOLVERS <= len(solvers) <= MAX_SOLVERS
+            and all(isinstance(n, str) and 0 < len(n) <= 60 and callable(f) for n, f in solvers.items())
+            and len({id(f) for f in solvers.values()}) == len(solvers)):
+        return {"ok": False, "error": "bad_request"}
+    answers = []
+    for name, solver in solvers.items():
+        try:
+            reply = solver(problem, [dict(e) for e in evidence])
+        except Exception:
+            reply = None
+        value, why = value_of(reply)
+        answers.append({"name": name, "value": value, "why": why})
+    values = [a["value"] for a in answers]
+    agreed = all(values) and all(_same(values[0], v) for v in values[1:])
+    known = agreed and values[0] != "cannot decide"
+    out = {"ok": True, "state": "agreed" if known else "cannot decide", "value": values[0] if known else "", "answers": answers}
+    if case_id is not None:
+        noted = prooflog.append(case_id, "note", "orchestrator",
+                                {"run": "agreement", "state": out["state"], "value": out["value"], "answers": answers})
+        if not noted["ok"]:
+            return noted
+    return out
