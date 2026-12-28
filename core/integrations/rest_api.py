@@ -150,7 +150,7 @@ class RestAPIConnector(BaseDatabaseConnector):
             response = http_client.request("GET", endpoint, headers=headers, timeout=10, total_timeout=15,
                                            allow_http=True, purpose="rest_api:test", trust="owner")
 
-            if response.status == 200:
+            if response.ok:
                 return True, "Connection successful"
             else:
                 return False, f"API returned status {response.status}"
