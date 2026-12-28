@@ -7,7 +7,7 @@ import json
 import threading
 import time
 from collections import OrderedDict
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from ragleap_security import Scope, require_scope
 
@@ -74,7 +74,7 @@ class ExactCache:
     def _key(scope: Any, request: Request) -> "Tuple[str, str]":
         scope = require_scope(scope)
         try:
-            blob = json.dumps({"scope": scope.key, "request": request}, sort_keys=True)
+            blob = json.dumps({"scope": scope.key, "request": request}, sort_keys=True, allow_nan=False)
         except (TypeError, ValueError):
             raise InvalidRequestError("request must be JSON serializable") from None
         return hashlib.sha256(blob.encode("utf-8")).hexdigest(), scope.key
@@ -83,7 +83,7 @@ class ExactCache:
         if not self._sized:
             return 0
         try:
-            return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+            return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
         except (TypeError, ValueError):
             raise InvalidRequestError("value must be JSON serializable when a size limit is set") from None
 

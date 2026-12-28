@@ -135,6 +135,23 @@ def test_a_request_that_is_not_json_is_refused(cache):
         cache.get(A, {"x": object()})
 
 
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_request_numbers_are_refused(cache, bad):
+    with pytest.raises(InvalidRequestError):
+        cache.get(A, {"x": bad})
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_values_are_refused_without_eviction(cache, bad):
+    cache.put(A, {"x": 1}, "kept")
+
+    with pytest.raises(InvalidRequestError):
+        cache.put(A, {"x": 2}, {"bad": bad})
+
+    assert len(cache) == 1
+    assert cache.get(A, {"x": 1}) == (True, "kept")
+
+
 @pytest.mark.parametrize("bad", [0, -1, True, "60", None])
 def test_bad_ttl_is_refused(bad):
     with pytest.raises(InvalidRequestError):
