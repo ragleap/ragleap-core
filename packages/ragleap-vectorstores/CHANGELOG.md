@@ -5,6 +5,19 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Opt-in late interaction (multi-vector, MaxSim, cosine) on `LanceDBBackend`: `init_multivector_schema()`, `insert_chunk_multivector()` and `search_multivector()`, on a separate table, with token vectors you supply. Scores are computed in this package, because LanceDB's `_distance` changed meaning between versions.
+
+### Behaviour changes
+- With a multi-vector table in the same directory, `delete_document()` also deletes its rows and `list_documents()` reports the larger of the two chunk counts.
+- All-zero vectors are rejected: LanceDB silently returns no result for them.
+
+### Verified
+- Ranking and scores equal a plain Python MaxSim on lancedb 0.37.1. Tenant filters are exact and applied before the top-k cut.
+
+### Not verified
+- That late interaction improves answers. Large tables and ANN indexes. LanceDB older than 0.37.1. Not ported to Java or TypeScript.
+
 ## [0.7.1] - 2026-11-25
 
 ### Behaviour changes (read first)
