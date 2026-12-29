@@ -15,7 +15,7 @@ MAX_CHECKS = 20
 MIN_BENCH = 3
 _MARK = " (rounded)"        # written after a figure that is not the exact value; it must not contain a digit
 _SPACES = " \t\n\r\u00a0\u3000"      # the white space a reader sees as a gap; any other (a thin space, U+001F ...) can hide a longer figure
-_BLANK = "\u115f\u1160\u3164\uffa0\u2800\ufffc\U0001d159"        # shown as nothing, but Unicode calls them letters or symbols
+_BLANK = "\u115f\u1160\u3164\uffa0\u2800\ufffc\U0001d159\U00013441\U00013442"        # shown as nothing, but Unicode calls them letters or symbols
 
 
 def _blocked(violations, **more):
