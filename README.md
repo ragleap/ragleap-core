@@ -391,7 +391,7 @@ ragleap-core/
 │   ├── parsers.py         # PDF/DOCX/TXT text extraction
 │   ├── employees/         # AI Employees — roles, business profile, learned memory
 │   ├── workflows.py       # n8n workflow automation — webhook triggers
-│   └── api.py             # FastAPI app — /health, /upload, /chat, /profile, /employees, /n8n-workflows, /webhook/*
+│   └── api.py             # FastAPI app — /health, /ready, /upload, /chat, /profile, /employees, /n8n-workflows, /webhook/*
 ├── channels/              # Messaging + voice channel adapters
 │   ├── whatsapp/          # Twilio + Gupshup + Meta Cloud API
 │   ├── telegram/
@@ -916,6 +916,9 @@ docker compose down
 docker network prune -f
 docker compose up --build -d
 ```
+
+**Is it running, and can it reach the database?**
+`GET /health` answers `{"status": "ok"}` when the process is up. `GET /ready` also checks PostgreSQL, and only PostgreSQL (not Neo4j, Redis or a model provider): it answers 200 with `{"status": "ready"}`, or 503 with `{"status": "not_ready"}` when the database cannot be reached or does not answer within 2 seconds. Point a load balancer at `/ready`, with a timeout of 3 seconds or more. Neither needs an API key; the log has the type of the error, not its text.
 
 **Port 5433 or 8000 already in use:**
 Another instance of this project (or something else, such as a local PostgreSQL on 5433) is using the port. A fresh install with `install.sh` or `install.ps1` picks the next free port by itself and writes it to `.env`. If you started with `docker compose up` yourself, or reuse an existing `.env`, set the host port there instead: `APP_PORT` (default 8000), `DB_PORT` (5433), `VOICE_PORT` (8766), `NEO4J_HTTP_PORT` (7475), `NEO4J_BOLT_PORT` (7688) or `REDIS_PORT` (6380), for example `DB_PORT=5434`, then run `docker compose up -d` again. The dashboard address follows `APP_PORT`, for example `http://localhost:8001/office`.
