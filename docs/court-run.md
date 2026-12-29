@@ -22,6 +22,30 @@ The loop calls a function for each role. In the simulation that function is a sc
 
 ## Question relevance and verified judge configuration
 
+An optional independent host callback, `critic_materiality(question, claim, proposal, evidence)`,
+checks whether an answer to a structurally valid critic proposal could change the claim it
+challenges. Its first argument is the question the checked claim answers; the other arguments
+are copies of the ledger claim, typed critic proposal and case evidence. Only literal `False`
+excludes a verified non-material question from cross-examination. A missing, raised or
+indeterminate decision keeps the question for ordinary adjudication; a separate substantive
+defense and original-problem relevance check still apply. Every decision from the configured
+checker is recorded in the case proof log. This is a host-supplied rubric boundary, not a
+semantic judge built into the loop, nor evidence that a real model makes better decisions.
+
+When the same model plays multiple roles, another prompt, another invocation, or another
+Python wrapper around that model is not independent evidence. A host can instead use an
+independently reviewed deterministic rubric grounded in the case evidence (only for questions
+the rubric can settle), a separately justified human decision, or a genuinely independent
+judge with its own evidence-based reason for the decision. Different model names alone are
+not sufficient. The host is responsible for this trust boundary: the loop refuses reuse of
+a role's exact callback, but cannot attest to model or provider identity. With only one
+model and no independent materiality basis, omit the checker or return an indeterminate
+decision. The critic question then remains for cross-examination; the checker does not
+establish claim, defense or original-problem relevance. If the host also supplies the
+independent second-opinion callback, it must be distinct from the materiality callback.
+The second-opinion check still runs only after preliminary closure and can independently
+keep the case open; omitting a non-material critic question does not bypass it.
+
 `relevance(stage, question, candidate, evidence)` must be a trusted, independently configured checker, not a field supplied by the advocate, critic, or thinker. Only the boolean `True` accepts the candidate. The stages are:
 
 - `claim` (when `fits` is not supplied): the exact subquestion, proposed text, citations, quotes and calculations; the evidence argument is restricted to the cited items. The ordinary proof gate remains mandatory.
