@@ -1,7 +1,7 @@
 # ragleap-trace
 
 Dependency-free tracing for RagLeap. Standard library only (`dependencies = []`).
-Version 0.1.0: spans, a tracer, two exporters, and an adapter for ragleap-rag's
+Version 0.2.0: spans, a tracer, two exporters, an optional background wrapper, and an adapter for ragleap-rag's
 observability hooks (`RagTraceAdapter`).
 
 ```python
@@ -16,7 +16,7 @@ with tracer.span("retrieve", top_k=5) as s:
 async def answer(...): ...
 ```
 
-## Optional bounded background export (unreleased)
+## Optional bounded background export
 
 Synchronous exporters remain the default. To keep a slow exporter off the caller's
 thread, wrap one exporter and give the wrapper exclusive ownership of it:
@@ -107,7 +107,7 @@ and every break must make the tests fail. These tests are not part of the wheel.
 - Synchronous exporter errors never reach your code; they are counted in `tracer.dropped`. The optional background wrapper accounts for its own errors and drops separately.
 - `JsonlExporter` creates files with mode 0600 and refuses an existing file readable by group/others.
 
-## Opt-in JSONL rotation (unreleased)
+## Opt-in JSONL rotation
 
 ```python
 exporter = JsonlExporter("traces.jsonl", max_bytes=1_048_576, backup_count=3)
@@ -143,7 +143,7 @@ validation. This option does not change the old unbounded path.
 - No opt-in content capture, no sampling, no network exporters, no multi-tenant tagging.
 - Verified in CI (3.10, 3.12): the core and the adapter's unit tests. The adapter is also verified against a real RagLeap in CI (Python 3.11, Postgres 16 with pgvector, fake embedder and generator; see Integration tests). Not verified: real LLM providers (the usage keys in the tests come from a fake shaped like the real providers), vector backends other than pgvector, spans handed between threads, Windows file permissions.
 
-## Threat model (0.1.0)
+## Threat model (0.2.0)
 
 What ragleap-trace protects, against what, and what it does not. It is a local library: no network, no server, no stored credentials.
 
@@ -151,19 +151,19 @@ What ragleap-trace protects, against what, and what it does not. It is a local l
 
 **Trust boundary:** your application code and ragleap-rag are trusted callers, but they can pass sensitive data by accident. Anyone who can read the trace file or the process memory is outside what this library defends.
 
-| Threat | Mitigation in 0.1.0 | Evidence | Residual risk |
+| Threat | Mitigation in 0.2.0 | Evidence | Residual risk |
 |---|---|---|---|
 | Content recorded by accident | Denylisted keys are never recorded; the ragleap-rag adapter copies only an allow-list (counts, booleans, provider name, token numbers, lengths); only `str`, `int`, `float` and `bool` values are kept; exceptions are recorded by class name only | Unit and integration tests, each with a break proof | A value under an innocent key is recorded as given |
-| Tracing breaks your application | Exporter and handler errors are swallowed and counted in `tracer.dropped`; the caller's own exception always propagates unchanged | Tests and break proofs; real RagLeap integration tests | Exporters run in the caller's thread: a slow exporter slows the caller (no timeout, no background queue) |
-| Unbounded data per span | Name 128, key 64, 32 attributes, strings cut at 256 | Tests and break proofs | The JSONL file has no size limit or rotation |
+| Tracing breaks your application | Exporter and handler errors are swallowed and counted in `tracer.dropped`; the caller's own exception always propagates unchanged | Tests and break proofs; real RagLeap integration tests | By default exporters run in the caller's thread, so a slow one slows the caller; `BackgroundExporter` is opt-in and may drop records |
+| Unbounded data per span | Name 128, key 64, 32 attributes, strings cut at 256 | Tests and break proofs | By default the JSONL file has no size limit; rotation is opt-in |
 | Trace file readable by others | Created with mode 0600; an existing group- or world-readable file is refused | Tests and break proofs on POSIX | Windows permissions are not verified; no encryption at rest |
 | Events paired with the wrong query | Pairing is per thread and per asyncio task | Thread and asyncio tests; real RagLeap integration tests | Two streams interleaved in one thread or task can pair wrongly |
 | Silent data loss when ragleap-rag changes an event | Contract tests fail if an event key the adapter relies on disappears | Integration contract tests; breaks simulate renamed keys | Only the keys the adapter uses are checked |
 | Supply chain | No runtime dependencies (`dependencies = []`); the CI actions are pinned to commit SHAs; releases are published from the release workflow through PyPI trusted publishing (no stored token) | `pyproject.toml`; the workflow files; the TestPyPI dry run published through trusted publishing, and its files carry a provenance record naming the repository, workflow and environment | You still trust the PyPI account and the GitHub repository; there is no signature beyond that provenance record |
 
-The unreleased opt-in wrapper limits pending records and reports background delivery failures and drops separately. It cannot interrupt a blocked delegate, and synchronous export is unchanged.
+The opt-in background wrapper limits pending records and reports background delivery failures and drops separately. It cannot interrupt a blocked delegate, and synchronous export is unchanged.
 
-**Out of scope in 0.1.0:** hostile code in the same process, multi-tenant separation (no tenant tagging), retention policies, network exporters, sampling, and opt-in content capture (which would need ragleap-security and fail closed).
+**Out of scope in 0.2.0:** hostile code in the same process, multi-tenant separation (no tenant tagging), retention policies, network exporters, sampling, and opt-in content capture (which would need ragleap-security and fail closed).
 
 ## Development
 
