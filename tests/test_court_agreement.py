@@ -109,3 +109,8 @@ def test_a_review_that_does_not_agree_or_fails_stays_cannot_decide():
     for bad in ({"a": broken}, {"a": broken, "c": broken}, {"a": broken, "b": 1}, [broken, broken]):
         got = A.decide("p", EVIDENCE, {"a": says(answer="1"), "b": says(answer="2")}, revisers=bad)
         assert got == {"ok": False, "error": "bad_request"}, bad
+
+
+@pytest.mark.parametrize("word", ["yes", "No.", "cannot decide"])
+def test_a_yes_no_or_cannot_decide_answer_stands_beside_a_formula(word):
+    assert A.value_of({"formula": "1100 * 85 / 100", "answer": word}) == (word.lower().rstrip("."), "")

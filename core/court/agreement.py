@@ -7,6 +7,7 @@ from core.court import forensics, prooflog
 
 MIN_SOLVERS, MAX_SOLVERS = 2, 5
 MAX_TEXT = 200
+WORDS = ("yes", "no", "cannot decide")
 _FORMULA = re.compile(r"[0-9+\-*/(). ]*[0-9][0-9+\-*/(). ]*", re.ASCII)
 
 
@@ -21,8 +22,8 @@ def value_of(reply):
         return "", "no_reply"
     formula = reply.get("formula")
     formula = formula.replace(",", "").strip() if isinstance(formula, str) else ""
-    if _clean(reply.get("answer")) == "cannot decide":          # seen in a real run: a formula was filled in beside this answer
-        return "cannot decide", ""
+    if _clean(reply.get("answer")) in WORDS:                    # seen in real runs: a formula was filled in beside this answer
+        return _clean(reply["answer"]), ""
     if len(formula) <= MAX_TEXT and _FORMULA.fullmatch(formula):
         got = forensics.calculate(formula)
         return (got["decimal"], "") if got["ok"] else ("", "bad_formula")
