@@ -1563,15 +1563,24 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
             "subject": subject,
             "role": role,
         }
-        ran, result = _execute_approved(
-            action_id,
-            fields,
-            ahash,
-            asig,
-            apol,
-            before_send=_claim_and_release,
-            claim_cursor=cur,
-        )
+        try:
+            ran, result = _execute_approved(
+                action_id,
+                fields,
+                ahash,
+                asig,
+                apol,
+                before_send=_claim_and_release,
+                claim_cursor=cur,
+            )
+        except Exception:
+            if claimed:
+                # The send was claimed and may have gone out before it raised, so its outcome is unknown:
+                # record that disposition, and the cancel overlap when a cancel landed while it ran (#2339).
+                _mark_action_disposition(run_id, action_id, "unknown")
+                _record_overlap_if_cancelled(run_id, action_id, action_type,
+                                             ActionResult("send raised", "outcome_unknown", "unknown"))
+            raise
         if not ran:
             text = _REFUSAL_TEXT.get(result, "its integrity check failed")
             if result in _TRANSIENT_REFUSAL_REASONS:

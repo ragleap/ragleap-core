@@ -78,6 +78,36 @@ def test_an_unknown_typed_outcome_records_outcome_unknown(env, world, monkeypatc
     assert [o["outcome"] for o in _overlaps(events)] == ["unknown"]
 
 
+def test_a_send_that_raises_after_a_cancel_records_outcome_unknown(env, world, monkeypatch):
+    """The cancel lands while the approved send is running and the send raises: it may have gone out, so the
+    disposition and the overlap are recorded with outcome "unknown", exactly once."""
+    events = _events(monkeypatch)
+    run_id, action_id = _waiting_run(world, monkeypatch)
+
+    def cancel_then_raise(channel, target, content):
+        agent_loop._flag_cancel(run_id)      # the cancel lands while the approved send is in flight
+        raise RuntimeError("connection dropped mid-send")
+
+    monkeypatch.setattr(autonomy, "_send_via_channel", cancel_then_raise)
+    reply = autonomy.resolve_pending(action_id, approve=True)
+    assert "Error processing approval" in reply
+    overlaps = _overlaps(events)
+    assert len(overlaps) == 1
+    assert overlaps[0]["run_id"] == run_id and overlaps[0]["action_id"] == action_id
+    assert overlaps[0]["action_type"] == "send_webhook" and overlaps[0]["outcome"] == "unknown"
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT last_resolved_action_id, last_resolved_effect FROM agent_runs WHERE id = %s", (run_id,))
+        assert cur.fetchone() == (action_id, "unknown")
+        cur.close()
+    finally:
+        conn.close()
+    # A later cancel cannot emit a second one.
+    agent_loop.cancel_run(run_id)
+    assert len(_overlaps(events)) == 1
+
+
 def test_cancel_after_the_execution_re_read_records_from_the_cancel_side(env, world, monkeypatch):
     """The cancel lands after the action executed and was re-read, before the run resumes: the cancel path reads
     the action's recorded disposition and records the overlap itself, with the real outcome."""
