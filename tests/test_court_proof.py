@@ -217,6 +217,16 @@ def test_the_end_of_a_longer_figure_is_not_a_rounded_result(before):
     assert codes(admit_figure("The result is %s714.285714285714 (rounded)." % before, SEVENTHS)) == ["unverified_number"]
 
 
+@pytest.mark.parametrize("before", ["1\ufe0f ", "1\u034f ", "1\u3164 ", "1\u0301 ", "1\ufe0f\u00a0", "1 \ufe0f ", "1\u00a0 ", "\u4e94\ufe0f "])
+def test_an_invisible_character_does_not_hide_the_start_of_a_longer_figure(before):
+    assert codes(admit_figure("The result is %s714.285714285714 (rounded)." % before, SEVENTHS)) == ["unverified_number"]
+
+
+@pytest.mark.parametrize("before", ["At the caf\u00e9 ", "\u041f\u0440\u043e\u0434\u0430\u0436\u0438 \u0432\u044b\u0440\u043e\u0441\u043b\u0438. ", "\u9500\u552e\u589e\u957f\u3002 ", "The result \u2013 "])
+def test_other_scripts_and_a_dash_before_a_rounded_figure_are_accepted(before):
+    assert admit_figure(before + SHOWN, THIRD)["ok"]
+
+
 @pytest.mark.parametrize("before, calculation", [("1/", THIRD), ("1e-", THIRD), ("10^", THIRD), ("3*", THIRD), ("\u4e94*", THIRD), ("10-", THIRD), ("10", NEGATIVE)])
 def test_a_rounded_figure_inside_a_sum_is_refused(before, calculation):
     figure = SHOWN if calculation is THIRD else "-" + SHOWN
