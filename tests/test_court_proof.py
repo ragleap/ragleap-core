@@ -217,12 +217,20 @@ def test_the_end_of_a_longer_figure_is_not_a_rounded_result(before):
     assert codes(admit_figure("The result is %s714.285714285714 (rounded)." % before, SEVENTHS)) == ["unverified_number"]
 
 
-@pytest.mark.parametrize("before", ["1\ufe0f ", "1\u034f ", "1\u3164 ", "1\u0301 ", "1\ufe0f\u00a0", "1 \ufe0f ", "1\u00a0 ", "\u4e94\ufe0f "])
+@pytest.mark.parametrize("before", ["1\ufe0f ", "1\u034f ", "1\u3164 ", "1\u0301 ", "1\ufe0f\u00a0", "1 \ufe0f ", "1\u00a0 ", "\u4e94\ufe0f ", "1\u20dd ", "1\u0903 "])
 def test_an_invisible_character_does_not_hide_the_start_of_a_longer_figure(before):
     assert codes(admit_figure("The result is %s714.285714285714 (rounded)." % before, SEVENTHS)) == ["unverified_number"]
 
 
-@pytest.mark.parametrize("before", ["At the caf\u00e9 ", "\u041f\u0440\u043e\u0434\u0430\u0436\u0438 \u0432\u044b\u0440\u043e\u0441\u043b\u0438. ", "\u9500\u552e\u589e\u957f\u3002 ", "The result \u2013 "])
+@pytest.mark.parametrize("blank", ["\u115f", "\u1160", "\u3164", "\uffa0", "\u2800", "\ufffc", "\U0001d159", "\ufe0f", "\x01"])
+def test_a_blank_character_does_not_split_a_longer_figure(blank):
+    for before in ("1%s ", "1 %s", "1%s"):
+        r = admit_figure("The result is %s714.285714285714 (rounded)." % (before % blank), SEVENTHS)
+        assert r["ok"] is False and codes(r) == ["unverified_number"], before
+
+
+@pytest.mark.parametrize("before", ["At the caf\u00e9 ", "\u041f\u0440\u043e\u0434\u0430\u0436\u0438 \u0432\u044b\u0440\u043e\u0441\u043b\u0438. ", "\u9500\u552e\u589e\u957f\u3002 ", "The result \u2013 ",
+                                    "\u0418\u0437 3 \u043c\u0430\u0433\u0430\u0437\u0438\u043d\u043e\u0432 ", "Of 3 shops ", "At the cafe\u0301 ", "\u092c\u093f\u0915\u094d\u0930\u0940 ", "\u0628\u064e\u064a\u0652\u0639\u064c ", "Sales rose.\n"])
 def test_other_scripts_and_a_dash_before_a_rounded_figure_are_accepted(before):
     assert admit_figure(before + SHOWN, THIRD)["ok"]
 
