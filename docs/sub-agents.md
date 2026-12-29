@@ -64,7 +64,7 @@ The Runs tab of the dashboard shows sub-agent runs under their parent and has a 
 
 - One delegation at a time per run: a parent waits for its child. The limit of children working at the same moment matters when several requests delegate together.
 - Each child costs extra model calls. The caps above are the control; start with the defaults.
-- A child that was running when the server restarted is not resumed, and nothing is marked at startup. It stays "running" until the sweep fails it, usually 15 to 20 minutes after its last save (see "Runs that die"). A cancel ends such a child at once only when it has been idle for 15 minutes; before that it only sets a flag.
+- A child that was running when the server restarted is not resumed, and nothing is marked at startup. It stays "running" until the sweep fails it, usually 15 to 20 minutes after its last save (see "Runs that die"); the sweep needs a running server that is the scheduler leader, and without one the child stays "running". A cancel ends such a child at once only when it has been idle for 15 minutes; before that it only sets a flag.
 - Not included yet: a research skill built on this.
 
 ## The start record binds what the child can do, what it was told and its taint

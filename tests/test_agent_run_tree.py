@@ -80,7 +80,8 @@ def test_the_upgrade_block_changes_an_old_constraint_and_is_safe_to_run_twice():
     text = (ROOT / "db" / "schema.sql").read_text(encoding="utf-8")
     start = text.index("-- A run can have child runs")
     block = text[start:text.index("$$;", text.index("DO $$", start)) + 3]
-    current = block[block.index("CHECK (status IN"):block.index(";", block.index("CHECK (status IN"))]
+    check = text.index("CHECK (status IN", text.index("CREATE TABLE IF NOT EXISTS agent_runs ("))
+    current = text[check:text.index("))", check) + 2]          # the constraint of the table itself, put back at the end
     old = "CHECK (status IN ('running', 'waiting_approval', 'done', 'failed', 'rejected', 'budget'))"
     try:
         sql("ALTER TABLE agent_runs DROP CONSTRAINT agent_runs_status_check")
