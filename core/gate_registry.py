@@ -18,7 +18,7 @@ def _registry():
     return registry
 
 
-def _declared(action_type: str):
+def declaration_of(action_type: str):
     """The declaration of this built-in tool, or None for an action type that is no tool."""
     from core.connector_host.builtin_declarations import ID_PREFIX
     from core.connector_host.policy import BUILTIN_EFFECT
@@ -28,7 +28,7 @@ def _declared(action_type: str):
 def asks_owner(action_type: str) -> bool:
     try:
         from core.connector_host.policy import OwnerPolicy, resolve_policy
-        declared = _declared(action_type)
+        declared = declaration_of(action_type)
         if declared is None:
             return False
         # grants and the allow lists are the gate's own checks; here only "does the declaration ask for approval"
@@ -43,5 +43,5 @@ def asks_owner(action_type: str) -> bool:
 
 def rules_hash(action_type: str) -> str:
     """The hash of the declared rules of this one tool, "" for an action type that is no tool. Raises if unreadable."""
-    declared = _declared(action_type)
+    declared = declaration_of(action_type)
     return "" if declared is None else declared.hash

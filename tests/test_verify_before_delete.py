@@ -86,6 +86,8 @@ class _FakeCursor:
             self._result = None
         elif sql.lstrip().upper().startswith("SELECT 1 FROM AGENT_RUNS"):
             self._result = None          # no cancelled run waits on the action
+        elif sql.lstrip().upper().startswith("SELECT COALESCE(PARENT_ID, ID) FROM AGENT_RUNS"):
+            self._result = None          # no run waits on the action: only the daily limit applies
         else:
             raise AssertionError(f"Unexpected SQL in fake DB: {sql}")
 

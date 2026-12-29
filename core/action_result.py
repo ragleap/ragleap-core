@@ -10,6 +10,8 @@ from typing import Optional
 EFFECTS = ("done", "not_run", "unknown")
 
 REASONS = frozenset({
+    "budget_exceeded",          # the call limit of the tool is used up (core/gate_budget.py)
+    "budget_store_unavailable", # the call limit could not be checked
     "refused_input",         # empty, too long, invalid characters, or a spec that breaks a rule
     "not_enabled",           # switched off, or no token
     "not_for_tenant",        # not available for the resolved tenant

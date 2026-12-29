@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from core import budget, subagents, tool_rules
+from core import budget, gate_budget, subagents, tool_rules
 from core.employees import actions
 from core.employees._db import get_connection
 
@@ -670,11 +670,21 @@ def _drive(run: Dict, service, role: Optional[str]) -> Optional[Dict]:
         child_id = run["id"] if run.get("parent_id") else None
         needs_review = run["tainted"] and (child_id is not None or valid["tool"] in OUTBOUND_TOOLS)
         force = bool(needs_review or inherited_force_semi(run))
-        res = execute_or_request(
-            action_type=valid["tool"], channel=valid["channel"], target=valid["target"],
-            content=valid["content"], subject=valid["subject"], role=role, force_semi=force,
-            child_run_id=child_id,
-        )
+        first_save = run.get("id") is None
+        if first_save:                      # the call limit of a task counts on the run id, so it exists before the first call
+            _save(run)
+        try:
+            with gate_budget.for_run(run.get("parent_id") or run["id"]):     # a child counts on its parent's run
+                res = execute_or_request(
+                    action_type=valid["tool"], channel=valid["channel"], target=valid["target"],
+                    content=valid["content"], subject=valid["subject"], role=role, force_semi=force,
+                    child_run_id=child_id,
+                )
+        except Exception:
+            if first_save:                  # do not leave a run that looks alive
+                run["status"], run["summary"] = "failed", "Stopped: the action raised an error."
+                _save(run)
+            raise
         status = res.get("status")
         step = {"tool": valid["tool"], "target": valid["target"], "content": valid["content"][:600],
                 "sig": sig, "status": status, "forced_approval": force, "observation": ""}
