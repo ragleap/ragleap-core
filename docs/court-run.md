@@ -81,4 +81,6 @@ With `final=True` the problem itself is also a question, answered after its part
 
 A calculation that an agent gives without `claimed` is worked out by the code (`forensics.calculate`), and `{c1}`, `{c2}` in the text become the results. The formula and its numbers are still the agent's choice and are not checked against the evidence here.
 
-With `second` (and `final=True`), a run that would close asks another agent for its own value without showing it any claim, and closes only when the two values are equal. Two agents can still be wrong in the same way.
+The gate is given the exact result, for example `100/3`. In the text, a result that does not end is rounded and marked: `33.333333333333 (rounded)`. It has 12 places, or 12 significant digits when it is below 1, and never more than 30 places. An exact figure, such as 25 for `100/4`, has no mark. A result that is not zero but would read 0 in 30 places is refused (`result_cannot_be_shown`) and the question stays open; so is a result too long to write.
+
+With `second` (and `final=True`), a run that would close asks another agent for its own value without showing it any claim, and closes only when the two values are equal. When the code worked out the value, the other agent's value is compared with the exact value: for `100/3`, the reply `100/3` agrees and `33.33` does not, so the run ends with `cannot decide`. Two agents can still be wrong in the same way.

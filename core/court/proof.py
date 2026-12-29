@@ -7,10 +7,13 @@ breaks a rule is not stored; it comes back as {"ok": False, "error": "blocked", 
 what was refused and why. Plain code: the checks are the forensic checkers (core/court/forensics.py) and the bench rule
 (core/court/tokens.py). Every function returns a dict and never raises.
 """
+import unicodedata
+
 from core.court import forensics, ledger, locators, prooflog, tokens
 
 MAX_CHECKS = 20
 MIN_BENCH = 3
+_MARK = " (rounded)"        # written after a figure that is not the exact value; it must not contain a digit
 
 
 def _blocked(violations, **more):
@@ -35,12 +38,60 @@ def _items(value, name):
 
 # ---------------------------------------------------------------- rules 1 and 2: claims
 
+def _shown(exact):
+    """How an exact result ("100/3") is written: (the figure, the figure as it stands in a text). The second has the mark when the figure is
+    rounded. 12 places, or 12 significant digits below 1, and never more than forensics.MAX_PLACES (30) places. (None, None) when the result
+    cannot be written so: a nonzero value that would read 0, or a number too long to read back."""
+    value = forensics.parse_number(exact)
+    if value is None:
+        return None, None
+    places = 12
+    while places < forensics.MAX_PLACES and abs(value) * 10 ** (places - 11) < 1:
+        places += 1
+    figure = forensics.decimal_string(value, places)
+    back = forensics.parse_number(figure)
+    if back is None or (back == 0 and value != 0):
+        return None, None
+    return figure, figure if back == value else figure + _MARK
+
+
+def _stands_alone(text, start):
+    """True if nothing before `start` can be part of the figure that begins there: no digit (also not across white space or invisible
+    characters, as in "1 714.5"), and directly before it only letters, opening brackets, quotes, currency signs and a few plain signs, so no
+    minus, point, comma, slash or power sign."""
+    i = start
+    while i and not text[i - 1].isspace():
+        ch = text[i - 1]
+        if ch.isnumeric() or not (ch.isalpha() or ch in "\"'*_=:~|" or unicodedata.category(ch) in ("Ps", "Pi", "Sc")):
+            return False
+        i -= 1
+    while i and (text[i - 1].isspace() or unicodedata.category(text[i - 1]) == "Cf"):
+        i -= 1
+    return not (i and text[i - 1].isnumeric())
+
+
+def _is_rounded_result(text, finding, rounded):
+    """True if the figure of this finding is one of `rounded`, the gate's own marked roundings, written in full: same digits, same sign, the
+    mark directly after it, and nothing before or after that changes the number."""
+    if finding["code"] != "unsupported_number":
+        return False
+    for written in rounded:
+        start = finding["position"] - written.startswith("-")           # a finding begins at the first digit, not at the minus
+        end = start + len(written)
+        if start >= 0 and text.startswith(written, start) and not text[end:end + 1].isalnum() and _stands_alone(text, start):
+            return True
+    return False
+
+
 def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), agent="", role="", assumption=False,
                 evidence_locators=None) -> dict:
     """Put a claim into the ledger only if it passes the rules.
     - `calculations`: [{"expression": "1200 * 3.5", "claimed": "4200"}]. Each is computed exactly; a wrong or impossible one blocks the claim.
     - Every figure written in the claim must be in the evidence it cites, or be the claimed result of a calculation that checked out.
       A figure nothing supports blocks the claim (even a claim with no evidence at all).
+    - `claimed` must be the exact value ("100/3"). A result that does not end is written in the text as the gate itself rounds it, followed
+      by the mark: "33.333333333333 (rounded)". That is 12 places, or 12 significant digits below 1, with at most 30 places. Other digits,
+      another sign or no mark block the claim. A nonzero result that would read 0 has no such figure.
     - `quotes`: [{"ref": "E1", "quote": "..."}]. A quote must be in that evidence item (which the claim must cite); otherwise it blocks the claim.
     - `evidence_locators`: a mapping from cited evidence refs to typed positions. Bounds must have been admitted with the evidence item.
     - Limits: a figure passes if it appears anywhere in any cited item (the sign is ignored), and a
@@ -86,18 +137,24 @@ def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), age
             if not checked["ok"]:
                 return _fail(checked["error"], ref=ref)
             validated_locators[ref] = checked["locator"]
-    violations, checks, verified = [], [], []
+    violations, checks, verified, rounded = [], [], [], []
     checks.extend({"kind": "locator", "ref": ref, "locator": locator} for ref, locator in validated_locators.items())
     for c in calcs:
         expression, claimed = c.get("expression"), c.get("claimed")
         r = forensics.check_equation(expression if isinstance(expression, str) else "", str(claimed) if claimed is not None else "")
+        if not r.get("error"):
+            exact = forensics.calculate(expression)["exact"]
+            figure, written = _shown(exact)
+            result = figure or exact                    # a value too small for a figure is given exactly, never as 0
         if r["ok"]:
             verified.append(str(claimed))
-            checks.append({"kind": "calculation", "expression": expression, "claimed": str(claimed), "result": r["left"]})
+            if written != figure:
+                rounded.append(written)
+            checks.append({"kind": "calculation", "expression": expression, "claimed": str(claimed), "result": result})
         elif r.get("error"):
             violations.append({"code": "calculation_invalid", "expression": expression if isinstance(expression, str) else None, "detail": r.get("detail", r["error"])})
         else:
-            violations.append({"code": "calculation_wrong", "expression": expression, "claimed": str(claimed), "computed": r["left"]})
+            violations.append({"code": "calculation_wrong", "expression": expression, "claimed": str(claimed), "computed": result})
     for q in quotes_:
         ref, quote = q.get("ref"), q.get("quote")
         if ref not in texts:
@@ -112,11 +169,12 @@ def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), age
          else {"ok": True, "checked": 0, "findings": []})            # nothing to compare when the claim writes no figure
     if not n["ok"] and n.get("error"):
         violations.append({"code": "evidence_too_big_to_check"})
-    elif not n["ok"]:
-        for f in n["findings"]:
-            violations.append({"code": "unverified_number", "text": f["text"], "position": f["position"]})
     else:
-        checks.append({"kind": "numbers", "checked": n["checked"]})
+        unverified = [f for f in n["findings"] if not _is_rounded_result(text, f, rounded)]
+        for f in unverified:
+            violations.append({"code": "unverified_number", "text": f["text"], "position": f["position"]})
+        if not unverified:
+            checks.append({"kind": "numbers", "checked": n["checked"]})
     if violations:
         return _blocked(violations, checks=checks)
     out = ledger.add_claim(case_id, text, refs, agent=agent, role=role, assumption=assumption,
