@@ -7,6 +7,8 @@ Status: **library only, nothing calls it** (issue #2460). `agreement.decide(prob
 3. All solvers must give the same value (equal numbers, or the same words). Then the state is `agreed`.
 4. Anything else is `cannot decide`: a different value, no answer, a formula that cannot be worked out, a solver that fails, or all saying `cannot decide`.
 
+With `revisers`, one review round follows when the first answers differ: each solver sees the others' formula and answer, without names, and replies again. A match is then `agreed after review`. It is weaker than `agreed`, because the solvers can copy each other's mistake, and it has not been measured with real models.
+
 With `case_id` the outcome and each solver's value are noted in the proof log.
 
 ## Why
