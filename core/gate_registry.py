@@ -45,3 +45,13 @@ def rules_hash(action_type: str) -> str:
     """The hash of the declared rules of this one tool, "" for an action type that is no tool. Raises if unreadable."""
     declared = declaration_of(action_type)
     return "" if declared is None else declared.hash
+
+
+@lru_cache(maxsize=1)
+def ruleset_digest() -> str:
+    """One hash over the declared rules of all built-in tools, computed once per process (they change only with the code).
+    Raises if unreadable."""
+    import hashlib
+    from core.connector_host import policy
+    lines = ["%s=%s" % (name, rules_hash(name)) for name in sorted(policy.BUILTIN_EFFECT)]
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()

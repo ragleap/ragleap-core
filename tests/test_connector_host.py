@@ -201,7 +201,8 @@ ALLOWED_HOST_REFERENCES = {"core/gate_budget.py": ("from core.connector_host.pol
                                                      "from core.connector_host.registry import DeclarationRegistry",
                                                      "from core.connector_host.builtin_declarations import ID_PREFIX",
                                                      "from core.connector_host.policy import BUILTIN_EFFECT\n",
-                                                     "from core.connector_host.policy import OwnerPolicy, resolve_policy")}
+                                                     "from core.connector_host.policy import OwnerPolicy, resolve_policy",
+                                                     "from core.connector_host import policy\n")}                    # the rule set digest
 
 
 def test_nothing_in_the_product_imports_the_connector_host_yet():

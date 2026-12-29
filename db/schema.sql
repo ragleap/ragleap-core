@@ -390,6 +390,8 @@ ALTER TABLE agent_run_starts ADD COLUMN IF NOT EXISTS tools_hash TEXT;
 -- P1-F: a digest of the child's role and instruction text, and the taint it started with (both signed in the start record).
 ALTER TABLE agent_run_starts ADD COLUMN IF NOT EXISTS task_hash TEXT;
 ALTER TABLE agent_run_starts ADD COLUMN IF NOT EXISTS tainted BOOLEAN;
+-- The digest of the built-in rule set when the child started (signed in the start record; empty for older records).
+ALTER TABLE agent_run_starts ADD COLUMN IF NOT EXISTS rules_hash TEXT;
 CREATE OR REPLACE FUNCTION agent_run_starts_append_only() RETURNS trigger AS $$
 BEGIN
     RAISE EXCEPTION 'agent_run_starts is append-only: % is refused', TG_OP;

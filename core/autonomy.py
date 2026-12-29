@@ -940,7 +940,8 @@ def task_digest(role, query) -> str:
     return hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()
 
 
-def _spawn_mac(key: bytes, key_id, spawn_id, run_id, parent_id, role, depth, forced, tools_hash, task_hash, tainted) -> str:
+def _spawn_mac(key: bytes, key_id, spawn_id, run_id, parent_id, role, depth, forced, tools_hash, task_hash, tainted,
+               rules_hash=None) -> str:
     # key_id is in the message on purpose even though a wrong key id already fails today (the key lookup and the key itself
     # differ). It binds a record to the key it names, so a later change that lets two ids share a key cannot let a record be
     # re-labelled. tests/test_subagents.py proves it directly; do not drop it as redundant.
@@ -949,7 +950,32 @@ def _spawn_mac(key: bytes, key_id, spawn_id, run_id, parent_id, role, depth, for
     # tools_hash binds what the child could do, task_hash what it was told, tainted the taint it started with (spawn4).
     msg = "|".join(("spawn4", str(key_id), str(spawn_id), str(run_id), str(parent_id), str(role), str(int(depth)), "1" if forced else "0",
                     str(tools_hash), str(task_hash), "1" if tainted else "0"))
+    if rules_hash:                  # spawn5 also binds the rule set; a record without it keeps the spawn4 message
+        msg = "spawn5" + msg[len("spawn4"):] + "|" + str(rules_hash)
     return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def current_rules_digest() -> Optional[str]:
+    """The digest of the built-in rule set, or None when it cannot be read. For the record only: it never refuses anything."""
+    try:
+        return gate_registry.ruleset_digest()
+    except Exception as e:
+        logger.error("The rule set digest could not be computed (%s)", type(e).__name__)
+        return None
+
+
+def note_rules_change(run: Dict) -> None:
+    """Called when a child goes on after waiting. When the rule set is not the one in its start record, or the record is older
+    and holds none, one audit event says so. The child carries on: each action is still judged by the live rules. Never raises."""
+    try:
+        from core import agent_loop
+        recorded = (agent_loop.get_start_record(run.get("id")) or {}).get("rules_hash")
+        current = current_rules_digest()
+        if not recorded or recorded != current:
+            _audit_event("subagent_rules_at_resume", run_id=run.get("id"), parent_run=run.get("parent_id"),
+                         recorded_rules=recorded, current_rules=current)
+    except Exception as e:
+        logger.warning("The rules of a resumed sub-agent could not be noted (%s)", type(e).__name__)
 
 
 def spawn_record(spawn_id, run_id, parent_id, role, depth, forced, tools_hash, task_hash, tainted) -> Optional[Dict]:
@@ -957,9 +983,10 @@ def spawn_record(spawn_id, run_id, parent_id, role, depth, forced, tools_hash, t
     key_id, keys = _signing_keys()
     if key_id is None or not spawn_id or not run_id or not parent_id or not tools_hash or not task_hash:
         return None
-    return {"spawn_id": spawn_id, "run_id": run_id, "parent_id": parent_id, "role": role, "depth": int(depth), "forced": bool(forced),
+    rules = current_rules_digest()
+    return {"rules_hash": rules, "spawn_id": spawn_id, "run_id": run_id, "parent_id": parent_id, "role": role, "depth": int(depth), "forced": bool(forced),
             "tools_hash": tools_hash, "task_hash": task_hash, "tainted": bool(tainted), "key_id": key_id,
-            "sig": _spawn_mac(keys[key_id], key_id, spawn_id, run_id, parent_id, role, depth, forced, tools_hash, task_hash, tainted)}
+            "sig": _spawn_mac(keys[key_id], key_id, spawn_id, run_id, parent_id, role, depth, forced, tools_hash, task_hash, tainted, rules)}
 
 
 def check_spawn_record(run: Dict, tools=None):
@@ -1006,7 +1033,7 @@ def check_spawn_record(run: Dict, tools=None):
         # The recorded digests equal the recomputed ones here (the compares above refused otherwise), so signing over either gives
         # the same MAC: a mutation that swaps them is equivalent, not a test gap.
         want = _spawn_mac(key, rec["key_id"], rec["spawn_id"], rec["run_id"], rec["parent_id"], rec.get("role"), rec["depth"], rec["forced"],
-                          recorded_tools, recorded_task, rec["tainted"])
+                          recorded_tools, recorded_task, rec["tainted"], rec.get("rules_hash"))
         if not hmac.compare_digest(want, str(rec["sig"])):
             return False, "bad_signature"
         return True, "ok"
