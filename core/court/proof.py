@@ -14,6 +14,7 @@ from core.court import forensics, ledger, locators, prooflog, tokens
 MAX_CHECKS = 20
 MIN_BENCH = 3
 _MARK = " (rounded)"        # written after a figure that is not the exact value; it must not contain a digit
+_SPACES = " \t\n\r\u00a0\u3000"      # the white space a reader sees as a gap; any other (a thin space, U+001F ...) can hide a longer figure
 _BLANK = "\u115f\u1160\u3164\uffa0\u2800\ufffc\U0001d159"        # shown as nothing, but Unicode calls them letters or symbols
 
 
@@ -41,8 +42,8 @@ def _items(value, name):
 
 def _shown(exact):
     """How an exact result ("100/3") is written: (the figure, the figure as it stands in a text). The second has the mark when the figure is
-    rounded. 12 places, or 12 significant digits below 1, and never more than forensics.MAX_PLACES (30) places. (None, None) when the result
-    cannot be written so: a nonzero value that would read 0, or a number too long to read back."""
+    rounded. 12 places, or 12 significant digits below 1, and never more than forensics.MAX_PLACES (30) places, so a very small value keeps
+    fewer digits. (None, None) when the result cannot be written so: a nonzero value that would read 0, or a number too long to read back."""
     value = forensics.parse_number(exact)
     if value is None:
         return None, None
@@ -57,35 +58,34 @@ def _shown(exact):
 
 
 def _stands_alone(text, start):
-    """True if the figure that begins at `start` is not the end of a longer one. Read backwards, past marks and characters that show nothing:
-    up to the first white space only letters, opening brackets, quotes, currency signs and a few plain signs may stand (no digit, minus, point,
-    comma, slash or power sign), and the first character before that white space must not be a digit ("1 714.5"). Nothing further back is read."""
+    """True if the figure that begins at `start` is not the end of a longer one. Read backwards, past everything that shows nothing or hardly
+    shows. Up to the first of _SPACES only letters, opening brackets and quotes, currency signs and "'`*_=:~≈| may stand: a digit or any other
+    sign (minus, plus, point, comma, slash ...) is refused. The first character before those spaces must not be a digit ("1 714.5"). Nothing
+    further back is read."""
     space = False
     for ch in reversed(text[:start]):
         kind = unicodedata.category(ch)
-        if ch.isspace():
+        if ch in _SPACES:
             space = True
-        elif kind[0] in "CMZ" or ch in _BLANK:              # control and format characters, combining marks, separators
+        elif kind[0] in "CMZ" or ch in _BLANK:              # control and format characters, combining marks, all other white space
             continue
         elif ch.isnumeric():
             return False
         elif space:
             return True
-        elif not (ch.isalpha() or ch in "\"'*_=:~|" or kind in ("Ps", "Pi", "Sc")):
+        elif not (ch.isalpha() or ch in "\"'`*_=:~≈|" or kind in ("Ps", "Pi", "Sc")):
             return False
     return True
 
 
 def _is_rounded_result(text, finding, rounded):
     """True if the figure of this finding is one of `rounded`, the gate's own marked roundings, written in full: same digits, same sign, the
-    mark directly after it, no letter or digit directly after the mark, and not the end of a longer figure (_stands_alone). Words and
-    operators around it are not checked: "minus", "3 * " before it or "%" after it pass, as they do around an exact figure."""
-    if finding["code"] != "unsupported_number":
-        return False
+    mark directly after it, no letter or digit directly after the mark, and not the end of a longer figure (_stands_alone). Not checked: words
+    and operators that stand apart from the figure ("minus", "- ", "3 * "), and anything else after the mark ("%")."""
     for written in rounded:
         start = finding["position"] - written.startswith("-")           # a finding begins at the first digit, not at the minus
         end = start + len(written)
-        if start >= 0 and text.startswith(written, start) and not text[end:end + 1].isalnum() and _stands_alone(text, start):
+        if text.startswith(written, start) and not text[end:end + 1].isalnum() and _stands_alone(text, start):
             return True
     return False
 
@@ -96,9 +96,10 @@ def admit_claim(case_id, text, evidence_refs=(), calculations=(), quotes=(), age
     - `calculations`: [{"expression": "1200 * 3.5", "claimed": "4200"}]. Each is computed exactly; a wrong or impossible one blocks the claim.
     - Every figure written in the claim must be in the evidence it cites, or be the claimed result of a calculation that checked out.
       A figure nothing supports blocks the claim (even a claim with no evidence at all).
-    - `claimed` must be the exact value ("100/3"). A result that does not end is written in the text as the gate itself rounds it, followed
-      by the mark: "33.333333333333 (rounded)". That is 12 places, or 12 significant digits below 1, with at most 30 places. Other digits,
-      another sign or no mark block the claim. A nonzero result that would read 0 has no such figure.
+    - `claimed` must be the exact value ("100/3"). A result with more places than the figure holds is written in the text as the gate
+      itself rounds it, followed by the mark: "33.333333333333 (rounded)". That is 12 places, or 12 significant digits below 1, with at most
+      30 places. Other digits, another sign, no mark, or a digit or sign before it that makes it the end of a longer figure block the claim.
+      A nonzero result that would read 0 has no such figure.
     - `quotes`: [{"ref": "E1", "quote": "..."}]. A quote must be in that evidence item (which the claim must cite); otherwise it blocks the claim.
     - `evidence_locators`: a mapping from cited evidence refs to typed positions. Bounds must have been admitted with the evidence item.
     - Limits: a figure passes if it appears anywhere in any cited item (the sign is ignored), and a

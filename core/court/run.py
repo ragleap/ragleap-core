@@ -10,8 +10,8 @@ With `packages=True` (needs a registry), each planned question is a work package
 With `fits(question, claim, evidence)`, a claim must answer its question before the proof gate.
 With a trusted `relevance` checker, remaining claim checks, rebuttals and the original problem must be addressed before closure.
 A calculation given without "claimed" is worked out here, and "{c1}", "{c2}" ... in the text become the results, so that no model
-does the arithmetic. Which numbers go into the formula is still the model's choice. The gate gets the exact result; in the text a result that
-does not end is rounded and marked, "33.333333333333 (rounded)", with at most 30 places. One that would read 0 is refused.
+does the arithmetic. Which numbers go into the formula is still the model's choice. The gate gets the exact result; in the text a result with
+too many places is rounded and marked, "33.333333333333 (rounded)", with at most 30 places. A nonzero one that would read 0 is refused.
 With `second(problem, evidence)` (needs `final=True`), a run that would close asks a second agent, which sees no claim, for its own value;
 unless it equals the "value" of the final answer (a worked-out one is the exact value) the run is "cannot decide". Agreement lowers the risk of a wrong close, it is not proof.
 With `final=True`, the problem itself is also a question (id "final"), so the run has to answer what was asked, not only its parts.
@@ -256,13 +256,14 @@ def _work_out(answer):
         value = forensics.calculate(expression) if isinstance(expression, str) else {"ok": False}
         if not value["ok"] or len(forensics.numbers_in(expression)) < 2:            # a bare figure is not a calculation
             return answer, "bad_calculation"
-        _figure, written = proof._shown(value["exact"])                            # the gate's own rounding and mark, not a copy
+        figure, written = proof._shown(value["exact"])                             # the gate's own rounding and mark, not a copy
         if written is None:
             return answer, "result_cannot_be_shown"
+        exact = figure if written == figure else value["exact"]                    # 12.5, but 100/3 when the figure is rounded
         text = text.replace("{c%d}" % number, written)
         if isinstance(answer.get("value"), str):
-            answer = dict(answer, value=answer["value"].replace("{c%d}" % number, value["exact"]))
-        done.append(dict(item, claimed=value["exact"]))
+            answer = dict(answer, value=answer["value"].replace("{c%d}" % number, exact))
+        done.append(dict(item, claimed=exact))
     if "{c" in text or not _text(text):
         return answer, "unfilled_result"
     return dict(answer, text=text, calculations=done), None
