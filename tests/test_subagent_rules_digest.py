@@ -80,3 +80,41 @@ def test_the_digest_follows_the_declared_rules(monkeypatch):
     gate_registry.ruleset_digest.cache_clear()
     assert gate_registry.ruleset_digest() != before
     gate_registry.ruleset_digest.cache_clear()
+
+
+def upgrade(monkeypatch, tool):
+    """What a new release does: one declared rule of `tool` differs and the process starts fresh. Nothing about the digest is faked."""
+    from core.connector_host import builtin_declarations
+    monkeypatch.setitem(builtin_declarations._NOTES, tool, builtin_declarations._NOTES[tool] + " Changed in this release.")
+    gate_registry._registry.cache_clear()
+    gate_registry.ruleset_digest.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rules(monkeypatch):
+    yield
+    monkeypatch.undo()                                     # put the declarations back before the caches are dropped
+    gate_registry._registry.cache_clear()
+    gate_registry.ruleset_digest.cache_clear()
+
+
+def test_after_an_upgrade_the_stored_record_shows_the_old_rules(world, monkeypatch):
+    child = waiting_child(world, monkeypatch)
+    before = gate_registry.ruleset_digest()
+    upgrade(monkeypatch, "run_shell")                      # not the tool that is waiting for the answer
+    assert gate_registry.ruleset_digest() != before
+    assert autonomy.verify_spawn_record(child) is True     # the old record stays valid
+    approve(child)
+    assert len(world["sent"]) == 1
+    seen, = events(world)
+    assert (seen["recorded_rules"], seen["current_rules"]) == (before, gate_registry.ruleset_digest())
+
+
+def test_an_upgrade_that_changes_the_waiting_tool_refuses_the_old_approval(world, monkeypatch):
+    child = waiting_child(world, monkeypatch)
+    upgrade(monkeypatch, "run_code")
+    approve(child)
+    assert not world["sent"]
+    # the child does not go on: the refusal is what the audit shows, not a rules event
+    assert "approval_mismatch" in [e for e, _ in world["audit"]] and not events(world)
+    assert parent_and_children()[1][0]["status"] == "rejected"
