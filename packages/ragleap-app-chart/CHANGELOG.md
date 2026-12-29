@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-29
+
 ### Changed
 
 - Updated the README status to match the current chart version and added a regression test for the published version.
