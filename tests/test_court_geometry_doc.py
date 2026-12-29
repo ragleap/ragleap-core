@@ -51,3 +51,13 @@ def test_the_page_says_what_it_does_not_do():
     assert "it says nothing about who was where" in DOC
     assert "It does not find a person, a place or a route" in DOC
     assert "Plane geometry (areas, crossings, containment, where lines meet) is exact: it is computed with fractions and nothing is rounded." in DOC
+
+
+def test_the_travel_section_says_when_to_use_the_timeline_solver():
+    section = DOC.split("\n## feasible_travel\n", 1)[1].split("\n## ", 1)[0]
+    assert "(court-timelines.md#when-to-use-which-travel-check)" in section
+    assert "it cannot name statements that conflict" in section
+    assert "exact" not in section.lower()
+    timelines = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "court-timelines.md").read_text()
+    assert "## When to use which travel check" in timelines.splitlines()
+    assert re.findall(r"\b(lied|liar|lying|guilty|innocent)\b", DOC.lower()) == []

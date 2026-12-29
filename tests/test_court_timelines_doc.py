@@ -92,3 +92,20 @@ def test_the_page_says_how_the_alibi_check_meets_one_place_and_the_calendar_edge
     assert len(unclear) == 1 and "1 to 9999" in unclear[0]
     sentences = re.split(r"(?<=\.) ", LOW)
     assert any("`check_alibi`" in x and "`out_of_range`" in x for x in sentences)
+
+
+def test_the_page_says_when_to_use_which_travel_check():
+    headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
+    assert "When to use which travel check" in headings
+    assert headings.index("What it is for") < headings.index("When to use which travel check") < headings.index("Events and statements")
+    assert "(court-geometry.md)" in DOC
+    for text in (
+        "use `feasible_travel` when the evidence gives two places, one elapsed time in seconds and a speed limit",
+        "it cannot name statements that conflict",
+        "the journey goes one way",
+        "it tries both orders",
+        "none of them says who was where",
+    ):
+        assert text in LOW, text
+    assert "exact travel time" not in LOW
+    assert "geometry.feasible_travel(" in SRC
