@@ -126,7 +126,7 @@ class RtpCall(Call):
 
     @property
     def jitter_ms(self):
-        """Interarrival jitter in milliseconds (the RFC 3550 estimator, read in secondary sources), measured in arrival order before the
+        """Interarrival jitter in milliseconds (the estimator of RFC 3550 section 6.4.1), measured in arrival order before the
         reorder buffer; 0.0 until two packets have arrived. A float, so it is not part of counts."""
         return self._jitter.milliseconds
 
