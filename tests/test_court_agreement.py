@@ -82,3 +82,30 @@ def test_cannot_decide_beside_a_formula_stays_cannot_decide():
     reply = {"formula": "500 + 500", "answer": "Cannot decide."}
     assert A.value_of(reply) == ("cannot decide", "")
     assert decide(says(**reply), says(formula="1000"))["state"] == "cannot decide"
+
+
+def test_a_review_runs_only_on_disagreement_and_is_marked_as_weaker():
+    seen = []
+
+    def reviser(problem, evidence, own, others):
+        seen.append((own["answer"], [o["answer"] for o in others]))
+        return {"formula": "600 * 2"}
+
+    solvers = {"a": says(answer="1200"), "b": says(answer="900")}
+    got = A.decide("p", EVIDENCE, solvers, revisers={"a": reviser, "b": reviser})
+    assert got["state"] == "agreed after review" and got["value"] == "1200", got
+    assert [a["value"] for a in got["first"]] == ["1200", "900"] and seen == [("1200", ["900"]), ("900", ["1200"])]
+    seen.clear()
+    assert A.decide("p", EVIDENCE, {"a": says(answer="1"), "b": says(answer="1")}, revisers={"a": reviser, "b": reviser})["state"] == "agreed"
+    assert seen == []
+
+
+def test_a_review_that_does_not_agree_or_fails_stays_cannot_decide():
+    broken = lambda *a: 1 / 0
+    got = A.decide("p", EVIDENCE, {"a": says(answer="1"), "b": says(answer="2")}, revisers={"a": broken, "b": broken})
+    assert got["state"] == "cannot decide" and got["value"] == "" and len(got["first"]) == 2
+    nothing = A.decide("p", EVIDENCE, {"a": says(answer="cannot decide"), "b": says()}, revisers={"a": broken, "b": broken})
+    assert nothing["state"] == "cannot decide" and "first" not in nothing
+    for bad in ({"a": broken}, {"a": broken, "c": broken}, {"a": broken, "b": 1}, [broken, broken]):
+        got = A.decide("p", EVIDENCE, {"a": says(answer="1"), "b": says(answer="2")}, revisers=bad)
+        assert got == {"ok": False, "error": "bad_request"}, bad
