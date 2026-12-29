@@ -201,6 +201,9 @@ ALTER TABLE autonomy_pending ADD COLUMN IF NOT EXISTS action_hash TEXT;
 ALTER TABLE autonomy_pending ADD COLUMN IF NOT EXISTS action_sig TEXT;
 -- P1-D: the digest of the autonomy settings the action was proposed under (signed with the hash, compared again before it runs).
 ALTER TABLE autonomy_pending ADD COLUMN IF NOT EXISTS policy_hash TEXT;
+-- The tool's rule hash at the proposal. Deliberately unsigned: it is believed only when policy_hash (which is signed) can be
+-- recomposed from it, and is used only to name the cause of a refusal (core/autonomy.mismatch_cause). Do not sign or drop it.
+ALTER TABLE autonomy_pending ADD COLUMN IF NOT EXISTS rules_hash TEXT;
 
 -- Bounded audit log of every autonomous action (executed, rejected, or errored).
 CREATE TABLE IF NOT EXISTS autonomy_log (

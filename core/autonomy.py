@@ -543,6 +543,33 @@ def approval_policy(action_type: str, target: str, settings_digest: Optional[str
     return approval_context.digest(settings_digest or policy_digest(), action_type, target)
 
 
+def mismatch_cause(action_id: str, action_type: str, target: str, stored_policy: Optional[str]) -> Dict:
+    """For the audit record of a "policy_changed" refusal: were the tool's declared rules the only thing that moved?
+
+    The pending row's rules_hash column is deliberately NOT signed; do not add a signature and do not drop it as untrusted.
+    It is believed only when the policy digest recomposed from it (same function, same canonical input as at the proposal)
+    equals the approval's policy_hash, which the signature covers when a signing key is configured. A rewritten column cannot
+    recompose it. Anything else is reported as not isolated: settings, destination and rules are not guessed at. Never raises."""
+    try:
+        from core import approval_context
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT rules_hash FROM autonomy_pending WHERE action_id = %s", (action_id,))
+            row = cur.fetchone()
+            cur.close()
+        finally:
+            conn.close()
+        recorded = row[0] if row else None
+        current = gate_registry.rules_hash(action_type)
+        if recorded and recorded != current and stored_policy and \
+                approval_context.digest(policy_digest(), action_type, target, rules=recorded) == stored_policy:
+            return {"cause": "tool_rules_changed", "recorded_rules": recorded, "current_rules": current}
+    except Exception as e:
+        logger.warning("The cause of a changed policy could not be checked (%s)", type(e).__name__)
+    return {"cause": "not_isolated"}
+
+
 def _approval_mac(key: bytes, key_id, action_id, ahash, policy, child_run_id=None) -> str:
     import hashlib
     msg = "|".join(("approval2", str(key_id), str(action_id), str(ahash), str(policy)))
@@ -699,7 +726,9 @@ def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, sto
     budget_run = gate_budget.run_of(claim_cursor, action_id) if ok and claim_cursor is not None else None
     if not ok:
         _audit_event("approval_mismatch", action_id=action_id, action_type=fields.get("action_type"), channel=fields.get("channel"),
-                     child_run_id=child_id, reason=why)
+                     child_run_id=child_id, reason=why,
+                     **(mismatch_cause(action_id, fields.get("action_type"), fields.get("target"), stored_policy)
+                        if why == "policy_changed" else {}))
         return False, why
     if before_send is not None:
         before_send()
@@ -1267,6 +1296,7 @@ def execute_or_request(action_type: str, channel: str, target: str,
         stored, ahash = None, None
         try:
             pdigest = approval_policy(action_type, target)   # what this approval is given under
+            rules = gate_registry.rules_hash(action_type)    # kept to name the cause of a later mismatch (mismatch_cause)
         except Exception as e:
             why = "settings_unreadable" if isinstance(e, SettingsUnreadable) else "rules_unreadable"
             what = "the autonomy settings" if why == "settings_unreadable" else "the rules of this tool"
@@ -1282,8 +1312,8 @@ def execute_or_request(action_type: str, channel: str, target: str,
                                           child_run_id=child_run_id)
                 cur.execute(
                     "INSERT INTO autonomy_pending (action_id, action_type, channel, target, content, subject, role, action_hash, action_sig, "
-                    "policy_hash) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (tenant_id, action_id) DO NOTHING RETURNING action_id",
-                    (candidate, action_type, channel, target, content, subject, role, h, sig, pdigest),
+                    "policy_hash, rules_hash) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (tenant_id, action_id) DO NOTHING RETURNING action_id",
+                    (candidate, action_type, channel, target, content, subject, role, h, sig, pdigest, rules),
                 )
                 if cur.fetchone():
                     stored, ahash = candidate, h

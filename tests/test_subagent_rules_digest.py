@@ -116,5 +116,7 @@ def test_an_upgrade_that_changes_the_waiting_tool_refuses_the_old_approval(world
     approve(child)
     assert not world["sent"]
     # the child does not go on: the refusal is what the audit shows, not a rules event
-    assert "approval_mismatch" in [e for e, _ in world["audit"]] and not events(world)
+    refusal, = [f for e, f in world["audit"] if e == "approval_mismatch"]
+    assert refusal["cause"] == "tool_rules_changed" and refusal["recorded_rules"] != refusal["current_rules"]
+    assert not events(world)
     assert parent_and_children()[1][0]["status"] == "rejected"
