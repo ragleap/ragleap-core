@@ -55,7 +55,7 @@ def test_the_page_says_nothing_calls_it_yet_and_what_it_does_not_do():
         assert ("`%s`" % error) in DOC or error in DOC
 
 
-def test_2511_ac11_the_page_and_the_docstring_describe_a_rounded_result():
+def test_the_page_and_the_docstring_describe_a_rounded_result():
     from core.court import forensics
     for text in (DOC, P.admit_claim.__doc__):
         for phrase in ("(rounded)", "%d places" % forensics.MAX_PLACES):

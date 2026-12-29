@@ -18,7 +18,7 @@ def test_the_page_says_what_is_not_connected():
     assert "nothing calls it" in PAGE and "It does **not** yet use" in PAGE
 
 
-def test_2511_ac11_the_page_and_the_module_describe_a_rounded_result():
+def test_the_page_and_the_module_describe_a_rounded_result():
     from core.court import forensics, run
     for text in (PAGE, run.__doc__):
         for phrase in ("(rounded)", "%d places" % forensics.MAX_PLACES):

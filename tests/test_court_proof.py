@@ -127,7 +127,7 @@ SHOWN = "33.333333333333 (rounded)"
 EXTRA = {"rounded": True, "exact": "100/3", "worked_out": True}
 
 
-def test_2511_ac3_the_check_holds_the_exact_value_and_the_figure_and_closure_counts_it():
+def test_the_check_holds_the_exact_value_and_the_figure_and_closure_counts_it():
     cid = new_case()
     r = P.admit_claim(cid, "The result is %s." % SHOWN, ["E1"], [THIRD], [{"ref": "E1", "quote": "we doubled in March"}])
     assert r["ok"], r
@@ -142,7 +142,7 @@ def test_2511_ac3_the_check_holds_the_exact_value_and_the_figure_and_closure_cou
     assert package["closed"] and package["conditions"]["figures"] is True and package["coverage"]["figures"] == 1, package
 
 
-def test_2511_ac4_a_nonzero_result_is_never_reported_as_zero():
+def test_a_nonzero_result_is_never_reported_as_zero():
     cid = new_case()
     wrong = P.admit_claim(cid, "It is small.", ["E1"], [{"expression": "1/10**15", "claimed": "0"}])
     assert codes(wrong) == ["calculation_wrong"] and wrong["violations"][0]["computed"] == "0.000000000000001"
@@ -152,7 +152,7 @@ def test_2511_ac4_a_nonzero_result_is_never_reported_as_zero():
 
 @pytest.mark.parametrize("mark", ["", " (rounded)"])
 @pytest.mark.parametrize("claimed", ["33.33", "33.333333333333"])
-def test_2511_ac5_a_rounded_claimed_result_is_wrong_with_or_without_the_mark(claimed, mark):
+def test_a_rounded_claimed_result_is_wrong_with_or_without_the_mark(claimed, mark):
     cid = new_case()
     r = P.admit_claim(cid, "The result is %s%s." % (claimed, mark), ["E1"], [{"expression": "100/3", "claimed": claimed}])
     assert r["ok"] is False and "calculation_wrong" in codes(r) and n_claims(cid) == 0
@@ -160,7 +160,7 @@ def test_2511_ac5_a_rounded_claimed_result_is_wrong_with_or_without_the_mark(cla
 
 @pytest.mark.parametrize("figure", ["33.33 (rounded)", "33.333333333334 (rounded)", "33.333333333333", "133.333333333333 (rounded)", "33.3333333333333 (rounded)",
                                     "33.333333333333(rounded)", "33.333333333333 (about)", "33.333333333333 units (rounded)"])
-def test_2511_ac6_only_the_gates_own_rounding_with_the_mark_passes(figure):
+def test_only_the_gates_own_rounding_with_the_mark_passes(figure):
     cid = new_case()
     r = P.admit_claim(cid, "The result is %s." % figure, ["E1"], [THIRD])
     assert codes(r) == ["unverified_number"] and n_claims(cid) == 0
@@ -172,7 +172,7 @@ def test_2511_ac6_only_the_gates_own_rounding_with_the_mark_passes(figure):
     (SHOWN, [{"expression": "100/3"}], ["calculation_invalid", "unverified_number"]),
     (SHOWN, [{"expression": "12/7", "claimed": "12/7"}], ["unverified_number"]),
     ("1.714285714286 (rounded)", [THIRD, {"expression": "12/7", "claimed": "1.71"}], ["calculation_wrong", "unverified_number"])])
-def test_2511_ac6_a_marked_figure_needs_its_own_calculation_that_checked_out(figure, calculations, wanted):
+def test_a_marked_figure_needs_its_own_calculation_that_checked_out(figure, calculations, wanted):
     cid = new_case()
     r = P.admit_claim(cid, "The result is %s." % figure, ["E1"], calculations)
     assert codes(r) == wanted and n_claims(cid) == 0
@@ -180,7 +180,7 @@ def test_2511_ac6_a_marked_figure_needs_its_own_calculation_that_checked_out(fig
 
 @pytest.mark.parametrize("text, bad", [("The result is %s and the profit was 900." % SHOWN, "900"), ("Of 900 units the result is %s." % SHOWN, "900"),
                                        ("The result is %s, so 33.333333333333." % SHOWN, "33.333333333333"), ("The result is %s, or 900 (rounded)." % SHOWN, "900")])
-def test_2511_ac6_one_rounded_figure_does_not_let_another_figure_in(text, bad):
+def test_one_rounded_figure_does_not_let_another_figure_in(text, bad):
     cid = new_case()
     r = P.admit_claim(cid, text, ["E1"], [THIRD])
     assert [(v["code"], v["text"], v["position"]) for v in r["violations"]] == [("unverified_number", bad, text.rindex(bad))] and n_claims(cid) == 0
@@ -188,11 +188,67 @@ def test_2511_ac6_one_rounded_figure_does_not_let_another_figure_in(text, bad):
 
 @pytest.mark.parametrize("claimed, figure, wanted", [("100/3", SHOWN, None), ("100/3", "33.33 (rounded)", ["unverified_number"]), ("100/3", "33.333333333333", ["unverified_number"]),
                                                      ("33.33", "33.33 (rounded)", ["calculation_wrong", "unverified_number"])])
-def test_2511_ac7_extra_keys_in_a_calculation_change_nothing(claimed, figure, wanted):
+def test_extra_keys_in_a_calculation_change_nothing(claimed, figure, wanted):
     cid = new_case()
     plain, extra = (P.admit_claim(cid, "The result is %s." % figure, ["E1"], [dict(more, expression="100/3", claimed=claimed)]) for more in ({}, EXTRA))
     assert plain.get("checks") == extra.get("checks") and plain.get("violations") == extra.get("violations")
     assert plain["ok"] is extra["ok"] is (wanted is None) and (wanted is None or codes(extra) == wanted)
+
+
+NEGATIVE = {"expression": "0-100/3", "claimed": "0-100/3"}
+SEVENTHS = {"expression": "5000/7", "claimed": "5000/7"}                 # 714.285714285714..., which can look like the end of 1,714.285714285714
+
+
+def admit_figure(text, calculation):
+    """The gate's answer when the small figures around the rounded one are in the evidence, so that only the rounded one can be refused."""
+    cid = new_case()
+    assert L.add_evidence(cid, "Of 10 trucks 3 stayed, 5 left and 1 failed.")["ref"] == "E3"
+    return P.admit_claim(cid, text, ["E3"], [calculation])
+
+
+@pytest.mark.parametrize("before, calculation", [
+    ("-", THIRD), ("\u2212", THIRD), ("\u2013", THIRD), ("-$", THIRD), ("", NEGATIVE), ("\u2212", NEGATIVE), ("\u2013", NEGATIVE), ("--", NEGATIVE)])
+def test_a_rounded_figure_with_another_sign_is_refused(before, calculation):
+    assert codes(admit_figure("The result is %s%s." % (before, SHOWN), calculation)) == ["unverified_number"]
+
+
+@pytest.mark.parametrize("before", ["1,", "1 ", "1\u00a0", "1'", "1\u200b", "1\u200b ", "1 $", "."])
+def test_the_end_of_a_longer_figure_is_not_a_rounded_result(before):
+    assert codes(admit_figure("The result is %s714.285714285714 (rounded)." % before, SEVENTHS)) == ["unverified_number"]
+
+
+@pytest.mark.parametrize("before, calculation", [("1/", THIRD), ("1e-", THIRD), ("10^", THIRD), ("3*", THIRD), ("\u4e94*", THIRD), ("10-", THIRD), ("10", NEGATIVE)])
+def test_a_rounded_figure_inside_a_sum_is_refused(before, calculation):
+    figure = SHOWN if calculation is THIRD else "-" + SHOWN
+    assert codes(admit_figure("The result is %s%s." % (before, figure), calculation)) == ["unverified_number"]
+
+
+@pytest.mark.parametrize("figure", [SHOWN + "e5", SHOWN + "x", SHOWN + "5", "33.333333333333 (Rounded)", "33.333333333333\u00a0(rounded)", "33.333333333333 (rounded\u00a0)"])
+def test_the_mark_must_be_exact_and_end_there(figure):
+    assert codes(admit_figure("The result is %s." % figure, THIRD)) == ["unverified_number"]
+
+
+@pytest.mark.parametrize("text", ["The result is %s.", "%s is the result.", "The result (%s) is new.", "The result is **%s**.", "The result is _**%s**_.", "It cost $%s.",
+                                  "It cost \u20ac%s.", "We found mean=%s.", "We found mean:%s.", "It is ~%s.", "|%s|", "Results:\n- %s\n", "He said \"%s\".", "He said '%s'.",
+                                  "He said \u201c%s\u201d."])
+def test_plain_writing_around_a_rounded_figure_is_accepted(text):
+    r = admit_figure(text % SHOWN, THIRD)
+    assert r["ok"] and {"kind": "numbers", "checked": 1} in r["checks"], r
+
+
+@pytest.mark.parametrize("text", ["The result is -%s.", "-%s is the result.", "The result is **-%s**."])
+def test_a_negative_rounded_figure_is_accepted_with_its_minus(text):
+    assert admit_figure(text % SHOWN, NEGATIVE)["ok"]
+
+
+HUGE = "(10**60)**6*10**30/3"                                             # its decimal form is too long to read back
+
+
+@pytest.mark.parametrize("expression, claimed, text, result", [("10-10", "0", "The result is 0.", "0"), ("1/30", "1/30", "The result is 0.0333333333333 (rounded).", "0.0333333333333"),
+                                                              (HUGE, HUGE, "It is large.", "1" + "0" * 390 + "/3")])
+def test_the_check_shows_the_figure_or_the_exact_value(expression, claimed, text, result):
+    r = admit_figure(text, {"expression": expression, "claimed": claimed})
+    assert r["ok"] and [c["result"] for c in r["checks"] if c["kind"] == "calculation"] == [result], r
 
 
 # ---------------------------------------------------------------- quotes and citations

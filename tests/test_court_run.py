@@ -668,7 +668,7 @@ def result_answer(expression, value=None, **more):
     ("100/3", "33.333333333333 (rounded)"), ("12/7", "1.714285714286 (rounded)"), ("12/7*100", "171.428571428571 (rounded)"),
     ("2/3", "0.666666666667 (rounded)"), ("0-100/3", "-33.333333333333 (rounded)"),
     ("1/(3*10**15)", "0.000000000000000333333333333 (rounded)"), ("1/10**15", "0.000000000000001"), ("100/4", "25"), ("1/8", "0.125")])
-def test_2511_ac1_ac2_ac4_ac10_a_worked_out_result_is_admitted_and_marked_only_when_it_is_rounded(expression, shown):
+def test_a_worked_out_result_is_admitted_and_marked_only_when_it_is_rounded(expression, shown):
     cid = new_case()
     got = run_case(cid, "p", think, result_answer(expression))
     assert got["state"] == "closed" and got["claims"] == ["C1"], got
@@ -678,21 +678,33 @@ def test_2511_ac1_ac2_ac4_ac10_a_worked_out_result_is_admitted_and_marked_only_w
     assert [d["result"] for d in logged] == [shown.replace(" (rounded)", "")]
 
 
-def test_2511_ac4_a_result_too_small_to_show_is_not_admitted_and_is_not_called_wrong():
+def test_a_result_too_small_to_show_is_not_admitted_and_is_not_called_wrong():
     cid = new_case()
     got = run_case(cid, "p", think, result_answer("1/10**40"))
     assert got["state"] == "cannot decide" and got["claims"] == [] and L.list_claims(cid)["claims"] == []
     assert len(got["open"][0]["why"]) == 1 and got["open"][0]["why"] != ["calculation_wrong"], got
 
 
+@pytest.mark.parametrize("expression", ["1/10**40", "(10**60)**6*10**30/3", "(10**60)**7/3"])
+def test_a_result_too_small_or_too_long_to_write_names_that_reason(expression):
+    got = run_case(new_case(), "p", think, result_answer(expression))
+    assert got["state"] == "cannot decide" and got["open"][0]["why"] == ["result_cannot_be_shown"], got
+
+
+def test_a_result_that_is_really_zero_is_shown_as_zero():
+    cid = new_case()
+    assert run_case(cid, "p", think, result_answer("10-10"))["state"] == "closed"
+    assert L.list_claims(cid)["claims"][0]["text"] == "The result is 0."
+
+
 @pytest.mark.parametrize("other, state", [("100/3", "closed"), ("33.33", "cannot decide"), ("33.333333333333", "cannot decide")])
-def test_2511_ac9_the_second_agent_is_compared_with_the_exact_value(other, state):
+def test_the_second_agent_is_compared_with_the_exact_value(other, state):
     got = run_case(new_case(), "How many units were sold?", think, result_answer("100/3", value="{c1}"), final=True, second=lambda *a: other)
     assert got["state"] == state and got.get("value") == "100/3", got
     assert [o["why"] for o in got["open"]] == ([] if state == "closed" else [["second_disagrees"]])
 
 
-def test_2511_ac7_extra_keys_do_not_change_what_the_code_works_out():
+def test_extra_keys_do_not_change_what_the_code_works_out():
     extra = {"rounded": True, "exact": "40", "worked_out": True}
     for more, top in ((extra, {}), ({}, extra)):
         cid, agent = new_case(), result_answer("100/3", **more)
@@ -701,7 +713,7 @@ def test_2511_ac7_extra_keys_do_not_change_what_the_code_works_out():
 
 
 @pytest.mark.parametrize("claimed", ["33.33", "33.333333333333"])
-def test_2511_ac5_ac7_a_rounded_result_that_the_agent_claims_itself_is_sent_back(claimed):
+def test_a_rounded_result_that_the_agent_claims_itself_is_sent_back(claimed):
     def answer(question, evidence, reasons):
         calc = {"expression": "100/3", "claimed": claimed, "rounded": True, "exact": "100/3", "worked_out": True}
         return dict(good(question, evidence, reasons), text="The result is %s (rounded)." % claimed, calculations=[calc], rounded=True, worked_out=True)
