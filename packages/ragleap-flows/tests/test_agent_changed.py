@@ -3,7 +3,7 @@ and says why. Agents are real Agent objects with a scripted model."""
 import json
 
 import pytest
-from ragleap_agents import InMemoryStateStore, ResumeError
+from ragleap_agents import AgentChangedError, InMemoryStateStore, ResumeError
 from ragleap_security import AuditLog
 
 import ragleap_flows as rf
@@ -126,3 +126,21 @@ def test_a_failing_audit_write_does_not_lose_the_pause():
     with pytest.raises(OSError):
         runner.resume(A, r.run_id, {"classify": True})
     assert fstore.load(r.run_id) == before
+
+
+@pytest.mark.parametrize("error,status", [
+    (ResumeError(CHANGED), "failed"),  # the words alone no longer count
+    (AgentChangedError("other words"), "awaiting_approval"),
+])
+def test_the_class_decides_not_the_message(error, status):
+    runner, r, fstore, cstore, acts = paused()
+
+    def refuse(*args, **kwargs):
+        raise error
+
+    agents = runner._agents
+    agent = (agents(A) if callable(agents) else agents)["classifier"]
+    agent.resume = refuse
+    with pytest.raises(ResumeError):
+        runner.resume(A, r.run_id, {"classify": True})
+    assert fstore.load(r.run_id)["status"] == status

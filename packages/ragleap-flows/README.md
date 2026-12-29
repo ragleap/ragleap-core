@@ -3,7 +3,7 @@
 Multi-tenant flows as plain JSON data: **tool steps**, **agent steps**, **approval checkpoints** and **branches**. Every run belongs
 to a `ragleap_security.Scope`; a paused run survives a restart and is resumed later, only by the tenant that owns it.
 
-Alpha (0.2.1). MIT. Python 3.10+. Not independently audited.
+Alpha (0.2.2). MIT. Python 3.10+. Not independently audited.
 
     pip install ragleap-flows
 
@@ -73,7 +73,7 @@ Not covered: the owner's hook decides who may approve; the flow does not check w
 
 ## A changed agent (0.2.1)
 
-If an agent step is paused for approval and the agent's tools, policies or run options change before you resume, `ragleap-agents` 0.8.1 refuses. The flow then stays paused as it was, and `resume()` raises `ResumeError("the agent changed since the run was paused")` for the run's owner. Restore the old agent and resume again. Any other agent refusal still fails the flow with `unknown run`.
+If an agent step is paused for approval and the agent's tools, policies or run options change before you resume, `ragleap-agents` refuses with `AgentChangedError` (0.2.2 needs `ragleap-agents` 0.8.2 or later). The flow then stays paused as it was, and `resume()` raises `ResumeError("the agent changed since the run was paused")` for the run's owner. Restore the old agent and resume again. Any other agent refusal still fails the flow with `unknown run`.
 
 ## Agent steps (0.2.0)
 

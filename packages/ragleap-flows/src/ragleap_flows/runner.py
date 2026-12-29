@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
-from ragleap_agents import Agent, InMemoryStateStore, ResumeError, StateStore
+from ragleap_agents import Agent, AgentChangedError, InMemoryStateStore, ResumeError, StateStore
 from ragleap_security import AuditLog, RateLimitError, Scope
 from ragleap_security import require_scope as _require_scope
 
@@ -52,7 +52,7 @@ class _TooLarge(Exception):
     pass
 
 
-AGENT_CHANGED = "the agent changed since the run was paused"  # exactly the ragleap-agents 0.8.1 message; a test pins it
+AGENT_CHANGED = "the agent changed since the run was paused"  # what resume() of a flow raises; the same words as ragleap-agents
 
 
 class _AgentChanged(Exception):
@@ -408,9 +408,9 @@ class FlowRunner:
             raise _AgentGone()
         try:
             res = agent.resume(child, {call["call_id"]: approved}, scope=scope)
-        except ResumeError as e:
-            if str(e) == AGENT_CHANGED:
-                raise _AgentChanged() from None
+        except AgentChangedError:
+            raise _AgentChanged() from None
+        except ResumeError:
             raise _AgentGone() from None
         except Exception as e:  # noqa: BLE001
             logger.warning("agent resume raised %s", type(e).__name__)
