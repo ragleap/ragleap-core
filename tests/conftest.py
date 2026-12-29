@@ -99,3 +99,13 @@ def _reset_auth_throttle():
     auth_throttle.reset()
     yield
     auth_throttle.reset()
+
+
+@pytest.fixture(autouse=True)
+def _call_limits_counted_in_memory(request, monkeypatch):
+    """Tool call limits use the database (core/tool_usage.py). Tests count in memory, so calls do not pile up across the
+    suite and tests with a fake database are not refused. tests/test_tool_usage.py covers the real table."""
+    from core import gate_budget
+    from core.connector_host.usage import MemoryCounterStore
+    store = MemoryCounterStore()
+    monkeypatch.setattr(gate_budget, "_store", lambda: store)

@@ -39,7 +39,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
-from core import gate_registry, tool_rules
+from core import gate_budget, gate_registry, tool_rules
 from core.action_result import ActionResult, result_for_storage
 from core.employees._db import get_connection
 from core.employees import learning as employee_learning
@@ -696,6 +696,7 @@ def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, sto
         ok, why = _check_approval_child(claim_cursor, child_id, action_id, fields)
     if ok and claim_cursor is not None and _run_was_cancelled(claim_cursor, action_id):
         ok, why = False, "run_cancelled"
+    budget_run = gate_budget.run_of(claim_cursor, action_id) if ok and claim_cursor is not None else None
     if not ok:
         _audit_event("approval_mismatch", action_id=action_id, action_type=fields.get("action_type"), channel=fields.get("channel"),
                      child_run_id=child_id, reason=why)
@@ -708,7 +709,11 @@ def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, sto
                      action_hash=stored_hash, policy_hash=stored_policy)
         _audit_event("child_dispatch_intent", **trace)
     try:
-        result = _send_via_channel(fields["channel"], fields["target"], fields["content"])
+        with gate_budget.for_run(budget_run):
+            result = gate_budget.counted(
+                fields["action_type"], lambda: _send_via_channel(fields["channel"], fields["target"], fields["content"]),
+                lambda why: _audit_event("action_budget_refused", reason=why, action_type=fields["action_type"],
+                                         channel=fields["channel"], role=fields.get("role"), action_id=action_id))
     except Exception:
         if child_id:
             _audit_event("child_adapter_outcome", **trace, observation="unknown", reason="adapter_exception")
@@ -1213,10 +1218,9 @@ def execute_or_request(action_type: str, channel: str, target: str,
 
     if mode == "full":
         try:
-            if execute_fn:
-                result = execute_fn()
-            else:
-                result = _send_via_channel(channel, target, content)
+            result = gate_budget.counted(
+                action_type, execute_fn or (lambda: _send_via_channel(channel, target, content)),
+                lambda why: _audit_event("action_budget_refused", reason=why, action_type=action_type, channel=channel, role=role))
             log_autonomous_action(action_type, channel, target, content, result if isinstance(result, str) else str(result),
                                   approved=True, role=role)
             why = result_failed(result)
