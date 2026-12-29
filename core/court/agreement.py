@@ -18,23 +18,28 @@ def _clean(value):
 
 
 def _text(value):
-    """str(value), or "" for a whole number with far more than MAX_TEXT digits: Python refuses to turn a very large one into text."""
-    return "" if type(value) is int and value.bit_length() > MAX_TEXT * 4 else str(value)
+    """Text as it is, an int or a float as text, "" for anything else and for a whole number with far more than MAX_TEXT digits: Python
+    refuses to turn a very large one into text."""
+    if isinstance(value, str):
+        return value
+    return "" if type(value) not in (int, float) or type(value) is int and value.bit_length() > MAX_TEXT * 4 else str(value)
 
 
 def _shown(value):
-    """The text of an exact number: the decimal when it is exact within 30 places, otherwise the fraction; "" when it is over MAX_TEXT."""
-    exact = str(value)
-    if len(exact) > MAX_TEXT:
-        return ""
+    """The text of an exact number: the decimal when it is exact within 30 places and at most MAX_TEXT long, otherwise the fraction when that
+    fits, otherwise ""."""
+    if max(value.numerator.bit_length(), value.denominator.bit_length()) > MAX_TEXT * 4:
+        return ""                                               # neither form fits, and str() can raise on a very long number
     text = forensics.decimal_string(value, forensics.MAX_PLACES)
-    return text if len(text) <= MAX_TEXT and forensics.parse_number(text) == value else exact
+    if len(text) <= MAX_TEXT and forensics.parse_number(text) == value:
+        return text
+    return str(value) if len(str(value)) <= MAX_TEXT else ""
 
 
 def value_of(reply):
     """(value, why there is none) for one reply {"formula", "answer"}. A formula of numbers and operators is worked out by the code and
-    its result is kept exactly, or refused as "too_long" over MAX_TEXT; words in the formula field are ignored and the answer is read. An
-    answer may be text, a whole number or a finite float."""
+    its result is kept exactly, or refused as "too_long" when no exact text fits in MAX_TEXT; words in the formula field are ignored
+    and the answer is read. An answer may be text, a whole number or a finite float."""
     if not isinstance(reply, dict):
         return "", "no_reply"
     formula = reply.get("formula")
@@ -88,7 +93,7 @@ def _agreed(answers):
 
 
 def _seen(reply):
-    """What another solver may see of a reply: the formula and the answer, cut short."""
+    """What another solver may see of a reply: the formula and the answer, cut short; "" for one that is not text or a number."""
     reply = reply if isinstance(reply, dict) else {}
     return {k: _text(reply.get(k, ""))[:MAX_TEXT] for k in ("formula", "answer")}
 

@@ -3,7 +3,7 @@
 Status: **library only, nothing calls it** (issue #2460). `agreement.decide(problem, evidence, solvers)`:
 
 1. Each solver (2 to 5) answers alone and sees no other answer. It replies with `formula` or `answer`.
-2. An answer of `yes`, `no` or `cannot decide` stands, even when a formula was filled in beside it. Otherwise code works out a formula of numbers with `+ - * /` and brackets (`forensics.calculate`); the model does no arithmetic. The result is shown as an exact decimal when it ends within 30 places, otherwise as a fraction (`1/3`). A result longer than 200 characters is refused with `too_long`. An answer may be text or a JSON number, decimals included; `nan` and `inf` are not read.
+2. An answer of `yes`, `no` or `cannot decide` stands, even when a formula was filled in beside it. Otherwise code works out a formula of numbers with `+ - * /` and brackets (`forensics.calculate`); the model does no arithmetic. The result is shown as an exact decimal when it ends within 30 places and fits in 200 characters, otherwise as a fraction (`1/3`). A result is refused with `too_long` when neither form fits in 200 characters. An answer may be text or a JSON number, decimals included; `nan` and `inf` are not read.
 3. All solvers must give the same value (equal numbers, or the same words). Numbers are compared exactly, without rounding: `1/3` and `0.333333333333` differ. Then the state is `agreed`.
 4. Anything else is `cannot decide`: a different value, no answer, a formula that cannot be worked out or whose result is too long, a solver that fails, or all saying `cannot decide`.
 
