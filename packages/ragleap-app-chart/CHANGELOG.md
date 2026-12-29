@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the README status to match the current chart version and added a regression test for the published version.
+
 ### Upgrading
 
 - The default Postgres service now mounts its volume at `/var/lib/postgresql/data`, with `PGDATA` moved to match. CI upgrades from 0.3.3 and checks that a row written before the upgrade is still there.
