@@ -440,6 +440,9 @@ def test_construction_is_validated():
     ({"properties": {"n": {"type": "integer"}}}, {"n": True}, False),
     ({"properties": {"n": {"type": "integer"}}}, {"n": 5.0}, False),
     ({"properties": {"n": {"type": "number"}}}, {"n": 5.5}, True),
+    ({"properties": {"n": {"type": "number"}}}, {"n": float("nan")}, False),
+    ({"properties": {"n": {"type": "number"}}}, {"n": float("inf")}, False),
+    ({"properties": {"n": {"type": "number"}}}, {"n": float("-inf")}, False),
     ({"properties": {"b": {"type": "boolean"}}}, {"b": 1}, False),
     ({"properties": {"s": {"type": "string", "enum": ["a", "b"]}}}, {"s": "c"}, False),
     ({"properties": {"s": {"type": "string", "enum": ["a", "b"]}}}, {"s": "a"}, True),
@@ -453,3 +456,5 @@ def test_validate_arguments(schema, args, ok):
 def test_parse_plan_tolerates_fences_and_prose_but_not_garbage():
     assert parse_plan('Sure!\n```json\n{"tool": "done"}\n```') == {"tool": "done"}
     assert parse_plan("no json here") is None and parse_plan("{broken") is None and parse_plan("[1, 2]") is None
+    for value in ("NaN", "Infinity", "-Infinity"):
+        assert parse_plan('{"number": ' + value + "}") is None
