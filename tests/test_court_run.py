@@ -704,6 +704,23 @@ def test_the_second_agent_is_compared_with_the_exact_value(other, state):
     assert [o["why"] for o in got["open"]] == ([] if state == "closed" else [["second_disagrees"]])
 
 
+@pytest.mark.parametrize("expression, exact", [("25/2", "12.5"), ("1/10**15", "0.000000000000001"), ("100/4", "25"), ("100/3", "100/3")])
+def test_the_value_is_a_plain_decimal_when_the_result_ends(expression, exact):
+    cid, agent = new_case(), result_answer(expression, value="{c1} km")
+    got = run_case(cid, "How many units were sold?", think, lambda *a: dict(agent(*a), text="The result is {c1} km."), final=True, second=lambda *a: exact + " km")
+    assert got["state"] == "closed" and got["value"] == exact + " km", got
+    assert [r["payload"]["detail"]["claimed"] for r in log_of(cid, "check") if r["payload"]["checker"] == "calculation"] == [exact]
+
+
+def test_a_worked_out_result_cannot_be_made_the_end_of_a_longer_figure():
+    cid = new_case()
+    assert L.add_evidence(cid, "Of the trucks 1 failed.")["ref"] == "E2"
+    agent = result_answer("1000/3")
+    got = run_case(cid, "p", think, lambda *a: dict(agent(*a), text="The result is 1,\x1f{c1}.", evidence=["E1", "E2"],
+                                                       quotes=[{"ref": "E1", "quote": "Sales were 1200 units"}, {"ref": "E2", "quote": "the trucks 1 failed"}]))
+    assert got["state"] == "cannot decide" and got["open"][0]["why"] == ["unverified_number"], got
+
+
 def test_extra_keys_do_not_change_what_the_code_works_out():
     extra = {"rounded": True, "exact": "40", "worked_out": True}
     for more, top in ((extra, {}), ({}, extra)):

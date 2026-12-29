@@ -207,7 +207,7 @@ def admit_figure(text, calculation):
 
 
 @pytest.mark.parametrize("before, calculation", [
-    ("-", THIRD), ("\u2212", THIRD), ("\u2013", THIRD), ("-$", THIRD), ("", NEGATIVE), ("\u2212", NEGATIVE), ("\u2013", NEGATIVE), ("--", NEGATIVE)])
+    ("-", THIRD), ("\u2212", THIRD), ("\u2013", THIRD), ("-$", THIRD), ("", NEGATIVE), ("\u2212", NEGATIVE), ("\u2013", NEGATIVE), ("--", NEGATIVE), ("+", THIRD), ("<", THIRD), (">", THIRD)])
 def test_a_rounded_figure_with_another_sign_is_refused(before, calculation):
     assert codes(admit_figure("The result is %s%s." % (before, SHOWN), calculation)) == ["unverified_number"]
 
@@ -229,6 +229,26 @@ def test_a_blank_character_does_not_split_a_longer_figure(blank):
         assert r["ok"] is False and codes(r) == ["unverified_number"], before
 
 
+@pytest.mark.parametrize("space", ["\x1c", "\x1d", "\x1e", "\x1f", "\x85", "\u2009", "\u200a", "\u202f", "\u2028", "\x0b"])
+def test_white_space_that_hardly_shows_does_not_separate_a_figure_from_what_stands_before_it(space):
+    thousand = {"expression": "1000/3", "claimed": "1000/3"}
+    for before, figure, calculation in (("1,%s", "333.333333333333", thousand), ("1.%s", "33.333333333333", THIRD), ("1'%s", "33.333333333333", THIRD),
+                                        ("1/%s", "33.333333333333", THIRD), ("-%s", "33.333333333333", THIRD), ("1%s", "714.285714285714", SEVENTHS)):
+        r = admit_figure("The result is %s%s (rounded)." % (before % space, figure), calculation)
+        assert r["ok"] is False and codes(r) == ["unverified_number"], before
+
+
+@pytest.mark.parametrize("before", ["The result is\u202f", "The result is\u2009", "The result,\t", "The result.\r", "The result.\r\n", "The result,\u00a0", "The result,\u3000"])
+def test_white_space_after_a_word_or_a_space_that_shows_is_accepted(before):
+    assert admit_figure(before + SHOWN, THIRD)["ok"]
+
+
+@pytest.mark.parametrize("text", ["0 (rounded)", "7 (rounded)", "7"])
+def test_a_calculation_without_a_figure_lets_no_figure_in(text):
+    r = admit_figure("The result is %s." % text, {"expression": "1/10**40", "claimed": "1/10**40"})
+    assert codes(r) == ["unverified_number"]
+
+
 @pytest.mark.parametrize("before", ["At the caf\u00e9 ", "\u041f\u0440\u043e\u0434\u0430\u0436\u0438 \u0432\u044b\u0440\u043e\u0441\u043b\u0438. ", "\u9500\u552e\u589e\u957f\u3002 ", "The result \u2013 ",
                                     "\u0418\u0437 3 \u043c\u0430\u0433\u0430\u0437\u0438\u043d\u043e\u0432 ", "Of 3 shops ", "At the cafe\u0301 ", "\u092c\u093f\u0915\u094d\u0930\u0940 ", "\u0628\u064e\u064a\u0652\u0639\u064c ", "Sales rose.\n"])
 def test_other_scripts_and_a_dash_before_a_rounded_figure_are_accepted(before):
@@ -247,7 +267,7 @@ def test_the_mark_must_be_exact_and_end_there(figure):
 
 
 @pytest.mark.parametrize("text", ["The result is %s.", "%s is the result.", "The result (%s) is new.", "The result is **%s**.", "The result is _**%s**_.", "It cost $%s.",
-                                  "It cost \u20ac%s.", "We found mean=%s.", "We found mean:%s.", "It is ~%s.", "|%s|", "Results:\n- %s\n", "He said \"%s\".", "He said '%s'.",
+                                  "It cost \u20ac%s.", "We found mean=%s.", "We found mean:%s.", "It is ~%s.", "It is \u2248%s.", "It is `%s`.", "|%s|", "Results:\n- %s\n", "He said \"%s\".", "He said '%s'.",
                                   "He said \u201c%s\u201d."])
 def test_plain_writing_around_a_rounded_figure_is_accepted(text):
     r = admit_figure(text % SHOWN, THIRD)
