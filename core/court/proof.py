@@ -14,6 +14,7 @@ from core.court import forensics, ledger, locators, prooflog, tokens
 MAX_CHECKS = 20
 MIN_BENCH = 3
 _MARK = " (rounded)"        # written after a figure that is not the exact value; it must not contain a digit
+_BLANK = "\u115f\u1160\u3164\uffa0\u2800\ufffc\U0001d159"        # shown as nothing, but Unicode calls them letters or symbols
 
 
 def _blocked(violations, **more):
@@ -56,23 +57,29 @@ def _shown(exact):
 
 
 def _stands_alone(text, start):
-    """True if nothing before `start` can be part of the figure that begins there: no digit (also not across white space or invisible
-    characters, as in "1 714.5"), and directly before it only letters, opening brackets, quotes, currency signs and a few plain signs, so no
-    minus, point, comma, slash or power sign."""
-    i = start
-    while i and not text[i - 1].isspace():
-        ch = text[i - 1]
-        if ch.isnumeric() or not (ch.isalpha() or ch in "\"'*_=:~|" or unicodedata.category(ch) in ("Ps", "Pi", "Sc")):
+    """True if the figure that begins at `start` is not the end of a longer one. Read backwards, past marks and characters that show nothing:
+    up to the first white space only letters, opening brackets, quotes, currency signs and a few plain signs may stand (no digit, minus, point,
+    comma, slash or power sign), and the first character before that white space must not be a digit ("1 714.5"). Nothing further back is read."""
+    space = False
+    for ch in reversed(text[:start]):
+        kind = unicodedata.category(ch)
+        if ch.isspace():
+            space = True
+        elif kind[0] in "CMZ" or ch in _BLANK:              # control and format characters, combining marks, separators
+            continue
+        elif ch.isnumeric():
             return False
-        i -= 1
-    while i and (text[i - 1].isspace() or unicodedata.category(text[i - 1]) == "Cf"):
-        i -= 1
-    return not (i and text[i - 1].isnumeric())
+        elif space:
+            return True
+        elif not (ch.isalpha() or ch in "\"'*_=:~|" or kind in ("Ps", "Pi", "Sc")):
+            return False
+    return True
 
 
 def _is_rounded_result(text, finding, rounded):
     """True if the figure of this finding is one of `rounded`, the gate's own marked roundings, written in full: same digits, same sign, the
-    mark directly after it, and nothing before or after that changes the number."""
+    mark directly after it, no letter or digit directly after the mark, and not the end of a longer figure (_stands_alone). Words and
+    operators around it are not checked: "minus", "3 * " before it or "%" after it pass, as they do around an exact figure."""
     if finding["code"] != "unsupported_number":
         return False
     for written in rounded:
