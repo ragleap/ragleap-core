@@ -7,6 +7,7 @@ import uuid
 import pytest
 
 from core import document_store, tenant
+from core.court import closure
 from core.court import ledger as L
 from core.court import proof as P
 from core.court import prooflog as G
@@ -117,6 +118,81 @@ def test_the_sign_and_the_separators_do_not_hide_a_figure():
     assert P.admit_claim(cid, "Down 1200 units.", ["E1"])["ok"] and P.admit_claim(cid, "1200 units.", ["E1"])["ok"]
     assert codes(P.admit_claim(cid, "1,201 units.", ["E1"])) == ["unverified_number"]
     assert codes(P.admit_claim(cid, "Between [ 5,000 and 6,000 ] units.", ["E1"])) == ["unverified_number", "unverified_number"]
+
+
+# ---------------------------------------------------------------- the gate's own rounding of a result that does not end (#2511)
+
+THIRD = {"expression": "100/3", "claimed": "100/3"}
+SHOWN = "33.333333333333 (rounded)"
+EXTRA = {"rounded": True, "exact": "100/3", "worked_out": True}
+
+
+def test_2511_ac3_the_check_holds_the_exact_value_and_the_figure_and_closure_counts_it():
+    cid = new_case()
+    r = P.admit_claim(cid, "The result is %s." % SHOWN, ["E1"], [THIRD], [{"ref": "E1", "quote": "we doubled in March"}])
+    assert r["ok"], r
+    calculation = {"expression": "100/3", "claimed": "100/3", "result": "33.333333333333"}
+    assert dict(calculation, kind="calculation") in r["checks"] and {"kind": "numbers", "checked": 1} in r["checks"]
+    assert G.log_gate_result(cid, "gate", r["ref"], r)["ok"]
+    records = G.read(cid)["records"]
+    detail = {x["payload"]["checker"]: x["payload"]["detail"] for x in records}
+    assert detail["calculation"] == calculation and detail["numbers"] == {"checked": 1}
+    done = closure.evaluate(L.case_file(cid), records, G.verify(cid), L.verify_integrity(cid), [{"id": "sums-01", "claims": ["C1"], "replication": None}])
+    package = done["packages"]["sums-01"]
+    assert package["closed"] and package["conditions"]["figures"] is True and package["coverage"]["figures"] == 1, package
+
+
+def test_2511_ac4_a_nonzero_result_is_never_reported_as_zero():
+    cid = new_case()
+    wrong = P.admit_claim(cid, "It is small.", ["E1"], [{"expression": "1/10**15", "claimed": "0"}])
+    assert codes(wrong) == ["calculation_wrong"] and wrong["violations"][0]["computed"] == "0.000000000000001"
+    tiny = P.admit_claim(cid, "It is small.", ["E1"], [{"expression": "1/10**40", "claimed": "1/10**40"}])
+    assert "0" not in [x.get(k) for x in tiny.get("checks", []) + tiny.get("violations", []) for k in ("result", "computed")], tiny
+
+
+@pytest.mark.parametrize("mark", ["", " (rounded)"])
+@pytest.mark.parametrize("claimed", ["33.33", "33.333333333333"])
+def test_2511_ac5_a_rounded_claimed_result_is_wrong_with_or_without_the_mark(claimed, mark):
+    cid = new_case()
+    r = P.admit_claim(cid, "The result is %s%s." % (claimed, mark), ["E1"], [{"expression": "100/3", "claimed": claimed}])
+    assert r["ok"] is False and "calculation_wrong" in codes(r) and n_claims(cid) == 0
+
+
+@pytest.mark.parametrize("figure", ["33.33 (rounded)", "33.333333333334 (rounded)", "33.333333333333", "133.333333333333 (rounded)", "33.3333333333333 (rounded)",
+                                    "33.333333333333(rounded)", "33.333333333333 (about)", "33.333333333333 units (rounded)"])
+def test_2511_ac6_only_the_gates_own_rounding_with_the_mark_passes(figure):
+    cid = new_case()
+    r = P.admit_claim(cid, "The result is %s." % figure, ["E1"], [THIRD])
+    assert codes(r) == ["unverified_number"] and n_claims(cid) == 0
+
+
+@pytest.mark.parametrize("figure, calculations, wanted", [
+    (SHOWN, [], ["unverified_number"]),
+    (SHOWN, [{"expression": "100/3", "claimed": "33"}], ["calculation_wrong", "unverified_number"]),
+    (SHOWN, [{"expression": "100/3"}], ["calculation_invalid", "unverified_number"]),
+    (SHOWN, [{"expression": "12/7", "claimed": "12/7"}], ["unverified_number"]),
+    ("1.714285714286 (rounded)", [THIRD, {"expression": "12/7", "claimed": "1.71"}], ["calculation_wrong", "unverified_number"])])
+def test_2511_ac6_a_marked_figure_needs_its_own_calculation_that_checked_out(figure, calculations, wanted):
+    cid = new_case()
+    r = P.admit_claim(cid, "The result is %s." % figure, ["E1"], calculations)
+    assert codes(r) == wanted and n_claims(cid) == 0
+
+
+@pytest.mark.parametrize("text, bad", [("The result is %s and the profit was 900." % SHOWN, "900"), ("Of 900 units the result is %s." % SHOWN, "900"),
+                                       ("The result is %s, so 33.333333333333." % SHOWN, "33.333333333333"), ("The result is %s, or 900 (rounded)." % SHOWN, "900")])
+def test_2511_ac6_one_rounded_figure_does_not_let_another_figure_in(text, bad):
+    cid = new_case()
+    r = P.admit_claim(cid, text, ["E1"], [THIRD])
+    assert [(v["code"], v["text"], v["position"]) for v in r["violations"]] == [("unverified_number", bad, text.rindex(bad))] and n_claims(cid) == 0
+
+
+@pytest.mark.parametrize("claimed, figure, wanted", [("100/3", SHOWN, None), ("100/3", "33.33 (rounded)", ["unverified_number"]), ("100/3", "33.333333333333", ["unverified_number"]),
+                                                     ("33.33", "33.33 (rounded)", ["calculation_wrong", "unverified_number"])])
+def test_2511_ac7_extra_keys_in_a_calculation_change_nothing(claimed, figure, wanted):
+    cid = new_case()
+    plain, extra = (P.admit_claim(cid, "The result is %s." % figure, ["E1"], [dict(more, expression="100/3", claimed=claimed)]) for more in ({}, EXTRA))
+    assert plain.get("checks") == extra.get("checks") and plain.get("violations") == extra.get("violations")
+    assert plain["ok"] is extra["ok"] is (wanted is None) and (wanted is None or codes(extra) == wanted)
 
 
 # ---------------------------------------------------------------- quotes and citations
