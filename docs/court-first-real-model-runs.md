@@ -128,3 +128,39 @@ The same model for all three, one run each, graded by hand. The loop's runs used
 **One model alone 3 of 8, one model and a calculator 5 of 8, the loop 4 of 8.** The loop also took far longer. It is not ahead.
 
 A serious weakness: the loop marked false claims as supported (a total of 1080, a pay of 5400, a named signer, an invoice total of 6000). Working out the sums in code adds to this: the result of a wrong formula is correct arithmetic, so the gate passes it.
+
+## Six new cases
+
+Answers fixed before the run. The loop used `qwen2.5:7b` with `llama3.1:8b` as second agent.
+
+One model with a calculator (`qwen2.5:7b`) got 5 of 6. **The loop got 2 of 6**: it said "cannot decide" every time, never got far enough to ask the second agent, and marked two false claims as supported.
+
+## Two models must agree
+
+A much simpler setup, without the loop: two models each answer alone with a calculator, and an answer is accepted only if both give the same one. The idea came after the runs above; the first 12 cases had been seen, and the six new ones had not been run on the second model.
+
+| 18 cases | Answered right | Answered wrong | Cannot decide |
+|---|---|---|---|
+| `qwen2.5:7b` alone | 13 | 5 | 0 |
+| `llama3.1:8b` alone | 11 | 7 | 0 |
+| Both must agree | 7 | 0 | 11 |
+
+In 4 of the 11 "cannot decide" cases that was the right outcome. Graded by hand; in one case a model's written answer was counted instead of its formula.
+
+**What this shows, and no more:** on these small cases, asking for agreement removed the wrong answers and gave up many right ones. One run each, 18 cases. Two models can share a mistake, so this is not a guarantee.
+
+## Three models, twelve new cases
+
+Answers fixed before the run: `qwen2.5:7b`, `llama3.1:8b` and `gemma2:9b`, each alone with a calculator.
+
+| 12 cases | Answered right | Answered wrong | Cannot decide |
+|---|---|---|---|
+| `qwen2.5:7b` alone | 6 | 4 | 2 |
+| `llama3.1:8b` alone | 5 | 5 | 2 |
+| `gemma2:9b` alone | 5 | 4 | 3 |
+| First two must agree | 4 | **1** | 7 |
+| All three must agree | 3 | 0 | 9 |
+
+**Two models can agree on the same wrong answer**: both subtracted returned units instead of adding them. The third model disagreed. With three, no wrong answer got through here, and only 3 of 12 were answered.
+
+Also seen: two models filled in a formula while answering "cannot decide", and the test script used the formula. The court's function now lets "cannot decide" stand. The table shows the script as it ran.

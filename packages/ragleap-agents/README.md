@@ -104,6 +104,8 @@ not encrypted) are included; write your own for Redis or a database. If several 
 same run, the store needs an atomic `save_if_status(run_id, state, expected_status)`; both shipped
 stores have it, and a store with only `save`/`load` cannot make the claim atomic.
 `resume()` raises `ResumeError` if the run is unknown (or belongs to another scope), not awaiting approval,
+
+If the agent changed since the run was paused, the error is `AgentChangedError`, a subclass of `ResumeError`. The run stays paused and the old configuration can resume it.
 or the decision does not match the pending call, so an approval cannot be replayed.
 
 ## Tenant scope (0.5.1)

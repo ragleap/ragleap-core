@@ -1595,6 +1595,74 @@
      "ref": "tests/test_audit_sink_faults.py::test_no_command_approved_before_the_stop_reaches_the_adapter_after_such_a_clear"
     }
    ]
+  },
+  {
+   "id": "C94",
+   "claim": "With a failing audit sink, the console now answers a stop or clear that took effect with the state and `audit_recorded: false` instead of an error, and `approve()` withdraws an approval it cannot record (#2412).",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Simulation only.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_audit_sink_faults.py::test_the_console_reports_a_stop_that_took_effect"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_audit_sink_faults.py::test_the_console_reports_a_clear_that_took_effect"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_audit_sink_faults.py::test_an_approval_that_returned_an_error_does_not_stand"
+    }
+   ]
+  },
+  {
+   "id": "C95",
+   "claim": "The conformance kit has four more checks: a refusal lasts until the stop is cleared, `stop()` holds the motion, `clear_stop()` does not resume the old command, and `advance()` obeys its step budget.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Each new check has a broken adapter that fails it. A pass is an example, not a proof.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit_breaks.py::test_each_adapter_break_fails_exactly_its_checks"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit.py::test_every_built_in_adapter_conforms"
+    }
+   ]
+  },
+  {
+   "id": "C96",
+   "claim": "When a new stop arrives while a clear is running, the console now answers the clear with 409 `still_stopped` and `stopped: true` instead of 200 and `stopped: false` (#2431).",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Simulation only.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_audit_sink_faults.py::test_the_console_answers_still_stopped_when_a_new_stop_overtook_the_clear"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_audit_sink_faults.py::test_an_overtaken_clear_stays_an_error_when_the_adapter_failed"
+    }
+   ]
+  },
+  {
+   "id": "C97",
+   "claim": "A MuJoCo servo `stop()` that arrives while a step is running no longer leaves a joint velocity behind.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Simulation only.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_mujoco_servo_stop.py::test_a_speed_written_by_a_step_that_was_running_at_stop_is_cleared_when_advance_ends"
+    }
+   ]
   }
  ]
 }

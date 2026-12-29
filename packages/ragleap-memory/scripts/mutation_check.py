@@ -7,6 +7,7 @@ passes (meaning that protection is not really tested). The real source is never 
 
   python scripts/mutation_check.py                  # every mutation, against the whole test suite
   python scripts/mutation_check.py 'consolidate:'   # only the consolidation mutations, against their own tests
+  python scripts/mutation_check.py 'review:'        # only the review queue and tools mutations, against their tests
   python scripts/mutation_check.py '!consolidate:'  # everything else
 
 Needs ragleap-security importable (installed, or on PYTHONPATH). Exit code 0 only if the unmodified
@@ -25,6 +26,8 @@ S = "src/ragleap_memory/sqlite_store.py"
 M = "src/ragleap_memory/model.py"
 SH = "src/ragleap_memory/sharded.py"
 X = "src/ragleap_memory/exportcrypto.py"
+RV = "src/ragleap_memory/review.py"
+TO = "src/ragleap_memory/tools.py"
 
 # (name, [(file, old, new), ...]) ; each old string must occur exactly once in its file
 MUTATIONS = [
@@ -33,7 +36,7 @@ MUTATIONS = [
     ("get checks ids but not the scope", [(S, 'row = db.execute(f"SELECT * FROM memories WHERE id = ? AND {clause}", [entry_id, *params]).fetchone()', 'row = db.execute("SELECT * FROM memories WHERE id = ?", [entry_id]).fetchone()')]),
     ("search drops the scope condition", [(S, 'f" WHERE memories_fts MATCH ? AND {clause}"', 'f" WHERE memories_fts MATCH ? AND 1 = 1"'), (S, "args: list = [match, *params, *kinds, *trusts]", "args: list = [match, *kinds, *trusts]")]),
     ("forget deletes by id only", [(S, 'n = db.execute(f"DELETE FROM memories WHERE id IN ({\',\'.join(\'?\' * len(ids))}) AND {clause}",\n                           [*ids, *params]).rowcount', 'n = db.execute(f"DELETE FROM memories WHERE id IN ({\',\'.join(\'?\' * len(ids))})",\n                           [*ids]).rowcount')]),
-    ("erase deletes everything", [(S, 'n = db.execute(f"DELETE FROM memories WHERE {clause}", params).rowcount\n            if scope.subject is None', 'n = db.execute("DELETE FROM memories").rowcount\n            if scope.subject is None')]),
+    ("erase deletes everything", [(S, 'n = db.execute(f"DELETE FROM memories WHERE {clause}", params).rowcount\n            # pending', 'n = db.execute("DELETE FROM memories").rowcount\n            # pending')]),
     ("sweep ignores the scope", [(S, 'n = db.execute(f"DELETE FROM memories WHERE {clause} AND expires_at IS NOT NULL AND expires_at <= ?",\n                           [*params, _iso(self._clock())]).rowcount', 'n = db.execute("DELETE FROM memories WHERE expires_at IS NOT NULL AND expires_at <= ?",\n                           [_iso(self._clock())]).rowcount')]),
     ("export ignores the scope", [(S, 'rows = db.execute(f"SELECT * FROM memories WHERE {clause} ORDER BY created_at, id", params).fetchall()\n            self._log("memory.export", scope, {"count": len(rows)})', 'rows = db.execute("SELECT * FROM memories ORDER BY created_at, id").fetchall()\n            self._log("memory.export", scope, {"count": len(rows)})')]),
     ("count ignores the scope", [(S, 'return self._db.execute(f"SELECT COUNT(*) FROM memories WHERE {clause}", params).fetchone()[0]', 'return self._db.execute("SELECT COUNT(*) FROM memories").fetchone()[0]')]),
@@ -389,6 +392,43 @@ MUTATIONS = [
     ('consolidate: sharded consolidate drops the summarizer', [(SH, 'lambda s, sc: s.consolidate(sc, summarizer, **kw))', 'lambda s, sc: s.consolidate(sc, None, **kw))')]),
     ('consolidate: sharded consolidate drops the options', [(SH, 'lambda s, sc: s.consolidate(sc, summarizer, **kw))', 'lambda s, sc: s.consolidate(sc, summarizer))')]),
     ('consolidate: sharded restore uses the wrong id', [(SH, 'lambda s, sc: s.restore(sc, summary_id))', 'lambda s, sc: s.restore(sc, str(sc)))')]),
+    ('review: lookup ignores the scope', [(RV, 'row = db.execute(f"SELECT * FROM proposals WHERE id = ? AND {clause}", [proposal_id, *params]).fetchone()', 'row = db.execute("SELECT * FROM proposals WHERE id = ?", [proposal_id]).fetchone()')]),
+    ('review: list ignores the scope', [(RV, 'sql = f"SELECT * FROM proposals WHERE {clause} AND state = ?"\n            args = [*params, state]', 'sql = "SELECT * FROM proposals WHERE state = ?"\n            args = [state]')]),
+    ('review: decided proposals can change', [(RV, 'if row["state"] != "pending":', 'if False:')]),
+    ('review: expired can be decided', [(RV, 'if row["created_at"] <= self._before(store, self.pending_days):', 'if False:')]),
+    ('review: expired are listed', [(RV, 'sql += " AND created_at > ?"\n                args.append(self._before(store, self.pending_days))', 'pass')]),
+    ('review: closing keeps the text', [(RV, "SET state = ?, text = '', decided_at", 'SET state = ?, decided_at')]),
+    ('review: hash not compared to the caller', [(RV, 'text_hash != actual or actual != row["text_hash"]', 'actual != row["text_hash"]')]),
+    ('review: stored hash not rechecked', [(RV, 'text_hash != actual or actual != row["text_hash"]', 'text_hash != actual')]),
+    ('review: default trust is owner', [(RV, 'trust: str = "model") -> MemoryEntry:', 'trust: str = "owner") -> MemoryEntry:')]),
+    ('review: approver not checked', [(RV, '        _name("approver", approver)\n        if trust not', '        if trust not')]),
+    ('review: reject approver not checked', [(RV, '        _name("approver", approver)\n\n        def work', '\n        def work')]),
+    ('review: entry goes to the reviewer scope', [(RV, 'Scope(row["tenant"], row["subject"], row["agent"], row["session"]), row["text"], row["kind"],', 'sc, row["text"], row["kind"],')]),
+    ('review: reserved source allowed', [(RV, 'if source == CONSOLIDATION_SOURCE:', 'if False:')]),
+    ('review: queue text size not limited', [(RV, 'check_size(text, self.max_text_bytes, "text")', 'pass')]),
+    ('review: store text size not limited', [(RV, 'check_size(text, store.max_text_bytes, "text")', 'pass')]),
+    ('review: hidden characters allowed', [(RV, 'if any(_hidden(c) for c in text):', 'if False:')]),
+    ('review: supplementary selectors allowed', [(RV, ' or 0xE0100 <= ord(ch) <= 0xE01EF', '')]),
+    ('review: format characters allowed', [(RV, '("Cc", "Cf", "Cs", "Co")', '("Cc", "Cs", "Co")')]),
+    ('review: duplicates allowed', [(RV, 'raise DuplicateProposalError("this text is already pending or was rejected recently")', 'pass')]),
+    ('review: rejected may be re-proposed at once', [(RV, '" (\'pending\',\'rejected\')"', '" (\'pending\')"')]),
+    ('review: duplicate check ignores the scope', [(RV, 'f"SELECT 1 FROM proposals WHERE {_EXACT} AND text_hash = ? AND state IN"', 'f"SELECT 1 FROM proposals WHERE (1 OR {_EXACT}) AND text_hash = ? AND state IN"')]),
+    ('review: queue cap ignored', [(RV, 'if n >= self.max_pending:', 'if False:')]),
+    ('review: queue cap ignores the scope', [(RV, 'f"SELECT COUNT(*) FROM proposals WHERE {_EXACT} AND state = \'pending\'", exact', '"SELECT COUNT(*) FROM proposals WHERE state = \'pending\'"')]),
+    ('review: stale not expired on propose', [(RV, '            self._expire(store, db, f"{_EXACT} AND created_at <= ?", [*exact, stale], sc)\n', '')]),
+    ('review: decided rows never pruned', [(RV, 'f"DELETE FROM proposals WHERE {_EXACT} AND state != \'pending\' AND decided_at <= ?"', 'f"DELETE FROM proposals WHERE {_EXACT} AND 0 AND decided_at <= ?"')]),
+    ('review: expire ignores the scope', [(RV, 'return self._expire(store, db, f"{clause} AND created_at <= ?", [*params, limit], sc)', 'return self._expire(store, db, "created_at <= ?", [limit], sc)')]),
+    ('review: erase keeps proposals', [(S, 'db.execute(f"DELETE FROM proposals WHERE {clause}", params)', 'pass')]),
+    ('review: erase drops every proposal', [(S, 'db.execute(f"DELETE FROM proposals WHERE {clause}", params)', 'db.execute("DELETE FROM proposals")')]),
+    ('review: proposed not audited', [(RV, 'store._log("memory.proposed",', '(lambda *a: None)("memory.proposed",')]),
+    ('review: approved not audited', [(RV, 'store._log("memory.approved",', '(lambda *a: None)("memory.approved",')]),
+    ('review: rejected not audited', [(RV, 'store._log("memory.rejected",', '(lambda *a: None)("memory.rejected",')]),
+    ('review: tools: owner not required to be unfenced', [(TO, 'if h.entry.trust != "owner":', 'if h.entry.trust == "untrusted":')]),
+    ('review: tools: fence mark is fixed', [(TO, 'mark = secrets.token_hex(8)', 'mark = "0"')]),
+    ('review: tools: token budget dropped', [(TO, 'k=k, max_tokens=max_tokens, min_trust', 'k=k, min_trust')]),
+    ('review: tools: min_trust dropped', [(TO, 'max_tokens=max_tokens, min_trust=min_trust)', 'max_tokens=max_tokens)')]),
+    ('review: tools: queue of another store', [(TO, ' or queue.store is not store', '')]),
+    ('review: tools: store errors leak as crashes', [(TO, '            queue.propose(scope, text, kind=kind, source=source, proposed_by=proposed_by)\n        except (MemoryStoreError, LimitError) as e:', '            queue.propose(scope, text, kind=kind, source=source, proposed_by=proposed_by)\n        except KeyError as e:')]),
 ]
 
 
@@ -396,6 +436,7 @@ TEST_TIMEOUT_SECONDS = 180
 WORKERS = 4
 PREFIX = sys.argv[1] if len(sys.argv) > 1 else ""
 CONSOLIDATE_TESTS = ("tests/test_consolidate.py",)
+REVIEW_TESTS = ("tests/test_review.py", "tests/test_tools.py")
 
 
 def run_tests(root: Path) -> bool:
@@ -403,7 +444,8 @@ def run_tests(root: Path) -> bool:
                PYTHONPATH=os.pathsep.join(p for p in (str(root / "src"), os.environ.get("PYTHONPATH", "")) if p))
     try:
         r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
-                            *([str(root / f) for f in CONSOLIDATE_TESTS] if PREFIX.startswith("consolidate:") else [str(root / "tests")])],
+                            *([str(root / f) for f in CONSOLIDATE_TESTS] if PREFIX.startswith("consolidate:") else
+                              [str(root / f) for f in REVIEW_TESTS] if PREFIX.startswith("review:") else [str(root / "tests")])],
                            cwd=root, env=env, capture_output=True, text=True, timeout=TEST_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         return False  # a mutation that hangs the suite is detected, so it counts as killed

@@ -39,7 +39,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
 
-from core import gate_registry, tool_rules
+from core import gate_budget, gate_registry, tool_rules
 from core.action_result import ActionResult, result_for_storage
 from core.employees._db import get_connection
 from core.employees import learning as employee_learning
@@ -534,11 +534,67 @@ def record_cancel_overlap(run_id, action_id, action_type=None, outcome="unknown"
     return won
 
 
+def _mark_action_disposition(run_id, action_id, effect) -> None:
+    """Remember how a run's pending action finally ended, on the run row (#2339 review).
+
+    The pending row is deleted for every ending -- executed, not_run, rejected, expired and refused alike -- so its
+    absence cannot tell the cancel path whether anything ran. This disposition can. Written before the agent loop is
+    notified and before the execution side re-reads the run, so a cancel that lands after either still sees it.
+    Never raises."""
+    if not run_id or not action_id:
+        return
+    try:
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("UPDATE agent_runs SET last_resolved_action_id = %s, last_resolved_effect = %s WHERE id = %s",
+                        (action_id, effect, str(run_id)))
+            conn.commit()
+            cur.close()
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.warning("Could not mark the disposition of action %s on run %s (%s); is db/schema.sql applied?",
+                       action_id, run_id, type(e).__name__)
+
+
+def record_overlap_from_cancel(run_id, action_id) -> bool:
+    """Cancel side of #2339: record the overlap only when the action's recorded disposition proves it ran.
+
+    A missing pending row is not proof: it also disappears when the action was rejected, expired, refused or
+    refused by a limit (not_run), and none of those may be reported as executed. When no disposition is recorded
+    yet the action is still in flight; the execution side records the overlap after the outcome is known, because
+    the cancel flag is already set by then. Never raises; True when this call emitted the event."""
+    if not run_id or not action_id:
+        return False
+    try:
+        conn = get_connection()
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT last_resolved_action_id, last_resolved_effect, tenant_id FROM agent_runs WHERE id = %s",
+                        (str(run_id),))
+            row = cur.fetchone()
+            cur.close()
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.warning("Could not read the disposition of action %s on run %s (%s); is db/schema.sql applied?",
+                       action_id, run_id, type(e).__name__)
+        return False
+    if not row or row[0] != action_id or row[1] not in ("done", "error", "unknown"):
+        return False
+    outcome = {"done": "executed", "error": "error", "unknown": "unknown"}[row[1]]
+    return record_cancel_overlap(run_id, action_id, outcome=outcome, tenant_id=row[2])
+
+
 def _record_overlap_if_cancelled(run_id, action_id, action_type, result) -> None:
     """Execution side of #2339: after an approved action's outcome is known, re-read the run (by the id captured at
     claim time, before a cancel could clear the pending pointer); if it was cancelled while the action was in
-    flight, try to record the overlap. The final outcome also stays on action_executed / action_error."""
+    flight, try to record the overlap. The final outcome also stays on action_executed / action_error. A not_run
+    result (for example a call-limit refusal) ran nothing, so it records no overlap at all."""
     if not run_id:
+        return
+    if isinstance(result, ActionResult) and result.effect == "not_run":
         return
     try:
         conn = get_connection()
@@ -778,6 +834,7 @@ def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, sto
         ok, why = _check_approval_child(claim_cursor, child_id, action_id, fields)
     if ok and claim_cursor is not None and _run_was_cancelled(claim_cursor, action_id):
         ok, why = False, "run_cancelled"
+    budget_run = gate_budget.run_of(claim_cursor, action_id) if ok and claim_cursor is not None else None
     if not ok:
         _audit_event("approval_mismatch", action_id=action_id, action_type=fields.get("action_type"), channel=fields.get("channel"),
                      child_run_id=child_id, reason=why)
@@ -790,7 +847,11 @@ def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, sto
                      action_hash=stored_hash, policy_hash=stored_policy)
         _audit_event("child_dispatch_intent", **trace)
     try:
-        result = _send_via_channel(fields["channel"], fields["target"], fields["content"])
+        with gate_budget.for_run(budget_run):
+            result = gate_budget.counted(
+                fields["action_type"], lambda: _send_via_channel(fields["channel"], fields["target"], fields["content"]),
+                lambda why: _audit_event("action_budget_refused", reason=why, action_type=fields["action_type"],
+                                         channel=fields["channel"], role=fields.get("role"), action_id=action_id))
     except Exception:
         if child_id:
             _audit_event("child_adapter_outcome", **trace, observation="unknown", reason="adapter_exception")
@@ -1297,10 +1358,9 @@ def execute_or_request(action_type: str, channel: str, target: str,
 
     if mode == "full":
         try:
-            if execute_fn:
-                result = execute_fn()
-            else:
-                result = _send_via_channel(channel, target, content)
+            result = gate_budget.counted(
+                action_type, execute_fn or (lambda: _send_via_channel(channel, target, content)),
+                lambda why: _audit_event("action_budget_refused", reason=why, action_type=action_type, channel=channel, role=role))
             log_autonomous_action(action_type, channel, target, content, result if isinstance(result, str) else str(result),
                                   approved=True, role=role, run_id=run_id)
             why = result_failed(result)
@@ -1476,6 +1536,7 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
 
         if not approved:
             _claim_and_release()
+            _mark_action_disposition(run_id, action_id, "rejected")
             log_autonomous_action(action_type, channel, target, content, "REJECTED by owner", approved=False, role=role,
                                   decided_by=decided_by, action_id=action_id, run_id=run_id)
             employee_learning.learn_from_owner_approval(
@@ -1486,6 +1547,7 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
 
         if expired:
             _claim_and_release()
+            _mark_action_disposition(run_id, action_id, "expired")
             # An old request is not a current decision: the situation may have changed since it was asked.
             log_autonomous_action(action_type, channel, target, content, "EXPIRED: not run", approved=False, role=role,
                                   decided_by=decided_by, action_id=action_id, run_id=run_id)
@@ -1521,6 +1583,7 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
                 # agent loop as rejected would prematurely terminate/unblock the waiting run.
                 return f"Action {action_id} was NOT run: {text} ({result}). The request is still pending; retry once the issue is resolved."
             _claim_and_release()
+            _mark_action_disposition(run_id, action_id, "refused")
             log_autonomous_action(action_type, channel, target, content, f"REFUSED: {text} ({result})",
                                   approved=False, role=role, decided_by=decided_by, action_id=action_id, run_id=run_id)
             _notify_agent_loop(action_id, False, "", action_type)
@@ -1535,6 +1598,8 @@ def process_approval_response(message: str, decided_by: Optional[Dict] = None, e
     finally:
         _close_db()
 
+    _effect = result.effect if isinstance(result, ActionResult) else ("error" if result_failed(result) else "done")
+    _mark_action_disposition(run_id, action_id, _effect)
     _record_overlap_if_cancelled(run_id, action_id, action_type, result)
     log_autonomous_action(action_type, channel, target, content, result, approved=True, role=role,
                           decided_by=decided_by, action_id=action_id, run_id=run_id)

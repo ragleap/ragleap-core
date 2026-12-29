@@ -68,6 +68,11 @@ class MemoryCounterStore(CounterStore):
         if self.unavailable:
             raise StoreUnavailable("store is down")
 
+    def release(self, key):
+        self._check()
+        if self.values.get(key, 0) > 0:
+            self.values[key] -= 1
+
     def incr_if_below(self, key, limit):
         self._check()
         v = self.values.get(key, 0)

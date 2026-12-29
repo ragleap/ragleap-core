@@ -7,6 +7,7 @@ action_executed_on_cancelled_run event records the overlap, whichever side (exec
 import threading
 
 from core import agent_loop, autonomy
+from core.action_result import not_run as not_run_result
 from core.action_result import unknown as unknown_result
 from core.autonomy import log_autonomous_action as _real_log
 from core.employees._db import get_connection
@@ -78,8 +79,8 @@ def test_an_unknown_typed_outcome_records_outcome_unknown(env, world, monkeypatc
 
 
 def test_cancel_after_the_execution_re_read_records_from_the_cancel_side(env, world, monkeypatch):
-    """The cancel lands after the action executed and was re-read, before the run resumes: the cancel path finds
-    the action already claimed and records the overlap itself, outcome unknown."""
+    """The cancel lands after the action executed and was re-read, before the run resumes: the cancel path reads
+    the action's recorded disposition and records the overlap itself, with the real outcome."""
     events = _events(monkeypatch)
     run_id, action_id = _waiting_run(world, monkeypatch)
     monkeypatch.setattr(autonomy, "_notify_agent_loop", lambda *a, **k: None)   # hold the resume
@@ -89,7 +90,7 @@ def test_cancel_after_the_execution_re_read_records_from_the_cancel_side(env, wo
     overlaps = _overlaps(events)
     assert len(overlaps) == 1
     assert overlaps[0]["run_id"] == run_id and overlaps[0]["action_id"] == action_id
-    assert overlaps[0]["outcome"] == "unknown"
+    assert overlaps[0]["outcome"] == "executed"
 
 
 def test_cancel_wins_records_no_overlap_and_the_rejection_carries_the_run(env, world, monkeypatch):
@@ -149,3 +150,61 @@ def test_a_cross_tenant_record_flips_nothing(env, world, monkeypatch):
     assert autonomy.record_cancel_overlap(run_id, action_id, outcome="executed") is False
     overlaps = _overlaps(events)
     assert len(overlaps) == 1 and overlaps[0]["tenant_id"] == _tenant_of(run_id)
+
+
+def test_a_not_run_action_records_no_overlap(env, world, monkeypatch):
+    """A call-limit style refusal runs nothing: even with a cancel landing during it, no overlap is recorded,
+    from either side."""
+    events = _events(monkeypatch)
+    run_id, action_id = _waiting_run(world, monkeypatch)
+    monkeypatch.setattr(autonomy, "_send_via_channel",
+                        lambda ch, t, c: (agent_loop._flag_cancel(run_id),
+                                          not_run_result("Webhook 'ops': call limit reached", "budget_exceeded"))[1])
+    reply = autonomy.resolve_pending(action_id, approve=True)
+    assert "NOT run" in reply
+    assert _overlaps(events) == []
+    agent_loop.cancel_run(run_id)
+    assert _overlaps(events) == []
+
+
+def test_cancel_after_a_rejection_records_no_overlap(env, world, monkeypatch):
+    """The pending row is gone because the owner rejected the action, not because it ran: the cancel side must
+    not report it as executed."""
+    events = _events(monkeypatch)
+    run_id, action_id = _waiting_run(world, monkeypatch)
+    monkeypatch.setattr(autonomy, "_notify_agent_loop", lambda *a, **k: None)   # hold the resume
+    assert "rejected" in autonomy.resolve_pending(action_id, approve=False)
+    agent_loop.cancel_run(run_id)
+    assert world["sent"] == [] and _overlaps(events) == []
+
+
+def test_cancel_after_expiry_or_refusal_records_no_overlap(env, world, monkeypatch):
+    events = _events(monkeypatch)
+    monkeypatch.setattr(autonomy, "_notify_agent_loop", lambda *a, **k: None)   # hold the resume
+
+    run_id, action_id = _waiting_run(world, monkeypatch)
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("UPDATE autonomy_pending SET created_at = now() - interval '30 days' WHERE action_id = %s",
+                    (action_id,))
+        conn.commit()
+        cur.close()
+    finally:
+        conn.close()
+    assert "expired" in autonomy.resolve_pending(action_id, approve=True)
+    agent_loop.cancel_run(run_id)
+    assert _overlaps(events) == []
+
+    run_id, action_id = _waiting_run(world, monkeypatch)
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("UPDATE autonomy_pending SET content = 'tampered' WHERE action_id = %s", (action_id,))
+        conn.commit()
+        cur.close()
+    finally:
+        conn.close()
+    assert "NOT run" in autonomy.resolve_pending(action_id, approve=True)
+    agent_loop.cancel_run(run_id)
+    assert world["sent"] == [] and _overlaps(events) == []

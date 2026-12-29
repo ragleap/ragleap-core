@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from core import budget, subagents, tool_rules
+from core import budget, gate_budget, subagents, tool_rules
 from core.employees import actions
 from core.employees._db import get_connection
 
@@ -349,12 +349,13 @@ def _end_cancelled(run_id: str, expected_status: str, action_id: Optional[str] =
         except Exception as e:
             logger.warning("Cancelled run %s: its pending action was removed but not logged (%s)", run_id, type(e).__name__)
     elif done and action_id:
-        # The pending row was already gone: an approval claimed the action first, so it ran (or is running) on a run
-        # that is now cancelled. Record that overlap from the cancel side too (#2339); the execution side tries the
-        # same gate after the outcome is known, and exactly one of the two emits. The outcome is not known here.
+        # The pending row was already gone. That alone does not mean the action ran: it also disappears when the
+        # action was rejected, expired, refused or not run. Record the overlap from the cancel side only when the
+        # action's recorded disposition proves it ran (#2339); if it is still in flight, the execution side records
+        # it after the outcome is known, and exactly one of the two emits.
         try:
             from core import autonomy
-            autonomy.record_cancel_overlap(str(run_id), action_id, outcome="unknown")
+            autonomy.record_overlap_from_cancel(str(run_id), action_id)
         except Exception as e:
             logger.warning("Cancelled run %s: its claimed action %s was not recorded as an overlap (%s)",
                            run_id, action_id, type(e).__name__)
@@ -678,11 +679,21 @@ def _drive(run: Dict, service, role: Optional[str]) -> Optional[Dict]:
         child_id = run["id"] if run.get("parent_id") else None
         needs_review = run["tainted"] and (child_id is not None or valid["tool"] in OUTBOUND_TOOLS)
         force = bool(needs_review or inherited_force_semi(run))
-        res = execute_or_request(
-            action_type=valid["tool"], channel=valid["channel"], target=valid["target"],
-            content=valid["content"], subject=valid["subject"], role=role, force_semi=force,
-            child_run_id=child_id, run_id=run.get("id"),
-        )
+        first_save = run.get("id") is None
+        if first_save:                      # the call limit of a task counts on the run id, so it exists before the first call
+            _save(run)
+        try:
+            with gate_budget.for_run(run.get("parent_id") or run["id"]):     # a child counts on its parent's run
+                res = execute_or_request(
+                    action_type=valid["tool"], channel=valid["channel"], target=valid["target"],
+                    content=valid["content"], subject=valid["subject"], role=role, force_semi=force,
+                    child_run_id=child_id, run_id=run["id"],
+                )
+        except Exception:
+            if first_save:                  # do not leave a run that looks alive
+                run["status"], run["summary"] = "failed", "Stopped: the action raised an error."
+                _save(run)
+            raise
         status = res.get("status")
         step = {"tool": valid["tool"], "target": valid["target"], "content": valid["content"][:600],
                 "sig": sig, "status": status, "forced_approval": force, "observation": ""}

@@ -36,6 +36,15 @@ class QueryEmbeddingCacheTest {
     }
 
     @Test
+    void colonInModelOrQueryDoesNotMixUpEntries() {
+        QueryEmbeddingCache cache = new QueryEmbeddingCache();
+        cache.set("secret query:b", "provider", List.of(1.0));
+        assertTrue(cache.get("b", "provider:secret query").isEmpty());
+        cache.set("b", "provider:secret query", List.of(2.0));
+        assertEquals(List.of(1.0), cache.get("secret query:b", "provider").orElseThrow());
+    }
+
+    @Test
     void sameQueryDifferentModelsAreDistinctKeys() {
         QueryEmbeddingCache cache = new QueryEmbeddingCache();
         cache.set("hello", "model-a", List.of(1.0));

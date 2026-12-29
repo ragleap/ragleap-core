@@ -51,7 +51,8 @@ public class QueryEmbeddingCache {
     }
 
     private String key(String query, String model) {
-        return model + ":" + query;
+        // The model's length keeps the two parts apart: "a:b" + "c" must not equal "a" + "b:c".
+        return model.length() + ":" + model + query;
     }
 
     public Optional<List<Double>> get(String query, String model) {

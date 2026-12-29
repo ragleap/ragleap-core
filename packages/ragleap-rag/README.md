@@ -11,6 +11,10 @@ pip install ragleap-rag
 uv add ragleap-rag[gemini]
 ```
 
+## Security notice: orjson (December 2026)
+
+`orjson` has critical vulnerabilities with no fixed release ([details](https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/)). ragleap-rag does not depend on it, but older `pinecone` and `pymilvus` releases install it. If you use those extras, upgrade to `pinecone>=11.1.0` and `pymilvus>=3.0.5`, then run `pip uninstall orjson` if nothing else needs it. Do not downgrade `orjson`: older versions may be affected too.
+
 ## Quickstart
 
 You'll need two things: a PostgreSQL database with the
