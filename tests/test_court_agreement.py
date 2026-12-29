@@ -182,3 +182,34 @@ def test_a_huge_number_does_not_stop_the_decision(reply):
 @pytest.mark.parametrize("answer", [float("nan"), float("inf"), float("-inf"), True])
 def test_an_answer_that_is_not_a_finite_number_is_no_answer(answer):
     assert A.value_of({"answer": answer}) == ("", "no_answer")
+
+
+@pytest.mark.parametrize("reply, shown", [
+    ({"answer": [10**5000]}, {"formula": "", "answer": ""}),
+    ({"answer": {"a": 10**5000}}, {"formula": "", "answer": ""}),
+    ({"formula": [10**5000]}, {"formula": "", "answer": ""}),
+    ({"formula": "2 * 600", "answer": ["1200"]}, {"formula": "2 * 600", "answer": ""}),
+    ({"formula": "2 * 600", "answer": "1200"}, {"formula": "2 * 600", "answer": "1200"}),
+    ({"answer": 1200}, {"formula": "", "answer": "1200"}),
+    ({"answer": 5.5}, {"formula": "", "answer": "5.5"})])
+def test_a_review_shows_only_text_and_numbers_of_a_reply(reply, shown):
+    seen = []
+
+    def reviser(problem, evidence, own, others):
+        seen.append((own, others))
+        return dict(reply)
+
+    got = A.decide("p", EVIDENCE, {"a": says(**reply), "b": says(answer="1")}, revisers={"a": reviser, "b": lambda *a: seen.append(a[2:]) or {}})
+    assert got["state"] == "cannot decide" and got["value"] == "" and len(got["first"]) == 2
+    one = {"formula": "", "answer": "1"}
+    assert seen == [(shown, [one]), (one, [shown])]
+
+
+@pytest.mark.parametrize("formula, value", [
+    ("(10**64)**2*10**30+1/10**30", "1" + "0" * 158 + "." + "0" * 29 + "1"),                # 190 characters, 221 as a fraction
+    ("(10**64)**2*10**40+1/10**30", "1" + "0" * 168 + "." + "0" * 29 + "1"),                # 200 and 231
+    ("((10**64)**3*10**2+1)/1024", "1" + "0" * 193 + "1/1024"),                             # 202 and 200
+    ("(10**64)**2*10**41+1/10**30", ""),                                                    # 201 and 232
+    ("(10**64)**2*10**30+1/10**31", "")])                                                   # not exact within 30 places, and 223
+def test_a_result_is_refused_only_when_neither_exact_form_fits(formula, value):
+    assert A.value_of({"formula": formula}) == (value, "" if value else "too_long")
