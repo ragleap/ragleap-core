@@ -41,8 +41,9 @@ INFO:ragleap.audit:AUDIT {"action_id": "3f9c1a2b", "action_type": "send_email", 
 
 Every response carries `X-Request-ID`. You can send your own (8 to 64 letters, digits or `-._`); otherwise one is made.
 An `AUDIT` line written while handling a call carries the same id, so a line can be matched to the call in your proxy or
-client log. Lines written later in the background (for example when an agent run continues after an approval) have no
-request id. Set `LOG_REQUEST_ID=true` to put the id in every app log line as well; the format is unchanged otherwise.
+client log. The corresponding `audit_events` database row also stores the id for state-changing signed-in requests;
+older rows and work started later in the background may have no request id. Set `LOG_REQUEST_ID=true` to put the id in
+every app log line as well; the format is unchanged otherwise.
 
 ## Find the lines
 
