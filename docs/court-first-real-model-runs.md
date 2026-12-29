@@ -164,3 +164,19 @@ Answers fixed before the run: `qwen2.5:7b`, `llama3.1:8b` and `gemma2:9b`, each 
 **Two models can agree on the same wrong answer**: both subtracted returned units instead of adding them. The third model disagreed. With three, no wrong answer got through here, and only 3 of 12 were answered.
 
 Also seen: two models filled in a formula while answering "cannot decide", and the test script used the formula. The court's function now lets "cannot decide" stand. The table shows the script as it ran.
+
+## A review round, twelve more cases
+
+The same three models. Answers fixed before the run. When they differed, each saw the others' formula and answer once and replied again.
+
+| 12 cases | Answered right | Answered wrong | Cannot decide |
+|---|---|---|---|
+| `qwen2.5:7b` alone | 3 | 6 | 3 |
+| `llama3.1:8b` alone | 5 | 7 | 0 |
+| `gemma2:9b` alone | 3 | 6 | 3 |
+| All three agree, first answers | 2 | 1 | 9 |
+| All three agree, after review | 2 | 1 | 9 |
+
+**The review added nothing**, and **all three agreed on a wrong answer**: they gave a date for a budget approval that the documents do not settle. So the 0 wrong in the test above does not hold in general. These cases were harder for every model.
+
+The run also showed a formula overriding a written yes or no in the test script. The court's function now keeps the written word; the table shows the script as it ran.
