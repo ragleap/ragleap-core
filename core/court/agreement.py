@@ -22,14 +22,12 @@ def _text(value):
     refuses to turn a very large one into text."""
     if isinstance(value, str):
         return value
-    return "" if type(value) not in (int, float) or type(value) is int and value.bit_length() > MAX_TEXT * 4 else str(value)
+    return str(value) if type(value) is float or type(value) is int and value.bit_length() <= MAX_TEXT * 4 else ""
 
 
 def _shown(value):
     """The text of an exact number: the decimal when it is exact within 30 places and at most MAX_TEXT long, otherwise the fraction when that
     fits, otherwise ""."""
-    if max(value.numerator.bit_length(), value.denominator.bit_length()) > MAX_TEXT * 4:
-        return ""                                               # neither form fits, and str() can raise on a very long number
     text = forensics.decimal_string(value, forensics.MAX_PLACES)
     if len(text) <= MAX_TEXT and forensics.parse_number(text) == value:
         return text
