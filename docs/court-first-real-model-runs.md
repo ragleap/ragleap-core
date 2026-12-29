@@ -195,3 +195,20 @@ The first row uses cases that had been run before, and the script now keeps a wr
 In the second run, 25 of 26 NVIDIA answers matched the expected answer (the other said cannot decide) and 5 of 10 local answers did. NVIDIA answers came from `z-ai/glm-5.3-flash`, `nvidia/nemotron-3.5-lightning-30b-a3b` and `qwen/qwen4-35b-a3b`. Some calls failed and were answered locally.
 
 **Limits:** the cases are short and made up, written by the person running the test; each set was run once; 24 cases cannot show that no wrong answer will ever be given. These runs do not show that NTH is accurate.
+
+## A third run, with a second rule fixed in advance
+
+Twelve new cases on 29 December 2026, same script and local models. Besides the all-three rule, a second rule was fixed before the run: when two or more NVIDIA models answer a case, they must all agree, and the local answer is only noted; with fewer than two, all three solvers must agree. A correct "cannot decide" counts as right under the second rule only.
+
+| Rule, on the same 12 cases | Answered right | Answered wrong | Undecided |
+|---|---|---|---|
+| All three agree | 4 | 0 | 8 |
+| NVIDIA models agree | 10 | 0 | 2 |
+
+22 of 23 NVIDIA answers matched the expected answer (one gave minutes where hours were asked) and 7 of 13 local answers did. NVIDIA answers came from `nvidia/nemotron-3.5-lightning-30b-a3b` and `qwen/qwen4-35b-a3b`.
+
+The limits above apply here too. Two models can still agree on a wrong answer.
+
+### Send us test cases
+
+Cases written by someone else would be a stronger test. Open a GitHub issue with a few made-up documents, one question and the answer you expect. Do not use real people or private data.
