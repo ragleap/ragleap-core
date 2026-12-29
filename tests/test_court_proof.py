@@ -222,7 +222,7 @@ def test_an_invisible_character_does_not_hide_the_start_of_a_longer_figure(befor
     assert codes(admit_figure("The result is %s714.285714285714 (rounded)." % before, SEVENTHS)) == ["unverified_number"]
 
 
-@pytest.mark.parametrize("blank", ["\u115f", "\u1160", "\u3164", "\uffa0", "\u2800", "\ufffc", "\U0001d159", "\ufe0f", "\x01"])
+@pytest.mark.parametrize("blank", ["\u115f", "\u1160", "\u3164", "\uffa0", "\u2800", "\ufffc", "\U0001d159", "\U00013441", "\U00013442", "\ufe0f", "\x01"])
 def test_a_blank_character_does_not_split_a_longer_figure(blank):
     for before in ("1%s ", "1 %s", "1%s"):
         r = admit_figure("The result is %s714.285714285714 (rounded)." % (before % blank), SEVENTHS)
