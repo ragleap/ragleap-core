@@ -6,7 +6,7 @@ import pytest
 
 from core import tool_usage
 from core.connector_host import denials
-from core.connector_host.usage import BudgetChecker
+from core.connector_host.usage import BudgetChecker, StoreUnavailable
 from core.employees._db import get_connection
 
 KEY = "run:TEST-USAGE:calls"
@@ -63,7 +63,20 @@ def test_one_release_gives_back_exactly_one_call():
 
 def test_a_limit_below_one_allows_nothing():
     store = tool_usage.DatabaseCounterStore()
-    assert store.incr_if_below(KEY, 0) is None and store.read(KEY) == 0
+    assert store.incr_if_below(KEY, 0) is None
+    with pytest.raises(StoreUnavailable):
+        store.read(KEY)
+
+
+def test_missing_counter_and_recorded_zero_are_distinct():
+    store = tool_usage.DatabaseCounterStore()
+    with pytest.raises(StoreUnavailable):
+        store.read(KEY)
+    assert store.add(KEY, 0) == 0
+    assert store.read(KEY) == 0
+    assert store.incr_if_below(KEY, 1) == 1
+    assert store.incr_if_below(KEY, 1) is None
+    assert store.read(KEY) == 1
 
 
 def test_a_spent_budget_and_an_unreadable_store_have_different_codes(monkeypatch):
