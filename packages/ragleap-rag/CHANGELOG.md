@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `RagLeap.ingest_batch()` returns a fixed failure message and exception class instead of raw exception details.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
