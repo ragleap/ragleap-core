@@ -93,6 +93,20 @@ def test_history_calls_use_the_prefixed_session():
             view.get_history(bad)
 
 
+@pytest.mark.asyncio
+async def test_async_tenant_update_calls_scoped_method_and_returns_result():
+    calls = []
+    result = object()
+    view = TenantRagLeap(object(), "acme")
+    view.update_document = lambda document_id, text, filename=None: (
+        calls.append((document_id, text, filename)) or result
+    )
+
+    updated = await view.aupdate_document("d1", "new content", "renamed.txt")
+    assert updated is result
+    assert calls == [("d1", "new content", "renamed.txt")]
+
+
 @pytest.mark.parametrize("bad", ["", None, 5, "a:b", ":"])
 def test_invalid_tenant_ids_are_refused(bad):
     with pytest.raises(ValueError):
