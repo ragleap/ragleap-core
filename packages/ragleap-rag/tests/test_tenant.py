@@ -93,6 +93,38 @@ def test_history_calls_use_the_prefixed_session():
             view.get_history(bad)
 
 
+def test_iter_documents_filters_tenant_rows_and_fetches_pages_lazily():
+    class PagedDocuments:
+        def __init__(self):
+            self.calls = []
+            self.rows = [
+                {"document_id": f"acme-{i}", "metadata": {"tenant_id": "acme"}}
+                if i % 2 == 0
+                else {"document_id": f"other-{i}", "metadata": {"tenant_id": "globex"}}
+                for i in range(1000)
+            ]
+            self.rows.append({
+                "document_id": "acme-last",
+                "metadata": {"tenant_id": "acme"},
+            })
+
+        def list_documents(self, limit, offset):
+            self.calls.append(offset)
+            return self.rows[offset:offset + limit]
+
+    rag = PagedDocuments()
+    documents = iter(TenantRagLeap(rag, "acme").iter_documents())
+
+    assert next(documents)["document_id"] == "acme-0"
+    assert rag.calls == [0]
+    assert next(documents)["document_id"] == "acme-2"
+    assert rag.calls == [0]
+    remaining = list(documents)
+    assert remaining[-1]["document_id"] == "acme-last"
+    assert rag.calls == [0, 1000]
+    assert all(row["metadata"]["tenant_id"] == "acme" for row in remaining)
+
+
 @pytest.mark.parametrize("bad", ["", None, 5, "a:b", ":"])
 def test_invalid_tenant_ids_are_refused(bad):
     with pytest.raises(ValueError):

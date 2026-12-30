@@ -115,6 +115,12 @@ class TenantRagLeap:
                 return
             offset += _PAGE
 
+    def iter_documents(self):
+        """Yield tenant-visible documents one backend page at a time."""
+        for document in self._all_docs():
+            if self._is_mine(document):
+                yield document
+
     def _is_mine(self, doc):
         md = doc.get("metadata")
         return isinstance(md, dict) and md.get("tenant_id") == self.tenant_id
@@ -126,7 +132,7 @@ class TenantRagLeap:
         return None
 
     def list_documents(self, limit=100, offset=0):
-        mine = [d for d in self._all_docs() if self._is_mine(d)]  # scope: list
+        mine = list(self.iter_documents())  # scope: list
         return mine[offset:offset + limit]
 
     def delete_document(self, document_id):
