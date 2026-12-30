@@ -658,6 +658,12 @@ class RagLeap:
         Returns: [{"document_id": str, "filename": str, "uploaded_at": ...,
                    "chunk_count": int}, ...]
         """
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+            raise ValueError("limit must be a non-negative integer")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
+        if limit == 0:
+            return []
         return self._vector_backend.list_documents(limit=limit, offset=offset)
 
     def delete_document(self, document_id: str) -> bool:
