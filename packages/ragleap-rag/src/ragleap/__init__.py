@@ -808,7 +808,18 @@ class RagLeap:
 
                 return {"success": True, "result": result, "error": None}
             except Exception as e:
-                logger.warning(f"ingest_batch item failed (type={item.get('type')}, filename={item.get('filename') or item.get('url')}): {e}")
+                item_type = item.get("type") if isinstance(item, dict) else None
+                safe_type = (
+                    item_type
+                    if isinstance(item_type, str)
+                    and item_type in {"file", "url", "image", "audio", "video"}
+                    else "unknown"
+                )
+                logger.warning(
+                    "ingest_batch item failed (type=%s, error_type=%s)",
+                    safe_type,
+                    type(e).__name__,
+                )
                 return {"success": False, "result": None, "error": str(e)}
 
         import asyncio
