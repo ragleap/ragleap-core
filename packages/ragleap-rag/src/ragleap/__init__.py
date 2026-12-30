@@ -745,6 +745,16 @@ class RagLeap:
         import asyncio
         return await asyncio.to_thread(self.ingest_video, filename, raw_bytes, transcriber, metadata)
 
+    async def aupdate_document(
+        self,
+        document_id: str,
+        text: str,
+        filename: Optional[str] = None,
+    ) -> IngestResult:
+        """Async version of update_document(). See aingest() for details."""
+        import asyncio
+        return await asyncio.to_thread(self.update_document, document_id, text, filename)
+
     async def ingest_batch(self, items: List[Dict]) -> List[Dict]:
         """
         Ingest a mixed batch of documents concurrently - any

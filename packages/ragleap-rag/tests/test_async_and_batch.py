@@ -10,6 +10,26 @@ async def test_aingest_text_works(rag):
 
 
 @pytest.mark.asyncio
+async def test_aupdate_document_forwards_arguments_and_result():
+    from ragleap import RagLeap
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._require_tenant = False
+    calls = []
+    result = object()
+    rag.update_document = lambda document_id, text, filename=None: (
+        calls.append((document_id, text, filename)) or result
+    )
+
+    assert await rag.aupdate_document("d1", "new text", "renamed.txt") is result
+    assert await rag.aupdate_document("d2", "another version") is result
+    assert calls == [
+        ("d1", "new text", "renamed.txt"),
+        ("d2", "another version", None),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_aask_works(rag):
     await rag.aingest_text(filename="a.txt", text="RagLeap supports async operations.")
     answer = await rag.aask("Does it support async?")
