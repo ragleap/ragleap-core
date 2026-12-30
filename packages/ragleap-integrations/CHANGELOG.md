@@ -7,6 +7,7 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Deeply nested MCP JSON responses now fail through the sanitized parser path, and over-deep schemas are rejected before recursive validation.
 - `RateLimit` now refuses a `per_seconds` that is NaN, infinite or too large for
   a float, with `McpConfigError` (pull request 2488, by AmDeep).
 - `McpConfig` now checks limits by type (pull request 2489, by AmDeep):
