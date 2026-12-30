@@ -19,10 +19,16 @@ from typing import List, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 
+def _validate_positive_integer(name: str, value: object) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
+
+
 class QueryEmbeddingCache:
     """Simple in-memory LRU cache for query embeddings."""
 
     def __init__(self, max_size: int = 1000):
+        _validate_positive_integer("max_size", max_size)
         self.max_size = max_size
         self._store: OrderedDict[Tuple[str, str], List[float]] = OrderedDict()
         self.hits = 0
@@ -80,6 +86,8 @@ class RedisQueryEmbeddingCache:
     """
 
     def __init__(self, redis_url: str, max_size: int = 1000, ttl_seconds: int = 86400, key_prefix: str = "ragleap:embcache:"):
+        _validate_positive_integer("max_size", max_size)
+        _validate_positive_integer("ttl_seconds", ttl_seconds)
         try:
             import redis
         except ImportError as e:
