@@ -130,7 +130,7 @@ MUTATIONS = [
     ("retry retries every error", [(RE, "        except retry_on:\n            if i", "        except Exception:\n            if i")]),
     ("retry attempts not validated", [(RE, " or not 1 <= attempts <= 10:", ":")]),
     ("retry accepts non-Exception classes", [(RE, "issubclass(c, Exception)", "issubclass(c, BaseException)")]),
-    ("retry delays not validated", [(RE, "        if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:", "        if False:")]),
+    ("retry delays not validated", [(RE, "        if not _finite_number(v) or v < 0:", "        if False:")]),
     ("retry deadline not validated", [(RE, " or deadline_seconds <= 0):", "):")]),
     ("fallback forgets the causes", [(RE, "                causes.append(e)", "                pass")]),
     ("fallback catches every error", [(RE, "            except retry_on as e:", "            except Exception as e:")]),

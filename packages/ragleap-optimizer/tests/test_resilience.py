@@ -94,7 +94,12 @@ def test_exactly_at_the_deadline_is_allowed():
 
 @pytest.mark.parametrize("name,bad", [("attempts", 0), ("attempts", 11), ("attempts", True), ("attempts", 1.5),
                                       ("base_delay", -1), ("base_delay", True), ("base_delay", "1"),
-                                      ("max_delay", -0.1), ("deadline_seconds", 0), ("deadline_seconds", True),
+                                      ("base_delay", float("nan")), ("base_delay", float("inf")),
+                                      ("base_delay", float("-inf")), ("max_delay", -0.1),
+                                      ("max_delay", float("nan")), ("max_delay", float("inf")),
+                                      ("max_delay", float("-inf")), ("deadline_seconds", 0),
+                                      ("deadline_seconds", True), ("deadline_seconds", float("nan")),
+                                      ("deadline_seconds", float("inf")), ("deadline_seconds", float("-inf")),
                                       ("deadline_seconds", "5"), ("retry_on", ()), ("retry_on", Boom),
                                       ("retry_on", (KeyboardInterrupt,)), ("retry_on", ("Boom",)), ("retry_on", (int,))])
 def test_bad_retry_arguments_are_refused(name, bad):

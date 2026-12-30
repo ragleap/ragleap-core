@@ -197,6 +197,10 @@ class ChromaBackend(VectorBackend):
             self._conn.commit()
         return deleted
 
+    def get_document_metadata(self, document_id: str) -> Optional[Dict]:
+        row = self._conn.execute("SELECT metadata FROM documents WHERE id = ?", (document_id,)).fetchone()
+        return json.loads(row[0] or "{}") if row else None
+
     def get_document_filename(self, document_id: str) -> Optional[str]:
         row = self._conn.execute(
             "SELECT filename FROM documents WHERE id = ?", (document_id,)

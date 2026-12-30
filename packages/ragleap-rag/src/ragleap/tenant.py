@@ -45,7 +45,12 @@ class TenantRagLeap:
         return self.tenant_id + ":" + session_id
 
     def _merge_metadata(self, metadata):
-        md = dict(metadata or {})
+        if metadata is None:
+            md = {}
+        elif isinstance(metadata, dict):
+            md = dict(metadata)
+        else:
+            raise TypeError("metadata must be a dictionary or None")
         if "tenant_id" in md and md["tenant_id"] != self.tenant_id:
             raise ValueError("metadata sets a different tenant_id than this view")
         md["tenant_id"] = self.tenant_id
@@ -132,6 +137,10 @@ class TenantRagLeap:
         return None
 
     def list_documents(self, limit=100, offset=0):
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+            raise ValueError("limit must be a non-negative integer")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
         mine = list(self.iter_documents())  # scope: list
         return mine[offset:offset + limit]
 
@@ -140,12 +149,25 @@ class TenantRagLeap:
             return False
         return self._rag.delete_document(document_id)
 
-    def update_document(self, document_id, text, filename=None):
+    def update_document(self, document_id, text, filename=None, metadata=None):
+        """Replace a tenant-visible document and keep its scope.
+
+        ``metadata=None`` preserves existing metadata. An explicit dict
+        replaces user metadata; ``{}`` clears it while retaining tenant_id.
+        A conflicting tenant_id is rejected before the existing document is
+        deleted.
+        """
         doc = self._find(document_id)
         if doc is None:  # scope: update
             raise ValueError("No document found with id " + str(document_id))
+        if metadata is None:
+            metadata = doc.get("metadata")
+        else:
+            if not isinstance(metadata, dict):
+                raise TypeError("metadata must be a dictionary or None")
+            metadata = self._merge_metadata(metadata)
         self._rag.delete_document(document_id)
-        return self.ingest_text(filename or doc["filename"], text, metadata=doc.get("metadata"))
+        return self.ingest_text(filename or doc["filename"], text, metadata=metadata)
 
     # ---- async (run the scoped sync methods in a worker thread) ----
     async def aingest(self, filename, raw_bytes, metadata=None, **kw):
@@ -168,3 +190,11 @@ class TenantRagLeap:
 
     async def aask(self, query, top_k=5, **kw):
         return await asyncio.to_thread(self.ask, query, top_k, **kw)
+
+    async def alist_documents(self, limit=100, offset=0):
+        """Async version of the tenant-scoped list_documents() method."""
+        return await asyncio.to_thread(self.list_documents, limit, offset)
+
+    async def adelete_document(self, document_id):
+        """Async version of the tenant-scoped delete_document() method."""
+        return await asyncio.to_thread(self.delete_document, document_id)
