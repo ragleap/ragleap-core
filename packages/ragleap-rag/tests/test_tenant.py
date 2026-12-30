@@ -136,6 +136,70 @@ def test_backend_that_hides_metadata_fails_closed(database_url):
     assert backend.deleted == []
 
 
+@pytest.mark.parametrize(
+    "metadata,expected",
+    [
+        ({"category": "new"}, {"category": "new", "tenant_id": "acme"}),
+        ({}, {"tenant_id": "acme"}),
+    ],
+)
+def test_tenant_document_update_replaces_metadata_without_changing_tenant(
+    metadata, expected
+):
+    class Documents:
+        def __init__(self):
+            self.deleted = []
+            self.ingested = []
+
+        def list_documents(self, limit, offset):
+            rows = [{
+                "document_id": "d1",
+                "filename": "old.txt",
+                "metadata": {"tenant_id": "acme", "category": "old"},
+            }]
+            return rows[offset:offset + limit]
+
+        def delete_document(self, document_id):
+            self.deleted.append(document_id)
+
+        def ingest_text(self, filename, text, metadata=None):
+            self.ingested.append((filename, text, metadata))
+            return "updated"
+
+    rag = Documents()
+    result = TenantRagLeap(rag, "acme").update_document(
+        "d1", "new text", metadata=metadata
+    )
+
+    assert result == "updated"
+    assert rag.deleted == ["d1"]
+    assert rag.ingested == [("old.txt", "new text", expected)]
+
+
+def test_tenant_document_update_rejects_cross_tenant_metadata_before_delete():
+    class Documents:
+        deleted = []
+
+        def list_documents(self, limit, offset):
+            rows = [{
+                "document_id": "d1",
+                "filename": "old.txt",
+                "metadata": {"tenant_id": "acme"},
+            }]
+            return rows[offset:offset + limit]
+
+        def delete_document(self, document_id):
+            self.deleted.append(document_id)
+
+    rag = Documents()
+    with pytest.raises(ValueError, match="different tenant_id"):
+        TenantRagLeap(rag, "acme").update_document(
+            "d1", "new text", metadata={"tenant_id": "globex"}
+        )
+
+    assert rag.deleted == []
+
+
 # ---------- real backends ----------
 
 def test_each_tenant_searches_only_its_own_chunks(make_rag):

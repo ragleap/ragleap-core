@@ -134,12 +134,25 @@ class TenantRagLeap:
             return False
         return self._rag.delete_document(document_id)
 
-    def update_document(self, document_id, text, filename=None):
+    def update_document(self, document_id, text, filename=None, metadata=None):
+        """Replace a tenant-visible document and keep its scope.
+
+        ``metadata=None`` preserves existing metadata. An explicit dict
+        replaces user metadata; ``{}`` clears it while retaining tenant_id.
+        A conflicting tenant_id is rejected before the existing document is
+        deleted.
+        """
         doc = self._find(document_id)
         if doc is None:  # scope: update
             raise ValueError("No document found with id " + str(document_id))
+        if metadata is None:
+            metadata = doc.get("metadata")
+        else:
+            if not isinstance(metadata, dict):
+                raise TypeError("metadata must be a dictionary or None")
+            metadata = self._merge_metadata(metadata)
         self._rag.delete_document(document_id)
-        return self.ingest_text(filename or doc["filename"], text, metadata=doc.get("metadata"))
+        return self.ingest_text(filename or doc["filename"], text, metadata=metadata)
 
     # ---- async (run the scoped sync methods in a worker thread) ----
     async def aingest(self, filename, raw_bytes, metadata=None, **kw):
