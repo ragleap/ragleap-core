@@ -126,3 +126,5 @@ Limit: a run that stays silent for longer than the limit while it is really work
 ## Rule changes while a sub-agent waits
 
 The start record also holds one digest of the declared rules of all built-in tools. When a sub-agent goes on after a wait and the digest differs (an upgrade changed the rules), or its record is older and has none, the audit event `subagent_rules_at_resume` carries both values. The sub-agent carries on, and each action is judged by the rules in force at that time. The digest covers declared rules, not how a tool's code behaves. Apply `db/schema.sql` before upgrading: without the new column, sub-agents cannot start or go on.
+
+What this record is worth against someone who can write to the database: see the trust boundary in [approval chats](approval-chats.md).
