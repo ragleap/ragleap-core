@@ -125,8 +125,30 @@ class TenantRagLeap:
         return isinstance(md, dict) and md.get("tenant_id") == self.tenant_id
 
     def _find(self, document_id):
+        document_id = str(document_id)
+        backend = getattr(self._rag, "_vector_backend", None)
+        if backend is not None:
+            try:
+                metadata = backend.get_document_metadata(document_id)
+            except NotImplementedError:
+                metadata = None
+            else:
+                if not isinstance(metadata, dict) or metadata.get("tenant_id") != self.tenant_id:
+                    return None
+                try:
+                    filename = backend.get_document_filename(document_id)
+                except NotImplementedError:
+                    pass
+                else:
+                    if filename is None:
+                        return None
+                    return {
+                        "document_id": document_id,
+                        "filename": filename,
+                        "metadata": metadata,
+                    }
         for d in self._all_docs():
-            if d.get("document_id") == str(document_id) and self._is_mine(d):
+            if d.get("document_id") == document_id and self._is_mine(d):
                 return d
         return None
 

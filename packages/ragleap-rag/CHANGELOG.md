@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Tenant document ownership checks use direct backend metadata lookups when supported, with a fail-closed custom-backend fallback.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
