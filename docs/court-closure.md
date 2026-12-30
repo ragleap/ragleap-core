@@ -6,7 +6,7 @@ Status: **library only, nothing calls it yet** (issue #2058, part of the AI cour
 
 A work package is a small part of a case with its own list of claims. `evaluate` says for each package whether it is `closed` or `open`, and lists every reason why it is open. A package is closed only when five conditions hold for every claim in it. A condition holds only when a record shows it: a record that is missing, malformed or of another form never counts in favour.
 
-The ledger does not store where in an item a claim found its evidence, so on a real case most packages will be open with `citation_without_locator`. That is the correct answer: no position was recorded.
+The ledger stores optional locator bounds with evidence and checked typed locators per claim. A package is still open with `citation_without_locator` when no accepted quote, typed locator, or citation answer records a position for that claim.
 
 Closed does not mean true. Coverage counts say what was checked and cited. They are not accuracy. Accuracy is measured only on known-answer cases.
 
@@ -51,7 +51,7 @@ What it does not show: that the check really ran. A record of the right form cou
 
 What shows it: each claim cites at least one item, each cited item is in the case file and unchanged, and each has a recorded position for this claim. Three records can give a position: a `quote` check of the gate, a typed locator check from the gate that exactly matches the per-claim locator in the case file, or a citation answer that the cross-examination accepted on a question about this claim, with the hash that the item has in the case file.
 
-What it does not show: that the place supports the claim. A citation shows that the place exists, not that it supports the claim. A quote position is a character range, not a typed locator. Typed locator bounds are admitted with the evidence and checked by the gate; the case file and hash-chain record must still agree on the locator.
+What it does not show: that the place supports the claim. A citation shows that the place exists, not that it supports the claim. A quote position is a character range, not a typed locator. Typed locators are stored per claim and checked against admitted evidence bounds; neither establishes that the evidence supports the claim.
 
 ### `questions`
 

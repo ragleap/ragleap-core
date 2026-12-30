@@ -42,7 +42,7 @@ Every function returns a dict with `ok` and never raises; a database problem is 
 
 - `create_case(title, question, rules_of_proof="", token_budget=0, created_by="")`, `get_case`, `list_cases(limit=50)` (at most 500), `close_case`.
 - `add_evidence(case_id, content, kind="document", source="", reliability="unknown", added_by="", locator_bounds=None)`: returns the short id and the hash. The same text twice in one case is refused with the id it already has (`duplicate_evidence`). Text up to 1000000 characters. Bounds are optional; use the typed shapes in court-locators.md.
-- `list_evidence(case_id, include_content=False)`, `evidence_texts(case_id, refs)` (what `tokens.build_context` takes), `verify_integrity(case_id)`.
+- `list_evidence(case_id, include_content=False)`, `evidence_bounds(case_id, refs)` (admitted typed-locator geometry for those evidence refs), `evidence_texts(case_id, refs)` (what `tokens.build_context` takes), `verify_integrity(case_id)`.
 - `add_claim(case_id, text, evidence_refs=(), agent="", role="", assumption=False, evidence_locators=None)`, `list_claims(case_id)`.
 - `record_verdict(case_id, verdict, summary="", votes=(), dissent=(), evidence_refs=(), *, after_write=None)`: verdicts are `proven`, `likely`, `not proven`, `cannot decide`. `after_write` is a function that is called with the open cursor after the verdict is written, in the same transaction; if it raises or returns a dict that is not ok, the verdict is not saved (the verdict gate writes its proof log record this way).
 - `case_file(case_id)`: the case, evidence (without text), claims and verdict, as plain data: what a human report is made from.

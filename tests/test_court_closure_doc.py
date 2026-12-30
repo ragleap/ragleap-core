@@ -105,7 +105,7 @@ LIMITS = [
     "The list of claims of a package comes from the caller. Nothing in the ledger or the log ties a claim to a package.",
     "A record of the right form counts. Anyone who can add a log record can add one. The function does not compute a check again.",
     "The subject of a check record is the word of whoever wrote it.",
-    "A quote position is a character range, not a typed locator. The ledger stores no locator.",
+    "A quote position is a character range, not a typed locator. Typed locators are stored per claim and checked against admitted evidence bounds; neither establishes that the evidence supports the claim.",
     "A citation shows that the place exists, not that it supports the claim.",
     "The case file is table data that the chain does not cover.",
     "A case with no cross-examination has no open question.",
