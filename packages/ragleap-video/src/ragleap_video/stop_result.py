@@ -10,7 +10,9 @@ withdrawn_at only by the time a sink call already in progress took to return. st
   still be computing, and frames it finishes later are dropped. frames_dropped_after_withdrawal is a count at stopped_at.
 
 last_frame_emitted_at is when the generator last finished a frame, delivered or dropped. last_frame_delivered_at is when the sink
-last returned. No delivery starts after the gate closes, so last_frame_delivered_at is never after gate_closed_at.
+last returned. A sink may call withdraw() itself: that closes the gate during the current sink call, so its successful return can
+be later than gate_closed_at. No new delivery starts after the gate closes; a completed delivery timestamp must be no later than
+stopped_at.
 """
 
 import math
@@ -58,8 +60,8 @@ class StopResult:
             value = getattr(self, name)
             if value is not None and not _finite_number(value):
                 raise ValueError(f"{name} must be finite or None")
-        if self.last_frame_delivered_at is not None and self.last_frame_delivered_at > self.gate_closed_at:
-            raise ValueError("last_frame_delivered_at cannot be after gate_closed_at")
+        if self.last_frame_delivered_at is not None and self.last_frame_delivered_at > self.stopped_at:
+            raise ValueError("last_frame_delivered_at cannot be after stopped_at")
         if self.last_frame_emitted_at is not None and self.last_frame_emitted_at > self.stopped_at:
             raise ValueError("last_frame_emitted_at cannot be after stopped_at")
         for name in ("frames_delivered", "frames_dropped_after_withdrawal"):

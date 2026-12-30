@@ -32,6 +32,12 @@ def test_emitted_after_withdrawal_measures_a_late_frame():
     assert make(last_frame_emitted_at=10.03).emitted_after_withdrawal_seconds == pytest.approx(0.03)
 
 
+def test_in_flight_sink_call_may_finish_after_the_gate_closes():
+    item = make(last_frame_delivered_at=10.02)
+    assert item.last_frame_delivered_at > item.gate_closed_at
+    assert item.last_frame_delivered_at <= item.stopped_at
+
+
 def test_outcome_flags():
     assert make().is_clean
     assert not make(outcome=FORCED).is_clean
@@ -80,7 +86,7 @@ def test_optional_frame_times_must_be_finite(name, value):
 @pytest.mark.parametrize("name,value", [
     ("stop_bound", 0),
     ("stop_bound", -1),
-    ("last_frame_delivered_at", 10.01),
+    ("last_frame_delivered_at", 10.06),
     ("last_frame_emitted_at", 10.06),
 ])
 def test_invalid_bound_and_frame_time_ordering_are_refused(name, value):
