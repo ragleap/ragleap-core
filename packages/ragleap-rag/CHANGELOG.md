@@ -11,6 +11,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - In-memory and Redis query-embedding caches now distinguish delimiter-containing `(model, query)` pairs; Redis keys hash both values rather than exposing query text.
+- `update_document()` preserves metadata when the vector backend supports metadata reads. For legacy backends without that capability, it logs a warning and re-ingests with empty metadata; callers can still pass `metadata={...}` or `metadata={}` explicitly. For compatibility, passing `filename=` with an unknown id still ingests a new document; omitting `filename=` for an unknown id raises `ValueError`.
 
 ## [0.16.0] - 2026-11-13
 
