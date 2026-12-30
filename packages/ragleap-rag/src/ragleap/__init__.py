@@ -685,11 +685,19 @@ class RagLeap:
         and embeddings for the old content are not preserved, and the
         document gets a new document_id. Use filename= to also rename it;
         omit to keep the existing filename. Existing metadata is preserved
-        unless metadata= is supplied; pass {} to clear it.
+        unless metadata= is supplied; pass {} to clear it. For compatibility,
+        filename= with an unknown id ingests a new document; without filename=
+        an unknown id raises ValueError.
         """
         existing_filename = self._vector_backend.get_document_filename(document_id)
         if existing_filename is None:
-            raise ValueError(f"No document found with id {document_id}")
+            if filename is None:
+                raise ValueError(f"No document found with id {document_id}")
+            if metadata is not None and not isinstance(metadata, dict):
+                raise TypeError("metadata must be a dictionary or None")
+            # Historically, supplying filename= made update_document act as
+            # an ingest when document_id was not present. Keep that behavior.
+            return self.ingest_text(filename, text, metadata=metadata)
 
         if metadata is None:
             try:
@@ -706,7 +714,11 @@ class RagLeap:
             raise TypeError("metadata must be a dictionary or None")
 
         self.delete_document(document_id)
-        return self.ingest_text(filename or existing_filename, text, metadata=metadata)
+        return self.ingest_text(
+            filename if filename is not None else existing_filename,
+            text,
+            metadata=metadata,
+        )
 
     async def aingest(self, filename: str, raw_bytes: bytes, metadata: Optional[Dict] = None) -> IngestResult:
         """

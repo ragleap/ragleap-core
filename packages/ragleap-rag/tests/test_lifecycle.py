@@ -113,6 +113,35 @@ def test_update_document_keeps_legacy_behavior_when_backend_cannot_read_metadata
     assert "cannot read document metadata" in caplog.text
 
 
+def test_update_document_with_filename_and_unknown_id_ingests_new_document(
+    monkeypatch,
+):
+    from ragleap import RagLeap
+
+    class Backend:
+        def get_document_filename(self, _document_id):
+            return None
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._vector_backend = Backend()
+    rag._require_tenant = False
+    captured = {}
+    result = object()
+
+    def capture_ingest(self, filename, text, metadata=None):
+        captured.update(filename=filename, text=text, metadata=metadata)
+        return result
+
+    monkeypatch.setattr(RagLeap, "ingest_text", capture_ingest)
+
+    assert rag.update_document("missing-id", "new content", filename="new.txt") is result
+    assert captured == {
+        "filename": "new.txt",
+        "text": "new content",
+        "metadata": None,
+    }
+
+
 def test_update_document_replaces_metadata_when_supplied(rag):
     original = rag.ingest_text(filename="tagged.txt", text="content", metadata={"tenant": "acme"})
     updated = rag.update_document(
