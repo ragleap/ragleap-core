@@ -91,7 +91,7 @@ def test_pages_use_status_filter_and_stable_timestamp_id_order(monkeypatch):
     assert second_connection.cur.params == [
         "done",
         times[1],
-        uuid.UUID(str(run_ids[1])),
+        str(run_ids[1]),
         3,
     ]
     assert "(created_at, id) < (%s, %s)" in second_connection.cur.sql

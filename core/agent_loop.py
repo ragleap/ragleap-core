@@ -264,7 +264,7 @@ def list_runs_page(
             params.append(status)
         if boundary is not None:
             conditions.append("(created_at, id) < (%s, %s)")
-            params.extend(boundary)
+            params.extend((boundary[0], str(boundary[1])))
         if conditions:
             sql += " WHERE " + " AND ".join(conditions)
         sql += " ORDER BY created_at DESC, id DESC LIMIT %s"
