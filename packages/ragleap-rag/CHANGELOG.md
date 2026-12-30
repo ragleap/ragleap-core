@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Sync, streaming, and async RAG queries reject invalid `top_k` before embedding the query.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
