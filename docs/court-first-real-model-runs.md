@@ -183,7 +183,7 @@ The run also showed a formula overriding a written yes or no in the test script.
 
 ## NVIDIA models with local fallback, two runs
 
-Three solvers. Each asked a free NVIDIA trial model first and used its own local model (`qwen2.5:7b`, `llama3.1:8b`, `gemma2:9b`) if that failed. A value counted only when all three agreed. Run on 29 December 2026 with a PowerShell test script that is not in the repository.
+Three solvers. Each asked a free NVIDIA trial model first and used its own local model (`qwen2.5:7b`, `llama3.1:8b`, `gemma2:9b`) if that failed. A value counted only when all three agreed. Run on 29 December 2026 with a separate PowerShell test script that is not in the repository; these runs do not use the court itself.
 
 | 12 cases | Answered right | Answered wrong | Cannot decide |
 |---|---|---|---|
@@ -194,7 +194,7 @@ The first row uses cases that had been run before, and the script now keeps a wr
 
 In the second run, 25 of 26 NVIDIA answers matched the expected answer (the other said cannot decide) and 5 of 10 local answers did. NVIDIA answers came from `z-ai/glm-5.3-flash`, `nvidia/nemotron-3.5-lightning-30b-a3b` and `qwen/qwen4-35b-a3b`. Some calls failed and were answered locally.
 
-**Limits:** the cases are short and made up, written by the person running the test; each set was run once; 24 cases cannot show that no wrong answer will ever be given. These runs do not show that NTH is accurate.
+**Limits:** the cases are short and made up, written by the same AI session that analysed the results; each set was run once; 24 cases cannot show that no wrong answer will ever be given. These runs do not show that NTH is accurate.
 
 ## A third run, with a second rule fixed in advance
 
