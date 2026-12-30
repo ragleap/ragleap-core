@@ -13,6 +13,7 @@ since an embedding is a pure function of (text, model).
 """
 import hashlib
 import logging
+import threading
 from collections import OrderedDict
 from typing import List, Optional, Tuple
 
@@ -27,36 +28,41 @@ class QueryEmbeddingCache:
         self._store: OrderedDict[Tuple[str, str], List[float]] = OrderedDict()
         self.hits = 0
         self.misses = 0
+        self._lock = threading.RLock()
 
     def _key(self, query: str, model: str) -> Tuple[str, str]:
         return (model, query)
 
     def get(self, query: str, model: str) -> Optional[List[float]]:
         key = self._key(query, model)
-        if key in self._store:
-            self._store.move_to_end(key)  # mark as recently used
-            self.hits += 1
-            return self._store[key]
-        self.misses += 1
-        return None
+        with self._lock:
+            if key in self._store:
+                self._store.move_to_end(key)  # mark as recently used
+                self.hits += 1
+                return self._store[key]
+            self.misses += 1
+            return None
 
     def set(self, query: str, model: str, embedding: List[float]) -> None:
         key = self._key(query, model)
-        self._store[key] = embedding
-        self._store.move_to_end(key)
-        if len(self._store) > self.max_size:
-            self._store.popitem(last=False)  # evict least recently used
-            logger.debug("Cache full; evicted the least recently used query embedding.")
+        with self._lock:
+            self._store[key] = embedding
+            self._store.move_to_end(key)
+            if len(self._store) > self.max_size:
+                self._store.popitem(last=False)  # evict least recently used
+                logger.debug("Cache full; evicted the least recently used query embedding.")
 
     def clear(self) -> None:
-        self._store.clear()
-        self.hits = 0
-        self.misses = 0
+        with self._lock:
+            self._store.clear()
+            self.hits = 0
+            self.misses = 0
 
     def stats(self) -> dict:
-        total = self.hits + self.misses
-        hit_rate = round(self.hits / total, 4) if total > 0 else 0.0
-        return {"hits": self.hits, "misses": self.misses, "hit_rate": hit_rate, "size": len(self._store)}
+        with self._lock:
+            total = self.hits + self.misses
+            hit_rate = round(self.hits / total, 4) if total > 0 else 0.0
+            return {"hits": self.hits, "misses": self.misses, "hit_rate": hit_rate, "size": len(self._store)}
 
 
 class RedisQueryEmbeddingCache:
