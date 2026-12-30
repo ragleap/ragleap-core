@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 from core.connector_host import denials
 from core.connector_host.contract import Usage
 from core.connector_host.policy import EffectivePolicy
+from core.usage_errors import StoreUnavailable
 
 CALLS_PER_RUN, CALLS_PER_DAY, BYTES_PER_RUN = "tool_calls_per_run", "tool_calls_per_day", "tool_bytes_per_run"
 BYTES_TOLERANCE_RATIO, BYTES_TOLERANCE_MIN = 0.10, 64
@@ -36,10 +37,6 @@ def usage_mismatch_event(policy: EffectivePolicy, measured: Usage, reported: Usa
             "measured": measured.to_dict(), "reported": reported.to_dict()}
 
 
-class StoreUnavailable(Exception):
-    """The counter store could not be read or written."""
-
-
 class CounterStore(ABC):
     name = "unnamed store"      # shown to people in denials, for example 'database table tool_usage'
 
@@ -53,7 +50,7 @@ class CounterStore(ABC):
 
     @abstractmethod
     def read(self, key: str) -> int:
-        """The current value (0 if unknown)."""
+        """The recorded value, including zero. Raise StoreUnavailable if unverifiable."""
 
 
 class MemoryCounterStore(CounterStore):
@@ -67,6 +64,11 @@ class MemoryCounterStore(CounterStore):
     def _check(self):
         if self.unavailable:
             raise StoreUnavailable("store is down")
+
+    def release(self, key):
+        self._check()
+        if self.values.get(key, 0) > 0:
+            self.values[key] -= 1
 
     def incr_if_below(self, key, limit):
         self._check()
@@ -83,7 +85,10 @@ class MemoryCounterStore(CounterStore):
 
     def read(self, key):
         self._check()
-        return self.values.get(key, 0)
+        value = self.values.get(key)
+        if value is None:
+            raise StoreUnavailable("no recorded counter")
+        return value
 
 
 class BudgetChecker:

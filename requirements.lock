@@ -63,7 +63,7 @@ platformdirs==4.13.0
 pluggy==1.6.0
 psycopg2-binary==2.9.13
 pyactiveresource==2.2.2
-pyarrow==26.0.0
+pyarrow==26.0.1
 pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pycparser==3.11

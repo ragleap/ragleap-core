@@ -685,8 +685,12 @@ def test_the_audit_page_explains_an_action_error_with_its_fields():
     (line,) = [row for row in page.splitlines() if row.startswith("| `action_error` |")]
     assert "an action did not take effect, or its outcome is unknown" in line
     assert "`reason`" in line and "`effect`" in line
+    assert "approved document deletion" in line
+    effects = next(row for row in page.splitlines() if row.startswith("| `effect` |"))
+    assert "approved document deletion" in effects
 
 
 def test_the_description_of_result_failed_covers_typed_results():
     doc = autonomy.result_failed.__doc__
     assert "ActionResult" in doc and "code, shell" not in doc
+    assert "approved document deletion" in doc

@@ -8,6 +8,20 @@ Statements rarely give exact times. They give a window ("between 10:00 and 10:30
 
 `check_timeline` is unchanged (it is in `core/court/forensics.py`). It checks events whose times are already known and lists what it finds. This module works with statements that only bound the times, and answers with one of three status words. The two stand side by side.
 
+## When to use which travel check
+
+`feasible_travel` in `core/court/geometry.py` (see [court-geometry.md](court-geometry.md)) and this module both ask whether a journey fits the time. This module takes its shortest and longest distances from `feasible_travel`, so the two use the same model of the Earth.
+
+Use `feasible_travel` when the evidence gives two places, one elapsed time in seconds and a speed limit, and nothing else. The caller says which place came first and how many seconds passed. The function answers `possible`, `unclear` or `impossible`, with the distance, the reach and the speed needed. It takes no statements, so it cannot name statements that conflict.
+
+Use a `travel` statement in `solve_timeline` when the times are windows, durations or gaps, or when the journey must hold together with other statements. The journey goes one way, from `first` to `then`. A journey that cannot fit gives `unsatisfiable`, and the conflict lists the statements that cannot all hold together, with their sources. A journey that fits the shortest travel time but not the longest is an open `travel` item.
+
+Use `check_alibi` when the order of the two events is not known. It tries both orders, answers `possible`, `unclear`, `impossible` or `not_checked`, and lists the conflict of each order that cannot hold.
+
+The tests in `tests/test_court_timelines.py` compare `solve_timeline` and `check_alibi` with `feasible_travel` on example journeys.
+
+Each of these checks says what the given times, places and speed limit support. None of them says who was where.
+
 ## Events and statements
 
 An event is `{"id", optional "actor", optional "place": [lat, lon]}`. Each event has a start and an end, and its end is never before its start. No other key is allowed.

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from core.employees._db import get_connection
+from core.usage_errors import StoreUnavailable
 
 
 def utc_day(now: Optional[datetime] = None) -> str:
@@ -49,4 +50,11 @@ class DatabaseCounterStore:
                   "RETURNING value", (key,))
 
     def read(self, key: str) -> int:
-        return self._run("SELECT value FROM tool_usage WHERE counter_key = %s", (key,)) or 0
+        """Read recorded evidence; absence is not a verified zero or proof the limit is hit."""
+        try:
+            value = self._run("SELECT value FROM tool_usage WHERE counter_key = %s", (key,))
+        except Exception:
+            raise StoreUnavailable("counter could not be read") from None
+        if value is None:
+            raise StoreUnavailable("no recorded counter")
+        return value

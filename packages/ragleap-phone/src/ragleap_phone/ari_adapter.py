@@ -16,7 +16,7 @@ import asyncio
 import ipaddress
 import re
 
-from .adapter import Adapter, Capabilities
+from .adapter import DTMF_DIGITS, Adapter, Capabilities
 from .endpoint import EndpointConfig
 from .udp import RtpMediaEndpoint
 
@@ -24,7 +24,7 @@ _ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _APP = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _END_EVENTS = ("StasisEnd", "ChannelDestroyed")
 COUNTERS = ("calls_started", "setup_failed", "ignored_while_busy", "bad_channel_id", "bad_event", "remote_ended", "cleanup_errors",
-            "stream_ended")
+            "stream_ended", "dtmf_ignored")
 
 
 def _valid_id(value):
@@ -92,7 +92,8 @@ class AriExternalMediaAdapter(Adapter):
     name = "asterisk-externalmedia"
     capabilities = Capabilities("ari-externalmedia", ("ulaw", "alaw"), (16000,), False, True, 1)
 
-    def __init__(self, rest, events, app, law="ulaw", hangup_caller=True, request_timeout=5.0, endpoint_factory=None):
+    def __init__(self, rest, events, app, law="ulaw", hangup_caller=True, request_timeout=5.0, endpoint_factory=None,
+                 accept_dtmf=False):
         if not isinstance(app, str) or _APP.fullmatch(app) is None:
             raise ValueError("app must be 1 to 64 letters, digits, '_' or '-'")
         if law not in ("ulaw", "alaw"):
@@ -101,6 +102,11 @@ class AriExternalMediaAdapter(Adapter):
             raise ValueError("request_timeout must be a positive number of seconds")
         if not isinstance(hangup_caller, bool):
             raise ValueError("hangup_caller must be a boolean")
+        if not isinstance(accept_dtmf, bool):
+            raise ValueError("accept_dtmf must be a boolean")
+        self._accept_dtmf = accept_dtmf
+        if accept_dtmf:
+            self.capabilities = Capabilities("ari-externalmedia", ("ulaw", "alaw"), (16000,), True, True, 1)
         self._rest = rest
         self._events = events
         self._app = app
@@ -133,6 +139,9 @@ class AriExternalMediaAdapter(Adapter):
             raise _SetupError("ari_request_failed") from None
 
     async def _setup(self, sess):
+        config = getattr(sess.endpoint, "config", None)
+        if self._accept_dtmf and getattr(config, "dtmf_payload_type", None) is not None:
+            raise _SetupError("dtmf_two_sources")
         ip, port = sess.endpoint.local_address
         host = "[%s]:%d" % (ip, port) if ":" in ip else "%s:%d" % (ip, port)
         ext = await self._req(self._rest.create_external_media(self._app, host, self._law))
@@ -212,6 +221,15 @@ class AriExternalMediaAdapter(Adapter):
             sess = _Session(cid, self._factory())
             self._session = sess
             sess.task = asyncio.create_task(self._serve(sess, on_call))
+        elif kind == "ChannelDtmfReceived" and self._accept_dtmf:
+            # Only the caller's own channel counts. The digit is never logged or stored in a counter.
+            sess = self._session
+            digit = ev.get("digit")
+            call = getattr(sess.endpoint, "call", None) if sess is not None and cid == sess.caller_id else None
+            if call is None or not isinstance(digit, str) or len(digit) != 1 or digit not in DTMF_DIGITS:
+                self._counts["dtmf_ignored"] += 1
+                return
+            call.add_digit(digit)
         elif kind in _END_EVENTS:
             sess = self._session
             if sess is not None and isinstance(cid, str) and cid in (sess.caller_id, sess.ext_id):

@@ -63,3 +63,12 @@ Predictions, written before the run: the endpoint ends its call by its idle time
 Misses of the person running it: the first attempt of the same evening did not test anything (a second block only checked ARI and placed no call). The password variable was read with a pattern that also matched the line password_format (value plain, 5 characters), so ARI answered 401 and the script stopped with connect_failed before any call; a length of 5 for a password was a sign to stop and was noted instead. The fix reads the line whose key is exactly password inside the section of the user (32 characters), and the block checks that ARI answers 200 and that the application is registered before any call is placed.
 
 What this shows: with the default True, in this setup, both legs were gone after our side ended and Asterisk sent the BYE, where attempt 2 of the first result (hangup_caller False, a different scenario with audio) left the caller leg up on a silent line. That comparison is between two single runs with different scenarios, so the cause is inferred from the change, not isolated. What it does not show: the exact moment of the end (no time log), any run with audio, repetition, a real network, a phone, a PBX or trunk, NAT, authentication, SRTP, other Asterisk versions, Python 3.10 with this default, or what ignored_while_busy 1 counts (still an inference: the media channel's own start event). The open question about the digit (DTMF) is unchanged.
+
+## Third result (2026-12-30, one digit over ARI)
+Setup as run: the same laptop and Asterisk 22.12.0, ragleap-phone from main after accept_dtmf was added (not released), the ARI script of real-traffic-test-asterisk-ari.md run through a wrapper that sets accept_dtmf=True and prints dtmf events, and sipp -sn uac_pcap (audio, then one DTMF digit).
+
+Result: SIPp exit code 0. Exactly one dtmf event, digit 1. Endpoint: accepted 235, dtmf_digits 1, dtmf_accepted 0, so the digit did not arrive as a packet on the media route. Adapter: calls_started 1, remote_ended 1, dtmf_ignored 0, cleanup_errors 0, last error None.
+
+Predictions written before the run: an event arrives (75 percent), exactly one with digit 1 (70 percent), dtmf_ignored 0 (70 percent), SIPp succeeds (80 percent): all hit.
+
+Not shown: more than one digit, repeated digits, timing, a phone or a person pressing keys, other Asterisk versions or dtmf_mode settings. One run.

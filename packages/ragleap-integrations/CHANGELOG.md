@@ -5,6 +5,17 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `RateLimit` now refuses a `per_seconds` that is NaN, infinite or too large for
+  a float, with `McpConfigError` (pull request 2488, by AmDeep).
+- `McpConfig` now checks limits by type (pull request 2489, by AmDeep):
+  `max_result_chars`, `max_description_chars`, `max_schema_chars` and
+  `max_response_bytes` must be positive integers, and `total_timeout` and
+  `op_timeout` must be finite positive numbers. Behaviour change: a whole-number
+  float such as `4000.0` was accepted for the four size limits before and is
+  now refused.
+
 ## [0.5.1] - 2026-12-10
 
 ### Changed

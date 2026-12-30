@@ -2,8 +2,7 @@
 
 The estimator of RFC 3550: for two packets in order of arrival (not necessarily in sequence), D is the difference between the spacing
 of their arrival times and the spacing of their RTP timestamps, both in timestamp units; the estimate moves one sixteenth of the way
-towards |D| with each packet. The formula was read in secondary sources (mailing list posts that quote the RFC); the RFC itself was
-not read. Timestamp differences are signed 32-bit so wrap-around works. The value is in timestamp units (8000 per second for G.711);
+towards |D| with each packet: J = J + (|D| - J) / 16, as read in RFC 3550 section 6.4.1. Timestamp differences are signed 32-bit so wrap-around works. The value is in timestamp units (8000 per second for G.711);
 `milliseconds` converts it. Not thread-safe. Tested with hand-computed values, not on a real network.
 """
 

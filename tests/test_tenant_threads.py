@@ -269,6 +269,7 @@ def test_a_sync_job_that_cannot_list_the_tenants_stops_cleanly(jobs, monkeypatch
 
 EXEMPT = {
     "channels/telegram/poller.py": "the instance's one Telegram bot: each update sets its own tenant from the linked person (core/channel_tenant.py); the thread itself starts as the default tenant",
+    "core/readiness.py": "the database check behind GET /ready: it is public, all callers share one check, and it reads no table, so it runs as the default tenant",
     "channels/voice/router.py": "the voice socket has no login and runs for the default tenant; its executor calls only text to speech and speech to text",
 }
 PRIMITIVES = re.compile(r"ThreadPoolExecutor\(|threading\.Thread\(|\.run_in_executor\(|\bTimer\(")

@@ -74,10 +74,17 @@ def test_trusted_proxy_separates_real_clients(client, monkeypatch):
     assert client.get("/settings", headers=a_ok).status_code == 429
 
 
-def test_public_page_and_health_stay_reachable_during_lockout(client):
+async def _database_answers():
+    """Stands in for core.readiness.is_ready, so no check, thread or remembered result is left behind (tests/test_readiness.py has the real one)."""
+    return True
+
+
+def test_public_page_and_health_stay_reachable_during_lockout(client, monkeypatch):
+    monkeypatch.setattr(api.readiness, "is_ready", _database_answers)
     codes(client, BAD, 3)
     for path in ("/health", "/office", "/office/app.js", "/office/app.css"):
         assert client.get(path).status_code == 200, path
+    assert client.get("/ready").status_code == 200
 
 
 def test_client_id_ignores_forwarded_header_unless_peer_is_trusted(monkeypatch):

@@ -159,7 +159,9 @@ def test_the_output_is_none_when_a_named_step_was_skipped(kit):
 def test_runner_configuration_is_checked_up_front(kit):
     f = refund_flow()
     for kw in ({"tools": None}, {"dispatch": lambda *a: None, "tools": kit}, {"store": object(), "store_for": lambda t: None},
-               {"audit": "x"}, {"rate_limiter": object()}, {"deadline_seconds": 0}, {"deadline_seconds": True}, {"clock": 5},
+               {"audit": "x"}, {"rate_limiter": object()}, {"deadline_seconds": 0}, {"deadline_seconds": True},
+               {"deadline_seconds": float("nan")}, {"deadline_seconds": float("inf")},
+               {"deadline_seconds": float("-inf")}, {"clock": 5},
                {"store_for": 5}, {"dispatch": 5}):
         with pytest.raises(rf.FlowError):
             rf.FlowRunner(f, **{"tools": kit, **kw} if "tools" not in kw else kw)

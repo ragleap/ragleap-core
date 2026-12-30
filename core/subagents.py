@@ -526,7 +526,7 @@ def run_delegation(parent: Dict, service, role: Optional[str], target: str, task
         return agent_loop._finish(parent, service, role, "done", "Stopped: the same action was proposed twice.")
     if over_budget(parent):
         return agent_loop._finish(parent, None, role, "budget", "Stopped: the sub-agent token cap was reached.")
-    if parent.get("id") is None:
+    if not parent.get("_persisted", parent.get("id") is not None):
         agent_loop._save(parent)
     import uuid
     child_id = str(uuid.uuid4())

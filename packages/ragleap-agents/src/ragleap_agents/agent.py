@@ -32,6 +32,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import re
 import secrets
 import time
@@ -157,10 +158,16 @@ def validate_arguments(schema: Dict[str, Any], args: Any) -> Optional[str]:
                 return f"argument '{name}' must be {expected}"
             if not isinstance(value, _TYPES[expected]):
                 return f"argument '{name}' must be {expected}"
+            if expected == "number" and isinstance(value, float) and not math.isfinite(value):
+                return f"argument '{name}' must be a finite number"
         enum = spec.get("enum")
         if enum is not None and value not in enum:
             return f"argument '{name}' is not an allowed value"
     return None
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"non-standard JSON number: {value}")
 
 
 def parse_plan(text: str) -> Optional[Dict[str, Any]]:
@@ -171,7 +178,7 @@ def parse_plan(text: str) -> Optional[Dict[str, Any]]:
     if a == -1 or b <= a:
         return None
     try:
-        obj = json.loads(text[a : b + 1])
+        obj = json.loads(text[a : b + 1], parse_constant=_reject_json_constant)
     except Exception:
         return None
     return obj if isinstance(obj, dict) else None

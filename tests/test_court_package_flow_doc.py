@@ -17,7 +17,7 @@ def test_no_jekyll_tags_and_the_status_line():
 def test_every_public_function_has_its_own_heading():
     headings = [h[3:].strip() for h in DOC.splitlines() if h.startswith("## ")]
     public = sorted(n for n, f in inspect.getmembers(C, inspect.isfunction) if not n.startswith("_") and f.__module__ == C.__name__)
-    assert public == ["decide", "fusion_status", "may_split", "package_closure"]
+    assert public == ["decide", "decide_from", "fusion_status", "may_split", "package_closure"]
     for name in public:
         assert name in headings, name
 
