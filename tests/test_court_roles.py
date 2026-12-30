@@ -5,7 +5,7 @@ import pytest
 
 from core.court import roles
 from core.court.run import run_case
-from tests.test_court_run import new_case
+from tests.test_court_run import clean, new_case  # noqa: F401  (clean removes the cases after each test)
 
 
 def model(family, local=True):
