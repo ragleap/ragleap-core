@@ -162,3 +162,11 @@ class TenantRagLeap:
 
     async def aask(self, query, top_k=5, **kw):
         return await asyncio.to_thread(self.ask, query, top_k, **kw)
+
+    async def alist_documents(self, limit=100, offset=0):
+        """Async version of the tenant-scoped list_documents() method."""
+        return await asyncio.to_thread(self.list_documents, limit, offset)
+
+    async def adelete_document(self, document_id):
+        """Async version of the tenant-scoped delete_document() method."""
+        return await asyncio.to_thread(self.delete_document, document_id)

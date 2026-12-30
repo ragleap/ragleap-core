@@ -874,6 +874,20 @@ class RagLeap:
         finally:
             await task
 
+    async def alist_documents(
+        self,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> List[Dict]:
+        """Async version of list_documents()."""
+        import asyncio
+        return await asyncio.to_thread(self.list_documents, limit, offset)
+
+    async def adelete_document(self, document_id: str) -> bool:
+        """Async version of delete_document()."""
+        import asyncio
+        return await asyncio.to_thread(self.delete_document, document_id)
+
 
 def _guard_unscoped(fn, name):
     import functools
@@ -900,7 +914,7 @@ for _name in (
     "ask", "retrieve", "ask_stream", "get_history", "clear_session",
     "list_documents", "delete_document", "update_document",
     "aingest", "aingest_text", "aingest_url", "aingest_image", "aingest_audio", "aingest_video",
-    "ingest_batch", "aask", "aask_stream",
+    "ingest_batch", "aask", "aask_stream", "alist_documents", "adelete_document",
 ):
     setattr(RagLeap, _name, _guard_unscoped(getattr(RagLeap, _name), _name))
 del _name
