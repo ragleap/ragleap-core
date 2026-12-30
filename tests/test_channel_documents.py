@@ -7,6 +7,7 @@ import uuid
 import pytest
 
 from core import autonomy, channel_documents as cd
+from core.action_result import ActionResult
 from core.employees import actions
 from core.employees._db import get_connection
 from channels.telegram import documents as tgdocs
@@ -271,8 +272,11 @@ def test_the_approved_delete_removes_the_document_and_its_parts():
     d = _doc("ctest_gone.pdf", chunks=3)
     bound = json.dumps({"id": d, "filename": "ctest_gone.pdf", "chunks": 3})
     out = autonomy._send_via_channel("document_delete", d, bound)
+    assert isinstance(out, ActionResult) and (out.effect, out.failure) == ("done", None)
     assert out == "Deleted document ctest_gone.pdf (3 parts)." and not _exists(d) and _chunks(d) == 0
-    assert "already gone" in autonomy._send_via_channel("document_delete", d, bound)
+    already_gone = autonomy._send_via_channel("document_delete", d, bound)
+    assert isinstance(already_gone, ActionResult) and (already_gone.effect, already_gone.failure) == ("done", None)
+    assert "already gone" in already_gone
 
 
 def test_the_approved_delete_refuses_when_the_document_is_no_longer_the_one_shown():
@@ -280,15 +284,63 @@ def test_the_approved_delete_refuses_when_the_document_is_no_longer_the_one_show
     other = _doc("ctest_other.pdf", chunks=1)
     shown = {"id": d, "filename": "ctest_changed.pdf", "chunks": 2}
     _sql("UPDATE documents SET filename = 'ctest_renamed.pdf' WHERE id = %s", (d,))
-    assert "changed after it was shown" in autonomy._send_via_channel("document_delete", d, json.dumps(shown))
+    filename_changed = autonomy._send_via_channel("document_delete", d, json.dumps(shown))
+    assert isinstance(filename_changed, ActionResult) and (filename_changed.effect, filename_changed.failure) == ("not_run", "refused_input")
+    assert "changed after it was shown" in filename_changed
     _sql("UPDATE documents SET filename = 'ctest_changed.pdf' WHERE id = %s", (d,))
     _sql("INSERT INTO chunks (document_id, document_name, chunk_index, text) VALUES (%s, 'x', 9, 'more')", (d,))
-    assert "changed after it was shown" in autonomy._send_via_channel("document_delete", d, json.dumps(shown))
-    assert "does not match" in autonomy._send_via_channel("document_delete", other, json.dumps(shown))      # approved for one id, asked for another
+    chunks_changed = autonomy._send_via_channel("document_delete", d, json.dumps(shown))
+    assert isinstance(chunks_changed, ActionResult) and (chunks_changed.effect, chunks_changed.failure) == ("not_run", "refused_input")
+    assert "changed after it was shown" in chunks_changed
+    mismatch = autonomy._send_via_channel("document_delete", other, json.dumps(shown))
+    assert isinstance(mismatch, ActionResult) and (mismatch.effect, mismatch.failure) == ("not_run", "refused_target")
+    assert "does not match" in mismatch                                  # approved for one id, asked for another
     for junk in ("not json", "[]", json.dumps({"id": "nope"}), json.dumps({}), ""):
         out = autonomy._send_via_channel("document_delete", d, junk)
-        assert out in ("delete_document refused: the approved action does not match.", "delete_document failed; see server logs.")
+        assert isinstance(out, ActionResult) and (out.effect, out.failure) == ("not_run", "refused_input")
+        assert out == "delete_document refused: the approved action does not match."
     assert _exists(d) and _exists(other)
+
+
+def test_document_delete_preflight_failure_is_audited_as_not_run(env, monkeypatch, caplog):
+    d = _doc("ctest_lookup_failure.pdf")
+    bound = json.dumps({"id": d, "filename": "ctest_lookup_failure.pdf", "chunks": 1})
+    monkeypatch.setattr(cd, "_rows", lambda limit=200: (_ for _ in ()).throw(RuntimeError("private database detail")))
+
+    result = autonomy._send_via_channel("document_delete", d, bound)
+
+    assert isinstance(result, ActionResult) and (result.effect, result.failure) == ("not_run", "action_error")
+    assert autonomy.result_failed(result) == "action_error"
+    assert result == "delete_document failed; see server logs." and "private database detail" not in result
+    assert _exists(d)
+    with caplog.at_level(logging.INFO, logger="ragleap.audit"):
+        autonomy.log_autonomous_action("delete_document", "document_delete", d, bound, result)
+    line = next(json.loads(record.getMessage()[6:]) for record in caplog.records
+                if record.name == "ragleap.audit" and record.getMessage().startswith("AUDIT "))
+    assert (line["audit"], line["outcome"], line["effect"], line["reason"]) == (
+        "action_error", "error", "not_run", "action_error")
+
+
+def test_document_delete_graph_failure_is_audited_as_unknown(env, monkeypatch, caplog):
+    from core import document_store
+
+    d = _doc("ctest_graph_failure.pdf", chunks=2)
+    bound = json.dumps({"id": d, "filename": "ctest_graph_failure.pdf", "chunks": 2})
+    monkeypatch.setattr(document_store, "delete_document_graph",
+                        lambda doc_id: (_ for _ in ()).throw(RuntimeError("private graph detail")))
+
+    result = autonomy._send_via_channel("document_delete", d, bound)
+
+    assert isinstance(result, ActionResult) and (result.effect, result.failure) == ("unknown", "outcome_unknown")
+    assert autonomy.result_failed(result) == "outcome_unknown"
+    assert result == "delete_document failed; see server logs." and "private graph detail" not in result
+    assert not _exists(d)
+    with caplog.at_level(logging.INFO, logger="ragleap.audit"):
+        autonomy.log_autonomous_action("delete_document", "document_delete", d, bound, result)
+    line = next(json.loads(record.getMessage()[6:]) for record in caplog.records
+                if record.name == "ragleap.audit" and record.getMessage().startswith("AUDIT "))
+    assert (line["audit"], line["outcome"], line["effect"], line["reason"]) == (
+        "action_error", "error", "unknown", "outcome_unknown")
 
 
 def test_the_approval_message_shows_what_will_be_deleted():
