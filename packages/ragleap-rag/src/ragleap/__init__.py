@@ -46,7 +46,7 @@ from ragleap.tenant import TenantRagLeap, TenantRequiredError
 
 logger = logging.getLogger(__name__)
 
-__version__ = "0.16.0"
+__version__ = "0.17.0"
 __all__ = ["RagLeap", "ProviderConfig", "EmbeddingConfig", "IngestResult", "TranscriptionConfig", "VectorBackend", "PgVectorBackend", "TenantRagLeap", "TenantRequiredError"]
 
 
@@ -672,22 +672,53 @@ class RagLeap:
             logger.warning(f"delete_document: no document found with id {document_id}")
         return deleted
 
-    def update_document(self, document_id: str, text: str, filename: Optional[str] = None) -> IngestResult:
+    def update_document(
+        self,
+        document_id: str,
+        text: str,
+        filename: Optional[str] = None,
+        metadata: Optional[Dict] = None,
+    ) -> IngestResult:
         """
         Replace a document's content. This is implemented as delete +
         re-ingest under the hood, not an in-place edit - chunk boundaries
         and embeddings for the old content are not preserved, and the
         document gets a new document_id. Use filename= to also rename it;
-        omit to keep the existing filename.
+        omit to keep the existing filename. Existing metadata is preserved
+        unless metadata= is supplied; pass {} to clear it. For compatibility,
+        filename= with an unknown id ingests a new document; without filename=
+        an unknown id raises ValueError.
         """
-        existing_filename = filename
+        existing_filename = self._vector_backend.get_document_filename(document_id)
         if existing_filename is None:
-            existing_filename = self._vector_backend.get_document_filename(document_id)
-            if existing_filename is None:
+            if filename is None:
                 raise ValueError(f"No document found with id {document_id}")
+            if metadata is not None and not isinstance(metadata, dict):
+                raise TypeError("metadata must be a dictionary or None")
+            # Historically, supplying filename= made update_document act as
+            # an ingest when document_id was not present. Keep that behavior.
+            return self.ingest_text(filename, text, metadata=metadata)
+
+        if metadata is None:
+            try:
+                metadata = self._vector_backend.get_document_metadata(document_id)
+            except NotImplementedError:
+                logger.warning(
+                    "update_document: vector backend cannot read document metadata; "
+                    "re-ingesting with empty metadata"
+                )
+                metadata = {}
+            if metadata is None:
+                raise ValueError(f"No document found with id {document_id}")
+        elif not isinstance(metadata, dict):
+            raise TypeError("metadata must be a dictionary or None")
 
         self.delete_document(document_id)
-        return self.ingest_text(existing_filename, text)
+        return self.ingest_text(
+            filename if filename is not None else existing_filename,
+            text,
+            metadata=metadata,
+        )
 
     async def aingest(self, filename: str, raw_bytes: bytes, metadata: Optional[Dict] = None) -> IngestResult:
         """
@@ -701,10 +732,15 @@ class RagLeap:
         import asyncio
         return await asyncio.to_thread(self.ingest, filename, raw_bytes, metadata)
 
-    async def aingest_text(self, filename: str, text: str) -> IngestResult:
+    async def aingest_text(
+        self,
+        filename: str,
+        text: str,
+        metadata: Optional[Dict] = None,
+    ) -> IngestResult:
         """Async version of ingest_text(). See aingest() for details."""
         import asyncio
-        return await asyncio.to_thread(self.ingest_text, filename, text)
+        return await asyncio.to_thread(self.ingest_text, filename, text, metadata)
 
     async def aingest_url(self, url: str, metadata: Optional[Dict] = None) -> IngestResult:
         """Async version of ingest_url(). See aingest() for details."""
@@ -803,7 +839,18 @@ class RagLeap:
 
                 return {"success": True, "result": result, "error": None}
             except Exception as e:
-                logger.warning(f"ingest_batch item failed (type={item.get('type')}, filename={item.get('filename') or item.get('url')}): {e}")
+                item_type = item.get("type") if isinstance(item, dict) else None
+                safe_type = (
+                    item_type
+                    if isinstance(item_type, str)
+                    and item_type in {"file", "url", "image", "audio", "video"}
+                    else "unknown"
+                )
+                logger.warning(
+                    "ingest_batch item failed (type=%s, error_type=%s)",
+                    safe_type,
+                    type(e).__name__,
+                )
                 return {"success": False, "result": None, "error": str(e)}
 
         import asyncio
@@ -874,6 +921,20 @@ class RagLeap:
         finally:
             await task
 
+    async def alist_documents(
+        self,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> List[Dict]:
+        """Async version of list_documents()."""
+        import asyncio
+        return await asyncio.to_thread(self.list_documents, limit, offset)
+
+    async def adelete_document(self, document_id: str) -> bool:
+        """Async version of delete_document()."""
+        import asyncio
+        return await asyncio.to_thread(self.delete_document, document_id)
+
 
 def _guard_unscoped(fn, name):
     import functools
@@ -900,7 +961,7 @@ for _name in (
     "ask", "retrieve", "ask_stream", "get_history", "clear_session",
     "list_documents", "delete_document", "update_document",
     "aingest", "aingest_text", "aingest_url", "aingest_image", "aingest_audio", "aingest_video",
-    "ingest_batch", "aask", "aask_stream",
+    "ingest_batch", "aask", "aask_stream", "alist_documents", "adelete_document",
 ):
     setattr(RagLeap, _name, _guard_unscoped(getattr(RagLeap, _name), _name))
 del _name
