@@ -126,6 +126,10 @@ class TenantRagLeap:
         return None
 
     def list_documents(self, limit=100, offset=0):
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+            raise ValueError("limit must be a non-negative integer")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
         mine = [d for d in self._all_docs() if self._is_mine(d)]  # scope: list
         return mine[offset:offset + limit]
 

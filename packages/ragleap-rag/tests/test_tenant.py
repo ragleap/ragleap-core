@@ -93,6 +93,39 @@ def test_history_calls_use_the_prefixed_session():
             view.get_history(bad)
 
 
+@pytest.mark.parametrize(
+    "limit,offset",
+    [
+        (-1, 0),
+        (1, -1),
+        (True, 0),
+        (1, False),
+        (1.5, 0),
+        (1, 1.5),
+        (None, 0),
+        (1, None),
+    ],
+)
+def test_document_listing_rejects_invalid_pagination(limit, offset):
+    with pytest.raises(ValueError):
+        TenantRagLeap(_Rec(), "acme").list_documents(limit=limit, offset=offset)
+
+
+def test_document_listing_keeps_zero_limit_and_tenant_scoping():
+    class Documents:
+        def list_documents(self, limit, offset):
+            rows = [
+                {"document_id": "a1", "metadata": {"tenant_id": "acme"}},
+                {"document_id": "b1", "metadata": {"tenant_id": "globex"}},
+                {"document_id": "a2", "metadata": {"tenant_id": "acme"}},
+            ]
+            return rows[offset:offset + limit]
+
+    view = TenantRagLeap(Documents(), "acme")
+    assert view.list_documents(limit=0) == []
+    assert [row["document_id"] for row in view.list_documents(limit=1, offset=1)] == ["a2"]
+
+
 @pytest.mark.parametrize("bad", ["", None, 5, "a:b", ":"])
 def test_invalid_tenant_ids_are_refused(bad):
     with pytest.raises(ValueError):
