@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Built-in pgvector, FAISS, Milvus, Pinecone, Qdrant, and Weaviate search entry points now reject invalid `top_k` values consistently.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
