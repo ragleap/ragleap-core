@@ -201,6 +201,9 @@ ALTER TABLE autonomy_pending ADD COLUMN IF NOT EXISTS action_hash TEXT;
 ALTER TABLE autonomy_pending ADD COLUMN IF NOT EXISTS action_sig TEXT;
 -- P1-D: the digest of the autonomy settings the action was proposed under (signed with the hash, compared again before it runs).
 ALTER TABLE autonomy_pending ADD COLUMN IF NOT EXISTS policy_hash TEXT;
+-- The tool's rule hash at the proposal. Deliberately unsigned: it is believed only when policy_hash (which is signed) can be
+-- recomposed from it, and is used only to name the cause of a refusal (core/autonomy.mismatch_cause). Do not sign or drop it.
+ALTER TABLE autonomy_pending ADD COLUMN IF NOT EXISTS rules_hash TEXT;
 
 -- Bounded audit log of every autonomous action (executed, rejected, or errored).
 CREATE TABLE IF NOT EXISTS autonomy_log (
@@ -363,6 +366,15 @@ CREATE INDEX IF NOT EXISTS agent_runs_created_idx ON agent_runs (created_at DESC
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS parent_id UUID;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS depth INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS cancel_requested BOOLEAN NOT NULL DEFAULT false;
+-- #2339: the last approved action recorded as having run on this cancelled run. One conditional UPDATE flips it,
+-- which is what makes the action_executed_on_cancelled_run audit event exactly-once across the execution and
+-- cancel paths (the pending row is deleted at claim time, so the marker cannot live there).
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS cancel_overlap_action_id TEXT;
+-- #2339 review: how the run's last pending action finally ended (done/error/unknown ran or may have run;
+-- not_run/rejected/expired/refused never ran). A missing pending row alone does not prove execution, so the
+-- cancel path reads this disposition before reporting an overlap.
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS last_resolved_action_id TEXT;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS last_resolved_effect TEXT;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS tokens_used INTEGER NOT NULL DEFAULT 0;
 -- P1-B: a parent's reserved/used child tokens and number of children started, and a child's own reservation (all changed only by
 -- single conditional UPDATE statements in core/subagents.py).
@@ -390,6 +402,8 @@ ALTER TABLE agent_run_starts ADD COLUMN IF NOT EXISTS tools_hash TEXT;
 -- P1-F: a digest of the child's role and instruction text, and the taint it started with (both signed in the start record).
 ALTER TABLE agent_run_starts ADD COLUMN IF NOT EXISTS task_hash TEXT;
 ALTER TABLE agent_run_starts ADD COLUMN IF NOT EXISTS tainted BOOLEAN;
+-- The digest of the built-in rule set when the child started (signed in the start record; empty for older records).
+ALTER TABLE agent_run_starts ADD COLUMN IF NOT EXISTS rules_hash TEXT;
 CREATE OR REPLACE FUNCTION agent_run_starts_append_only() RETURNS trigger AS $$
 BEGIN
     RAISE EXCEPTION 'agent_run_starts is append-only: % is refused', TG_OP;
@@ -484,8 +498,10 @@ CREATE TABLE IF NOT EXISTS audit_events (
     actor_user UUID,
     method TEXT NOT NULL,
     path TEXT NOT NULL,
-    status INTEGER NOT NULL
+    status INTEGER NOT NULL,
+    request_id TEXT
 );
+ALTER TABLE audit_events ADD COLUMN IF NOT EXISTS request_id TEXT;
 CREATE INDEX IF NOT EXISTS audit_events_at_idx ON audit_events (at DESC);
 
 -- Linked chats (core/users.py, core/autonomy.py). A person's chat id on Telegram, WhatsApp or Discord, so a YES or NO
@@ -782,3 +798,13 @@ CREATE TABLE IF NOT EXISTS court_evidence_grades (
 );
 ALTER TABLE court_evidence_grades ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
 CREATE INDEX IF NOT EXISTS court_evidence_grades_evidence_idx ON court_evidence_grades (evidence_id, id DESC);
+
+-- Tool call limits: one row per counter (per run or per day, per tool). Additive; apply AFTER ragleap_tenant() exists.
+CREATE TABLE IF NOT EXISTS tool_usage (
+    id BIGSERIAL PRIMARY KEY,
+    counter_key TEXT NOT NULL,
+    value BIGINT NOT NULL DEFAULT 0 CHECK (value >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE tool_usage ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+CREATE UNIQUE INDEX IF NOT EXISTS tool_usage_key_uidx ON tool_usage (tenant_id, counter_key);

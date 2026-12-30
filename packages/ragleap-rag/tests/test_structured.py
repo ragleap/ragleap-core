@@ -7,6 +7,8 @@ generate_answer() -> the provider call and back, using the existing
 fake_call_provider fixture (no live network calls - live Gemini/
 Anthropic verification was done manually this session, documented in
 CHANGELOG, since it needs a real committed API key CI doesn't have)."""
+import math
+
 import pytest
 from ragleap import RagLeap, ProviderConfig, EmbeddingConfig
 from ragleap.structured import parse_and_validate, parse_and_validate_object
@@ -48,6 +50,13 @@ def test_parse_and_validate_malformed_json_returns_none():
     assert is_valid is False
 
 
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_parse_and_validate_rejects_nonstandard_json_numbers(constant):
+    parsed, is_valid, _method = parse_and_validate('{"value": ' + constant + "}", {"type": "object"})
+    assert parsed is None
+    assert is_valid is False
+
+
 def test_parse_and_validate_object_valid():
     """Mirrors Anthropic's tool-use path, which hands back an already-
     parsed dict rather than a JSON string."""
@@ -78,6 +87,30 @@ def test_parse_and_validate_without_jsonschema_installed(monkeypatch):
     parsed2, is_valid2, method2 = structured_module.parse_and_validate('["not", "an", "object"]', SCHEMA)
     assert is_valid2 is False
     assert method2 == "basic_type_check_only"
+
+
+@pytest.mark.parametrize("value", [True, float("nan"), float("inf"), float("-inf")])
+def test_basic_number_type_rejects_bool_and_nonfinite_values(monkeypatch, value):
+    import ragleap.structured as structured_module
+    monkeypatch.setattr(structured_module, "HAS_JSONSCHEMA", False)
+
+    parsed, is_valid, method = structured_module.parse_and_validate_object(value, {"type": "number"})
+
+    if isinstance(value, float) and math.isnan(value):
+        assert isinstance(parsed, float) and math.isnan(parsed)
+    else:
+        assert parsed == value
+    assert is_valid is False
+    assert method == "basic_type_check_only"
+
+
+def test_jsonschema_path_rejects_nonfinite_nested_values():
+    parsed, is_valid, method = parse_and_validate_object({"value": float("nan")}, {
+        "type": "object", "properties": {"value": {"type": "number"}}
+    })
+    assert parsed["value"] != parsed["value"]
+    assert is_valid is False
+    assert method in ("jsonschema", "basic_type_check_only")
 
 
 def test_parse_and_validate_invalid_schema_itself():

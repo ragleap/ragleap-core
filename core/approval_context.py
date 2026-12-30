@@ -4,6 +4,7 @@ is refused and has to be proposed again. Only a digest is stored. The log gets t
 full address: a webhook path is a credential."""
 import hashlib
 import json
+from typing import Optional
 import os
 from urllib.parse import urlsplit
 
@@ -35,11 +36,11 @@ def destination(action_type: str, target: str):
     return [], ""
 
 
-def digest(settings_digest: str, action_type: str, target: str) -> str:
-    """Raises when the rules of a built-in tool cannot be read."""
+def digest(settings_digest: str, action_type: str, target: str, rules: Optional[str] = None) -> str:
+    """`rules` puts an earlier rule hash into the same input, to test whether the rules are what changed. Raises when the rules of a built-in tool cannot be read."""
     values, _ = destination(action_type, target)
     body = json.dumps({"v": 4, "settings": settings_digest, "destination": values,
-                       "rules": gate_registry.rules_hash(action_type)}, sort_keys=True, ensure_ascii=False)
+                       "rules": gate_registry.rules_hash(action_type) if rules is None else rules}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()
 
 

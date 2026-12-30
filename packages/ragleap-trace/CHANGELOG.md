@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 ### Added
 - Optional `BackgroundExporter` with a bounded pending queue, one daemon worker,
   explicit drop-newest/drop-oldest policies, observable counts, and timeout-bounded

@@ -3,7 +3,15 @@
 All notable changes to ragleap-phone are recorded here, in the Keep a Changelog style.
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-30
+### Status
+- Pre-alpha. Still a media library, not a phone product. New since 0.3.0: digits of a caller over ARI (accept_dtmf, off by default), run once against Asterisk 22.12.0 with one digit over loopback. Not built or not tested: repeated digits, a person or phone pressing keys, a real network, a PBX or trunk, NAT, authentication, SRTP, several calls.
+
+### Added
+- Experimental: `AriExternalMediaAdapter(accept_dtmf=True)` turns the ARI `ChannelDtmfReceived` event of the caller's channel into a `dtmf` event, under the same limits as RFC 4733 digits. Off by default. Tested with fakes, and run once against Asterisk 22.12.0 with one digit (see the SIP runbook). Digits have no integrity: do not use them for PINs.
 ### Documentation
+- The jitter estimate was checked against the text of RFC 3550 section 6.4.1: the difference D, the order of arrival and the gain of 1/16 match. Only comments and notes changed. The 0.2.0 entry below says the formula was read in secondary sources, which was true at that release.
 - docs/design/real-traffic-test-asterisk-sip.md: a second result (one run, 2026-12-20, laptop, Asterisk 22.12.0, the released 0.3.0 wheel): with the default hangup_caller=True both channels were gone 12 seconds into a call that sent no media and Asterisk sent the BYE; the first result's attempt 2 (hangup_caller False) had left the caller leg up. Two single runs with different scenarios, so the cause is inferred; no repetition, no audio, no real network. The run also records the mistake that made two earlier attempts of the evening test nothing.
 
 ## [0.3.0] - 2026-12-19

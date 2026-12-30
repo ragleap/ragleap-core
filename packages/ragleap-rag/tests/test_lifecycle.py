@@ -1,5 +1,4 @@
-"""Tests for document lifecycle: list_documents, delete_document,
-update_document — including the known metadata-loss limitation."""
+"""Tests for document lifecycle: list_documents, delete_document, and update_document."""
 
 
 def test_list_documents_returns_ingested_docs(rag):
@@ -72,28 +71,88 @@ def test_update_document_renames_when_filename_given(rag):
     assert docs[updated.document_id] == "new-name.txt"
 
 
-def test_update_document_known_limitation_metadata_is_lost(rag, database_url):
-    """
-    Documents a REAL, currently-open limitation (see README/Part 5
-    pending list): update_document() is delete + re-ingest, and does
-    not forward the original document's metadata to the new one. This
-    test locks in current (unfixed) behavior so a future fix is a
-    deliberate, visible change to this test — not a silent behavior
-    change nobody notices.
-    """
+def test_update_document_preserves_metadata_by_default(rag):
     original = rag.ingest_text(filename="tagged.txt", text="content", metadata={"tenant": "acme"})
     updated = rag.update_document(original.document_id, text="content v2")
+    docs = {d["document_id"]: d for d in rag.list_documents()}
+    assert docs[updated.document_id]["metadata"] == {"tenant": "acme"}
 
-    import psycopg2
-    conn = psycopg2.connect(database_url)
-    cur = conn.cursor()
-    cur.execute("SELECT metadata FROM documents WHERE id = %s", (updated.document_id,))
-    stored_metadata = cur.fetchone()[0]
-    cur.close()
-    conn.close()
 
-    assert stored_metadata == {}, (
-        "If this fails, update_document() now preserves metadata — "
-        "great! Update this test to assert the new (better) behavior "
-        "and remove the known-limitation note in the README."
+def test_update_document_keeps_legacy_behavior_when_backend_cannot_read_metadata(
+    monkeypatch, caplog
+):
+    from ragleap import RagLeap
+
+    class LegacyBackend:
+        def get_document_filename(self, _document_id):
+            return "legacy.txt"
+
+        def get_document_metadata(self, _document_id):
+            raise NotImplementedError
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._vector_backend = LegacyBackend()
+    rag._require_tenant = False
+    captured = {}
+    result = object()
+
+    monkeypatch.setattr(RagLeap, "delete_document", lambda self, _document_id: True)
+
+    def capture_ingest(self, filename, text, metadata=None):
+        captured.update(filename=filename, text=text, metadata=metadata)
+        return result
+
+    monkeypatch.setattr(RagLeap, "ingest_text", capture_ingest)
+
+    assert rag.update_document("document-id", text="content v2") is result
+    assert captured == {
+        "filename": "legacy.txt",
+        "text": "content v2",
+        "metadata": {},
+    }
+    assert "cannot read document metadata" in caplog.text
+
+
+def test_update_document_with_filename_and_unknown_id_ingests_new_document(
+    monkeypatch,
+):
+    from ragleap import RagLeap
+
+    class Backend:
+        def get_document_filename(self, _document_id):
+            return None
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._vector_backend = Backend()
+    rag._require_tenant = False
+    captured = {}
+    result = object()
+
+    def capture_ingest(self, filename, text, metadata=None):
+        captured.update(filename=filename, text=text, metadata=metadata)
+        return result
+
+    monkeypatch.setattr(RagLeap, "ingest_text", capture_ingest)
+
+    assert rag.update_document("missing-id", "new content", filename="new.txt") is result
+    assert captured == {
+        "filename": "new.txt",
+        "text": "new content",
+        "metadata": None,
+    }
+
+
+def test_update_document_replaces_metadata_when_supplied(rag):
+    original = rag.ingest_text(filename="tagged.txt", text="content", metadata={"tenant": "acme"})
+    updated = rag.update_document(
+        original.document_id, text="content v2", metadata={"tenant": "globex"}
     )
+    docs = {d["document_id"]: d for d in rag.list_documents()}
+    assert docs[updated.document_id]["metadata"] == {"tenant": "globex"}
+
+
+def test_update_document_can_clear_metadata(rag):
+    original = rag.ingest_text(filename="tagged.txt", text="content", metadata={"tenant": "acme"})
+    updated = rag.update_document(original.document_id, text="content v2", metadata={})
+    docs = {d["document_id"]: d for d in rag.list_documents()}
+    assert docs[updated.document_id]["metadata"] == {}

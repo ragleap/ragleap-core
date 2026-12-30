@@ -6,7 +6,8 @@ import pytest
 from ragleap_security import AuditLog, Scope
 from ragleap_tools import Tool, ToolResult
 
-from ragleap_agents import Agent, Policy, ResumeError, ToolPolicy, delegate_policy, make_delegate_tool
+import ragleap_agents
+from ragleap_agents import AgentChangedError, Agent, Policy, ResumeError, ToolPolicy, delegate_policy, make_delegate_tool
 
 
 OWNER = Scope("owner")
@@ -63,7 +64,7 @@ def test_changed_agent_stays_paused_and_original_configuration_can_resume(decisi
     paused = agent.run("List labels", scope=OWNER)
     stored = agent.store.load(paused.run_id)
     agent.policy.max_steps += 1
-    with pytest.raises(ResumeError, match="the agent changed since the run was paused"):
+    with pytest.raises(AgentChangedError, match="the agent changed since the run was paused"):
         agent.resume(paused.run_id, {paused.pending["call_id"]: decision}, scope=OWNER)
     assert not executed
     assert agent.store.load(paused.run_id) == stored
@@ -123,3 +124,8 @@ def test_nested_fingerprint_check_precedes_claim_with_a_legacy_parent_fixture(de
     assert evidence(audit, "resume.refused") == [
         ({"run_id_prefix": child_run[:12], "reason": "agent_changed"}, OWNER)
     ]
+
+
+def test_agent_changed_error_is_a_resume_error():
+    assert issubclass(AgentChangedError, ResumeError)
+    assert "AgentChangedError" in ragleap_agents.__all__

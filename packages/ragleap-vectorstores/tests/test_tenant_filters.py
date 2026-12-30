@@ -230,7 +230,7 @@ def test_redis_new_index_has_case_sensitive_tenant_and_document_id_fields(tmp_pa
 
     class _FT:
         def info(self):
-            raise RuntimeError("no such index")
+            raise redis.exceptions.ResponseError("no such index")
 
         def create_index(self, schema, definition=None):
             created["schema"] = schema

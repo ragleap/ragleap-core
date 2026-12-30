@@ -20,12 +20,13 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import math
 import secrets
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
-from ragleap_agents import Agent, InMemoryStateStore, ResumeError, StateStore
+from ragleap_agents import Agent, AgentChangedError, InMemoryStateStore, ResumeError, StateStore
 from ragleap_security import AuditLog, RateLimitError, Scope
 from ragleap_security import require_scope as _require_scope
 
@@ -51,7 +52,7 @@ class _TooLarge(Exception):
     pass
 
 
-AGENT_CHANGED = "the agent changed since the run was paused"  # exactly the ragleap-agents 0.8.1 message; a test pins it
+AGENT_CHANGED = "the agent changed since the run was paused"  # what resume() of a flow raises; the same words as ragleap-agents
 
 
 class _AgentChanged(Exception):
@@ -125,9 +126,18 @@ class FlowRunner:
             raise FlowError("audit must be a ragleap_security AuditLog")
         if rate_limiter is not None and not callable(getattr(rate_limiter, "check", None)):
             raise FlowError("rate_limiter must have a check(scope) method")
-        if deadline_seconds is not None and (isinstance(deadline_seconds, bool)
-                                             or not isinstance(deadline_seconds, (int, float)) or deadline_seconds <= 0):
-            raise FlowError("deadline_seconds must be a positive number or None")
+        if deadline_seconds is not None:
+            try:
+                valid_deadline = (
+                    not isinstance(deadline_seconds, bool)
+                    and isinstance(deadline_seconds, (int, float))
+                    and math.isfinite(float(deadline_seconds))
+                    and deadline_seconds > 0
+                )
+            except OverflowError:
+                valid_deadline = False
+            if not valid_deadline:
+                raise FlowError("deadline_seconds must be a finite positive number or None")
         if not callable(clock):
             raise FlowError("clock must be callable")
         self.flow = flow
@@ -398,9 +408,9 @@ class FlowRunner:
             raise _AgentGone()
         try:
             res = agent.resume(child, {call["call_id"]: approved}, scope=scope)
-        except ResumeError as e:
-            if str(e) == AGENT_CHANGED:
-                raise _AgentChanged() from None
+        except AgentChangedError:
+            raise _AgentChanged() from None
+        except ResumeError:
             raise _AgentGone() from None
         except Exception as e:  # noqa: BLE001
             logger.warning("agent resume raised %s", type(e).__name__)
