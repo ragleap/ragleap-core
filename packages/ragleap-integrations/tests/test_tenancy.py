@@ -141,7 +141,7 @@ def test_hub_construction_is_validated():
 
 def test_ratelimit_is_validated():
     for a, b in ((0, 1), (-1, 1), (True, 1), (1.5, 1), (1, 0), (1, -2), (1, "x"), (1, True),
-                 (1, float("nan")), (1, float("inf")), (1, float("-inf"))):
+                 (1, float("nan")), (1, float("inf")), (1, float("-inf")), (1, 10**1000)):
         with pytest.raises(McpConfigError):
             RateLimit(a, b)
     assert RateLimit(2, 0.5).calls == 2

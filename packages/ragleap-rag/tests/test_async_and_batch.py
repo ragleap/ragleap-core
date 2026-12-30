@@ -32,6 +32,29 @@ async def test_aingest_url_preserves_private_url_opt_in():
 
 
 @pytest.mark.asyncio
+async def test_aingest_text_forwards_optional_metadata():
+    from ragleap import RagLeap
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._require_tenant = False
+    result = object()
+    calls = []
+
+    def capture_ingest(filename, text, metadata=None):
+        calls.append((filename, text, metadata))
+        return result
+
+    rag.ingest_text = capture_ingest
+
+    assert await rag.aingest_text("tagged.txt", "content", {"team": "x"}) is result
+    assert await rag.aingest_text("plain.txt", "content") is result
+    assert calls == [
+        ("tagged.txt", "content", {"team": "x"}),
+        ("plain.txt", "content", None),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_aask_works(rag):
     await rag.aingest_text(filename="a.txt", text="RagLeap supports async operations.")
     answer = await rag.aask("Does it support async?")
