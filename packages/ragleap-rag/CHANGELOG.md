@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `multi_query_variants()` accepts between 1 and 10 requested variants and refuses invalid counts before generation.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
