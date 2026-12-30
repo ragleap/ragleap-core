@@ -366,6 +366,15 @@ CREATE INDEX IF NOT EXISTS agent_runs_created_idx ON agent_runs (created_at DESC
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS parent_id UUID;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS depth INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS cancel_requested BOOLEAN NOT NULL DEFAULT false;
+-- #2339: the last approved action recorded as having run on this cancelled run. One conditional UPDATE flips it,
+-- which is what makes the action_executed_on_cancelled_run audit event exactly-once across the execution and
+-- cancel paths (the pending row is deleted at claim time, so the marker cannot live there).
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS cancel_overlap_action_id TEXT;
+-- #2339 review: how the run's last pending action finally ended (done/error/unknown ran or may have run;
+-- not_run/rejected/expired/refused never ran). A missing pending row alone does not prove execution, so the
+-- cancel path reads this disposition before reporting an overlap.
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS last_resolved_action_id TEXT;
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS last_resolved_effect TEXT;
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS tokens_used INTEGER NOT NULL DEFAULT 0;
 -- P1-B: a parent's reserved/used child tokens and number of children started, and a child's own reservation (all changed only by
 -- single conditional UPDATE statements in core/subagents.py).
