@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `TextChunker` rejects invalid chunk sizes and overlaps instead of silently replacing zero or failing later.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
