@@ -200,14 +200,20 @@ def test_sqlite_file_mode_and_shared_state(tmp_path):
     assert a.check("k").allowed and not b.check("k").allowed
 
 
-def test_reopening_sqlite_file_tightens_its_permissions(tmp_path):
+@pytest.mark.parametrize(
+    ("original_mode", "expected_mode"),
+    [(0o644, 0o640), (0o666, 0o660), (0o660, 0o660), (0o600, 0o600)],
+)
+def test_reopening_owned_sqlite_file_removes_only_other_permissions(
+    tmp_path, original_mode, expected_mode
+):
     path = tmp_path / "existing.db"
     path.write_bytes(b"")
-    os.chmod(path, 0o644)
+    os.chmod(path, original_mode)
 
     SQLiteRateLimiter(path, 1.0, 1)
 
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert stat.S_IMODE(os.stat(path).st_mode) == expected_mode
 
 
 @pytest.mark.skipif(not hasattr(os, "geteuid"), reason="ownership checks require POSIX")
