@@ -8,6 +8,7 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `SQLiteStateStore.prune_terminal(unix_timestamp)` explicitly deletes old terminal runs while preserving running, approval-paused, and invalid stored rows.
+- Reopening an owned SQLite state database removes other-user permissions while preserving group access; foreign-owned files are left unchanged.
 
 ## [0.8.2] - 2026-12-28
 

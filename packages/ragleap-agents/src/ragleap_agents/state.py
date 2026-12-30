@@ -20,6 +20,7 @@ import math
 import os
 import re
 import sqlite3
+import stat
 import threading
 import time
 from typing import Any, Dict, Optional, Protocol
@@ -93,7 +94,9 @@ class SQLiteStateStore:
     """A durable store in one SQLite file (standard library only).
 
     - JSON text only; nothing is unpickled.
-    - A new file is created with mode 0600 (an existing file keeps its mode).
+    - A new file is created with mode 0600. Reopening an owned file removes
+      permissions for other users while preserving group access; foreign-owned
+      files are left unchanged.
     - Run ids are limited to 1-64 of A-Z a-z 0-9 _ -.
     - save_if_status is atomic across threads and processes (BEGIN IMMEDIATE).
     - A stored row that is not valid JSON, is not a dict, names another run or
@@ -109,8 +112,18 @@ class SQLiteStateStore:
             raise ValueError("path must be a file path (':memory:' is not supported)")
         self._path = os.fspath(path)
         self._timeout = float(timeout)
-        if not os.path.exists(self._path):
-            os.close(os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600))
+        fd = os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            file_stat = os.fstat(fd)
+            get_effective_uid = getattr(os, "geteuid", None)
+            if get_effective_uid is not None and getattr(file_stat, "st_uid", None) == get_effective_uid():
+                safe_mode = stat.S_IMODE(file_stat.st_mode) & ~0o007
+                if hasattr(os, "fchmod"):
+                    os.fchmod(fd, safe_mode)
+                else:
+                    os.chmod(self._path, safe_mode)
+        finally:
+            os.close(fd)
         with self._db() as db:
             db.execute("CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, state TEXT NOT NULL, updated REAL NOT NULL)")
             db.execute("CREATE INDEX IF NOT EXISTS runs_updated ON runs(updated, run_id)")

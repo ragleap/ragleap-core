@@ -119,6 +119,46 @@ def test_a_new_database_file_is_private(tmp_path):
     assert (os.stat(p).st_mode & 0o777) == 0o600
 
 
+@pytest.mark.skipif(not hasattr(os, "geteuid"), reason="ownership checks require POSIX")
+@pytest.mark.parametrize(
+    ("original_mode", "expected_mode"),
+    [(0o644, 0o640), (0o666, 0o660), (0o660, 0o660), (0o600, 0o600)],
+)
+def test_reopening_owned_database_removes_only_other_permissions(
+    tmp_path, original_mode, expected_mode
+):
+    path = tmp_path / "shared.db"
+    path.write_bytes(b"")
+    os.chmod(path, original_mode)
+
+    SQLiteStateStore(path)
+
+    assert os.stat(path).st_mode & 0o777 == expected_mode
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid"), reason="ownership checks require POSIX")
+def test_reopening_foreign_owned_database_keeps_its_permissions(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    path = tmp_path / "foreign.db"
+    path.write_bytes(b"")
+    os.chmod(path, 0o644)
+    actual_fstat = os.fstat
+    monkeypatch.setattr(
+        os,
+        "fstat",
+        lambda fd: SimpleNamespace(
+            st_uid=os.geteuid() + 1,
+            st_mode=actual_fstat(fd).st_mode,
+        ),
+    )
+
+    SQLiteStateStore(path)
+    monkeypatch.setattr(os, "fstat", actual_fstat)
+
+    assert os.stat(path).st_mode & 0o777 == 0o644
+
+
 @pytest.mark.parametrize("bad", ["", "../x", "a b", "a" * 65, "r;DROP", None, 5])
 def test_bad_run_ids_are_refused(tmp_path, bad):
     store = SQLiteStateStore(tmp_path / "s.db")
