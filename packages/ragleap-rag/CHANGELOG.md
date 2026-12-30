@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `RagLeap.iter_documents(page_size=100)` lazily reads the document catalog one page at a time.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
