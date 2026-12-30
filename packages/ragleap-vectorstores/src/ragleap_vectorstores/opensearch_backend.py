@@ -466,6 +466,13 @@ class OpenSearchBackend(VectorBackend):
         except Exception:
             return False
 
+    def get_document_metadata(self, document_id: str) -> Optional[Dict]:
+        try:
+            result = self._client.get(index=self.documents_index_name, id=document_id)
+            return json.loads(result["_source"].get("metadata") or "{}")
+        except Exception:
+            return None
+
     def get_document_filename(self, document_id: str) -> Optional[str]:
         try:
             result = self._client.get(index=self.documents_index_name, id=document_id)

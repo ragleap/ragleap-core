@@ -5,6 +5,9 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- All five backends implement `get_document_metadata()`, so `RagLeap.update_document()` can keep existing metadata.
+
 ### Added
 - `OpenSearchBackend.bulk_insert_chunks()` indexes chunks through bounded batches, reports per-item failures with document and chunk identifiers, and lets callers choose refresh behavior. The existing single-item method keeps its immediate refresh semantics.
 
