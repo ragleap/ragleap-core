@@ -5,7 +5,10 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
 ### Fixed
+- `RedisBackend.init_schema()` creates the index only when it is missing; other errors are now raised.
 - All five backends implement `get_document_metadata()`, so `RagLeap.update_document()` can keep existing metadata.
 
 ### Added
