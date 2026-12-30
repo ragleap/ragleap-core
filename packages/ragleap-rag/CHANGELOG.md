@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Embedding failures log only the provider and exception class, not raw provider exception details.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
