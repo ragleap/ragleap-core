@@ -1,7 +1,9 @@
 """AI court: answer first, then verify by agreement (issue #2460, docs/court-agreement.md).
 Two or more solvers answer the same problem without seeing each other. Code works out any formula. A value is returned only when every
 solver gives the same one; otherwise the result is "cannot decide". The solvers are functions passed in; nothing here calls a model."""
+import math
 import re
+from fractions import Fraction
 
 from core.court import forensics, prooflog
 
@@ -15,9 +17,27 @@ def _clean(value):
     return " ".join(value.lower().replace(",", "").split()).rstrip(".") if isinstance(value, str) else ""
 
 
+def _text(value):
+    """Text as it is, an int or a float as text, "" for anything else and for a whole number with far more than MAX_TEXT digits: Python
+    refuses to turn a very large one into text."""
+    if isinstance(value, str):
+        return value
+    return str(value) if type(value) is float or type(value) is int and value.bit_length() <= MAX_TEXT * 4 else ""
+
+
+def _shown(value):
+    """The text of an exact number: the decimal when it is exact within 30 places and at most MAX_TEXT long, otherwise the fraction when that
+    fits, otherwise ""."""
+    text = forensics.decimal_string(value, forensics.MAX_PLACES)
+    if len(text) <= MAX_TEXT and forensics.parse_number(text) == value:
+        return text
+    return str(value) if len(str(value)) <= MAX_TEXT else ""
+
+
 def value_of(reply):
-    """(value, why there is none) for one reply {"formula", "answer"}. A formula of numbers and operators is worked out by the code; words
-    in the formula field are ignored and the answer is read."""
+    """(value, why there is none) for one reply {"formula", "answer"}. A formula of numbers and operators is worked out by the code and
+    its result is kept exactly, or refused as "too_long" when no exact text fits in MAX_TEXT; words in the formula field are ignored
+    and the answer is read. An answer may be text, a whole number or a finite float."""
     if not isinstance(reply, dict):
         return "", "no_reply"
     formula = reply.get("formula")
@@ -25,10 +45,18 @@ def value_of(reply):
     if _clean(reply.get("answer")) in WORDS:                    # seen in real runs: a formula was filled in beside this answer
         return _clean(reply["answer"]), ""
     if len(formula) <= MAX_TEXT and _FORMULA.fullmatch(formula):
-        got = forensics.calculate(formula)
-        return (got["decimal"], "") if got["ok"] else ("", "bad_formula")
+        try:
+            got = forensics.calculate(formula)
+        except ValueError:                                      # the result has more digits than Python turns into text
+            return "", "too_long"
+        if not got["ok"]:
+            return "", "bad_formula"
+        value = _shown(Fraction(got["exact"]))
+        return value, "" if value else "too_long"
     answer = reply.get("answer")
-    answer = str(answer) if type(answer) is int else answer
+    if type(answer) is float:
+        answer = _shown(Fraction(repr(answer))) if math.isfinite(answer) else ""
+    answer = _text(answer) if type(answer) is int else answer
     word = _clean(answer)
     if not word or len(word) > MAX_TEXT:
         return "", "no_answer"
@@ -63,9 +91,9 @@ def _agreed(answers):
 
 
 def _seen(reply):
-    """What another solver may see of a reply: the formula and the answer, cut short."""
+    """What another solver may see of a reply: the formula and the answer, cut short; "" for one that is not text or a number."""
     reply = reply if isinstance(reply, dict) else {}
-    return {k: str(reply.get(k, ""))[:MAX_TEXT] for k in ("formula", "answer")}
+    return {k: _text(reply.get(k, ""))[:MAX_TEXT] for k in ("formula", "answer")}
 
 
 def decide(problem, evidence, solvers, case_id=None, revisers=None):

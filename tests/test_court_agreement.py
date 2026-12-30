@@ -1,10 +1,13 @@
 """agreement.decide: a value only when every solver gives the same one."""
+import itertools
 import uuid
+from fractions import Fraction
 
 import pytest
 
 from core import document_store
 from core.court import agreement as A
+from core.court import forensics as F
 from core.court import ledger as L
 from core.court import prooflog as G
 
@@ -114,3 +117,99 @@ def test_a_review_that_does_not_agree_or_fails_stays_cannot_decide():
 @pytest.mark.parametrize("word", ["yes", "No.", "cannot decide"])
 def test_a_yes_no_or_cannot_decide_answer_stands_beside_a_formula(word):
     assert A.value_of({"formula": "1100 * 85 / 100", "answer": word}) == (word.lower().rstrip("."), "")
+
+
+HUGE = "(9**64)**64*(9**64)**30"                                # more digits than Python turns into text
+
+
+@pytest.mark.parametrize("first, other", [
+    ({"formula": "1/1000000000000000"}, {"formula": "1/5000000000000000"}),
+    ({"formula": "1/10000000000000"}, {"formula": "0*5"}),
+    ({"formula": "1/(10**64)**7"}, {"formula": "2/(10**64)**7"}),
+    ({"formula": "1/3"}, {"answer": "0.333333333333"}),
+    ({"formula": "(9**64)**48"}, {"formula": "(9**64)**48+0"}),
+    ({"formula": "(9**64)**64"}, {"formula": "(9**64)**64+1"})])
+def test_rounded_or_oversized_formula_results_are_not_agreed(first, other):
+    got = decide(says(**first), says(**other))
+    assert got["state"] == "cannot decide" and got["value"] == "", got
+
+
+@pytest.mark.parametrize("first, other, value", [
+    ({"formula": "1/1000000000000000"}, {"formula": "1/1000000000000000"}, "0.000000000000001"),
+    ({"formula": "0*5"}, {"formula": "3-3"}, "0"),
+    ({"formula": "1/3"}, {"answer": "1/3"}, "1/3"),
+    ({"formula": "1/3"}, {"formula": "2/6"}, "1/3"),
+    ({"answer": "0.0000000000001"}, {"formula": "1/10000000000000"}, "0.0000000000001"),
+    ({"answer": 5.5}, {"answer": "5.5"}, "5.5"),
+    ({"answer": 1e-07}, {"answer": "0.0000001"}, "0.0000001"),
+    ({"answer": 16000.0}, {"answer": "16000"}, "16000")])
+def test_equal_numbers_are_agreed_and_shown_exactly(first, other, value):
+    got = decide(says(**first), says(**other))
+    assert got["state"] == "agreed" and got["value"] == value, got
+
+
+def test_three_solvers_are_compared_exactly_in_every_order():
+    for replies in itertools.permutations([{"answer": "0.5"}, {"formula": "1/2"}, {"answer": "2/4"}]):
+        assert decide(*(says(**r) for r in replies))["state"] == "agreed", replies
+    for replies in itertools.permutations([{"formula": "1/3"}, {"formula": "1/3"}, {"answer": "0.333333333333"}]):
+        assert decide(*(says(**r) for r in replies))["state"] == "cannot decide", replies
+
+
+@pytest.mark.parametrize("formula", [
+    "32001/2", "1/3", "-1/10**15", "1/10**30", "1/10**31", "1/(10**64)**3", "(10**64)**3*10**7",
+    "((10**64)**3*10**2+1)/1024"])                              # the last one: 200 characters as a fraction, 202 as a decimal
+def test_the_value_of_a_formula_reads_back_as_the_exact_result(formula):
+    value, why = A.value_of({"formula": formula})
+    assert why == "" and len(value) <= A.MAX_TEXT <= F.MAX_NUMBER_TEXT
+    assert F.parse_number(value) == Fraction(F.calculate(formula)["exact"]), value
+
+
+@pytest.mark.parametrize("formula", ["(10**64)**3*10**8", "(9**64)**48", "(9**64)**64", HUGE])
+def test_a_formula_result_over_the_text_limit_is_refused(formula):
+    assert A.value_of({"formula": formula}) == ("", "too_long")
+
+
+@pytest.mark.parametrize("reply", [{"formula": HUGE}, {"answer": 10**5000}, {"answer": -10**5000}], ids=["formula", "int", "negative int"])
+def test_a_huge_number_does_not_stop_the_decision(reply):
+    solvers = {"a": says(**reply), "b": says(answer="1")}
+    again = lambda problem, evidence, own, others: dict(reply)
+    for revisers in (None, {"a": again, "b": again}):
+        got = A.decide("p", EVIDENCE, solvers, revisers=revisers)
+        assert got["state"] == "cannot decide" and got["value"] == "" and got["answers"][0]["value"] == ""
+        assert ("first" in got) is (revisers is not None)
+
+
+@pytest.mark.parametrize("answer", [float("nan"), float("inf"), float("-inf"), True])
+def test_an_answer_that_is_not_a_finite_number_is_no_answer(answer):
+    assert A.value_of({"answer": answer}) == ("", "no_answer")
+
+
+@pytest.mark.parametrize("reply, shown", [
+    ({"answer": [10**5000]}, {"formula": "", "answer": ""}),
+    ({"answer": {"a": 10**5000}}, {"formula": "", "answer": ""}),
+    ({"formula": [10**5000]}, {"formula": "", "answer": ""}),
+    ({"formula": "2 * 600", "answer": ["1200"]}, {"formula": "2 * 600", "answer": ""}),
+    ({"formula": "2 * 600", "answer": "1200"}, {"formula": "2 * 600", "answer": "1200"}),
+    ({"answer": 1200}, {"formula": "", "answer": "1200"}),
+    ({"answer": 5.5}, {"formula": "", "answer": "5.5"})])
+def test_a_review_shows_only_text_and_numbers_of_a_reply(reply, shown):
+    seen = []
+
+    def reviser(problem, evidence, own, others):
+        seen.append((own, others))
+        return dict(reply)
+
+    got = A.decide("p", EVIDENCE, {"a": says(**reply), "b": says(answer="1")}, revisers={"a": reviser, "b": lambda *a: seen.append(a[2:]) or {}})
+    assert got["state"] == "cannot decide" and got["value"] == "" and len(got["first"]) == 2
+    one = {"formula": "", "answer": "1"}
+    assert seen == [(shown, [one]), (one, [shown])]
+
+
+@pytest.mark.parametrize("formula, value", [
+    ("(10**64)**2*10**30+1/10**30", "1" + "0" * 158 + "." + "0" * 29 + "1"),                # 190 characters, 221 as a fraction
+    ("(10**64)**2*10**40+1/10**30", "1" + "0" * 168 + "." + "0" * 29 + "1"),                # 200 and 231
+    ("((10**64)**3*10**2+1)/1024", "1" + "0" * 193 + "1/1024"),                             # 202 and 200
+    ("(10**64)**2*10**41+1/10**30", ""),                                                    # 201 and 232
+    ("(10**64)**2*10**30+1/10**31", "")])                                                   # not exact within 30 places, and 223
+def test_a_result_is_refused_only_when_neither_exact_form_fits(formula, value):
+    assert A.value_of({"formula": formula}) == (value, "" if value else "too_long")
