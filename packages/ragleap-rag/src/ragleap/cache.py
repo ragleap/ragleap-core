@@ -36,13 +36,13 @@ class QueryEmbeddingCache:
         if key in self._store:
             self._store.move_to_end(key)  # mark as recently used
             self.hits += 1
-            return self._store[key]
+            return list(self._store[key])
         self.misses += 1
         return None
 
     def set(self, query: str, model: str, embedding: List[float]) -> None:
         key = self._key(query, model)
-        self._store[key] = embedding
+        self._store[key] = list(embedding)
         self._store.move_to_end(key)
         if len(self._store) > self.max_size:
             self._store.popitem(last=False)  # evict least recently used

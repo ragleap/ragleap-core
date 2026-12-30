@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The in-memory query embedding cache now copies vectors on insertion and retrieval.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
