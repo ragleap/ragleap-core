@@ -701,10 +701,15 @@ class RagLeap:
         import asyncio
         return await asyncio.to_thread(self.ingest, filename, raw_bytes, metadata)
 
-    async def aingest_text(self, filename: str, text: str) -> IngestResult:
+    async def aingest_text(
+        self,
+        filename: str,
+        text: str,
+        metadata: Optional[Dict] = None,
+    ) -> IngestResult:
         """Async version of ingest_text(). See aingest() for details."""
         import asyncio
-        return await asyncio.to_thread(self.ingest_text, filename, text)
+        return await asyncio.to_thread(self.ingest_text, filename, text, metadata)
 
     async def aingest_url(self, url: str, metadata: Optional[Dict] = None) -> IngestResult:
         """Async version of ingest_url(). See aingest() for details."""
