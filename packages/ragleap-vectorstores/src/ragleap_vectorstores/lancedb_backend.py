@@ -56,6 +56,7 @@ import threading
 from typing import Dict, List, Optional
 
 from ragleap.vectorstores.base import VectorBackend
+from ._validation import validate_top_k
 
 logger = logging.getLogger(__name__)
 
@@ -203,6 +204,7 @@ class LanceDBBackend(VectorBackend):
                 .execute([row]))
 
     def search_dense(self, embedding: List[float], top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
+        validate_top_k(top_k)
         if not embedding or self._table is None:
             return []
 
