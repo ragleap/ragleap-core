@@ -33,6 +33,7 @@ from core.employees import memory as employee_memory
 from core import workflows
 from core import tasks as core_tasks
 from core import proactive_triggers as core_triggers
+from core import readiness
 from core import scheduler_leader
 from core import retention
 from core import request_context
@@ -183,7 +184,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="RagLeap Core API",
     description="Minimal self-hosted RAG pipeline — BYOK, no platform fallback keys.",
-    version="0.14.8",
+    version="0.14.11",
     lifespan=lifespan,
 )
 
@@ -199,7 +200,7 @@ RAGLEAP_API_KEY = os.environ.get("RAGLEAP_API_KEY", "").strip()
 SHARED_KEY_DISABLED = os.environ.get("SHARED_KEY_DISABLED", "").strip().lower() in ("1", "true", "yes", "on")
 _shared_key_warned = []
 # The AI Office page is three fixed static files with no data in them; every data route keeps the key.
-API_KEY_EXEMPT_PATHS = {"/health", "/office", "/office/app.js", "/office/app.css",
+API_KEY_EXEMPT_PATHS = {"/health", "/ready", "/office", "/office/app.js", "/office/app.css",
                         "/auth/config", "/auth/login", "/auth/callback"}      # single sign-on: the person has no key yet
 API_KEY_EXEMPT_PREFIXES = ("/webhook/",)  # these verify platform signatures themselves
 
@@ -512,6 +513,14 @@ def http_client_counters():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/ready")
+async def ready():
+    """Can the application reach its database? 200 or 503, for a load balancer. Public, so the answer never says why (core/readiness.py)."""
+    ok = await readiness.is_ready()
+    return JSONResponse(status_code=200 if ok else 503, content={"status": "ready" if ok else "not_ready"},
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.post("/upload")

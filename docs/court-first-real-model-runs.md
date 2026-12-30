@@ -128,3 +128,87 @@ The same model for all three, one run each, graded by hand. The loop's runs used
 **One model alone 3 of 8, one model and a calculator 5 of 8, the loop 4 of 8.** The loop also took far longer. It is not ahead.
 
 A serious weakness: the loop marked false claims as supported (a total of 1080, a pay of 5400, a named signer, an invoice total of 6000). Working out the sums in code adds to this: the result of a wrong formula is correct arithmetic, so the gate passes it.
+
+## Six new cases
+
+Answers fixed before the run. The loop used `qwen2.5:7b` with `llama3.1:8b` as second agent.
+
+One model with a calculator (`qwen2.5:7b`) got 5 of 6. **The loop got 2 of 6**: it said "cannot decide" every time, never got far enough to ask the second agent, and marked two false claims as supported.
+
+## Two models must agree
+
+A much simpler setup, without the loop: two models each answer alone with a calculator, and an answer is accepted only if both give the same one. The idea came after the runs above; the first 12 cases had been seen, and the six new ones had not been run on the second model.
+
+| 18 cases | Answered right | Answered wrong | Cannot decide |
+|---|---|---|---|
+| `qwen2.5:7b` alone | 13 | 5 | 0 |
+| `llama3.1:8b` alone | 11 | 7 | 0 |
+| Both must agree | 7 | 0 | 11 |
+
+In 4 of the 11 "cannot decide" cases that was the right outcome. Graded by hand; in one case a model's written answer was counted instead of its formula.
+
+**What this shows, and no more:** on these small cases, asking for agreement removed the wrong answers and gave up many right ones. One run each, 18 cases. Two models can share a mistake, so this is not a guarantee.
+
+## Three models, twelve new cases
+
+Answers fixed before the run: `qwen2.5:7b`, `llama3.1:8b` and `gemma2:9b`, each alone with a calculator.
+
+| 12 cases | Answered right | Answered wrong | Cannot decide |
+|---|---|---|---|
+| `qwen2.5:7b` alone | 6 | 4 | 2 |
+| `llama3.1:8b` alone | 5 | 5 | 2 |
+| `gemma2:9b` alone | 5 | 4 | 3 |
+| First two must agree | 4 | **1** | 7 |
+| All three must agree | 3 | 0 | 9 |
+
+**Two models can agree on the same wrong answer**: both subtracted returned units instead of adding them. The third model disagreed. With three, no wrong answer got through here, and only 3 of 12 were answered.
+
+Also seen: two models filled in a formula while answering "cannot decide", and the test script used the formula. The court's function now lets "cannot decide" stand. The table shows the script as it ran.
+
+## A review round, twelve more cases
+
+The same three models. Answers fixed before the run. When they differed, each saw the others' formula and answer once and replied again.
+
+| 12 cases | Answered right | Answered wrong | Cannot decide |
+|---|---|---|---|
+| `qwen2.5:7b` alone | 3 | 6 | 3 |
+| `llama3.1:8b` alone | 5 | 7 | 0 |
+| `gemma2:9b` alone | 3 | 6 | 3 |
+| All three agree, first answers | 2 | 1 | 9 |
+| All three agree, after review | 2 | 1 | 9 |
+
+**The review added nothing**, and **all three agreed on a wrong answer**: they gave a date for a budget approval that the documents do not settle. So the 0 wrong in the test above does not hold in general. These cases were harder for every model.
+
+The run also showed a formula overriding a written yes or no in the test script. The court's function now keeps the written word; the table shows the script as it ran.
+
+## NVIDIA models with local fallback, two runs
+
+Three solvers. Each asked a free NVIDIA trial model first and used its own local model (`qwen2.5:7b`, `llama3.1:8b`, `gemma2:9b`) if that failed. A value counted only when all three agreed. Run on 29 December 2026 with a separate PowerShell test script that is not in the repository; these runs do not use the court itself.
+
+| 12 cases | Answered right | Answered wrong | Cannot decide |
+|---|---|---|---|
+| Review-round cases again, all three agree | 3 | 0 | 9 |
+| Twelve new cases, all three agree | 4 | 0 | 8 |
+
+The first row uses cases that had been run before, and the script now keeps a written yes or no beside a formula. In the second row the expected answers were written before the run.
+
+In the second run, 25 of 26 NVIDIA answers matched the expected answer (the other said cannot decide) and 5 of 10 local answers did. NVIDIA answers came from `z-ai/glm-5.3-flash`, `nvidia/nemotron-3.5-lightning-30b-a3b` and `qwen/qwen4-35b-a3b`. Some calls failed and were answered locally.
+
+**Limits:** the cases are short and made up, written by the same AI session that analysed the results; each set was run once; 24 cases cannot show that no wrong answer will ever be given. These runs do not show that NTH is accurate.
+
+## A third run, with a second rule fixed in advance
+
+Twelve new cases on 29 December 2026, same script and local models. Besides the all-three rule, a second rule was fixed before the run: when two or more NVIDIA models answer a case, they must all agree, and the local answer is only noted; with fewer than two, all three solvers must agree. A correct "cannot decide" counts as right under the second rule only.
+
+| Rule, on the same 12 cases | Answered right | Answered wrong | Undecided |
+|---|---|---|---|
+| All three agree | 4 | 0 | 8 |
+| NVIDIA models agree | 10 | 0 | 2 |
+
+22 of 23 NVIDIA answers matched the expected answer (one gave minutes where hours were asked) and 7 of 13 local answers did. NVIDIA answers came from `nvidia/nemotron-3.5-lightning-30b-a3b` and `qwen/qwen4-35b-a3b`.
+
+The limits above apply here too. Two models can still agree on a wrong answer.
+
+### Send us test cases
+
+Cases written by someone else would be a stronger test. Open a GitHub issue with a few made-up documents, one question and the answer you expect. Do not use real people or private data.

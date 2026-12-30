@@ -151,3 +151,124 @@ def test_cli_compares_two_saved_reports(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["summary"]["same_verdict"] == 1
     assert replication.main([str(a), str(tmp_path / "missing.json")]) == 2
+
+
+def answer_executor(answers, errors=()):
+    def executor(case_input, config):
+        cid = case_input["id"]
+        if cid in errors:
+            raise RuntimeError("fixture failure")
+        out = right()(case_input, config)
+        if cid in answers:
+            out["answer"] = answers[cid]
+        return out
+    return executor
+
+
+def test_answer_agreement_separates_verdict_from_numeric_answer():
+    result = replication.replicate(CASES, answer_executor({"a-sum": "5", "c-who": "Ana"}),
+                                   answer_executor({"a-sum": "5.0", "c-who": " ana.  "}))["agreement"]
+    rows = {r["case_id"]: r for r in result["cases"]}
+    assert result["summary"]["both_correct"] == 3  # legacy verdict-only counter
+    assert rows["a-sum"]["known_answer"] == "both_correct"
+    assert rows["a-sum"]["answer_agreement"] == {"first": "wrong", "second": "wrong",
+                                                "same_answer": True, "outcome": "both_wrong_same"}
+    assert rows["c-who"]["answer_agreement"] == {"first": "correct", "second": "correct",
+                                                "same_answer": True, "outcome": "both_correct"}
+    assert rows["b-gap"]["answer_agreement"] == {"first": "not_applicable", "second": "not_applicable",
+                                                "same_answer": None, "outcome": "not_applicable"}
+    summary = result["summary"]["answer_agreement"]
+    assert summary["both_wrong_same"] == 1
+    assert summary["both_correct"] == 1
+    assert summary["not_applicable"] == 1
+    assert summary["compared"] == summary["same_answer"] == 2
+    assert summary["agreement_rate"] == 1.0
+
+
+def test_answer_agreement_distinguishes_wrong_different_and_split():
+    result = replication.replicate(CASES, answer_executor({"a-sum": "4.0", "c-who": "Ben"}),
+                                   answer_executor({"a-sum": "5", "c-who": "Cal"}))["agreement"]
+    rows = {r["case_id"]: r for r in result["cases"]}
+    assert rows["a-sum"]["answer_agreement"] == {"first": "correct", "second": "wrong",
+                                                "same_answer": False, "outcome": "split"}
+    assert rows["c-who"]["answer_agreement"] == {"first": "wrong", "second": "wrong",
+                                                "same_answer": False, "outcome": "both_wrong_different"}
+    summary = result["summary"]["answer_agreement"]
+    assert summary["split"] == summary["both_wrong_different"] == 1
+    assert summary["same_answer"] == 0 and summary["agreement_rate"] == 0.0
+
+
+def test_missing_blank_error_and_not_applicable_are_not_agreement():
+    result = replication.replicate(CASES, answer_executor({"a-sum": "  ", "c-who": "Ana"}),
+                                   answer_executor({}, errors=("c-who",)))["agreement"]
+    rows = {r["case_id"]: r for r in result["cases"]}
+    assert rows["a-sum"]["answer_agreement"] == {"first": "missing", "second": "missing",
+                                                "same_answer": None, "outcome": "missing"}
+    assert rows["c-who"]["answer_agreement"] == {"first": "correct", "second": "error",
+                                                "same_answer": None, "outcome": "error"}
+    summary = result["summary"]["answer_agreement"]
+    assert summary["missing"] == summary["error"] == summary["not_applicable"] == 1
+    assert summary["compared"] == summary["same_answer"] == 0
+    assert summary["agreement_rate"] is None
+    assert result["summary"]["errors_second"] == 1
+
+
+def test_answer_agreement_recomputes_from_saved_answers_not_claimed_flags():
+    first = experiments.run_experiment(CASES, answer_executor({"a-sum": "4", "c-who": "Ana"}))
+    second = experiments.run_experiment(CASES, answer_executor({"a-sum": "6", "c-who": "Ana"}))
+    for report in (first, second):
+        for row in report["cases"]:
+            row["correct_answer"] = False  # the new report must not trust a saved score
+    snapshot = json.dumps([first, second], sort_keys=True)
+    result = replication.agreement(first, second)
+    assert result["cases"][0]["answer_agreement"]["outcome"] == "split"
+    assert result["cases"][2]["answer_agreement"]["outcome"] == "both_correct"
+    assert json.dumps([first, second], sort_keys=True) == snapshot
+
+
+def test_answer_agreement_missing_one_side_and_no_expected_answer_with_error():
+    result = replication.replicate(CASES, answer_executor({"a-sum": "4"}, errors=("b-gap",)),
+                                   answer_executor({"b-gap": "unknown", "c-who": "Ana"}))["agreement"]
+    rows = {r["case_id"]: r["answer_agreement"] for r in result["cases"]}
+    assert rows["a-sum"] == {"first": "correct", "second": "missing", "same_answer": None, "outcome": "missing"}
+    assert rows["c-who"] == {"first": "missing", "second": "correct", "same_answer": None, "outcome": "missing"}
+    assert rows["b-gap"] == {"first": "error", "second": "not_applicable", "same_answer": None, "outcome": "error"}
+    assert sum(result["summary"]["answer_agreement"][key] for key in
+               ("both_correct", "both_wrong_same", "both_wrong_different", "split", "error", "missing", "not_applicable")) == 3
+
+
+def test_cli_includes_answer_report(tmp_path, capsys):
+    first, second = tmp_path / "first.json", tmp_path / "second.json"
+    first.write_text(json.dumps(experiments.run_experiment(CASES, answer_executor({"a-sum": "4"}))))
+    second.write_text(json.dumps(experiments.run_experiment(CASES, answer_executor({"a-sum": "9"}))))
+    assert replication.main([str(first), str(second)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["summary"]["answer_agreement"]["split"] == 1
+    assert report["summary"]["answer_agreement"]["missing"] == 1
+    assert report["summary"]["answer_agreement"]["not_applicable"] == 1
+
+
+def test_answer_agreement_counts_each_ordered_pair_once():
+    fixtures = {"correct": "4", "wrong_a": "5", "wrong_b": "6", "missing": None, "error": None}
+    for left, a in fixtures.items():
+        for right, b in fixtures.items():
+            first = answer_executor({"a-sum": a}, errors=("a-sum",) if left == "error" else ())
+            second = answer_executor({"a-sum": b}, errors=("a-sum",) if right == "error" else ())
+            report = replication.replicate(CASES[:1], first, second)["agreement"]
+            row = report["cases"][0]["answer_agreement"]
+            if "error" in (left, right):
+                expected = "error"
+            elif "missing" in (left, right):
+                expected = "missing"
+            elif left == right == "correct":
+                expected = "both_correct"
+            elif left.startswith("wrong") and right.startswith("wrong"):
+                expected = "both_wrong_same" if left == right else "both_wrong_different"
+            else:
+                expected = "split"
+            assert row["outcome"] == expected, (left, right)
+            assert row["same_answer"] == (None if expected in ("error", "missing") else a == b)
+            summary = report["summary"]["answer_agreement"]
+            assert summary[expected] == 1
+            assert sum(summary[k] for k in replication.ANSWER_OUTCOMES) == 1
+            assert summary["compared"] == int(row["same_answer"] is not None)

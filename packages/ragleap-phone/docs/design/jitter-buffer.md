@@ -17,7 +17,7 @@ Status: planned. An opt-in reorder buffer (reorder.py, EndpointConfig.reorder_de
 
 ## What a first step could be
 1. Pin today's behaviour with tests that fake the clock and use no sockets: in order, one loss, a burst of loss, reordered (1, 3, 2), duplicated, sequence wrap, a timestamp jump, an SSRC change. Write predictions first and record the misses.
-2. Counters: the reorder buffer counts reordered packets (done). The arrival jitter estimate (the RFC 3550 estimator, read in secondary sources, the RFC itself not read) is RtpCall.jitter_ms, measured in arrival order before the buffer (done). Both are unreleased.
+2. Counters: the reorder buffer counts reordered packets (done). The arrival jitter estimate (the estimator of RFC 3550 section 6.4.1, read in the RFC on 2026-12-29) is RtpCall.jitter_ms, measured in arrival order before the buffer (done). Both were released in 0.2.0.
 3. Only if the tests and a network-emulation run show a loss of audio: a small reorder buffer with a fixed depth of a few packets, an option with a stated default. The added delay is a cost for a voice agent and is stated as a trade-off.
 4. Decide separately, as a security question, whether and how a new SSRC may be accepted. The operator-supplied expected remote already limits who can send; a change must not widen it.
 

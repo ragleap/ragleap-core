@@ -65,6 +65,20 @@ def test_every_ingest_kind_tags_metadata(name, args):
     assert len(rec.calls) == n
 
 
+@pytest.mark.parametrize(
+    "metadata",
+    ["not-a-dict", [("team", "x")], (("team", "x"),), 1],
+)
+def test_tenant_ingest_rejects_non_dictionary_metadata(metadata):
+    rec = _Rec()
+    view = TenantRagLeap(rec, "acme")
+
+    with pytest.raises(TypeError, match="metadata must be a dictionary"):
+        view.ingest_text("f.txt", "content", metadata=metadata)
+
+    assert rec.calls == []
+
+
 def test_search_methods_merge_filter_and_prefix_session():
     rec = _Rec()
     view = TenantRagLeap(rec, "acme")
@@ -91,6 +105,39 @@ def test_history_calls_use_the_prefixed_session():
     for bad in ("", 5, None):
         with pytest.raises(ValueError):
             view.get_history(bad)
+
+
+@pytest.mark.parametrize(
+    "limit,offset",
+    [
+        (-1, 0),
+        (1, -1),
+        (True, 0),
+        (1, False),
+        (1.5, 0),
+        (1, 1.5),
+        (None, 0),
+        (1, None),
+    ],
+)
+def test_document_listing_rejects_invalid_pagination(limit, offset):
+    with pytest.raises(ValueError):
+        TenantRagLeap(_Rec(), "acme").list_documents(limit=limit, offset=offset)
+
+
+def test_document_listing_keeps_zero_limit_and_tenant_scoping():
+    class Documents:
+        def list_documents(self, limit, offset):
+            rows = [
+                {"document_id": "a1", "metadata": {"tenant_id": "acme"}},
+                {"document_id": "b1", "metadata": {"tenant_id": "globex"}},
+                {"document_id": "a2", "metadata": {"tenant_id": "acme"}},
+            ]
+            return rows[offset:offset + limit]
+
+    view = TenantRagLeap(Documents(), "acme")
+    assert view.list_documents(limit=0) == []
+    assert [row["document_id"] for row in view.list_documents(limit=1, offset=1)] == ["a2"]
 
 
 @pytest.mark.parametrize("bad", ["", None, 5, "a:b", ":"])
@@ -134,6 +181,70 @@ def test_backend_that_hides_metadata_fails_closed(database_url):
     with pytest.raises(ValueError):
         view.update_document("d1", "x")
     assert backend.deleted == []
+
+
+@pytest.mark.parametrize(
+    "metadata,expected",
+    [
+        ({"category": "new"}, {"category": "new", "tenant_id": "acme"}),
+        ({}, {"tenant_id": "acme"}),
+    ],
+)
+def test_tenant_document_update_replaces_metadata_without_changing_tenant(
+    metadata, expected
+):
+    class Documents:
+        def __init__(self):
+            self.deleted = []
+            self.ingested = []
+
+        def list_documents(self, limit, offset):
+            rows = [{
+                "document_id": "d1",
+                "filename": "old.txt",
+                "metadata": {"tenant_id": "acme", "category": "old"},
+            }]
+            return rows[offset:offset + limit]
+
+        def delete_document(self, document_id):
+            self.deleted.append(document_id)
+
+        def ingest_text(self, filename, text, metadata=None):
+            self.ingested.append((filename, text, metadata))
+            return "updated"
+
+    rag = Documents()
+    result = TenantRagLeap(rag, "acme").update_document(
+        "d1", "new text", metadata=metadata
+    )
+
+    assert result == "updated"
+    assert rag.deleted == ["d1"]
+    assert rag.ingested == [("old.txt", "new text", expected)]
+
+
+def test_tenant_document_update_rejects_cross_tenant_metadata_before_delete():
+    class Documents:
+        deleted = []
+
+        def list_documents(self, limit, offset):
+            rows = [{
+                "document_id": "d1",
+                "filename": "old.txt",
+                "metadata": {"tenant_id": "acme"},
+            }]
+            return rows[offset:offset + limit]
+
+        def delete_document(self, document_id):
+            self.deleted.append(document_id)
+
+    rag = Documents()
+    with pytest.raises(ValueError, match="different tenant_id"):
+        TenantRagLeap(rag, "acme").update_document(
+            "d1", "new text", metadata={"tenant_id": "globex"}
+        )
+
+    assert rag.deleted == []
 
 
 # ---------- real backends ----------

@@ -32,3 +32,11 @@ The hash does not cover the situation around the action, so a second digest does
 The approval expiry hours (`APPROVAL_EXPIRY_HOURS`) are part of the digest too, so the window of a waiting approval cannot be widened after the fact. The settings are read strictly: if they cannot be read, no action is proposed (no pending row, no approval message, an audit event with the reason `settings_unreadable` and one line in the log), and an approved action whose settings cannot be read is refused with the same reason. Not in the digest: the capability registry's generation (it joins when the gate uses the registry) and the sensitive-role rules (decided when the action is proposed, never re-checked at execution).
 
 Without a signing key the digests are stored but not signed, so a database writer could rewrite both. When the capability registry is wired into the gate, its generation will join this digest.
+
+## What these records are worth (trust boundary)
+
+This one boundary covers approvals, the cause named in `approval_mismatch`, and sub-agent start records.
+
+- **With a signing key,** someone who can write to the database but does not have the key cannot rewrite a signed record without it being refused. Start records are always signed. An `approval_mismatch` with `binding` = `signed` rests on a checked signature.
+- **Without a signing key,** approvals are hash-only (`binding` = `hash_only`): the record is only as strong as the database that holds it.
+- **In both cases** this does not protect against someone who holds the key or runs code in the app, or against rows being removed by someone with full control of the database.

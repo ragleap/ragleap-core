@@ -80,17 +80,24 @@ def test_the_upgrade_block_changes_an_old_constraint_and_is_safe_to_run_twice():
     text = (ROOT / "db" / "schema.sql").read_text(encoding="utf-8")
     start = text.index("-- A run can have child runs")
     block = text[start:text.index("$$;", text.index("DO $$", start)) + 3]
+    check = text.index("CHECK (status IN", text.index("CREATE TABLE IF NOT EXISTS agent_runs ("))
+    current = text[check:text.index("))", check) + 2]          # the constraint of the table itself, put back at the end
     old = "CHECK (status IN ('running', 'waiting_approval', 'done', 'failed', 'rejected', 'budget'))"
-    sql("ALTER TABLE agent_runs DROP CONSTRAINT agent_runs_status_check")
-    sql("ALTER TABLE agent_runs ADD CONSTRAINT agent_runs_status_check " + old)
-    rid = mk()
-    with pytest.raises(Exception):
+    try:
+        sql("ALTER TABLE agent_runs DROP CONSTRAINT agent_runs_status_check")
+        # NOT VALID: a reused database may already hold cancelled runs; new writes are still checked against the old list
+        sql("ALTER TABLE agent_runs ADD CONSTRAINT agent_runs_status_check " + old + " NOT VALID")
+        rid = mk()
+        with pytest.raises(Exception):
+            sql("UPDATE agent_runs SET status = 'cancelled' WHERE id = %s", (rid,))
+        sql(block)
+        sql(block)
         sql("UPDATE agent_runs SET status = 'cancelled' WHERE id = %s", (rid,))
-    sql(block)
-    sql(block)
-    sql("UPDATE agent_runs SET status = 'cancelled' WHERE id = %s", (rid,))
-    assert agent_loop.get_run(rid)["status"] == "cancelled"
-    assert sql("SELECT count(*) FROM pg_constraint WHERE conname = 'agent_runs_status_check'", fetch=True)[0][0] == 1
+        assert agent_loop.get_run(rid)["status"] == "cancelled"
+        assert sql("SELECT count(*) FROM pg_constraint WHERE conname = 'agent_runs_status_check'", fetch=True)[0][0] == 1
+    finally:                                                   # whatever failed above, the next test finds the current constraint
+        sql("ALTER TABLE agent_runs DROP CONSTRAINT IF EXISTS agent_runs_status_check; "
+            "ALTER TABLE agent_runs ADD CONSTRAINT agent_runs_status_check " + current)
 
 
 # ---------------- records and tree ----------------
