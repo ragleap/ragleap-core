@@ -89,4 +89,7 @@ uses bounded batches (default 500, maximum 1,000), returns an indexed count
 and item-level failures with document/chunk identifiers, and defaults to
 `refresh=False` for throughput. Pass `refresh=True` when the bulk-written
 chunks must be searchable immediately. The existing `insert_chunk()` method
-continues to refresh each write for read-after-write behavior.
+continues to refresh each write for read-after-write behavior. Input is
+validated as it is consumed; if a later chunk is invalid after an earlier
+batch was sent, that earlier batch may already be indexed because this method
+is not atomic.
