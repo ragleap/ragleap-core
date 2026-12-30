@@ -218,6 +218,38 @@ The caps and the switches are also on the Tenants tab of the dashboard: the "Cap
 
 By default a tenant that stores no API key of its own runs on the key in the server's environment, and the bill is the operator's. With `MULTI_TENANT_NO_ENV_SECRETS=true` (off by default; only in multi-tenant mode) a tenant other than `default` never uses an environment value of a **secret** setting (the LLM and embedding API keys): `settings.get` answers with the caller's default, `settings.source` says `default`, and the Settings page shows the key as not set. The tenant's own stored key works as before. Settings that are not secrets (model names, URLs) are still inherited, and the `default` tenant, which is the operator's, always uses the environment. Switching it on means each tenant must store its own key before its AI employees can answer; turning it on is the operator's decision.
 
+## Operator rollout preflight (issue #1798)
+
+This is a record for operator decisions, not a rollout procedure or an
+authorization to make changes. For each installation, the operator records
+the release/commit, environment label, confirmation date, responsible person
+and an evidence reference. Keep evidence in the operator's restricted
+records; do not put credentials, connection strings, tenant identifiers,
+backup contents or customer data in this document or in public issues.
+
+Each item starts **Not yet**. Only the operator may record **Operator-confirmed**
+when there is evidence for that installation. A merge, a release tag or a
+scratch test result alone is not evidence that a deployment has happened.
+If confirmation is missing or stale, leave the item as Not yet.
+
+| Gate or decision | Evidence the operator records | Status |
+| --- | --- | --- |
+| Schema prerequisite | Confirmation of the applicable schema blocks and the release that depends on them. | Not yet |
+| Step 4b compatibility ([#1796](https://github.com/ragleap/ragleap-core/issues/1796)) | Maintainer confirmation that the release containing [#1691](https://github.com/ragleap/ragleap-core/pull/1691) is live across all production writers, plus the operator's deployment record. Until that gate is confirmed, step 4b remains pending. | Not yet |
+| Application database role | Operator's evidence of row-level security status and the `ragleap_app` role for app, worker and voice, consistent with [tenant-rls.md](tenant-rls.md). | Not yet |
+| Backup role and recoverability | Operator's record of the `ragleap_backup` role for nightly and pre-deploy backups, a restore verification record and ownership of the recovery plan. | Not yet |
+| Rollback decision | Reference to an approved rollback plan for the applicable version, responsible operator and criteria for stopping or deferring the rollout. | Not yet |
+| Mode and secret-inheritance decisions | Operator's recorded decisions for `MULTI_TENANT_ENABLED`, `MULTI_TENANT_STRICT` and `MULTI_TENANT_NO_ENV_SECRETS`; this checklist does not set values. | Not yet |
+| Tenant setup decisions | Operator's recorded decisions on tenancy, usage caps and feature switches; no tenant is created or modified by this checklist. | Not yet |
+| Independent review ([#1799](https://github.com/ragleap/ragleap-core/issues/1799)) | Maintainer's reviewer and budget decision, written review of the applicable version, and the operator's acknowledgement of its scope and outstanding findings. | Not yet |
+
+The conditions above and the order in
+[#1798](https://github.com/ragleap/ragleap-core/issues/1798) remain in force.
+The independent review is a separate gate for public wording, not something
+that this checklist or the existing test evidence can replace. Completion of
+the checklist does not itself authorize a deployment or change the status
+of the project.
+
 ## Rules for new code now
 
 - Keep data access for a feature in one module, so a tenant filter can be added in one place.

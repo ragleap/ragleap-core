@@ -188,6 +188,20 @@ def test_bad_limits_rejected(attr, value):
         cfg(**{attr: value})
 
 
+@pytest.mark.parametrize("attr", ["max_result_chars", "max_description_chars", "max_schema_chars", "max_response_bytes"])
+@pytest.mark.parametrize("value", [1.5, float("nan"), float("inf"), float("-inf")])
+def test_size_caps_require_positive_integers(attr, value):
+    with pytest.raises(McpConfigError):
+        cfg(**{attr: value})
+
+
+@pytest.mark.parametrize("attr", ["total_timeout", "op_timeout"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), 10**1000])
+def test_timeouts_must_be_finite_positive_numbers(attr, value):
+    with pytest.raises(McpConfigError):
+        cfg(**{attr: value})
+
+
 # --------------------------------------------------------------------------
 # header value encoding
 # --------------------------------------------------------------------------

@@ -38,13 +38,17 @@ Other reasons are `no_claims`, `unknown_claim` (a claim that is not in the ledge
 
 `decide(package, claims, records, budget_left)` answers with a `state`. `closed`, or `open` while tokens are left (`budget_left` is a whole number of tokens, 0 or more). A package that is not closed and has no budget left **stops**: the report says `cannot decide` and lists exactly what is missing (at most 50 lines, such as "C1: no locator E2"). The answer carries the `payload` of the note to write, so a stop is a record and never silent. It never says guilty or proven.
 
+## decide_from
+
+`decide_from(evaluation, package_id, budget_left)` gives the same states from the answer of `evaluate` in [court-closure](court-closure.md), which reads the case file and the whole proof log and recomputes the hash chain. A package is closed only when that answer says so and lists no reason. An answer that cannot be used gives `bad_evaluation`. The run loop uses it as a second check before it closes, when `engine_check=True`.
+
 ## fusion_status
 
 `fusion_status(sides, records)` says where fusion may start. `sides` has exactly the three sides `advocates`, `critics` and `bench`, each with its package ids (1 to 200 per side, no id in two sides). A package is done when its latest `closure` note says closed or stopped. A side is ready when all its packages are done, and the court is ready when all three sides are. The answer lists, per side, the closed, the stopped and the waiting packages. Fusion itself (no averaging, the bench votes, dissent kept) is described in ai-court.md and is not done here.
 
 ## Errors
 
-`bad_package`, `bad_claims`, `bad_records`, `too_many_records`, `bad_budget` and `bad_sides` (with the side where it applies).
+`bad_package`, `bad_claims`, `bad_records`, `too_many_records`, `bad_budget`, `bad_evaluation` and `bad_sides` (with the side where it applies).
 
 ## What it does not do
 

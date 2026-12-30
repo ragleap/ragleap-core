@@ -3,6 +3,15 @@
 All notable changes to `ragleap-flows` are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.2] - 2026-12-29
+
+### Behaviour changes (read first)
+- **`deadline_seconds` must be finite.** `float("inf")`, `NaN` and integers too large for a float are now refused with `FlowError`; use `None` for no deadline.
+- **New dependency minimum:** `ragleap-agents>=0.8.2` (was 0.8.1).
+
+### Changed
+- A changed agent is recognised by the class `AgentChangedError`, no longer by the text of the error. The message the caller gets and the paused state are unchanged.
+
 ## [0.2.1] - 2026-12-23
 
 Design: #2228. When a `ragleap-agents` agent refuses to resume because it changed, the flow now stays paused and says why.

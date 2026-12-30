@@ -13,6 +13,8 @@ import os
 import re
 import uuid
 
+from core.action_result import ActionResult, done, not_run, unknown
+
 logger = logging.getLogger("ragleap-core.channel_documents")
 
 MAX_BYTES = 20 * 1024 * 1024        # the same limit as the upload route (Telegram itself lets a bot fetch files up to 20 MB)
@@ -129,25 +131,44 @@ def propose_delete(prefix) -> str:
     return "I could not ask for approval, so nothing was deleted."
 
 
-def delete_document_action(target: str, content: str) -> str:
+def delete_document_action(target: str, content: str) -> ActionResult:
     """Runs only after the owner approved (see autonomy._send_via_channel). Checks that the document is still the one that was shown."""
     try:
         bound = json.loads(content)
         if not isinstance(bound, dict):
-            return "delete_document refused: the approved action does not match."
+            return not_run("delete_document refused: the approved action does not match.", "refused_input")
         doc_id = str(uuid.UUID(str(bound["id"])))
-        if str(target) != doc_id:
-            return "delete_document refused: the approved action does not match."
+        filename, chunks = bound["filename"], bound["chunks"]
+        if not isinstance(filename, str) or isinstance(chunks, bool) or not isinstance(chunks, int) or chunks < 0:
+            return not_run("delete_document refused: the approved action does not match.", "refused_input")
+    except Exception:
+        return not_run("delete_document refused: the approved action does not match.", "refused_input")
+
+    if str(target) != doc_id:
+        return not_run("delete_document refused: the approved action does not match.", "refused_target")
+
+    try:
         current = [d for d in _rows(1000) if d["id"] == doc_id]
         if not current:
-            return "delete_document: that document is already gone."
-        if safe_name(current[0]["filename"]) != bound.get("filename") or current[0]["chunks"] != bound.get("chunks"):
-            return "delete_document refused: the document changed after it was shown. Nothing was deleted."
+            return done("delete_document: that document is already gone.")
+        if safe_name(current[0]["filename"]) != filename or current[0]["chunks"] != chunks:
+            return not_run("delete_document refused: the document changed after it was shown. Nothing was deleted.",
+                           "refused_input")
         from core import document_store
+    except Exception:
+        logger.exception("Checking a document for deletion after approval failed")
+        return not_run("delete_document failed; see server logs.", "action_error")
+
+    try:
         if not document_store.delete_document(doc_id):
-            return "delete_document: that document is already gone."
-        document_store.delete_document_graph(doc_id)
-        return "Deleted document %s (%d parts)." % (bound.get("filename") or "", int(bound.get("chunks") or 0))
+            return done("delete_document: that document is already gone.")
     except Exception:
         logger.exception("Deleting a document after approval failed")
-        return "delete_document failed; see server logs."
+        return unknown("delete_document failed; see server logs.", "outcome_unknown")
+
+    try:
+        document_store.delete_document_graph(doc_id)
+        return done("Deleted document %s (%d parts)." % (filename, chunks))
+    except Exception:
+        logger.exception("Deleting a document after approval failed")
+        return unknown("delete_document failed; see server logs.", "outcome_unknown")

@@ -472,3 +472,185 @@ def test_the_second_agent_needs_final_and_a_broken_one_keeps_the_run_open():
         assert run_case(new_case(), "p", think, good, **kwargs) == {"ok": False, "error": "bad_request"}
     got = run_case(new_case(), "How many units were sold?", think, valued("1200"), final=True, second=lambda *a: 1 / 0, report=True)
     assert got["state"] == "cannot decide" and "second agent" in got["report"]
+
+
+def test_nonmaterial_critic_question_does_not_block_a_checked_claim():
+    cid, defended, reviewed = new_case(), [], []
+    proposals = [
+        {"ask": "why", "text": "Why was the product named that?"},
+        {"ask": "why", "text": "Why is 1200 the sales figure?", "evidence_ref": "E1"},
+    ]
+
+    def materiality(question, claim, proposal, evidence):
+        reviewed.append((question, claim["ref"], proposal["text"], evidence[0]["ref"]))
+        return proposal["text"] == proposals[1]["text"]
+
+    def defense(question, *_):
+        defended.append(question)
+        return {"citation": {"evidence": "E1", "locator": {"kind": "text", "line": 1}}}
+
+    got = run_case(cid, "How many units were sold?", think, good, criticise=lambda *_: proposals,
+                   defend=defense, critic_materiality=materiality)
+    assert got["state"] == "closed"
+    assert defended == [proposals[1]["text"]]
+    assert reviewed == [("How many units were sold?", "C1", p["text"], "E1") for p in proposals]
+    state = crossexam.state(G.read(cid, limit=1000)["records"])
+    assert [q["status"] for q in state["questions"]] == ["answered"]
+    assert [r["payload"]["outcome"] for r in log_of(cid, "note")
+            if r["payload"].get("run") == "critic_materiality"] == ["non_material", "material"]
+    assert G.verify(cid)["ok"]
+
+
+@pytest.mark.parametrize("materiality", [None, lambda *_: True, lambda *_: 0,
+                                         lambda *_: "no", lambda *_: None, lambda *_: 1 / 0])
+def test_unverified_or_material_criticism_is_not_silently_dismissed(materiality):
+    cid, defended = new_case(), []
+    got = run_case(cid, "p", think, good,
+                   criticise=lambda *_: [{"ask": "why", "text": "Why trust this figure?"}],
+                   defend=lambda question, *_: defended.append(question),
+                   critic_materiality=materiality)
+    assert got["state"] == "cannot decide"
+    assert defended == ["Why trust this figure?"]
+    assert got["open"][0]["id"] == "C1"
+
+
+def test_materiality_does_not_override_why_defense_or_problem_relevance():
+    why_critic = lambda *_: [{"ask": "why", "text": "Why trust the source?"}]
+    got = run_case(new_case(), "p", think, good, criticise=why_critic, defend=lambda *_: SUM,
+                   critic_materiality=lambda *_: True)
+    assert got["state"] == "cannot decide"
+    got = run_case(new_case(), "p", think, good, criticise=why_critic, defend=lambda *_: None,
+                   critic_materiality=lambda *_: False,
+                   relevance=lambda stage, *_: stage != "problem")
+    assert got["state"] == "cannot decide" and [o["id"] for o in got["open"]] == ["problem"]
+
+
+def test_materiality_only_sees_valid_proposals_and_cannot_edit_admitted_questions():
+    cid, seen, defended = new_case(), [], []
+
+    def materiality(question, claim, proposal, evidence):
+        seen.append(proposal["text"])
+        claim["text"] = "tampered"
+        proposal["text"] = "tampered"
+        evidence[0]["content"] = "tampered"
+        return True
+
+    def defense(question, claim, evidence):
+        defended.append((question, claim, evidence[0]["content"]))
+        return {"calculation": {"expression": "600 * 2", "claimed": "1200"}}
+
+    got = run_case(cid, "p", think, good,
+                   criticise=lambda *_: [{"ask": "invalid", "text": "bad"}, {"ask": "how", "text": "How many?"}],
+                   defend=defense, critic_materiality=materiality)
+    assert got["state"] == "closed" and seen == ["How many?"]
+    assert defended == [("How many?", "Sales were 1200 units.", "Sales were 1200 units in 2020.")]
+
+
+def test_materiality_checker_must_be_a_host_callback_not_the_critic():
+    critic = lambda *_: []
+    for materiality in (True, critic):
+        assert run_case(new_case(), "p", think, good, criticise=critic, defend=lambda *_: None,
+                        critic_materiality=materiality) == {"ok": False, "error": "bad_request"}
+    assert run_case(new_case(), "p", think, good, critic_materiality=lambda *_: False) == {
+        "ok": False, "error": "bad_request"
+    }
+
+
+@pytest.mark.parametrize("decision", [False, True])
+def test_materiality_receives_the_claim_after_the_code_works_out_the_sum(decision):
+    cid, reviewed, defended = new_case(), [], []
+
+    def materiality(question, claim, proposal, evidence):
+        reviewed.append((question, claim["text"]))
+        return decision
+
+    def defense(question, *_):
+        defended.append(question)
+        return SUM
+
+    got = run_case(cid, "How many units were sold?", think, sum_answer("600 * 2"),
+                   criticise=lambda *_: [{"ask": "how", "text": "How was the total calculated?"}],
+                   defend=defense, critic_materiality=materiality)
+    assert got["state"] == "closed"
+    assert reviewed == [("How many units were sold?", "Sales were 1200 units.")]
+    assert defended == (["How was the total calculated?"] if decision else [])
+    assert G.verify(cid)["ok"]
+
+
+@pytest.mark.parametrize("decision,other,wanted,calls", [
+    (False, "1200.0", "closed", ["materiality", "second"]),
+    (False, "900", "cannot decide", ["materiality", "second"]),
+    (False, None, "cannot decide", ["materiality", "second"]),
+    (True, "1200", "cannot decide", ["materiality", "defense"]),
+    (None, "1200", "cannot decide", ["materiality", "defense"]),
+])
+def test_materiality_and_second_opinion_are_separate_gates(decision, other, wanted, calls):
+    cid, seen = new_case(), []
+
+    def materiality(question, claim, proposal, evidence):
+        seen.append("materiality")
+        assert question == "How many units were sold?"
+        assert claim["text"] == "Sales were 1200 units."
+        return decision
+
+    def defend(*_):
+        seen.append("defense")
+        return None
+
+    def second(problem, evidence):
+        seen.append("second")
+        assert problem == "How many units were sold?"
+        assert evidence[0]["content"] == "Sales were 1200 units in 2020."
+        return other
+
+    def answer(q, e, r):
+        return dict(sum_answer("600 * 2")(q, e, r), value="{c1}")
+
+    out = run_case(cid, "How many units were sold?", think, answer, final=True, second=second,
+                   criticise=lambda *_: [{"ask": "why", "text": "Why was the product named that?"}],
+                   defend=defend, critic_materiality=materiality)
+    assert out["state"] == wanted, out
+    assert seen == calls
+    if "second" in calls:
+        assert out["value"] == "1200"
+        assert out["second_value"] == (other or "")
+        if wanted != "closed":
+            assert out["open"][-1]["why"] == ["second_disagrees"]
+    else:
+        assert "second_value" not in out
+        assert out["open"][0]["id"] == "C1"
+    assert G.verify(cid)["ok"]
+
+
+def test_materiality_checker_cannot_be_the_second_agent():
+    same = lambda *_: False
+    assert run_case(new_case(), "p", think, good, final=True, second=same,
+                    criticise=lambda *_: [], defend=lambda *_: None, critic_materiality=same) == {
+                        "ok": False, "error": "bad_request"}
+
+
+@pytest.mark.parametrize("engine_check", [False, True])
+def test_a_log_record_changed_during_the_run_is_found_only_with_the_engine_check(engine_check):
+    cid = new_case()
+
+    def tamper(*_):                                  # the last check before closing: the hash chain no longer matches
+        conn = document_store._connect()
+        try:
+            conn.cursor().execute("UPDATE court_log SET agent = 'someone-else' WHERE case_id = %s AND seq = 1", (cid,))
+            conn.commit()
+        finally:
+            conn.close()
+        return True
+
+    got = run_case(cid, "What happened to sales?", think, good, relevance=tamper, engine_check=engine_check)
+    assert G.verify(cid)["error"] == "chain_broken"
+    if engine_check:
+        assert got["ok"] is False and got["error"] == "chain_broken"
+    else:
+        assert got["ok"] is True and got["state"] == "closed"
+
+
+def test_the_engine_check_leaves_a_sound_run_closed_and_takes_only_a_bool():
+    got = run_case(new_case(), "What happened to sales?", think, good, engine_check=True)
+    assert got["ok"] is True and got["state"] == "closed"
+    assert run_case(new_case(), "What happened to sales?", think, good, engine_check=1) == {"ok": False, "error": "bad_request"}

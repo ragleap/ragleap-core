@@ -11,6 +11,7 @@ from ragleap_agents.agent import (
     HARD_MAX_STEPS,
     TRUSTED,
     Agent,
+    AgentChangedError,
     DelegateTool,
     Policy,
     ResumeError,
@@ -24,10 +25,11 @@ from ragleap_agents.skills import SkillCatalog, SkillError, load_skills, sign_sk
 from ragleap_agents.delegate import MAX_DEPTH_CEILING, Budget, delegate_policy, make_delegate_tool
 from ragleap_agents.state import AtomicStateStore, InMemoryStateStore, SQLiteStateStore, StateStore
 
-__version__ = "0.8.1"
+__version__ = "0.8.2"
 
 __all__ = [
     "Agent",
+    "AgentChangedError",
     "HARD_MAX_STEPS",
     "AtomicStateStore",
     "Budget",

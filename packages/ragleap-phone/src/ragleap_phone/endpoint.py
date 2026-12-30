@@ -126,7 +126,7 @@ class RtpCall(Call):
 
     @property
     def jitter_ms(self):
-        """Interarrival jitter in milliseconds (the RFC 3550 estimator, read in secondary sources), measured in arrival order before the
+        """Interarrival jitter in milliseconds (the estimator of RFC 3550 section 6.4.1), measured in arrival order before the
         reorder buffer; 0.0 until two packets have arrived. A float, so it is not part of counts."""
         return self._jitter.milliseconds
 
@@ -273,17 +273,31 @@ class RtpCall(Call):
             return
         self._dtmf_seen.append(key)
         self._dtmf_last = (p.timestamp, event, duration, end)
+        self._push_digit(DTMF_DIGITS[event], now)
+
+    def add_digit(self, digit):
+        """Accept a digit that arrived outside the media path, such as from a signalling event. It shares the backlog and
+        rate limits of the RFC 4733 path. Returns True when a dtmf event was queued."""
+        if self._ended:
+            return False
+        if not isinstance(digit, str) or len(digit) != 1 or digit not in DTMF_DIGITS:
+            self._own["dtmf_ignored"] += 1
+            return False
+        return self._push_digit(digit, self._clock())
+
+    def _push_digit(self, digit, now):
         if self._events.qsize() >= DTMF_BACKLOG:
             self._own["dtmf_backlog"] += 1
-            return
+            return False
         if now - self._dtmf_win_start >= 1.0:
             self._dtmf_win_start, self._dtmf_win_n = now, 0
         self._dtmf_win_n += 1
         if self._dtmf_win_n > self.config.max_dtmf_per_second:
             self._own["dtmf_limited"] += 1
-            return
+            return False
         self._own["dtmf_digits"] += 1
-        self._emit("dtmf", DTMF_DIGITS[event])
+        self._emit("dtmf", digit)
+        return True
 
     def poll(self):
         """Release held datagrams whose wait is over. The transport calls it every 20 ms. Does nothing when reorder_depth is 0."""

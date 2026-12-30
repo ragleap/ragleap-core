@@ -37,6 +37,11 @@ Design notes:
   accepts .add() afterward. Checks for an existing table via
   open_table()'s real ValueError-on-missing behavior, so this method is
   idempotent - calling it again just reopens the existing table.
+- Late interaction (multi-vector, MaxSim, cosine only) is opt-in and uses a
+  second table, "<table_name>_multivector". The caller supplies the token
+  vectors. LanceDB ranks and filters; the scores are computed here, because
+  LanceDB's _distance changed meaning between versions. All-zero vectors are
+  rejected. No ANN index is created, so this is for moderate table sizes.
 - supports_sparse() is False. LanceDB does support full-text search via
   fts_columns=/tantivy, but that surface was not implemented or tested
   in this release - honestly reporting False and falling back to dense-
@@ -97,6 +102,8 @@ class LanceDBBackend(VectorBackend):
         self._table = None
         self._dimensions = None
         self._tenant_field = True  # False only when an existing table has no tenant_id column and it could not be added
+        self._mv_table = None
+        self._mv_dimensions = None
         self._lock = threading.Lock()
 
         os.makedirs(uri, exist_ok=True)
@@ -217,6 +224,129 @@ class LanceDBBackend(VectorBackend):
             })
         return results
 
+    # ---- late interaction (multi-vector, MaxSim); opt-in, separate table -------------------------------------
+
+    @property
+    def multivector_table_name(self) -> str:
+        return f"{self.table_name}_multivector"
+
+    def init_multivector_schema(self, dimensions: int) -> None:
+        """Create or reopen the multi-vector table (one row per chunk, a list of token vectors per row)."""
+        import lancedb
+        import pyarrow as pa
+
+        if not isinstance(dimensions, int) or isinstance(dimensions, bool) or dimensions < 1:
+            raise ValueError("dimensions must be a positive integer")
+        if self._db is None:
+            self._db = lancedb.connect(self.uri)
+        self._mv_dimensions = dimensions
+        name = self.multivector_table_name
+        try:
+            self._mv_table = self._db.open_table(name)
+            logger.info(f"LanceDBBackend: opened existing multi-vector table '{name}'")
+        except ValueError:
+            schema = pa.schema([
+                pa.field("id", pa.string()),
+                pa.field("vector", pa.list_(pa.list_(pa.float32(), dimensions))),
+                pa.field("text", pa.string()),
+                pa.field("document_id", pa.string()),
+                pa.field("document_name", pa.string()),
+                pa.field("chunk_index", pa.int64()),
+                pa.field("token_count", pa.int64()),
+                pa.field("tenant_id", pa.string()),
+            ])
+            self._mv_table = self._db.create_table(name, schema=schema)
+            logger.info(f"LanceDBBackend: created multi-vector table '{name}' (dimensions={dimensions}) at {self.uri}")
+
+    def _open_multivector_if_present(self):
+        """The multi-vector table if it exists, even when this instance never called init_multivector_schema (so a
+        document is deleted completely, whichever instance deletes it)."""
+        if self._mv_table is None and self._db is not None:
+            try:
+                self._mv_table = self._db.open_table(self.multivector_table_name)
+            except ValueError:
+                return None
+        return self._mv_table
+
+    @staticmethod
+    def _unit(vector) -> List[float]:
+        norm = sum(float(x) * float(x) for x in vector) ** 0.5
+        return [float(x) / norm for x in vector] if norm > 0 else [0.0] * len(vector)
+
+    @classmethod
+    def _maxsim(cls, unit_queries, doc_vectors) -> float:
+        docs = [cls._unit(d) for d in doc_vectors]
+        if not docs:
+            return 0.0
+        return sum(max(sum(a * b for a, b in zip(q, d)) for d in docs) for q in unit_queries)
+
+    def _check_vectors(self, vectors, what: str) -> List[List[float]]:
+        if self._mv_table is None or self._mv_dimensions is None:
+            raise RuntimeError("call init_multivector_schema(dimensions) first")
+        if not isinstance(vectors, (list, tuple)) or len(vectors) == 0:
+            raise ValueError(f"{what} must be a non-empty list of vectors")
+        out = []
+        for i, v in enumerate(vectors):
+            if not isinstance(v, (list, tuple)) or len(v) != self._mv_dimensions:
+                raise ValueError(f"{what}[{i}] must be a list of {self._mv_dimensions} numbers")
+            row = [float(x) for x in v]
+            if not any(row):
+                raise ValueError(f"{what}[{i}] is all zeros; remove padding vectors before calling")
+            out.append(row)
+        return out
+
+    def insert_chunk_multivector(
+        self, document_id: str, document_name: str, chunk_index: int,
+        text: str, token_count: int, vectors: List[List[float]], metadata: Dict,
+    ) -> None:
+        """Store (or replace, same document_id and chunk_index) the token vectors of one chunk."""
+        checked = self._check_vectors(vectors, "vectors")
+        row = {
+            "id": self._vector_key(document_id, chunk_index),
+            "vector": checked,
+            "text": text,
+            "document_id": document_id,
+            "document_name": document_name,
+            "chunk_index": chunk_index,
+            "token_count": token_count or 0,
+            "tenant_id": str(metadata["tenant_id"]) if metadata and metadata.get("tenant_id") is not None else None,
+        }
+        with self._lock:
+            (self._mv_table.merge_insert("id")
+                .when_matched_update_all()
+                .when_not_matched_insert_all()
+                .execute([row]))
+
+    def search_multivector(
+        self, query_vectors: List[List[float]], top_k: int, metadata_filter: Optional[Dict] = None,
+    ) -> List[Dict]:
+        """MaxSim search: for every query vector the best cosine against a chunk's vectors, summed (cosine only)."""
+        if self._mv_table is None:
+            return []
+        if not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 1:
+            raise ValueError("top_k must be a positive integer")
+        queries = self._check_vectors(query_vectors, "query_vectors")
+        query = self._mv_table.search(queries).metric("cosine").limit(top_k)
+        where = self._build_where(metadata_filter)
+        if where:
+            query = query.where(where, prefilter=True)
+        n = len(queries)
+        unit_queries = [self._unit(q) for q in queries]
+        results = []
+        for r in query.to_list():
+            distance = float(r.get("_distance", 0.0))
+            maxsim = self._maxsim(unit_queries, r.get("vector") or [])
+            results.append({
+                "chunk_id": r.get("id"),
+                "text": r.get("text"),
+                "maxsim_score": round(maxsim, 6),
+                "similarity_score": round(max(0.0, min(1.0, 0.5 + maxsim / (2.0 * n))), 4),
+                "document_id": r.get("document_id"),
+                "document_name": r.get("document_name"),
+                "chunk_index": r.get("chunk_index"),
+            })
+        return results
+
     def supports_sparse(self) -> bool:
         return False
 
@@ -233,6 +363,11 @@ class LanceDBBackend(VectorBackend):
             if self._table is not None:
                 where = self._build_where({"document_id": doc_id})
                 chunk_count = self._table.count_rows(filter=where)
+            mv = self._open_multivector_if_present()
+            if mv is not None:
+                # the same chunks can be stored as one vector and as token vectors: count the larger set
+                where = self._build_where({"document_id": doc_id})
+                chunk_count = max(chunk_count, mv.count_rows(filter=where))
             results.append({
                 "document_id": doc_id, "filename": filename, "uploaded_at": uploaded_at,
                 "metadata": json.loads(metadata_json), "chunk_count": chunk_count,
@@ -244,10 +379,17 @@ class LanceDBBackend(VectorBackend):
             if self._table is not None:
                 where = self._build_where({"document_id": document_id})
                 self._table.delete(where)
+            mv = self._open_multivector_if_present()
+            if mv is not None:
+                mv.delete(self._build_where({"document_id": document_id}))
             cur = self._conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
             deleted = cur.rowcount > 0
             self._conn.commit()
         return deleted
+
+    def get_document_metadata(self, document_id: str) -> Optional[Dict]:
+        row = self._conn.execute("SELECT metadata FROM documents WHERE id = ?", (document_id,)).fetchone()
+        return json.loads(row[0] or "{}") if row else None
 
     def get_document_filename(self, document_id: str) -> Optional[str]:
         row = self._conn.execute(

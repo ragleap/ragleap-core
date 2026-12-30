@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ragleap-trace"
-version = "0.1.0"
+version = "0.2.0"
 description = "Dependency-free tracing for RagLeap: spans with hard limits, privacy-safe by default"
 readme = "README.md"
 requires-python = ">=3.10"

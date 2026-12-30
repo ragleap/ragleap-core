@@ -18,7 +18,7 @@ def make():
 
 
 def test_zero_dependencies_and_version():
-    assert rt.__version__ == "0.1.0"
+    assert rt.__version__ == "0.2.0"
 
 
 def test_span_recorded_with_timing_and_attributes():

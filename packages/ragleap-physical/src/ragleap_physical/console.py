@@ -12,6 +12,9 @@ Routes (JSON):
   POST /v1/stop               {}: safe state, no approval needed
   POST /v1/clear-stop         {}: leave the safe state
 
+A clear that a new stop overtook is answered with 409, the error code "still_stopped" and "stopped": true: the bridge is still stopped.
+"audit_recorded": false in the reply to a stop or a clear means that the audit sink refused a record.
+
 Each connection is served in its own thread, at most MAX_CONNECTIONS at once (the next one is refused at once with 503). A client that stalls,
 or an apply that is still running, therefore never holds a stop request. Every Bridge method except stop() takes the Bridge's lock, and stop() never waits for it.
 """
@@ -310,14 +313,19 @@ def make_console(bridge: Bridge, tokens: Mapping[str, str], host: str = "127.0.0
                 stopping = self.path == "/v1/stop"
 
                 def stop_or_clear() -> None:
+                    unrecorded = {}
                     try:
                         bridge.stop() if stopping else bridge.clear_stop()
                     except Exception as exc:
                         # only the audit sink failed: answer with the state the Bridge is in, not with an error
                         if not getattr(exc, "_from_audit_sink", False) or exc.__context__ is not None:
                             raise
-                        return self._send(200, {"stopped": bridge._stop_flag.is_set(), "audit_recorded": False})
-                    self._send(200, {"stopped": stopping})
+                        unrecorded = {"audit_recorded": False}
+                    stopped = bridge._stop_flag.is_set()
+                    if stopped and not stopping:  # a new stop overtook this clear
+                        error = {"code": "still_stopped", "message": "a new stop arrived; the bridge is still stopped"}
+                        return self._send(409, {"error": error, "stopped": True, **unrecorded})
+                    self._send(200, {"stopped": stopped if unrecorded else stopping, **unrecorded})
 
                 return self._domain(stop_or_clear)
 

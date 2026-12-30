@@ -36,6 +36,7 @@ from __future__ import annotations
 import collections
 import dataclasses
 import logging
+import math
 import re
 import threading
 import time
@@ -111,8 +112,14 @@ class RateLimit:
     def __post_init__(self) -> None:
         if isinstance(self.calls, bool) or not isinstance(self.calls, int) or self.calls < 1:
             raise McpConfigError("RateLimit.calls must be a positive integer")
-        if isinstance(self.per_seconds, bool) or not isinstance(self.per_seconds, (int, float)) or self.per_seconds <= 0:
+        if isinstance(self.per_seconds, bool) or not isinstance(self.per_seconds, (int, float)):
             raise McpConfigError("RateLimit.per_seconds must be a positive number")
+        try:
+            valid_window = math.isfinite(float(self.per_seconds)) and self.per_seconds > 0
+        except OverflowError:
+            valid_window = False
+        if not valid_window:
+            raise McpConfigError("RateLimit.per_seconds must be a finite positive number")
 
 
 class _Window:
