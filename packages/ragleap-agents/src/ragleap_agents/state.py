@@ -50,20 +50,21 @@ class InMemoryStateStore:
         self._lock = threading.Lock()
 
     def save(self, run_id: str, state: Dict[str, Any]) -> None:
-        text = json.dumps(state)
+        text = _serialize(run_id, state)
         with self._lock:
             self._data[run_id] = text
 
     def load(self, run_id: str) -> Optional[Dict[str, Any]]:
+        _check_run_id(run_id)
         with self._lock:
             text = self._data.get(run_id)
-        return None if text is None else json.loads(text)
+        return None if text is None else _parse(run_id, text)
 
     def save_if_status(self, run_id: str, state: Dict[str, Any], expected_status: str) -> bool:
-        text = json.dumps(state)
+        text = _serialize(run_id, state)
         with self._lock:
             current = self._data.get(run_id)
-            if current is None or json.loads(current).get("status") != expected_status:
+            if current is None or _parse(run_id, current).get("status") != expected_status:
                 return False
             self._data[run_id] = text
         return True
@@ -79,13 +80,59 @@ def _check_state(run_id: str, state: Any) -> None:
         raise ValueError("invalid run state: it must be a dict whose run_id matches and whose status is known")
 
 
+def _check_json_value(value: Any, active: Optional[set] = None) -> None:
+    if value is None or type(value) in (str, bool, int):
+        return
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("run state must contain only finite JSON numbers")
+        return
+    if type(value) not in (list, dict):
+        raise ValueError("run state must contain only JSON-compatible values")
+    if active is None:
+        active = set()
+    identity = id(value)
+    if identity in active:
+        raise ValueError("run state must not contain cycles")
+    active.add(identity)
+    try:
+        if type(value) is list:
+            for item in value:
+                _check_json_value(item, active)
+        else:
+            for key, item in value.items():
+                if type(key) is not str:
+                    raise ValueError("run state object keys must be strings")
+                _check_json_value(item, active)
+    finally:
+        active.remove(identity)
+
+
+def _serialize(run_id: str, state: Any) -> str:
+    _check_run_id(run_id)
+    _check_state(run_id, state)
+    try:
+        _check_json_value(state)
+        return json.dumps(state, allow_nan=False)
+    except (TypeError, ValueError, OverflowError, RecursionError):
+        raise ValueError("run state must contain only JSON-compatible values") from None
+
+
+def _reject_json_constant(_value: str) -> None:
+    raise ValueError("non-standard JSON constant")
+
+
 def _parse(run_id: str, text: Any) -> Dict[str, Any]:
     try:
-        state = json.loads(text)
+        state = json.loads(text, parse_constant=_reject_json_constant)
     except (TypeError, ValueError):
         raise ValueError("stored run state is corrupt") from None
     if not isinstance(state, dict) or state.get("run_id") != run_id or state.get("status") not in _STATUSES:
         raise ValueError("stored run state is corrupt")
+    try:
+        _check_json_value(state)
+    except ValueError:
+        raise ValueError("stored run state is corrupt") from None
     return state
 
 
@@ -124,9 +171,7 @@ class SQLiteStateStore:
             conn.close()
 
     def save(self, run_id: str, state: Dict[str, Any]) -> None:
-        _check_run_id(run_id)
-        _check_state(run_id, state)
-        text = json.dumps(state)
+        text = _serialize(run_id, state)
         with self._db() as db:
             db.execute("INSERT OR REPLACE INTO runs (run_id, state, updated) VALUES (?, ?, ?)", (run_id, text, time.time()))
 
@@ -137,9 +182,7 @@ class SQLiteStateStore:
         return None if row is None else _parse(run_id, row[0])
 
     def save_if_status(self, run_id: str, state: Dict[str, Any], expected_status: str) -> bool:
-        _check_run_id(run_id)
-        _check_state(run_id, state)
-        text = json.dumps(state)
+        text = _serialize(run_id, state)
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
             try:
