@@ -197,4 +197,34 @@ class RedisBackendTest {
         assertEquals(4, seen.size());
         assertEquals(List.of("DEL", "k1"), seen.get(3));
     }
+
+    @Test
+    void initSchemaDoesNotCreateAnIndexAfterAnUnrelatedError(@TempDir Path tmp) throws Exception {
+        List<String> replies = List.of("*1\r\n*2\r\n$4\r\nname\r\n$6\r\nsearch\r\n", "-NOPERM example denied\r\n");
+        try (java.net.ServerSocket ss = new java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))) {
+            Thread th = new Thread(() -> {
+                try (java.net.Socket s = ss.accept()) {
+                    java.io.InputStream in = new java.io.BufferedInputStream(s.getInputStream());
+                    for (String reply : replies) {
+                        int n = Integer.parseInt(readLine(in).substring(1));
+                        for (int k = 0; k < n; k++) {
+                            int len = Integer.parseInt(readLine(in).substring(1));
+                            in.readNBytes(len + 2);
+                        }
+                        s.getOutputStream().write(reply.getBytes(StandardCharsets.UTF_8));
+                        s.getOutputStream().flush();
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            });
+            th.start();
+            try (RedisBackend be = new RedisBackend("redis://127.0.0.1:" + ss.getLocalPort(), "idx", "p:",
+                    tmp.resolve("r.sqlite3").toString())) {
+                java.sql.SQLException e = assertThrows(java.sql.SQLException.class, () -> be.initSchema(8));
+                assertEquals(true, e.getMessage().contains("NOPERM"));
+            }
+            th.join(5000);
+        }
+    }
 }
