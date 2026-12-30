@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Redis embedding-cache prefixes reject glob syntax and other unsafe characters before connecting.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
