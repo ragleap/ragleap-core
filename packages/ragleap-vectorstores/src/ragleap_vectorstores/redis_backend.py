@@ -115,6 +115,20 @@ def _escape_tag(value: str) -> str:
     return "".join(f"\\{c}" if c in _TAG_SPECIAL_CHARS else c for c in str(value))
 
 
+def _is_missing_index_error(error: Exception) -> bool:
+    """Recognize only the known RediSearch missing-index error variants."""
+    message = " ".join(str(error).lower().split())
+    return any(
+        marker in message
+        for marker in (
+            "unknown index name",
+            "index not found",
+            "no such index",
+            "search_index_not_found",
+        )
+    )
+
+
 class RedisBackend(VectorBackend):
     def __init__(
         self,
@@ -230,8 +244,9 @@ class RedisBackend(VectorBackend):
                 )
             logger.info(f"RedisBackend: index '{self.index_name}' already exists, reusing it")
             return
-        except Exception:
-            pass  # index doesn't exist yet - fall through and create it
+        except redis.exceptions.ResponseError as exc:
+            if not _is_missing_index_error(exc):
+                raise
 
         schema = (
             TagField("document_id", case_sensitive=True),
