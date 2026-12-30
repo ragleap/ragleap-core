@@ -64,7 +64,7 @@ The Runs tab of the dashboard shows sub-agent runs under their parent and has a 
 
 - One delegation at a time per run: a parent waits for its child. The limit of children working at the same moment matters when several requests delegate together.
 - Each child costs extra model calls. The caps above are the control; start with the defaults.
-- A child that was running when the server restarted stays "running" until you cancel it (or the cancel call finds it idle for 15 minutes).
+- A child that was running when the server restarted is not resumed, and nothing is marked at startup. It stays "running" until the sweep fails it, usually 15 to 20 minutes after its last save (see "Runs that die"); the sweep needs a running server that is the scheduler leader, and without one the child stays "running". A cancel ends such a child at once only when it has been idle for 15 minutes; before that it only sets a flag.
 - Not included yet: a research skill built on this.
 
 ## The start record binds what the child can do, what it was told and its taint
@@ -105,7 +105,7 @@ A child's token budget and slot are reserved with ONE statement on the parent's 
 
 A tool with no declared effect class (or one the gate does not know) is never started (`undeclared_effect`), and a run whose handler no longer resolves is refused at verification as `unknown_tool_handler`, not as a changed tool list.
 
-Limits: the per-parent counter equals the per-tree bound only while the depth limit is 1 (a scope guard refuses reservations below the first level). The sweep of orphaned reservations still runs only when a spawn is refused.
+Limits: the per-parent counter equals the per-tree bound only while the depth limit is 1 (a scope guard refuses reservations below the first level). A reservation held by a child that died while it was running is released by the five-minute sweep (see "Runs that die") or when a spawn of the same parent is refused, whichever comes first; both wait for the stale limit of 15 minutes.
 
 ## One grant, one child
 
@@ -126,3 +126,20 @@ Limit: a run that stays silent for longer than the limit while it is really work
 ## Rule changes while a sub-agent waits
 
 The start record also holds one digest of the declared rules of all built-in tools. When a sub-agent goes on after a wait and the digest differs (an upgrade changed the rules), or its record is older and has none, the audit event `subagent_rules_at_resume` carries both values. The sub-agent carries on, and each action is judged by the rules in force at that time. The digest covers declared rules, not how a tool's code behaves. Apply `db/schema.sql` before upgrading: without the new column, sub-agents cannot start or go on.
+
+## The design list and its tests
+
+The design of the sub-agent runner has eight points. Each one has at least one test that proves it. The tests are in `tests/test_subagents.py` unless another file is named.
+
+| # | Point | Proven by |
+|---|---|---|
+| 1 | Depth and the number of children are limited | `test_the_number_of_children_is_limited`, `test_the_gate_refuses_a_spawn_when_the_switch_is_off_or_the_limits_are_reached`, `test_concurrent_reservations_are_exact_and_every_refusal_has_its_own_true_reason` |
+| 2 | A child cannot delegate | `test_the_tool_lists_roles_and_limits_and_is_offered_only_to_top_level_runs`, `test_a_child_that_tries_to_delegate_is_refused_and_no_grandchild_exists`, `test_no_reservation_is_placed_against_a_parent_that_is_itself_a_child` |
+| 3 | One token cap stops the whole tree, and what a child spends counts | `test_the_tree_cap_stops_the_whole_tree`, `test_the_running_tree_cap_still_stops_a_child_whose_budget_was_reserved`; `test_the_childs_own_spending_counts_towards_the_tree_cap` in `tests/test_subagent_design_list.py` |
+| 4 | Cancelling a run stops its children, waiting or working | `test_cancelling_the_parent_while_on_hold_cancels_the_child_and_nothing_resumes`; `test_cancel_goes_down_the_tree_and_leaves_finished_runs_alone` in `tests/test_agent_run_tree.py`; `test_cancelling_the_parent_stops_a_child_that_is_working` in `tests/test_subagent_design_list.py` |
+| 5 | Taint goes from child to parent and from parent to child | `test_a_parent_becomes_tainted_when_a_child_read_outside_content`, `test_a_parent_becomes_tainted_when_a_childs_fetch_has_an_unknown_outcome`, `test_a_child_of_a_tainted_parent_is_tainted_and_its_outbound_action_needs_approval` |
+| 6 | Every child action goes through the approval gate | `test_tool_output_has_no_authority_with_or_without_a_receipt`, `test_a_child_of_a_sensitive_parent_needs_approval_for_every_action_even_in_full_mode`, `test_delegated_approval_receipts` |
+| 7 | A child that was running at a restart ends as failed (by the sweep, not at startup) | `test_a_running_child_nobody_works_on_any_more_is_ended_and_released` and `test_the_sweep_gives_a_dead_childs_reservation_back_and_leaves_a_live_parent_alone` in `tests/test_reservation_reconcile.py` |
+| 8 | The schema can be applied twice | `test_the_upgrade_block_changes_an_old_constraint_and_is_safe_to_run_twice` in `tests/test_agent_run_tree.py`; the `world` fixture of `tests/test_tenant_rls.py`, which applies the whole schema twice to a new database |
+
+A cancel does not interrupt an action that has already been sent. A working child stops before its next step.
