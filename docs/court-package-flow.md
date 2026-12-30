@@ -40,7 +40,7 @@ Other reasons are `no_claims`, `unknown_claim` (a claim that is not in the ledge
 
 ## decide_from
 
-`decide_from(evaluation, package_id, budget_left)` gives the same states from the answer of `evaluate` in [court-closure](court-closure.md), which reads the case file and the whole proof log and recomputes the hash chain. A package is closed only when that answer says so and lists no reason. An answer that cannot be used gives `bad_evaluation`. The run loop does not use it yet.
+`decide_from(evaluation, package_id, budget_left)` gives the same states from the answer of `evaluate` in [court-closure](court-closure.md), which reads the case file and the whole proof log and recomputes the hash chain. A package is closed only when that answer says so and lists no reason. An answer that cannot be used gives `bad_evaluation`. The run loop uses it as a second check before it closes, when `engine_check=True`.
 
 ## fusion_status
 

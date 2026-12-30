@@ -20,7 +20,7 @@ from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
-from core.court import critic_proposals, crossexam, forensics, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
+from core.court import closure, critic_proposals, crossexam, forensics, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
 from core.court import tokens as tokens_
 from core.court import packages as work
 from core.court import registry as teams
@@ -179,6 +179,19 @@ def _write(case_id, entries):
         if not got["ok"]:
             return got
     return None
+
+
+def _engine(case_id, refs):
+    """What core/court/closure.py says about the package of this run, as `package_flow.decide_from` gives it."""
+    file, integrity = ledger.case_file(case_id), ledger.verify_integrity(case_id)
+    records, chain = _records(case_id), prooflog.verify(case_id)
+    if records is None:
+        return {"ok": False, "error": "unreadable_case"}
+    for part in (file, integrity, chain):
+        if not part["ok"]:
+            return part
+    judged = closure.evaluate(file, records, chain, integrity, [{"id": PACKAGE, "claims": refs, "replication": None}])
+    return package_flow.decide_from(judged, PACKAGE, 0) if judged["ok"] else judged
 
 
 def _next_way(case_id, ladder, registered, limits):
@@ -347,7 +360,7 @@ def _cross_examine(case_id, claims, claim_questions, criticise, defend, relevanc
 
 def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None, ladder=None,
              registered=None, imagine=None, report=False, bench=None, packages=False, fits=None, relevance=None, bench_families=None,
-             final=False, second=None, critic_materiality=None):
+             final=False, second=None, critic_materiality=None, engine_check=False):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     If supplied, fits(question, claim, evidence) is the per-claim relevance check. Its existing refusal contract is unchanged.
@@ -360,6 +373,7 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
     Separate callbacks are not proof of independence: the host must supply independently justified
     decisions or omit the checker.
     bench_families is a host-supplied list of canonical, distinct model-family identifiers in bench order.
+    With engine_check=True a run closes only if core/court/closure.py, reading the case file and the whole log, also says closed.
     Returns {"ok": True, "state": "closed" | "cannot decide", "claims", "open", "rounds"}. A round that changes nothing ends the run."""
     if not (_text(problem) and callable(think) and callable(answer) and type(rounds) is int and 0 < rounds <= MAX_ROUNDS
             and (criticise is None and defend is None or callable(criticise) and callable(defend))):
@@ -374,6 +388,8 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
     if second is not None and not (callable(second) and final is True and second is not answer):
         return {"ok": False, "error": "bad_request"}
     values = {}
+    if type(engine_check) is not bool:
+        return {"ok": False, "error": "bad_request"}
     if type(final) is not bool:
         return {"ok": False, "error": "bad_request"}
     if ((relevance is not None and (not callable(relevance)
@@ -500,7 +516,7 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
             if failed:
                 return failed
         team.finish()
-    out = _finish(case_id, problem, questions, claims, reasons, done, criticise, defend, relevance, evidence, critic_materiality)
+    out = _finish(case_id, problem, questions, claims, reasons, done, criticise, defend, relevance, evidence, critic_materiality, engine_check)
     if second and out["ok"] and out["state"] == "closed":
         mine = next((values.get(q) for q, text in questions.items() if text == problem), None)
         failed = _second_opinion(case_id, problem, evidence, second, mine, out)
@@ -579,7 +595,7 @@ def _hypotheses(case_id, problem, questions, evidence, imagine, out):
     return None
 
 
-def _finish(case_id, problem, questions, claims, reasons, rounds, criticise, defend, relevance, evidence, materiality):
+def _finish(case_id, problem, questions, claims, reasons, rounds, criticise, defend, relevance, evidence, materiality, engine_check):
     open_ = [{"id": q, "question": text, "why": reasons.get(q, ["no_answer"])} for q, text in questions.items() if q not in claims]
     refs = list(claims.values())
     closed = False
@@ -636,6 +652,12 @@ def _finish(case_id, problem, questions, claims, reasons, rounds, criticise, def
             return checked
         closed = checked["closed"]
         open_ = [{"id": r["claim"], "question": "", "why": [r["code"]]} for r in checked["reasons"]]
+        if closed and engine_check:         # the closure engine reads the case file and the whole log again; both must say closed
+            judged = _engine(case_id, refs)
+            if not judged["ok"]:
+                return judged
+            closed = judged["state"] == "closed"
+            open_ = [{"id": r.get("claim", ""), "question": "", "why": [r["code"]]} for r in judged["reasons"]]
         if open_:
             noted = prooflog.append(case_id, "note", "orchestrator",
                                     {"missing": ["claim %s: %s" % (o["id"], o["why"][0]) for o in open_][:50]})

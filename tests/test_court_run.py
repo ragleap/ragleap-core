@@ -627,3 +627,30 @@ def test_materiality_checker_cannot_be_the_second_agent():
     assert run_case(new_case(), "p", think, good, final=True, second=same,
                     criticise=lambda *_: [], defend=lambda *_: None, critic_materiality=same) == {
                         "ok": False, "error": "bad_request"}
+
+
+@pytest.mark.parametrize("engine_check", [False, True])
+def test_a_log_record_changed_during_the_run_is_found_only_with_the_engine_check(engine_check):
+    cid = new_case()
+
+    def tamper(*_):                                  # the last check before closing: the hash chain no longer matches
+        conn = document_store._connect()
+        try:
+            conn.cursor().execute("UPDATE court_log SET agent = 'someone-else' WHERE case_id = %s AND seq = 1", (cid,))
+            conn.commit()
+        finally:
+            conn.close()
+        return True
+
+    got = run_case(cid, "What happened to sales?", think, good, relevance=tamper, engine_check=engine_check)
+    assert G.verify(cid)["error"] == "chain_broken"
+    if engine_check:
+        assert got["ok"] is False and got["error"] == "chain_broken"
+    else:
+        assert got["ok"] is True and got["state"] == "closed"
+
+
+def test_the_engine_check_leaves_a_sound_run_closed_and_takes_only_a_bool():
+    got = run_case(new_case(), "What happened to sales?", think, good, engine_check=True)
+    assert got["ok"] is True and got["state"] == "closed"
+    assert run_case(new_case(), "What happened to sales?", think, good, engine_check=1) == {"ok": False, "error": "bad_request"}
