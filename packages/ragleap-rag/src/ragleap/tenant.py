@@ -45,7 +45,12 @@ class TenantRagLeap:
         return self.tenant_id + ":" + session_id
 
     def _merge_metadata(self, metadata):
-        md = dict(metadata or {})
+        if metadata is None:
+            md = {}
+        elif isinstance(metadata, dict):
+            md = dict(metadata)
+        else:
+            raise TypeError("metadata must be a dictionary or None")
         if "tenant_id" in md and md["tenant_id"] != self.tenant_id:
             raise ValueError("metadata sets a different tenant_id than this view")
         md["tenant_id"] = self.tenant_id
