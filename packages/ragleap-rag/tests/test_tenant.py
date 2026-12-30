@@ -65,6 +65,20 @@ def test_every_ingest_kind_tags_metadata(name, args):
     assert len(rec.calls) == n
 
 
+@pytest.mark.parametrize(
+    "metadata",
+    ["not-a-dict", [("team", "x")], (("team", "x"),), 1],
+)
+def test_tenant_ingest_rejects_non_dictionary_metadata(metadata):
+    rec = _Rec()
+    view = TenantRagLeap(rec, "acme")
+
+    with pytest.raises(TypeError, match="metadata must be a dictionary"):
+        view.ingest_text("f.txt", "content", metadata=metadata)
+
+    assert rec.calls == []
+
+
 def test_search_methods_merge_filter_and_prefix_session():
     rec = _Rec()
     view = TenantRagLeap(rec, "acme")
