@@ -109,7 +109,12 @@ class MujocoAdapter(Adapter):
         while self._d.time < to_sim_time_s - 1e-12 and n < max_steps and not self._stopped:
             self._mj.mj_step(self._m, self._d)
             self._step, n = self._step + 1, n + 1
+        if self._stopped:  # a step that was running when stop() landed has written its own velocity
+            self._zero_velocity()
         return self._d.time >= to_sim_time_s - 1e-12
+
+    def _zero_velocity(self) -> None:
+        """The servo adapter overrides this; the observe-only adapter keeps its state."""
 
     def stop(self) -> None:
         self._stopped = True
@@ -241,6 +246,9 @@ class MujocoServoAdapter(MujocoAdapter):
     def stop(self) -> None:
         super().stop()
         self._hold()
+        self._zero_velocity()
+
+    def _zero_velocity(self) -> None:
         self._d.qvel[:] = 0.0  # hold means zero velocity, as the adapter contract says
         self._mj.mj_forward(self._m, self._d)
 

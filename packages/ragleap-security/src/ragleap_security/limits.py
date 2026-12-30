@@ -1,6 +1,7 @@
 """Hard limits for untrusted input: size, nesting depth, node count, and deadlines."""
 from __future__ import annotations
 
+import math
 import time
 from typing import Any, BinaryIO
 
@@ -61,10 +62,16 @@ class Deadline:
     """A monotonic deadline. Use check() inside loops that handle untrusted work."""
 
     def __init__(self, seconds: float, clock=time.monotonic):
-        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds < 0:
-            raise ValueError("seconds must be a non-negative number")
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+            raise ValueError("seconds must be a finite non-negative number")
+        try:
+            duration = float(seconds)
+        except OverflowError:
+            raise ValueError("seconds must be a finite non-negative number") from None
+        if not math.isfinite(duration) or duration < 0:
+            raise ValueError("seconds must be a finite non-negative number")
         self._clock = clock
-        self._end = clock() + float(seconds)
+        self._end = clock() + duration
 
     def remaining(self) -> float:
         return max(0.0, self._end - self._clock())

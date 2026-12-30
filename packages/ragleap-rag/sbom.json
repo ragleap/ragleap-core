@@ -140,7 +140,7 @@
       "version": "6.0.5"
     },
     {
-      "bom-ref": "annotated-types==0.8.0",
+      "bom-ref": "annotated-types==0.9.0",
       "description": "Reusable constraint types to use with typing.Annotated",
       "externalReferences": [
         {
@@ -168,9 +168,9 @@
         }
       ],
       "name": "annotated-types",
-      "purl": "pkg:pypi/annotated-types@0.8.0",
+      "purl": "pkg:pypi/annotated-types@0.9.0",
       "type": "library",
-      "version": "0.8.0"
+      "version": "0.9.0"
     },
     {
       "bom-ref": "anthropic==2.25.0",
@@ -207,7 +207,7 @@
       "version": "2.25.0"
     },
     {
-      "bom-ref": "anyio==4.16.0",
+      "bom-ref": "anyio==4.17.0",
       "description": "High-level concurrency and networking framework on top of asyncio or Trio",
       "externalReferences": [
         {
@@ -240,9 +240,9 @@
         }
       ],
       "name": "anyio",
-      "purl": "pkg:pypi/anyio@4.16.0",
+      "purl": "pkg:pypi/anyio@4.17.0",
       "type": "library",
-      "version": "4.16.0"
+      "version": "4.17.0"
     },
     {
       "bom-ref": "arrow==1.4.0",
@@ -502,7 +502,7 @@
       "version": "2.1.1"
     },
     {
-      "bom-ref": "chardet==7.7.0",
+      "bom-ref": "chardet==7.8.0",
       "description": "Universal character encoding detector",
       "externalReferences": [
         {
@@ -540,9 +540,9 @@
         }
       ],
       "name": "chardet",
-      "purl": "pkg:pypi/chardet@7.7.0",
+      "purl": "pkg:pypi/chardet@7.8.0",
       "type": "library",
-      "version": "7.7.0"
+      "version": "7.8.0"
     },
     {
       "bom-ref": "charset-normalizer==3.5.3",
@@ -1488,7 +1488,7 @@
       "version": "1.0.9"
     },
     {
-      "bom-ref": "httpcore2==2.18.1",
+      "bom-ref": "httpcore2==2.18.4",
       "description": "A minimal low-level HTTP client.",
       "externalReferences": [
         {
@@ -1516,9 +1516,9 @@
         }
       ],
       "name": "httpcore2",
-      "purl": "pkg:pypi/httpcore2@2.18.1",
+      "purl": "pkg:pypi/httpcore2@2.18.4",
       "type": "library",
-      "version": "2.18.1"
+      "version": "2.18.4"
     },
     {
       "bom-ref": "httpx==0.28.1",
@@ -1571,7 +1571,7 @@
       "version": "0.28.1"
     },
     {
-      "bom-ref": "httpx2==2.18.1",
+      "bom-ref": "httpx2==2.18.4",
       "description": "The next generation HTTP client.",
       "externalReferences": [
         {
@@ -1592,16 +1592,14 @@
       ],
       "licenses": [
         {
-          "license": {
-            "acknowledgement": "declared",
-            "id": "BSD-3-Clause"
-          }
+          "acknowledgement": "declared",
+          "expression": "BSD-3-Clause AND MIT"
         }
       ],
       "name": "httpx2",
-      "purl": "pkg:pypi/httpx2@2.18.1",
+      "purl": "pkg:pypi/httpx2@2.18.4",
       "type": "library",
-      "version": "2.18.1"
+      "version": "2.18.4"
     },
     {
       "bom-ref": "huggingface_hub==2.8.0",
@@ -1824,7 +1822,7 @@
       "version": "1.8.0"
     },
     {
-      "bom-ref": "jsonpointer==3.12",
+      "bom-ref": "jsonpointer==3.13",
       "description": "Identify specific nodes in a JSON document (RFC 6901) ",
       "externalReferences": [
         {
@@ -1842,9 +1840,9 @@
         }
       ],
       "name": "jsonpointer",
-      "purl": "pkg:pypi/jsonpointer@3.12",
+      "purl": "pkg:pypi/jsonpointer@3.13",
       "type": "library",
-      "version": "3.12"
+      "version": "3.13"
     },
     {
       "bom-ref": "jsonschema==4.26.0",
@@ -2038,7 +2036,7 @@
       "version": "6.2.1"
     },
     {
-      "bom-ref": "lxml_html_clean==0.4.8",
+      "bom-ref": "lxml_html_clean==0.4.9",
       "description": "HTML cleaner from lxml project",
       "externalReferences": [
         {
@@ -2061,9 +2059,9 @@
         }
       ],
       "name": "lxml_html_clean",
-      "purl": "pkg:pypi/lxml-html-clean@0.4.8",
+      "purl": "pkg:pypi/lxml-html-clean@0.4.9",
       "type": "library",
-      "version": "0.4.8"
+      "version": "0.4.9"
     },
     {
       "bom-ref": "msgspec==0.22.0",
@@ -2208,7 +2206,7 @@
       "version": "1.32.0"
     },
     {
-      "bom-ref": "openai==3.76.0",
+      "bom-ref": "openai==3.76.1",
       "description": "The official Python library for the openai API",
       "externalReferences": [
         {
@@ -2231,9 +2229,9 @@
         }
       ],
       "name": "openai",
-      "purl": "pkg:pypi/openai@3.76.0",
+      "purl": "pkg:pypi/openai@3.76.1",
       "type": "library",
-      "version": "3.76.0"
+      "version": "3.76.1"
     },
     {
       "bom-ref": "openpyxl==3.1.5",
@@ -2956,7 +2954,7 @@
       "version": "2.50.5"
     },
     {
-      "bom-ref": "pymilvus==3.0.5",
+      "bom-ref": "pymilvus==3.0.7",
       "description": "Python SDK for Milvus",
       "externalReferences": [
         {
@@ -2984,9 +2982,9 @@
         }
       ],
       "name": "pymilvus",
-      "purl": "pkg:pypi/pymilvus@3.0.5",
+      "purl": "pkg:pypi/pymilvus@3.0.7",
       "type": "library",
-      "version": "3.0.5"
+      "version": "3.0.7"
     },
     {
       "bom-ref": "pyparsing==3.3.4",
@@ -3154,7 +3152,7 @@
       "version": "1.2.0"
     },
     {
-      "bom-ref": "python-dotenv==1.2.4",
+      "bom-ref": "python-dotenv==1.2.5",
       "description": "Read key-value pairs from a .env file and set them as environment variables",
       "externalReferences": [
         {
@@ -3172,9 +3170,9 @@
         }
       ],
       "name": "python-dotenv",
-      "purl": "pkg:pypi/python-dotenv@1.2.4",
+      "purl": "pkg:pypi/python-dotenv@1.2.5",
       "type": "library",
-      "version": "1.2.4"
+      "version": "1.2.5"
     },
     {
       "bom-ref": "python-pptx==1.0.2",
@@ -3383,7 +3381,7 @@
       "version": "0.37.0"
     },
     {
-      "bom-ref": "regex==2026.12.19",
+      "bom-ref": "regex==2026.12.32",
       "description": "Alternative regular expression module, to replace re.",
       "externalReferences": [
         {
@@ -3399,9 +3397,9 @@
         }
       ],
       "name": "regex",
-      "purl": "pkg:pypi/regex@2026.12.19",
+      "purl": "pkg:pypi/regex@2026.12.32",
       "type": "library",
-      "version": "2026.12.19"
+      "version": "2026.12.32"
     },
     {
       "bom-ref": "requests==2.34.2",
@@ -3797,12 +3795,42 @@
       "version": "0.14.0"
     },
     {
-      "bom-ref": "tokenizers==1.0.0",
-      "description": "Reworked tokenizers Python bindings, over the pipeline encode path (not for release yet)",
+      "bom-ref": "tokenizers==1.0.1",
+      "description": "Fast State-of-the-Art Tokenizers optimized for Research and Production",
+      "externalReferences": [
+        {
+          "comment": "from packaging metadata Project-URL: Documentation",
+          "type": "documentation",
+          "url": "https://huggingface.co/docs/tokenizers"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Issues",
+          "type": "issue-tracker",
+          "url": "https://github.com/huggingface/tokenizers/issues"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Source",
+          "type": "other",
+          "url": "https://github.com/huggingface/tokenizers"
+        },
+        {
+          "comment": "from packaging metadata Project-URL: Homepage",
+          "type": "website",
+          "url": "https://github.com/huggingface/tokenizers"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "acknowledgement": "declared",
+            "id": "Apache-2.0"
+          }
+        }
+      ],
       "name": "tokenizers",
-      "purl": "pkg:pypi/tokenizers@1.0.0",
+      "purl": "pkg:pypi/tokenizers@1.0.1",
       "type": "library",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "bom-ref": "tqdm==4.70.2",
@@ -4208,7 +4236,7 @@
       "version": "4.25.1"
     },
     {
-      "bom-ref": "webcolors==25.10.0",
+      "bom-ref": "webcolors==26.12.1",
       "description": "A library for working with the color formats defined by HTML and CSS.",
       "externalReferences": [
         {
@@ -4237,9 +4265,9 @@
         }
       ],
       "name": "webcolors",
-      "purl": "pkg:pypi/webcolors@25.10.0",
+      "purl": "pkg:pypi/webcolors@26.12.1",
       "type": "library",
-      "version": "25.10.0"
+      "version": "26.12.1"
     },
     {
       "bom-ref": "websockets==17.4",
@@ -4370,14 +4398,14 @@
       "ref": "PyYAML==6.0.5"
     },
     {
-      "ref": "annotated-types==0.8.0"
+      "ref": "annotated-types==0.9.0"
     },
     {
       "dependsOn": [
-        "anyio==4.16.0",
+        "anyio==4.17.0",
         "docstring_parser==0.18.0",
         "google-auth==2.63.7",
-        "httpx2==2.18.1",
+        "httpx2==2.18.4",
         "jiter==0.21.0",
         "opentelemetry-api==1.46.2",
         "pydantic==2.14.4",
@@ -4392,7 +4420,7 @@
         "idna==3.22",
         "typing_extensions==4.16.0"
       ],
-      "ref": "anyio==4.16.0"
+      "ref": "anyio==4.17.0"
     },
     {
       "dependsOn": [
@@ -4408,7 +4436,7 @@
     },
     {
       "dependsOn": [
-        "chardet==7.7.0",
+        "chardet==7.8.0",
         "charset-normalizer==3.5.3",
         "lxml==6.2.1",
         "soupsieve==4.1.6",
@@ -4432,7 +4460,7 @@
       "ref": "cffi==2.1.1"
     },
     {
-      "ref": "chardet==7.7.0"
+      "ref": "chardet==7.8.0"
     },
     {
       "ref": "charset-normalizer==3.5.3"
@@ -4455,7 +4483,7 @@
     },
     {
       "dependsOn": [
-        "chardet==7.7.0",
+        "chardet==7.8.0",
         "cyclonedx-python-lib==11.14.0",
         "packageurl-python==0.17.6",
         "packaging==26.4",
@@ -4480,7 +4508,7 @@
       "dependsOn": [
         "python-dateutil==4.0.0",
         "pytz==2026.6",
-        "regex==2026.12.19",
+        "regex==2026.12.32",
         "tzlocal==5.4.5"
       ],
       "ref": "dateparser==1.5.1"
@@ -4495,8 +4523,8 @@
       "dependsOn": [
         "cryptography==51.0.1",
         "h2==4.4.1",
-        "httpcore2==2.18.1",
-        "httpx2==2.18.1",
+        "httpcore2==2.18.4",
+        "httpx2==2.18.4",
         "idna==3.22"
       ],
       "ref": "dnspython==2.9.2"
@@ -4547,10 +4575,10 @@
     },
     {
       "dependsOn": [
-        "anyio==4.16.0",
+        "anyio==4.17.0",
         "distro==1.9.0",
         "google-auth==2.63.7",
-        "httpx2==2.18.1",
+        "httpx2==2.18.4",
         "httpx==0.28.1",
         "pillow==13.0.0",
         "protobuf==7.37.1",
@@ -4597,16 +4625,16 @@
     },
     {
       "dependsOn": [
-        "anyio==4.16.0",
+        "anyio==4.17.0",
         "h11==0.16.0",
         "h2==4.4.1",
         "truststore==0.10.5"
       ],
-      "ref": "httpcore2==2.18.1"
+      "ref": "httpcore2==2.18.4"
     },
     {
       "dependsOn": [
-        "anyio==4.16.0",
+        "anyio==4.17.0",
         "certifi==2026.11.20",
         "h11==0.16.0",
         "h2==4.4.1"
@@ -4615,19 +4643,19 @@
     },
     {
       "dependsOn": [
-        "anyio==4.16.0",
+        "anyio==4.17.0",
         "click==8.5.1",
         "h2==4.4.1",
-        "httpcore2==2.18.1",
+        "httpcore2==2.18.4",
         "idna==3.22",
         "truststore==0.10.5",
         "typing_extensions==4.16.0"
       ],
-      "ref": "httpx2==2.18.1"
+      "ref": "httpx2==2.18.4"
     },
     {
       "dependsOn": [
-        "anyio==4.16.0",
+        "anyio==4.17.0",
         "certifi==2026.11.20",
         "click==8.5.1",
         "h2==4.4.1",
@@ -4644,7 +4672,7 @@
         "filelock==4.7.0",
         "fsspec==2026.9.0",
         "hf-xet==1.8.2",
-        "httpx2==2.18.1",
+        "httpx2==2.18.4",
         "numpy==2.4.6",
         "packaging==26.4",
         "pillow==13.0.0",
@@ -4676,7 +4704,7 @@
       "ref": "joserfc==1.8.0"
     },
     {
-      "ref": "jsonpointer==3.12"
+      "ref": "jsonpointer==3.13"
     },
     {
       "dependsOn": [
@@ -4690,7 +4718,7 @@
         "fqdn==1.6.0",
         "idna==3.22",
         "isoduration==20.11.0",
-        "jsonpointer==3.12",
+        "jsonpointer==3.13",
         "jsonschema-specifications==2025.9.1",
         "referencing==0.37.0",
         "rfc3339-validator==0.1.4",
@@ -4698,13 +4726,13 @@
         "rfc3987-syntax==1.1.0",
         "rpds-py==2026.9.1",
         "uri-template==1.3.0",
-        "webcolors==25.10.0"
+        "webcolors==26.12.1"
       ],
       "ref": "jsonschema==4.26.0"
     },
     {
       "dependsOn": [
-        "regex==2026.12.19"
+        "regex==2026.12.32"
       ],
       "ref": "lark==1.3.1"
     },
@@ -4717,7 +4745,7 @@
     {
       "dependsOn": [
         "beautifulsoup4==4.15.0",
-        "lxml_html_clean==0.4.8"
+        "lxml_html_clean==0.4.9"
       ],
       "ref": "lxml==6.2.1"
     },
@@ -4725,7 +4753,7 @@
       "dependsOn": [
         "lxml==6.2.1"
       ],
-      "ref": "lxml_html_clean==0.4.8"
+      "ref": "lxml_html_clean==0.4.9"
     },
     {
       "dependsOn": [
@@ -4753,9 +4781,9 @@
     },
     {
       "dependsOn": [
-        "anyio==4.16.0",
+        "anyio==4.17.0",
         "google-auth==2.63.7",
-        "httpx2==2.18.1",
+        "httpx2==2.18.4",
         "jiter==0.21.0",
         "numpy==2.4.6",
         "pandas==3.1.2",
@@ -4765,7 +4793,7 @@
         "urllib3==2.8.1",
         "websockets==17.4"
       ],
-      "ref": "openai==3.76.0"
+      "ref": "openai==3.76.1"
     },
     {
       "dependsOn": [
@@ -4816,7 +4844,7 @@
     },
     {
       "dependsOn": [
-        "anyio==4.16.0",
+        "anyio==4.17.0",
         "httpx==0.28.1",
         "msgspec==0.22.0"
       ],
@@ -4868,7 +4896,7 @@
     },
     {
       "dependsOn": [
-        "annotated-types==0.8.0",
+        "annotated-types==0.9.0",
         "pydantic_core==2.50.5",
         "typing-inspection==0.4.5",
         "typing_extensions==4.16.0",
@@ -4890,12 +4918,12 @@
         "pandas==3.1.2",
         "protobuf==7.37.1",
         "pyarrow==27.0.0",
-        "python-dotenv==1.2.4",
+        "python-dotenv==1.2.5",
         "requests==2.34.2",
         "setuptools==79.0.1",
         "urllib3==2.8.1"
       ],
-      "ref": "pymilvus==3.0.5"
+      "ref": "pymilvus==3.0.7"
     },
     {
       "ref": "pyparsing==3.3.4"
@@ -4932,7 +4960,7 @@
       "dependsOn": [
         "click==8.5.1"
       ],
-      "ref": "python-dotenv==1.2.4"
+      "ref": "python-dotenv==1.2.5"
     },
     {
       "dependsOn": [
@@ -4976,12 +5004,12 @@
       "ref": "referencing==0.37.0"
     },
     {
-      "ref": "regex==2026.12.19"
+      "ref": "regex==2026.12.32"
     },
     {
       "dependsOn": [
         "certifi==2026.11.20",
-        "chardet==7.7.0",
+        "chardet==7.8.0",
         "charset-normalizer==3.5.3",
         "idna==3.22",
         "urllib3==2.8.1"
@@ -5013,17 +5041,17 @@
         "google-genai==3.12.0",
         "huggingface_hub==2.8.0",
         "jsonschema==4.26.0",
-        "lxml_html_clean==0.4.8",
+        "lxml_html_clean==0.4.9",
         "odfpy==1.4.1",
         "onnxruntime==1.32.0",
-        "openai==3.76.0",
+        "openai==3.76.1",
         "openpyxl==3.1.5",
         "pandas==3.1.2",
         "pillow==13.0.0",
         "pinecone==11.1.0",
         "psycopg2-binary==2.9.13",
         "pyarrow==27.0.0",
-        "pymilvus==3.0.5",
+        "pymilvus==3.0.7",
         "pypdf==7.4.2",
         "pytesseract==0.3.13",
         "python-docx==1.2.0",
@@ -5033,7 +5061,7 @@
         "requests==2.34.2",
         "striprtf==0.0.35",
         "tiktoken==0.14.0",
-        "tokenizers==1.0.0",
+        "tokenizers==1.0.1",
         "trafilatura==2.4.0",
         "weaviate-client==4.25.1",
         "xlrd==2.0.2"
@@ -5071,7 +5099,7 @@
     },
     {
       "dependsOn": [
-        "regex==2026.12.19",
+        "regex==2026.12.32",
         "requests==2.34.2"
       ],
       "ref": "tiktoken==0.14.0"
@@ -5080,7 +5108,7 @@
       "dependsOn": [
         "huggingface_hub==2.8.0"
       ],
-      "ref": "tokenizers==1.0.0"
+      "ref": "tokenizers==1.0.1"
     },
     {
       "dependsOn": [
@@ -5149,7 +5177,7 @@
       "ref": "weaviate-client==4.25.1"
     },
     {
-      "ref": "webcolors==25.10.0"
+      "ref": "webcolors==26.12.1"
     },
     {
       "ref": "websockets==17.4"
@@ -5197,9 +5225,9 @@
       ],
       "name": "ragleap-rag",
       "type": "library",
-      "version": "0.16.0"
+      "version": "0.17.0"
     },
-    "timestamp": "2026-12-23T02:20:11.088192+00:00",
+    "timestamp": "2026-12-30T10:18:54.525626+00:00",
     "tools": {
       "components": [
         {
@@ -5303,7 +5331,7 @@
       ]
     }
   },
-  "serialNumber": "urn:uuid:42cbe505-85ca-4cf2-a58f-824ace5f1d93",
+  "serialNumber": "urn:uuid:9a207f79-90c8-4eff-a3a7-5eff67e996f1",
   "version": 1,
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",

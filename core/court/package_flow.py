@@ -1,7 +1,7 @@
 """AI court package flow: when a package may be split, when it must stop, and when fusion may start (issue #2058, part of the nth agentic system #2079).
 
 The criteria that make a package closed are also evaluated, from the case file and the whole proof log with the hash chain recomputed, by core/court/closure.py;
-this module is the orchestration side (decide, may_split, fusion_status) and keeps its own light check over log records that a caller has already read.
+this module is the orchestration side (decide, decide_from, may_split, fusion_status) and keeps its own light check over log records that a caller has already read.
 
 Plain code, standard library only, no model, no network, no database. Pure functions over what a caller has already read: the claims of the case
 as the ledger gives them (core/court/ledger.py `list_claims`) and the records of the proof log (core/court/prooflog.py `read`). Nothing here decides
@@ -271,6 +271,29 @@ def decide(package, claims, records, budget_left):
     missing = [_line(r) for r in reasons][:MAX_MISSING]
     return {"ok": True, "state": "stop", "reasons": reasons, "report": {"verdict": "cannot decide", "missing": missing},
             "payload": {"package": pkg["id"], "closure": "stopped", "missing": missing}}
+
+
+def decide_from(evaluation, package_id, budget_left):
+    """The same three states as `decide`, taken from the answer of closure.evaluate, which reads the case file and the whole proof log
+    and recomputes the hash chain. A package is closed only when that answer says so and lists no reason."""
+    packages = evaluation.get("packages") if isinstance(evaluation, dict) and evaluation.get("ok") is True else None
+    if not isinstance(packages, dict) or not _is(_ID, package_id) or not isinstance(packages.get(package_id), dict):
+        return _fail("bad_evaluation")
+    if not _whole(budget_left, 0, 10 ** 12):
+        return _fail("bad_budget")
+    result = packages[package_id]
+    closed, reasons = result.get("closed"), result.get("reasons")
+    if not isinstance(closed, bool) or not isinstance(reasons, list) or closed == bool(reasons) or not all(
+            isinstance(r, dict) and isinstance(r.get("code"), str) for r in reasons):
+        return _fail("bad_evaluation")
+    if closed:
+        return {"ok": True, "state": "closed", "reasons": [], "payload": {"package": package_id, "closure": "closed", "missing": []}}
+    if budget_left > 0:
+        return {"ok": True, "state": "open", "reasons": list(reasons), "payload": None}
+    missing = [_line({key: value if isinstance(value, str) else "" for key, value in
+                      (("code", r["code"]), ("claim", r.get("claim")), ("ref", r.get("ref")), ("detail", r.get("detail")))}) for r in reasons][:MAX_MISSING]
+    return {"ok": True, "state": "stop", "reasons": list(reasons), "report": {"verdict": "cannot decide", "missing": missing},
+            "payload": {"package": package_id, "closure": "stopped", "missing": missing}}
 
 
 def fusion_status(sides, records):

@@ -1,6 +1,7 @@
 """Retries with backoff and a deadline, and fallback across several callables."""
 from __future__ import annotations
 
+import math
 import time
 from typing import Any, Callable, List, Tuple, Type
 
@@ -13,6 +14,15 @@ class AllFailedError(OptimizerError):
     def __init__(self, causes: List[BaseException]):
         super().__init__(f"all {len(causes)} attempts failed ({', '.join(type(c).__name__ for c in causes)})")
         self.causes = causes
+
+
+def _finite_number(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
 
 
 def _check_retry_on(retry_on: Any) -> Tuple[Type[Exception], ...]:
@@ -31,9 +41,9 @@ def retry(fn: Callable[[], Any], *, attempts: int = 3, base_delay: float = 0.5, 
     if isinstance(attempts, bool) or not isinstance(attempts, int) or not 1 <= attempts <= 10:
         raise InvalidRequestError("attempts must be an int from 1 to 10")
     for name, v in (("base_delay", base_delay), ("max_delay", max_delay)):
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
-            raise InvalidRequestError(f"{name} must be a number, 0 or more")
-    if deadline_seconds is not None and (isinstance(deadline_seconds, bool) or not isinstance(deadline_seconds, (int, float)) or deadline_seconds <= 0):
+        if not _finite_number(v) or v < 0:
+            raise InvalidRequestError(f"{name} must be a finite number, 0 or more")
+    if deadline_seconds is not None and (not _finite_number(deadline_seconds) or deadline_seconds <= 0):
         raise InvalidRequestError("deadline_seconds must be a positive number or None")
     retry_on = _check_retry_on(retry_on)
     start = clock()

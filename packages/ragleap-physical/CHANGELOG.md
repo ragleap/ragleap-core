@@ -4,12 +4,22 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.11] - 2026-12-28
+
 ### Fixed
 - `stop()` on the MuJoCo servo adapter now leaves the velocity at zero; before, the observation kept reporting motion and it carried on briefly after `clear_stop()`.
+- A MuJoCo servo `stop()` that arrives while a step is running no longer leaves a joint velocity behind.
 - With a failing audit sink, the console now answers a stop or clear that took effect with the state and `audit_recorded: false` instead of an error, and `approve()` withdraws an approval it cannot record (#2412).
+- When a new stop arrives while a clear is running, the console now answers the clear with 409 `still_stopped` and `stopped: true` instead of 200 and `stopped: false` (#2431).
 
 ### Added
 - The conformance kit has four more checks: a refusal lasts until the stop is cleared, `stop()` holds the motion, `clear_stop()` does not resume the old command, and `advance()` obeys its step budget.
+
+### Known limits
+- An adapter that keeps the default `refuse_commands()` can still receive a command that a stop overtook (#1339).
+- The conformance kit does not check how an adapter validates its input, and a pass is not a safety certification.
+- On hosted Windows the console's answer to a refused busy request can be lost (#1336).
+- Cross-machine repeatability is not claimed.
 
 ## [0.0.10] - 2026-12-27
 

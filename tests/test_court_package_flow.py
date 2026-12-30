@@ -493,7 +493,7 @@ def test_nothing_raises_on_odd_input():
 
 def test_every_public_function_is_covered_here():
     public = sorted(n for n, f in inspect.getmembers(C, inspect.isfunction) if not n.startswith("_") and f.__module__ == C.__name__)
-    assert public == ["decide", "fusion_status", "may_split", "package_closure"]
+    assert public == ["decide", "decide_from", "fusion_status", "may_split", "package_closure"]
 
 
 # ---------------------------------------------------------------- gaps found by the mutation run
