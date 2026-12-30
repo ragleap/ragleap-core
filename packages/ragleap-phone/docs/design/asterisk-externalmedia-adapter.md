@@ -50,7 +50,7 @@ The Python standard library has no websocket client. Options, none chosen: an op
 - Emergency calling is never supported. The adapter does no signalling of its own.
 
 ## Open questions
-- DTMF from a SIP caller: Asterisk consumed the telephone-event packets in the SIP test (inferred, not checked), so digits would have to come from ARI events (ChannelDtmfReceived, shape from memory). Built as the opt-in accept_dtmf, off by default, tested with fakes only: the event shape was read in third-party client libraries and has not been seen in a run. Digits have no integrity, never for PINs.
+- DTMF from a SIP caller: Asterisk consumed the telephone-event packets in the SIP test (inferred, not checked), so digits would have to come from ARI events (ChannelDtmfReceived, shape from memory). Built as the opt-in accept_dtmf, off by default, tested with fakes and run once against Asterisk 22.12.0 with one digit (see the SIP runbook, third result). Digits have no integrity, never for PINs.
 - The REST half and the event stream half of the ARI client are written (ari_client.py, ari_events.py); the event stream needs the optional extra ari. Run 18 times against Asterisk 22.12.0 on one laptop (see the runbook); the event shapes seen were as assumed; the other versions are untried. The event shapes the core assumes (StasisStart, StasisEnd and ChannelDestroyed carrying a channel id) come from memory and secondary sources.
 - Whether the adapter is a module of this package (as an optional extra) or a separate package.
 - Several calls: the endpoint carries one call, so each call needs its own endpoint and port.
