@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Redis query-cache reads reject and remove malformed, non-finite, or incorrectly shaped embedding entries.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
