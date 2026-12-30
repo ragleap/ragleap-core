@@ -213,3 +213,33 @@ def test_a_review_shows_only_text_and_numbers_of_a_reply(reply, shown):
     ("(10**64)**2*10**30+1/10**31", "")])                                                   # not exact within 30 places, and 223
 def test_a_result_is_refused_only_when_neither_exact_form_fits(formula, value):
     assert A.value_of({"formula": formula}) == (value, "" if value else "too_long")
+
+
+def test_the_limits_on_solvers_and_texts_are_exactly_where_stated():
+    from core.court import agreement as A
+
+    def new():                                                        # every solver must be its own function
+        return lambda problem, evidence: {"formula": "", "answer": "yes"}
+
+    for names in (["a", "b"], ["a", "b", "c", "d", "e"], ["n" * 60, "b"]):
+        out = A.decide("p", [], {n: new() for n in names})
+        assert out["ok"] is True and out["state"] == "agreed", names
+    for names in (["a"], ["a", "b", "c", "d", "e", "f"], ["n" * 61, "b"], ["", "b"]):
+        assert A.decide("p", [], {n: new() for n in names})["ok"] is False, names
+    longest = "1+" + " " * 197 + "1"                                  # exactly MAX_TEXT characters
+    assert len(longest) == A.MAX_TEXT
+    assert A.value_of({"formula": longest, "answer": ""}) == ("2", "")
+    assert A.value_of({"formula": "", "answer": "w" * A.MAX_TEXT}) == ("w" * A.MAX_TEXT, "")
+
+
+def test_a_run_with_a_review_round_answers_ok():
+    from core.court import agreement as A
+
+    def solve(problem, evidence):
+        return {"formula": "", "answer": "yes"}
+
+    def other(problem, evidence):
+        return {"formula": "", "answer": "no"}
+
+    out = A.decide("p", [], {"a": solve, "b": other}, revisers={"a": lambda *_: {"answer": "yes"}, "b": lambda *_: {"answer": "yes"}})
+    assert out["ok"] is True and out["state"] == "agreed after review"
