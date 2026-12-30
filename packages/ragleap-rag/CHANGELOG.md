@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Tenant document listing now stops after the requested page and avoids scanning the catalog for a zero limit.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
