@@ -37,10 +37,10 @@ def refusal(world, action_id):
     assert not world["sent"]
     found, = [f for e, f in world["audit"] if e == "approval_mismatch"]
     assert found["reason"] == "policy_changed"
-    return {k: found.get(k) for k in ("cause", "recorded_rules", "current_rules")}
+    return {k: found.get(k) for k in ("cause", "recorded_rules", "current_rules", "binding")}
 
 
-UNKNOWN = {"cause": "not_isolated", "recorded_rules": None, "current_rules": None}
+UNKNOWN = {"cause": "not_isolated", "recorded_rules": None, "current_rules": None, "binding": "signed"}
 
 
 def test_the_proposal_keeps_the_rule_hash_and_a_rules_change_is_named(world, monkeypatch):
@@ -49,7 +49,7 @@ def test_the_proposal_keeps_the_rule_hash_and_a_rules_change_is_named(world, mon
     assert before == gate_registry.rules_hash("run_code")
     upgrade(monkeypatch, "run_code")
     assert refusal(world, aid) == {"cause": "tool_rules_changed", "recorded_rules": before,
-                                   "current_rules": gate_registry.rules_hash("run_code")}
+                                   "current_rules": gate_registry.rules_hash("run_code"), "binding": "signed"}
 
 
 def test_a_settings_change_is_not_blamed_on_the_rules(world):
@@ -83,3 +83,11 @@ def test_a_failed_check_still_refuses_and_says_not_isolated(world, monkeypatch):
         return real(*args)
     monkeypatch.setattr(approval_context, "digest", digest)
     assert refusal(world, aid) == UNKNOWN
+
+
+def test_without_a_signing_key_the_event_says_hash_only(world, monkeypatch):
+    monkeypatch.setattr(autonomy, "_signing_keys", lambda: (None, {}))
+    aid = propose(world)
+    upgrade(monkeypatch, "run_code")
+    found = refusal(world, aid)
+    assert (found["cause"], found["binding"]) == ("tool_rules_changed", "hash_only")

@@ -543,13 +543,17 @@ def approval_policy(action_type: str, target: str, settings_digest: Optional[str
     return approval_context.digest(settings_digest or policy_digest(), action_type, target)
 
 
-def mismatch_cause(action_id: str, action_type: str, target: str, stored_policy: Optional[str]) -> Dict:
+def mismatch_cause(action_id: str, action_type: str, target: str, stored_policy: Optional[str],
+                   stored_sig: Optional[str] = None) -> Dict:
     """For the audit record of a "policy_changed" refusal: were the tool's declared rules the only thing that moved?
 
     The pending row's rules_hash column is deliberately NOT signed; do not add a signature and do not drop it as untrusted.
     It is believed only when the policy digest recomposed from it (same function, same canonical input as at the proposal)
     equals the approval's policy_hash, which the signature covers when a signing key is configured. A rewritten column cannot
-    recompose it. Anything else is reported as not isolated: settings, destination and rules are not guessed at. Never raises."""
+    recompose it. Anything else is reported as not isolated: settings, destination and rules are not guessed at.
+    `binding` says how much the answer is worth: "signed" (verify_approval checked the signature over the policy digest before
+    it could report policy_changed) or "hash_only" (no signature: only as strong as the database). Never raises."""
+    binding = "signed" if stored_sig else "hash_only"
     try:
         from core import approval_context
         conn = get_connection()
@@ -564,10 +568,10 @@ def mismatch_cause(action_id: str, action_type: str, target: str, stored_policy:
         current = gate_registry.rules_hash(action_type)
         if recorded and recorded != current and stored_policy and \
                 approval_context.digest(policy_digest(), action_type, target, rules=recorded) == stored_policy:
-            return {"cause": "tool_rules_changed", "recorded_rules": recorded, "current_rules": current}
+            return {"cause": "tool_rules_changed", "recorded_rules": recorded, "current_rules": current, "binding": binding}
     except Exception as e:
         logger.warning("The cause of a changed policy could not be checked (%s)", type(e).__name__)
-    return {"cause": "not_isolated"}
+    return {"cause": "not_isolated", "binding": binding}
 
 
 def _approval_mac(key: bytes, key_id, action_id, ahash, policy, child_run_id=None) -> str:
@@ -727,7 +731,7 @@ def _execute_approved(action_id: str, fields: Dict, stored_hash, stored_sig, sto
     if not ok:
         _audit_event("approval_mismatch", action_id=action_id, action_type=fields.get("action_type"), channel=fields.get("channel"),
                      child_run_id=child_id, reason=why,
-                     **(mismatch_cause(action_id, fields.get("action_type"), fields.get("target"), stored_policy)
+                     **(mismatch_cause(action_id, fields.get("action_type"), fields.get("target"), stored_policy, stored_sig)
                         if why == "policy_changed" else {}))
         return False, why
     if before_send is not None:
