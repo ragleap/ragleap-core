@@ -127,7 +127,8 @@ class RateLimiter(_Limiter):
 class SQLiteRateLimiter(_Limiter):
     """Token bucket stored in an SQLite file, so several processes on one machine share it. One atomic
     transaction per check. It uses wall-clock time (time.time): a clock set forward refills early, a
-    clock set back adds no tokens. The file is created with mode 0600. Not for network filesystems."""
+    clock set back adds no tokens. New files use mode 0600; reopening an existing file only tightens
+    permissions when this process owns it. Not for network filesystems."""
 
     def __init__(self, path: Union[str, "os.PathLike[str]"], rate: float, burst: float, *,
                  max_keys: int = 100_000, clock: Callable[[], float] = time.time):
@@ -136,10 +137,13 @@ class SQLiteRateLimiter(_Limiter):
         self.path = os.fspath(path)
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
         try:
-            if hasattr(os, "fchmod"):
-                os.fchmod(fd, 0o600)
-            else:
-                os.chmod(self.path, 0o600)
+            get_effective_uid = getattr(os, "geteuid", None)
+            file_uid = getattr(os.fstat(fd), "st_uid", None)
+            if get_effective_uid is not None and file_uid == get_effective_uid():
+                if hasattr(os, "fchmod"):
+                    os.fchmod(fd, 0o600)
+                else:
+                    os.chmod(self.path, 0o600)
         finally:
             os.close(fd)
         conn = self._connect()
