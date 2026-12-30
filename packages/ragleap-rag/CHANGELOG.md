@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- Query rewrite fallback logs report exception types without copying provider error messages.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added
