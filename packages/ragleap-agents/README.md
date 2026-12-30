@@ -100,7 +100,9 @@ if result.status == "awaiting_approval":
 
 A paused run is a plain JSON dict in a `StateStore` (`save`/`load`). The
 in-memory store and a SQLite store (`SQLiteStateStore(path)`: one local file, standard library only,
-not encrypted) are included; write your own for Redis or a database. If several workers can resume the
+not encrypted) are included; write your own for Redis or a database. New files are private; reopening
+an owned file removes other-user access while preserving group permissions. Foreign-owned files are
+left unchanged. If several workers can resume the
 same run, the store needs an atomic `save_if_status(run_id, state, expected_status)`; both shipped
 stores have it, and a store with only `save`/`load` cannot make the claim atomic.
 `resume()` raises `ResumeError` if the run is unknown (or belongs to another scope), not awaiting approval,
