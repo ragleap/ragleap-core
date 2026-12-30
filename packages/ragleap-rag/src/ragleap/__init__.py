@@ -164,17 +164,16 @@ class RagLeap:
 
     def _embed_query_cached(self, query: str) -> Optional[List[float]]:
         """Embed a query, using the cache if enabled. Cache key is
-        (query text, embedding model) - safe across different queries
-        and different embedder configs on the same instance."""
+        (query text, complete non-secret embedding config)."""
         if self._cache_enabled:
-            cached = self._query_cache.get(query, self._embedder.model)
+            cached = self._query_cache.get(query, self._embedder.cache_identity)
             if cached is not None:
                 return cached
 
         embedding = self._embedder.embed_text(query)
 
         if self._cache_enabled and embedding is not None:
-            self._query_cache.set(query, self._embedder.model, embedding)
+            self._query_cache.set(query, self._embedder.cache_identity, embedding)
 
         return embedding
 
