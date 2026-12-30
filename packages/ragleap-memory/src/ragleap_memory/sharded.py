@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 import threading
 from collections import OrderedDict
 from typing import Any, Callable, Dict, Iterable, List, Optional
@@ -35,8 +36,13 @@ class ShardedStore:
         self.directory = os.fspath(directory)
         self.max_open = max_open
         self._options = store_options
+        existed = os.path.isdir(self.directory)
         os.makedirs(self.directory, mode=0o700, exist_ok=True)
-        os.chmod(self.directory, 0o700)
+        if existed:
+            mode = stat.S_IMODE(os.stat(self.directory).st_mode)
+            os.chmod(self.directory, mode & ~0o007)
+        else:
+            os.chmod(self.directory, 0o700)
         self._table_lock = threading.Lock()  # guards only the table of holders, never held during database work
         self._table: "OrderedDict[str, _Holder]" = OrderedDict()
 

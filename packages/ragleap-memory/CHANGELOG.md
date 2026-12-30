@@ -5,6 +5,10 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `ShardedStore` removes access for others from existing directories without silently dropping group permissions.
+
 ## [0.5.0] - 2026-12-27
 
 Design: #2393. A review queue, so what an agent proposes waits for a person, and two ready-made tools for agents.
