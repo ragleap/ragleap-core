@@ -706,10 +706,15 @@ class RagLeap:
         import asyncio
         return await asyncio.to_thread(self.ingest_text, filename, text)
 
-    async def aingest_url(self, url: str, metadata: Optional[Dict] = None) -> IngestResult:
+    async def aingest_url(
+        self,
+        url: str,
+        metadata: Optional[Dict] = None,
+        allow_private_urls: bool = False,
+    ) -> IngestResult:
         """Async version of ingest_url(). See aingest() for details."""
         import asyncio
-        return await asyncio.to_thread(self.ingest_url, url, metadata)
+        return await asyncio.to_thread(self.ingest_url, url, metadata, allow_private_urls)
 
     async def aingest_image(
         self,

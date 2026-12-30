@@ -10,6 +10,28 @@ async def test_aingest_text_works(rag):
 
 
 @pytest.mark.asyncio
+async def test_aingest_url_preserves_private_url_opt_in():
+    from ragleap import RagLeap
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._require_tenant = False
+    calls = []
+    result = object()
+    rag.ingest_url = lambda url, metadata=None, allow_private_urls=False: (
+        calls.append((url, metadata, allow_private_urls)) or result
+    )
+
+    assert await rag.aingest_url("https://public.example", {"team": "x"}) is result
+    assert await rag.aingest_url(
+        "http://127.0.0.1/private", allow_private_urls=True
+    ) is result
+    assert calls == [
+        ("https://public.example", {"team": "x"}, False),
+        ("http://127.0.0.1/private", None, True),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_aask_works(rag):
     await rag.aingest_text(filename="a.txt", text="RagLeap supports async operations.")
     answer = await rag.aask("Does it support async?")
