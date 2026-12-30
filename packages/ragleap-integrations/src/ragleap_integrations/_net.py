@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import http.client
 import ipaddress
+import math
 import socket
 import ssl
 import threading
@@ -63,6 +64,7 @@ _REASONS = {
     "too_large": "response too large; raise max_response_bytes",
     "io": "network error",
     "method": "http method not allowed",
+    "limits": "invalid request limits",
 }
 
 
@@ -195,6 +197,18 @@ def https_request(
     production callers leave them alone."""
     if method not in ALLOWED_METHODS:
         raise TransportError("method")
+    try:
+        valid_timeouts = all(
+            not isinstance(value, bool)
+            and isinstance(value, (int, float))
+            and math.isfinite(float(value))
+            and value > 0
+            for value in (total_timeout, op_timeout)
+        )
+    except (OverflowError, TypeError):
+        valid_timeouts = False
+    if (not valid_timeouts or isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes < 1):
+        raise TransportError("limits")
     host, port, path = validate_url(url)
     ip = resolve_public(host, port, resolver)
 

@@ -16,6 +16,7 @@ import pytest
 from ragleap_integrations._net import (
     TransportError,
     https_post,
+    https_request,
     resolve_public,
     validate_url,
 )
@@ -62,7 +63,35 @@ def test_validate_url_rejects(url, code):
 
 def test_transport_error_message_comes_from_constant_table():
     assert TransportError("deadline").message == "response too slow"
+    assert TransportError("limits").message == "invalid request limits"
     assert TransportError("nonsense").message == "request failed"
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"total_timeout": 0},
+        {"total_timeout": float("nan")},
+        {"total_timeout": float("inf")},
+        {"op_timeout": -1},
+        {"op_timeout": True},
+        {"max_bytes": 0},
+        {"max_bytes": -1},
+        {"max_bytes": True},
+        {"max_bytes": 1.5},
+    ],
+)
+def test_invalid_request_limits_are_refused_before_dns(options):
+    resolved = []
+
+    def resolver(host, port, type=0):
+        resolved.append(host)
+        raise AssertionError("invalid limits must be refused before DNS")
+
+    with pytest.raises(TransportError) as error:
+        https_request("GET", "https://mcp.example.com/", {}, None, resolver=resolver, **options)
+    assert error.value.code == "limits"
+    assert resolved == []
 
 
 # --------------------------------------------------------------------------
