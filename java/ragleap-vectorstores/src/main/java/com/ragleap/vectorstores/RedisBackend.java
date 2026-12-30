@@ -296,6 +296,12 @@ public final class RedisBackend implements VectorBackend, AutoCloseable {
         return c;
     }
 
+    private static boolean isMissingIndex(SQLException e) {
+        String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+        return m.startsWith("redis error:") && (m.contains("unknown index name") || m.contains("index not found")
+                || m.contains("no such index") || m.contains("search_index_not_found"));
+    }
+
     // ---- VectorBackend ----
 
     @Override
@@ -332,7 +338,9 @@ public final class RedisBackend implements VectorBackend, AutoCloseable {
             }
             return;   // the index already exists: reused, its dimension is not checked (like Python)
         } catch (SQLException e) {
-            // no such index (or any failure): create it
+            if (!isMissingIndex(e)) {
+                throw e;   // permission, connection and other errors are not a missing index
+            }
         }
         c.command("FT.CREATE", indexName, "ON", "HASH", "PREFIX", "1", keyPrefix, "SCORE", "1.0", "SCHEMA",
                 "document_id", "TAG", "SEPARATOR", ",", "CASESENSITIVE", "tenant_id", "TAG", "SEPARATOR", ",", "CASESENSITIVE",

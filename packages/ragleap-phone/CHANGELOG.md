@@ -3,6 +3,11 @@
 All notable changes to ragleap-phone are recorded here, in the Keep a Changelog style.
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-30
+### Status
+- Pre-alpha. Still a media library, not a phone product. New since 0.3.0: digits of a caller over ARI (accept_dtmf, off by default), run once against Asterisk 22.12.0 with one digit over loopback. Not built or not tested: repeated digits, a person or phone pressing keys, a real network, a PBX or trunk, NAT, authentication, SRTP, several calls.
+
 ### Added
 - Experimental: `AriExternalMediaAdapter(accept_dtmf=True)` turns the ARI `ChannelDtmfReceived` event of the caller's channel into a `dtmf` event, under the same limits as RFC 4733 digits. Off by default. Tested with fakes, and run once against Asterisk 22.12.0 with one digit (see the SIP runbook). Digits have no integrity: do not use them for PINs.
 ### Documentation
