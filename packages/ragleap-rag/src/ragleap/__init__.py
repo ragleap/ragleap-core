@@ -48,6 +48,8 @@ logger = logging.getLogger(__name__)
 
 __version__ = "0.17.0"
 __all__ = ["RagLeap", "ProviderConfig", "EmbeddingConfig", "IngestResult", "TranscriptionConfig", "VectorBackend", "PgVectorBackend", "TenantRagLeap", "TenantRequiredError"]
+DEFAULT_BATCH_CONCURRENCY = 8
+MAX_BATCH_CONCURRENCY = 64
 
 
 @dataclass
@@ -781,7 +783,12 @@ class RagLeap:
         import asyncio
         return await asyncio.to_thread(self.ingest_video, filename, raw_bytes, transcriber, metadata)
 
-    async def ingest_batch(self, items: List[Dict]) -> List[Dict]:
+    async def ingest_batch(
+        self,
+        items: List[Dict],
+        *,
+        max_concurrency: int = DEFAULT_BATCH_CONCURRENCY,
+    ) -> List[Dict]:
         """
         Ingest a mixed batch of documents concurrently - any
         combination of types, e.g. a PDF, a video, an image, and a
@@ -801,6 +808,7 @@ class RagLeap:
           - "mode": optional, image only ("ocr" or "caption")
           - "transcriber": optional, audio/video only (TranscriptionConfig)
           - "metadata": optional, any type
+        max_concurrency: maximum concurrent items (1-64, default 8).
 
         Returns a list of dicts, one per input item, in the same
         order: {"success": bool, "result": IngestResult | None,
@@ -808,6 +816,18 @@ class RagLeap:
         than assuming the whole batch succeeded - a batch of 10 with
         3 failures still stores the other 7.
         """
+        if (
+            type(max_concurrency) is not int
+            or max_concurrency < 1
+            or max_concurrency > MAX_BATCH_CONCURRENCY
+        ):
+            raise ValueError(
+                f"max_concurrency must be an integer from 1 to {MAX_BATCH_CONCURRENCY}"
+            )
+
+        import asyncio
+        from itertools import islice
+
         async def _run_one(item: Dict) -> Dict:
             try:
                 item_type = item.get("type")
@@ -853,8 +873,11 @@ class RagLeap:
                 )
                 return {"success": False, "result": None, "error": str(e)}
 
-        import asyncio
-        return await asyncio.gather(*[_run_one(item) for item in items])
+        results = []
+        items_iter = iter(items)
+        while batch := list(islice(items_iter, max_concurrency)):
+            results.extend(await asyncio.gather(*(_run_one(item) for item in batch)))
+        return results
 
     async def aask(
         self,
