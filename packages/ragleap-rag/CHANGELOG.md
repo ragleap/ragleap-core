@@ -5,11 +5,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-30
+
 ### Added
+- `alist_documents()` and `adelete_document()` on `RagLeap` and on tenant views.
+- Tenant `update_document()` accepts `metadata=`.
 - `hopscotch` is now in the provider base-URL table (`https://api.hopscotchlabs.ai/v1`).
 - `martllm` is now in the provider base-URL table (`https://api.martllm.com/v1`).
 
 ### Fixed
+- `aingest_text()` passes `metadata` through.
+- Tenant `list_documents()` rejects a negative or non-integer `limit` or `offset`.
+- Tenant metadata that is not a dict raises `TypeError`.
+- Batch ingest failure logs no longer include file names, URLs or error messages.
+- Structured output rejects `NaN` and `Infinity`.
+- Requires `pypdf>=7.2.0`.
 - In-memory and Redis query-embedding caches now distinguish delimiter-containing `(model, query)` pairs; Redis keys hash both values rather than exposing query text.
 - `update_document()` preserves metadata when the vector backend supports metadata reads. For legacy backends without that capability, it logs a warning and re-ingests with empty metadata; callers can still pass `metadata={...}` or `metadata={}` explicitly. For compatibility, passing `filename=` with an unknown id still ingests a new document; omitting `filename=` for an unknown id raises `ValueError`.
 
