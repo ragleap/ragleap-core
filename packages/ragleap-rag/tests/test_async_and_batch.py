@@ -17,15 +17,52 @@ async def test_aupdate_document_forwards_arguments_and_result():
     rag._require_tenant = False
     calls = []
     result = object()
-    rag.update_document = lambda document_id, text, filename=None: (
-        calls.append((document_id, text, filename)) or result
+    rag.update_document = lambda document_id, text, filename=None, metadata=None: (
+        calls.append((document_id, text, filename, metadata)) or result
     )
 
-    assert await rag.aupdate_document("d1", "new text", "renamed.txt") is result
+    assert await rag.aupdate_document(
+        "d1", "new text", "renamed.txt", {"category": "new"}
+    ) is result
     assert await rag.aupdate_document("d2", "another version") is result
     assert calls == [
-        ("d1", "new text", "renamed.txt"),
-        ("d2", "another version", None),
+        ("d1", "new text", "renamed.txt", {"category": "new"}),
+        ("d2", "another version", None, None),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_aupdate_document_honors_require_tenant_guard():
+    from ragleap import RagLeap
+    from ragleap.tenant import TenantRequiredError
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._require_tenant = True
+
+    with pytest.raises(TenantRequiredError):
+        await rag.aupdate_document("d1", "new text")
+
+
+@pytest.mark.asyncio
+async def test_aingest_text_forwards_optional_metadata():
+    from ragleap import RagLeap
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._require_tenant = False
+    result = object()
+    calls = []
+
+    def capture_ingest(filename, text, metadata=None):
+        calls.append((filename, text, metadata))
+        return result
+
+    rag.ingest_text = capture_ingest
+
+    assert await rag.aingest_text("tagged.txt", "content", {"team": "x"}) is result
+    assert await rag.aingest_text("plain.txt", "content") is result
+    assert calls == [
+        ("tagged.txt", "content", {"team": "x"}),
+        ("plain.txt", "content", None),
     ]
 
 
