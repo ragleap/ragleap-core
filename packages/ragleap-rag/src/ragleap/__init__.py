@@ -52,6 +52,11 @@ DEFAULT_BATCH_CONCURRENCY = 8
 MAX_BATCH_CONCURRENCY = 64
 
 
+def _validate_top_k(value: object) -> None:
+    if type(value) is not int or value <= 0:
+        raise ValueError("top_k must be a positive integer")
+
+
 @dataclass
 class IngestResult:
     document_id: str
@@ -410,6 +415,7 @@ class RagLeap:
         Returns: {"answer": str, "sources": List[str], "provider_used": str,
                   "usage": dict|None, "chunks_sent": int}
         """
+        _validate_top_k(top_k)
         history_prefix = self._memory.build_history_prompt(session_id) if session_id else ""
 
         override_provider = (
@@ -567,6 +573,7 @@ class RagLeap:
         """Same as ask(), but yields the answer incrementally as it's
         generated. If session_id is set, the full assembled answer is
         stored to memory once streaming completes."""
+        _validate_top_k(top_k)
         query_embedding = self._embed_query_cached(query)
         if query_embedding is None:
             yield "Sorry, I couldn't process your question (embedding failed)."

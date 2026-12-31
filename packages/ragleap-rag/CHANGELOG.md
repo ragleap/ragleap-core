@@ -15,6 +15,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `RagLeap.ingest_batch()` now bounds concurrent work with `max_concurrency` (default 8, maximum 64).
 - `RagLeap.ingest_batch()` returns a fixed failure message and exception class instead of raw exception details.
+- Sync, streaming, and async RAG queries reject invalid `top_k` before embedding the query.
 
 ## [0.17.0] - 2026-12-30
 
