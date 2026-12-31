@@ -21,6 +21,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Built-in pgvector, FAISS, Milvus, Pinecone, Qdrant, and Weaviate search entry points now reject invalid `top_k` values consistently.
 - Query-embedding cache keys now include provider, model, dimensions, and endpoint identity without including API keys.
 - Tenant document listing now stops after the requested page and avoids scanning the catalog for a zero limit.
+- `TextChunker` rejects invalid chunk sizes and overlaps instead of silently replacing zero or failing later.
 
 ## [0.17.0] - 2026-12-30
 

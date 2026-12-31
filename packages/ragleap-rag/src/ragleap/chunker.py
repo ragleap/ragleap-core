@@ -41,8 +41,13 @@ class TextChunker:
     """Splits documents into overlapping chunks for embedding and retrieval."""
 
     def __init__(self, chunk_size: int = None, chunk_overlap: int = None):
-        self.chunk_size = chunk_size or DEFAULT_CHUNK_SIZE
-        self.chunk_overlap = chunk_overlap or DEFAULT_CHUNK_OVERLAP
+        self.chunk_size = DEFAULT_CHUNK_SIZE if chunk_size is None else chunk_size
+        self.chunk_overlap = DEFAULT_CHUNK_OVERLAP if chunk_overlap is None else chunk_overlap
+
+        if isinstance(self.chunk_size, bool) or not isinstance(self.chunk_size, int) or self.chunk_size < 1:
+            raise ValueError("Chunk size must be a positive integer")
+        if isinstance(self.chunk_overlap, bool) or not isinstance(self.chunk_overlap, int) or self.chunk_overlap < 0:
+            raise ValueError("Chunk overlap must be a non-negative integer")
 
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("Chunk overlap must be less than chunk size")
