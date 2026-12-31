@@ -341,6 +341,10 @@ class Bridge:
                      expected_outcome, obs.observation_id, reason, now, now + self._ttl)
         self._env.check_state(obs)
         self._env.check_static(p, obs)
+        movable = self._adapter.targets()
+        if movable is not None and p.target not in movable:  # nothing to approve: apply() could only fail
+            self._log("rejected", code="unknown_target")
+            raise EnvelopeViolation("unknown_target", "the adapter does not list this target")
         self._ledger[p.proposal_id] = {"proposal": p, "digest": p.digest(), "state": "validated", "approval": None}
         self._evict()
         self._log("validated", proposal_id=p.proposal_id, digest=p.digest())
