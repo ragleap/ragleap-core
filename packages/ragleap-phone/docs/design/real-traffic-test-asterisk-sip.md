@@ -72,3 +72,14 @@ Result: SIPp exit code 0. Exactly one dtmf event, digit 1. Endpoint: accepted 23
 Predictions written before the run: an event arrives (75 percent), exactly one with digit 1 (70 percent), dtmf_ignored 0 (70 percent), SIPp succeeds (80 percent): all hit.
 
 Not shown: more than one digit, repeated digits, timing, a phone or a person pressing keys, other Asterisk versions or dtmf_mode settings. One run.
+
+## Fourth result (2026-12-30 and 31, several digits over ARI)
+Setup: as the third result, with ragleap-phone 0.4.0 installed from PyPI. The uac_pcap scenario was edited to replay six of the SIPp digit captures, one second apart.
+
+Run 1 sent 5 9 0 # 1 1. Events: 5, 9, #. The captures carry fixed RTP timestamps (5: 43200, 9: 67840, 0: 17632, #: 92640, 1: 13280), so 0 and both 1 had timestamps not newer than one already sent. Predictions: 5 9 0 # in order (80 percent) miss, both 1 arrive (50 percent) miss, dtmf_ignored 0 (85 percent) hit.
+
+Run 2 sent 1 0 5 9 # in rising timestamp order, then 1 again. Events: 1, 0, 5, 9, #, and no second 1. This was predicted (75 percent) before the run.
+
+Reading: the losses fit a receiver that ignores a digit whose timestamp is not newer, which is an effect of replaying fixed captures. This is an inference; Asterisk logs and source were not read. The ragleap-phone counters showed no rejected or limited digit.
+
+Not shown: a phone or a person, the same digit twice with a newer timestamp, faster than one digit per second, other Asterisk versions. One run of each.
