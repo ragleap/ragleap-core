@@ -4,6 +4,7 @@ It takes the callbacks of roles.build (or any host callbacks of the same shape) 
 It writes a real case to the database, so use a test database. No network and no keys here.
 """
 from core.court import counterevidence, ledger, run
+from core.court.experiment_errors import QuestionTooLong
 
 ROLES = ("think", "answer", "criticise", "defend", "relevance")
 
@@ -19,6 +20,10 @@ def make(callbacks, engine_check=True, comparison=None):
     def court(case_input, config):
         rules = case_input.get("rules_of_proof") or ""
         problem = case_input["question"]
+        # Match the run loop's stripped-length bound, but do not truncate or
+        # create a ledger case for a question that cannot enter the run.
+        if isinstance(problem, str) and len(problem.strip()) > run.MAX_TEXT:
+            raise QuestionTooLong("question_too_long")
         told = " Rule of proof: " + rules if rules else ""           # for the models only: the run takes a short problem
 
         def think(asked, evidence, feedback):

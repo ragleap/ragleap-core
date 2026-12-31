@@ -8,6 +8,7 @@ Status: **library only, nothing calls it yet** (#1838, #2000). `core/court/court
 - The default run loop cannot say `likely` or `not proven`, so cases that expect those count as wrong verdicts.
 - A trusted host may opt in to `make(callbacks, comparison=spec)` for the narrow synthetic arithmetic contract below.
 - A run that stops with an error is counted as an error, not as an answer.
+- The run loop accepts a question of at most 400 characters after stripping surrounding whitespace, even though the experiment kit permits 5000 characters including whitespace. The executor checks this limit before creating a ledger case or invoking any callbacks; the full original question is passed through if accepted. A longer question raises `QuestionTooLong`, which the kit reports as `question_too_long` and counts in `summary.question_too_long` (a subset of errors, excluded from scoring). No question is truncated.
 
 ## Synthetic counterevidence (proposed narrow slice, #2624)
 

@@ -16,7 +16,8 @@ The rules the kit keeps for itself:
   explicitly declare accepted unit suffixes, never inferred from the answer or question. Nothing here judges meaning;
 - missing is not zero: tokens, claims and citations an executor did not report stay `None`, never 0, and a
   score whose denominator is empty is `None`, never a made-up number;
-- a failed executor is an error, not a wrong answer: it is counted apart and left out of the accuracy;
+- a failed executor is an error, not a wrong answer: it is counted apart and left out of the accuracy; an
+  explicit question length refusal is separately counted within those errors;
 - runs are reproducible in their answers: cases run in case-id order, each case gets a seed derived from
   the run seed and its id, and the executor gets its own copy of the input. Durations are measured, so
   they are the one part of a report that changes between repeats. A seed does not make a real model
@@ -31,6 +32,7 @@ import time
 from pathlib import Path
 
 from core.court import ledger
+from core.court.experiment_errors import QuestionTooLong
 from core.court.forensics import parse_number
 from core.court.tokens import VERDICTS, cited_ids
 
@@ -371,6 +373,7 @@ def _summary(results):
     correct = sum(1 for r in scored if r["correct_verdict"])
     return {
         "total": len(results), "scored": len(scored), "errors": len(results) - len(scored),
+        "question_too_long": sum(1 for r in results if r["error"] == "question_too_long"),
         "correct_verdicts": correct, "verdict_accuracy": correct / len(scored) if scored else None,
         "answer_total": len(answered), "correct_answers": sum(1 for r in answered if r["correct_answer"]),
         "answer_accuracy": (sum(1 for r in answered if r["correct_answer"]) / len(answered)) if answered else None,
@@ -415,6 +418,8 @@ def run_experiment(cases, executor, mode="single_agent", seed=0, config=None):
         try:
             spoken = _check_output(executor(copy.deepcopy(case_input), case_config))
             error = None if spoken else "bad_executor_response"
+        except QuestionTooLong:
+            spoken, error = None, "question_too_long"                 # preflight refusal, no answer or tokens
         except Exception:                                            # the message is not kept: it could carry a secret
             spoken, error = None, "executor_error"
         duration_ms = round((time.perf_counter() - start) * 1000, 3)
@@ -496,11 +501,17 @@ def _check_report(report):
                 return None
         if not _report_policy_valid(case, scoring_version):
             return None
+        length_refusal = case.get("error") == "question_too_long"
+        if length_refusal and (case["status"] != "error" or any(
+                case.get(field) is not None for field in
+                ("verdict", "answer", "correct_verdict", "correct_answer", "tokens_in", "tokens_out"))):
+            return None
         seen.add(cid)
         out.append({field: case.get(field) for field in
                     ("case_id", "status", "verdict", "expected_verdict", "correct_verdict", "answer", "expected_answer",
                      "expected_answer_policy", "correct_answer", "tokens_in", "tokens_out")})
         out[-1]["correct_answer"] = _report_answer_correct(case, scoring_version)
+        out[-1]["question_too_long"] = length_refusal  # explicit reason only, never inferred from legacy errors
     return out
 
 
@@ -545,7 +556,9 @@ def compare_reports(before, after):
         diffs.append({"case_id": cid, "outcome": outcome, "verdict_changed": b["verdict"] != a["verdict"],
                       "answer_changed": b["answer"] != a["answer"], "correct_before": b["correct_verdict"],
                       "correct_after": a["correct_verdict"], "correct_answer_before": b["correct_answer"],
-                      "correct_answer_after": a["correct_answer"]})
+                      "correct_answer_after": a["correct_answer"],
+                      "question_too_long_before": b["question_too_long"],
+                      "question_too_long_after": a["question_too_long"]})
 
     def delta(lo, hi):
         return hi - lo if lo is not None and hi is not None else None
@@ -558,6 +571,8 @@ def compare_reports(before, after):
                "unchanged": sum(1 for d in diffs if d["outcome"] == "unchanged"),
                "errors_before": sum(1 for c in bcases if c["status"] == "error"),
                "errors_after": sum(1 for c in acases if c["status"] == "error"),
+               "question_too_long_before": sum(c["question_too_long"] for c in bcases),
+               "question_too_long_after": sum(c["question_too_long"] for c in acases),
                "verdict_accuracy_before": vb, "verdict_accuracy_after": va, "verdict_accuracy_delta": delta(vb, va),
                "answer_accuracy_before": ab, "answer_accuracy_after": aa, "answer_accuracy_delta": delta(ab, aa),
                "tokens_total_before": tb, "tokens_total_after": ta, "tokens_total_delta": delta(tb, ta)}
