@@ -1,6 +1,4 @@
 """The console must tell a failed audit record from a failed action, however the sink raises (#2412). Simulation only."""
-import os
-
 import pytest
 
 from helpers import make, propose
@@ -33,34 +31,31 @@ SINKS = [_chained, _implicit, _from_none]
 
 @pytest.mark.parametrize("sink", SINKS)
 def test_stop_and_clear_report_the_real_state_when_the_sink_wraps_its_error(sink):
-    token = os.urandom(16).hex()
     bridge, adapter, _ = make()
-    with Running(bridge, {token: "person:alice"}) as console:
+    with Running(bridge) as console:
         bridge._sink = sink
-        status, body = call(console.base, "/v1/stop", {}, token=token)
+        status, body = call(console.base, "/v1/stop", {})
         assert adapter.stopped
         assert (status, body) == (200, {"stopped": True, "audit_recorded": False})
-        status, body = call(console.base, "/v1/clear-stop", {}, token=token)
+        status, body = call(console.base, "/v1/clear-stop", {})
         assert not adapter.stopped
         assert (status, body) == (200, {"stopped": False, "audit_recorded": False})
 
 
 @pytest.mark.parametrize("sink", SINKS)
 def test_a_failed_stop_stays_an_error_when_the_sink_fails_too(sink):
-    token = os.urandom(16).hex()
     bridge, adapter, _ = make()
 
     def broken():
         raise RuntimeError("device")
 
-    with Running(bridge, {token: "person:alice"}) as console:
+    with Running(bridge) as console:
         bridge._sink = sink
         adapter.stop = broken
-        assert call(console.base, "/v1/stop", {}, token=token)[0] == 500
+        assert call(console.base, "/v1/stop", {})[0] == 500
 
 
 def test_a_reused_sink_error_does_not_turn_a_failed_stop_into_success():
-    token = os.urandom(16).hex()
     bridge, adapter, _ = make()
     shared = OSError("disk full")
 
@@ -70,12 +65,12 @@ def test_a_reused_sink_error_does_not_turn_a_failed_stop_into_success():
     def broken():
         raise RuntimeError("device")
 
-    with Running(bridge, {token: "person:alice"}) as console:
+    with Running(bridge) as console:
         bridge._sink = sink
-        assert call(console.base, "/v1/stop", {}, token=token)[0] == 200
-        assert call(console.base, "/v1/clear-stop", {}, token=token)[0] == 200
+        assert call(console.base, "/v1/stop", {})[0] == 200
+        assert call(console.base, "/v1/clear-stop", {})[0] == 200
         adapter.stop = broken
-        assert call(console.base, "/v1/stop", {}, token=token)[0] == 500
+        assert call(console.base, "/v1/stop", {})[0] == 500
 
 
 def test_an_interrupt_while_recording_an_approval_withdraws_it():
