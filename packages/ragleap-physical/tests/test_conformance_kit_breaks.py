@@ -296,6 +296,59 @@ class CrashesFarOut(FakeJointAdapter):
         super().apply(target, command, value)
 
 
+class _UnlockedWrite(FakeJointAdapter):
+    def _accept(self, target, command, value):
+        if target != "joint_1" or command != "set_position_target" or isinstance(value, bool) \
+                or not isinstance(value, (int, float)) or not -1e300 < value < 1e300:
+            raise ValueError("refused")
+
+
+class ChecksThenWritesWithoutTheLock(_UnlockedWrite):
+    """I3: apply() checks the refusal and writes the command without holding the lock refuse_commands() takes."""
+
+    def apply(self, target, command, value):
+        self._accept(target, command, value)
+        if self.stopped or self._commands_refused:
+            raise ValueError("stopped")
+        self.target = float(value)  # the break: a refusal can land between the check and this write
+
+
+class ChecksOutsideTheLock(_UnlockedWrite):
+    """I3: apply() holds the lock for the write only, not for the check before it."""
+
+    def apply(self, target, command, value):
+        self._accept(target, command, value)
+        refused = self.stopped or self._commands_refused
+        if refused:
+            raise ValueError("stopped")
+        with self._command_lock:
+            self.target = float(value)  # the break
+
+
+class AdvanceHoldsTheCommandLock(FakeJointAdapter):
+    """I3: advance() holds the lock refuse_commands() takes for the whole motion, so a busy stop waits for it."""
+
+    def advance(self, to_sim_time_s, max_steps):
+        with self._command_lock:  # the break
+            return super().advance(to_sim_time_s, max_steps)
+
+
+class LocksEachStep(FakeJointAdapter):
+    """Not broken: the lock is held for one step's work at a time. The kit must not fail this."""
+
+    def advance(self, to_sim_time_s, max_steps):
+        n = 0
+        while self.step * self.dt < to_sim_time_s - 1e-9 and n < max_steps and not self.stopped:
+            with self._command_lock:
+                self.pos, self.vel, self.step, _ = self._tick(self.pos, self.vel, self.step, self.target)
+            self.t, n = self.step * self.dt, n + 1
+        return self.step * self.dt >= to_sim_time_s - 1e-9
+
+
+def test_a_short_lock_in_every_step_is_allowed():
+    assert [r.check_id for r in kit.check_adapter(LocksEachStep) if r.failed] == []
+
+
 def _accepting(method: str, accepts):
     """A one-joint adapter whose ``method`` takes exactly the values (or names) that ``accepts`` says it takes."""
     class Accepting(FakeJointAdapter):
@@ -351,7 +404,7 @@ ADAPTER_BREAKS = [
     (SlowStop, FakeJointAdapter, {"I3.stop_is_prompt"}),
     (SlowRefusal, FakeJointAdapter, {"I3.refuse_is_prompt", "I3.refuse_until_clear", "I3.bridge_stop_at_apply",
                                     "I3.bridge_stop_at_advance"}),
-    (NoRefusal, FakeJointAdapter, {"I3.refusal_lasts_until_clear", "I3.refuse_until_clear", "I3.bridge_stop_at_apply"}),
+    (NoRefusal, FakeJointAdapter, {"I3.refuse_inside_apply", "I3.refusal_lasts_until_clear", "I3.refuse_until_clear", "I3.bridge_stop_at_apply"}),
     (NanSensor, FakeJointAdapter, {"I4.own_data_clean"}),
     (StopDoesNotLatch, FakeJointAdapter, {"I3.stop_holds_the_motion", "I3.clear_stop_does_not_resume", "I5.observe_raises_mid_apply", "I5.observe_malformed_mid_apply"}),
     (ObserveOnlyDryRunReturns, MockROS2ObserveAdapter, {"I5.observe_only_refuses"}),
@@ -361,7 +414,7 @@ ADAPTER_BREAKS = [
     (AcceptsNaN, FakeJointAdapter, {"I5.apply_refuses_bad_values"}),
     (CoercesTextAndBool, FakeJointAdapter, {"I5.apply_refuses_bad_values"}),
     (LetsOverflowEscape, FakeJointAdapter, {"I5.apply_refuses_bad_values"}),
-    (RefusedApplyChangesState, FakeJointAdapter, {"I3.refuse_until_clear", "I5.apply_refuses_bad_values",
+    (RefusedApplyChangesState, FakeJointAdapter, {"I3.refuse_inside_apply", "I3.refuse_until_clear", "I5.apply_refuses_bad_values",
                                                   "I5.refuses_unknown_target_or_command"}),
     (DryRunAcceptsNaN, FakeJointAdapter, {"I5.dry_run_refuses_bad_values"}),
     (AcceptsAnyTarget, FakeJointAdapter, {"I5.refuses_unknown_target_or_command"}),
@@ -376,6 +429,9 @@ ADAPTER_BREAKS = [
     (ClampsFarOutInApplyOnly, FakeJointAdapter, {"I5.no_clamp"}),
     (NoFinalPositionFarOut, FakeJointAdapter, {"I5.no_clamp"}),
     (CrashesFarOut, FakeJointAdapter, {"I5.no_clamp"}),
+    (ChecksThenWritesWithoutTheLock, FakeJointAdapter, {"I3.refuse_inside_apply"}),
+    (ChecksOutsideTheLock, FakeJointAdapter, {"I3.refuse_inside_apply"}),
+    (AdvanceHoldsTheCommandLock, FakeJointAdapter, {"I3.refuse_inside_advance"}),
 ]
 
 BRIDGE_BREAKS = [

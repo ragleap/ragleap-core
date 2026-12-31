@@ -33,6 +33,8 @@ I3.refuse_is_prompt pass
 I3.refuse_until_clear pass
 I3.bridge_stop_at_apply pass
 I3.bridge_stop_at_advance pass
+I3.refuse_inside_apply pass
+I3.refuse_inside_advance pass
 I3.refusal_lasts_until_clear pass
 I3.stop_holds_the_motion pass
 I3.clear_stop_does_not_resume pass
@@ -80,6 +82,8 @@ I3 stop never waits
 - `I3.refuse_until_clear`: after `refuse_commands()` from another thread, `apply()` raises `ValueError` and changes nothing until `clear_stop()`.
 - `I3.bridge_stop_at_apply`: the Bridge's apply thread is held at the adapter's `apply()` call. `Bridge.stop()` from another thread returns within the bound, and the adapter refuses the command.
 - `I3.bridge_stop_at_advance`: the same, held at `advance()` while the command runs. Apply ends with `SafetyStop` and the adapter refuses commands after it.
+- `I3.refuse_inside_apply`: `apply()` is paused before each of its lines in turn and `refuse_commands()` is called from another thread. Once it has returned, `stop()` is called, and `apply()` may not write anything afterwards. This is the rule that the check and the write share a lock with `refuse_commands()`.
+- `I3.refuse_inside_advance`: `advance()` is paused in the same way. `refuse_commands()` may wait for the work of one step, but not for more than three.
 - `I3.refusal_lasts_until_clear`: after `refuse_commands()`, four commands in a row are refused while the state is read and time advances, and a command is accepted after `clear_stop()`.
 - `I3.stop_holds_the_motion`: on a moving target, `stop()` does not move it, leaves its velocity at zero, and it stays where it is.
 - `I3.clear_stop_does_not_resume`: after `clear_stop()` the target does not go on toward the old command. A small settling move, for example under gravity, is allowed.
@@ -109,7 +113,7 @@ Every check has at least one deliberate break in `tests/test_conformance_kit_bre
 ## What it does not check
 
 - Real hardware, timing on real devices, or adapters outside simulation. The Bridge refuses an adapter that does not say it is simulated.
-- A real race inside your adapter. The kit never runs two adapter methods at the same time. It holds the Bridge at the boundary of an adapter call, so a stop that lands inside a running `apply()` or `advance()` is not tested.
+- Every race inside your adapter. The two `refuse_inside` checks pause one call between two lines of Python and call `refuse_commands()` there; after it returns, `stop()` is called too. They cannot pause inside one line or inside compiled code (a physics engine step, for example), and they try at most 200 places per call. A `stop()` that another thread calls while `advance()` runs is not tested: the Bridge does not do that.
 - Every target, command or value. It moves the first target one small step. A target whose range does not include that step fails.
 - A hang during setup. The factory call and the first read of the adapter are not bounded. Inside a check, a call that hangs fails the check and is left in a daemon thread.
 - A factory that does not build the same start state each time. `I1.dry_run_moves_nothing` is then skipped.

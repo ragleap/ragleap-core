@@ -4,6 +4,9 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- The conformance kit has two more I3 checks that pause `apply()` and `advance()` between lines of Python and call `refuse_commands()` there; they cannot pause inside compiled code.
+
 ## [0.0.12] - 2026-12-31
 
 ### Fixed
