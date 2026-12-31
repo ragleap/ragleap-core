@@ -48,6 +48,13 @@ logger = logging.getLogger(__name__)
 
 __version__ = "0.17.0"
 __all__ = ["RagLeap", "ProviderConfig", "EmbeddingConfig", "IngestResult", "TranscriptionConfig", "VectorBackend", "PgVectorBackend", "TenantRagLeap", "TenantRequiredError"]
+DEFAULT_BATCH_CONCURRENCY = 8
+MAX_BATCH_CONCURRENCY = 64
+
+
+def _validate_top_k(value: object) -> None:
+    if type(value) is not int or value <= 0:
+        raise ValueError("top_k must be a positive integer")
 
 
 @dataclass
@@ -164,17 +171,16 @@ class RagLeap:
 
     def _embed_query_cached(self, query: str) -> Optional[List[float]]:
         """Embed a query, using the cache if enabled. Cache key is
-        (query text, embedding model) - safe across different queries
-        and different embedder configs on the same instance."""
+        (query text, complete non-secret embedding config)."""
         if self._cache_enabled:
-            cached = self._query_cache.get(query, self._embedder.model)
+            cached = self._query_cache.get(query, self._embedder.cache_identity)
             if cached is not None:
                 return cached
 
         embedding = self._embedder.embed_text(query)
 
         if self._cache_enabled and embedding is not None:
-            self._query_cache.set(query, self._embedder.model, embedding)
+            self._query_cache.set(query, self._embedder.cache_identity, embedding)
 
         return embedding
 
@@ -408,6 +414,7 @@ class RagLeap:
         Returns: {"answer": str, "sources": List[str], "provider_used": str,
                   "usage": dict|None, "chunks_sent": int}
         """
+        _validate_top_k(top_k)
         history_prefix = self._memory.build_history_prompt(session_id) if session_id else ""
 
         override_provider = (
@@ -565,6 +572,7 @@ class RagLeap:
         """Same as ask(), but yields the answer incrementally as it's
         generated. If session_id is set, the full assembled answer is
         stored to memory once streaming completes."""
+        _validate_top_k(top_k)
         query_embedding = self._embed_query_cached(query)
         if query_embedding is None:
             yield "Sorry, I couldn't process your question (embedding failed)."
@@ -658,7 +666,31 @@ class RagLeap:
         Returns: [{"document_id": str, "filename": str, "uploaded_at": ...,
                    "chunk_count": int}, ...]
         """
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+            raise ValueError("limit must be a non-negative integer")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
+        if limit == 0:
+            return []
         return self._vector_backend.list_documents(limit=limit, offset=offset)
+
+    def iter_documents(self, page_size: int = 100):
+        """Yield documents newest-first, fetching each next page only when needed.
+
+        Concurrent ingests can shift offset-based pages; use a stable snapshot
+        if a point-in-time export is required.
+        """
+        if isinstance(page_size, bool) or not isinstance(page_size, int) or page_size <= 0:
+            raise ValueError("page_size must be a positive integer")
+        offset = 0
+        while True:
+            page = self.list_documents(limit=page_size, offset=offset)
+            if not page:
+                return
+            yield from page
+            if len(page) < page_size:
+                return
+            offset += len(page)
 
     def delete_document(self, document_id: str) -> bool:
         """
@@ -742,10 +774,15 @@ class RagLeap:
         import asyncio
         return await asyncio.to_thread(self.ingest_text, filename, text, metadata)
 
-    async def aingest_url(self, url: str, metadata: Optional[Dict] = None) -> IngestResult:
+    async def aingest_url(
+        self,
+        url: str,
+        metadata: Optional[Dict] = None,
+        allow_private_urls: bool = False,
+    ) -> IngestResult:
         """Async version of ingest_url(). See aingest() for details."""
         import asyncio
-        return await asyncio.to_thread(self.ingest_url, url, metadata)
+        return await asyncio.to_thread(self.ingest_url, url, metadata, allow_private_urls)
 
     async def aingest_image(
         self,
@@ -781,7 +818,12 @@ class RagLeap:
         import asyncio
         return await asyncio.to_thread(self.ingest_video, filename, raw_bytes, transcriber, metadata)
 
-    async def ingest_batch(self, items: List[Dict]) -> List[Dict]:
+    async def ingest_batch(
+        self,
+        items: List[Dict],
+        *,
+        max_concurrency: int = DEFAULT_BATCH_CONCURRENCY,
+    ) -> List[Dict]:
         """
         Ingest a mixed batch of documents concurrently - any
         combination of types, e.g. a PDF, a video, an image, and a
@@ -801,13 +843,26 @@ class RagLeap:
           - "mode": optional, image only ("ocr" or "caption")
           - "transcriber": optional, audio/video only (TranscriptionConfig)
           - "metadata": optional, any type
+        max_concurrency: maximum concurrent items (1-64, default 8).
 
         Returns a list of dicts, one per input item, in the same
         order: {"success": bool, "result": IngestResult | None,
-                "error": str | None}. Check "success" per item rather
+                "error": str | None, "error_type": str | None}. Check "success" per item rather
         than assuming the whole batch succeeded - a batch of 10 with
         3 failures still stores the other 7.
         """
+        if (
+            type(max_concurrency) is not int
+            or max_concurrency < 1
+            or max_concurrency > MAX_BATCH_CONCURRENCY
+        ):
+            raise ValueError(
+                f"max_concurrency must be an integer from 1 to {MAX_BATCH_CONCURRENCY}"
+            )
+
+        import asyncio
+        from itertools import islice
+
         async def _run_one(item: Dict) -> Dict:
             try:
                 item_type = item.get("type")
@@ -837,7 +892,12 @@ class RagLeap:
                 else:
                     raise ValueError(f"Unknown batch item type '{item_type}'. Use file, url, image, audio, or video.")
 
-                return {"success": True, "result": result, "error": None}
+                return {
+                    "success": True,
+                    "result": result,
+                    "error": None,
+                    "error_type": None,
+                }
             except Exception as e:
                 item_type = item.get("type") if isinstance(item, dict) else None
                 safe_type = (
@@ -851,10 +911,23 @@ class RagLeap:
                     safe_type,
                     type(e).__name__,
                 )
-                return {"success": False, "result": None, "error": str(e)}
+                safe_error = (
+                    "Unknown batch item type"
+                    if safe_type == "unknown"
+                    else "Batch item failed"
+                )
+                return {
+                    "success": False,
+                    "result": None,
+                    "error": safe_error,
+                    "error_type": type(e).__name__,
+                }
 
-        import asyncio
-        return await asyncio.gather(*[_run_one(item) for item in items])
+        results = []
+        items_iter = iter(items)
+        while batch := list(islice(items_iter, max_concurrency)):
+            results.extend(await asyncio.gather(*(_run_one(item) for item in batch)))
+        return results
 
     async def aask(
         self,
