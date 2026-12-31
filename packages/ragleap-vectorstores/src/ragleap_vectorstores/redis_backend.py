@@ -67,6 +67,7 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from ragleap.vectorstores.base import VectorBackend
+from ._validation import validate_top_k
 
 logger = logging.getLogger(__name__)
 
@@ -299,10 +300,11 @@ class RedisBackend(VectorBackend):
             )
 
     def search_dense(self, embedding: List[float], top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
-        from redis.commands.search.query import Query
-
+        validate_top_k(top_k)
         if not embedding or self._client is None:
             return []
+
+        from redis.commands.search.query import Query
 
         filter_clause = "*"
         if metadata_filter:
