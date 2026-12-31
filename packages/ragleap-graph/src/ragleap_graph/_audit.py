@@ -100,7 +100,7 @@ class AuditLogger:
             self._conn = conn
             return conn
         except Exception as e:
-            logger.warning(f"Audit log connection failed, audit logging disabled for this call: {e}")
+            logger.warning("Audit log connection failed, audit logging disabled for this call (%s)", type(e).__name__)
             self._conn = None
             return None
 
@@ -115,7 +115,7 @@ class AuditLogger:
             self._schema_ready = True
             return True
         except Exception as e:
-            logger.warning(f"Audit log schema setup failed, audit logging disabled for this call: {e}")
+            logger.warning("Audit log schema setup failed, audit logging disabled for this call (%s)", type(e).__name__)
             return False
 
     def log(
@@ -155,7 +155,7 @@ class AuditLogger:
                     ),
                 )
         except Exception as e:
-            logger.warning(f"Audit log write failed, continuing without it: {e}")
+            logger.warning("Audit log write failed, continuing without it (%s)", type(e).__name__)
             self._conn = None
 
     def close(self) -> None:
