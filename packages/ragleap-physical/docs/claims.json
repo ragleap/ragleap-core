@@ -1697,6 +1697,23 @@
      "ref": "tests/test_console_audit_errors.py::test_a_reused_sink_error_does_not_turn_a_failed_stop_into_success"
     }
    ]
+  },
+  {
+   "id": "C100",
+   "claim": "The conformance kit has two more I3 checks that pause `apply()` and `advance()` between lines of Python and call `refuse_commands()` there; they cannot pause inside compiled code.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Simulation only.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit_breaks.py::test_each_adapter_break_fails_exactly_its_checks"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit_breaks.py::test_a_short_lock_in_every_step_is_allowed"
+    }
+   ]
   }
  ]
 }

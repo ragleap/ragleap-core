@@ -65,7 +65,11 @@ class Adapter(ABC):
 
     @abstractmethod
     def stop(self) -> None:
-        """Go to the safe state (hold, zero velocity)."""
+        """Go to the safe state (hold, zero velocity).
+
+        The Bridge calls ``stop()`` only while it runs no other adapter call; a busy ``Bridge.stop()`` calls ``refuse_commands()``
+        instead. An adapter that is driven without the Bridge is not promised to be safe to call from two threads.
+        """
 
     def refuse_commands(self) -> None:
         """Refuse every ``apply()`` from now until ``clear_stop()``. Safe from any thread, never raises, changes no motion state.

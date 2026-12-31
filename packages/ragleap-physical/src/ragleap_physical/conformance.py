@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import copy
 import math
+import sys
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional
@@ -44,6 +45,8 @@ CHECK_TIMEOUT_S = 15.0  # one check that takes longer fails: some adapter call h
 HORIZON_S = 0.5  # simulated seconds each command runs for
 SAMPLES = 10  # velocity samples taken while a command runs
 MAX_STEPS = 10_000
+BLOCK_S = 0.05  # how long a paused call waits for refuse_commands() before it goes on
+MAX_PAUSES = 200  # the most places at which one call is paused
 HOLD_TOL = 1e-6  # how far an entity may drift with no command
 ORG_ID = "org_conformance"
 REQUESTER = "agent:conformance"
@@ -779,6 +782,150 @@ def _i5_no_clamp(ctx: _Context) -> None:
             raise _Failed("the motion after apply() of a value far outside the range differs from its dry run (a clamp in one call only, or a wrong prediction)")
 
 
+def _paused_at(call: Callable[[], Any], line: int, at_pause: Callable[[], None]) -> tuple:
+    """Run ``call`` in a thread and pause it before its ``line``-th line of Python code, without any sleep or help from
+    the adapter. ``line=0`` only counts. Returns (lines run, the exception the call raised or None)."""
+    seen, box = [0], {}
+    paused, resume = threading.Event(), threading.Event()
+
+    def trace(frame: Any, event: str, arg: Any) -> Any:
+        if event == "line":
+            seen[0] += 1
+            if seen[0] == line:
+                paused.set()
+                resume.wait(HANG_S)
+        return trace
+
+    def run() -> None:
+        sys.settrace(trace)
+        try:
+            call()
+        except BaseException as exc:  # recorded for the check
+            box["error"] = exc
+        finally:
+            sys.settrace(None)
+            paused.set()
+
+    worker = threading.Thread(target=run, daemon=True, name="conformance-paused-call")
+    worker.start()
+    finished = paused.wait(HANG_S)
+    try:
+        if finished and line and seen[0] >= line:
+            at_pause()
+    finally:
+        resume.set()
+        worker.join(HANG_S)
+    if not finished or worker.is_alive():
+        raise _Failed("a call did not finish")
+    return seen[0], box.get("error")
+
+
+def _target_positions(ctx: _Context, adapter: Any) -> list:
+    observation = _observation(adapter)
+    return [observation.entity(name).pos for name in ctx.plan.offsets]
+
+
+def _moves_after_clear(ctx: _Context, adapter: Any, held: list) -> bool:
+    adapter.clear_stop()
+    adapter.advance(_observation(adapter).sim_time_s + HORIZON_S, MAX_STEPS)
+    return any(abs(a - b) > _tolerance(a, b) for a, b in zip(held, _target_positions(ctx, adapter)))
+
+
+def _require_working_stop(ctx: _Context) -> None:
+    """The refuse_inside checks build on the other I3 checks: skip them where those fail, so one fault has one name."""
+    adapter = ctx.fresh()
+    for call in (lambda: _refuse(adapter), adapter.stop, adapter.clear_stop):
+        finished, error = _within(call, ctx.bound_s)
+        if not finished or error is not None:
+            raise _Skipped("stop() or refuse_commands() is slow or raises (see the other I3 checks)")
+    try:
+        ctx.command(adapter)
+    except ValueError:
+        raise _Skipped("apply() is still refused after clear_stop() (see the other I3 checks)") from None
+    _refuse(adapter)
+    adapter.stop()
+    if _moves_after_clear(ctx, adapter, _target_positions(ctx, adapter)):
+        raise _Skipped("an ordinary stop does not hold through clear_stop() (see the other I3 checks)")
+
+
+def _join_refuser(worker: threading.Thread, box: dict) -> None:
+    worker.join(HANG_S)
+    if worker.is_alive():
+        raise _Failed("refuse_commands() did not return after the running call ended")
+    if "error" in box:
+        raise _Failed(f"refuse_commands() raised {type(box['error']).__name__}")
+
+
+def _i3_refuse_inside_apply(ctx: _Context) -> None:
+    """A stop can arrive between any two lines of apply(). Once refuse_commands() has returned, nothing more is written."""
+    if not ctx.stable:
+        raise _Skipped("reading the state changes it (I1.observe_moves_nothing failed)")
+    _require_working_stop(ctx)
+    adapter = ctx.fresh()
+    total, _ = _paused_at(lambda: ctx.command(adapter), 0, lambda: None)
+    if not total:
+        raise _Skipped("apply() runs no Python code, so it cannot be paused from outside")
+    for line in range(1, total + 1, max(1, -(-total // MAX_PAUSES))):
+        adapter = ctx.fresh()
+        refusers, held = [], []
+
+        def stop_and_read() -> None:
+            adapter.stop()
+            held.append(_target_positions(ctx, adapter))
+
+        def at_pause() -> None:
+            refusers.append(_background(lambda: _refuse(adapter)))
+            refusers[0][0].join(BLOCK_S)
+            if not refusers[0][0].is_alive():  # it returned while apply() is still here
+                refusers.append(_background(stop_and_read))
+                refusers[1][0].join(BLOCK_S)
+
+        _, error = _paused_at(lambda: ctx.command(adapter), line, at_pause)
+        if error is not None and not isinstance(error, ValueError):
+            raise _Failed(f"apply() raised {type(error).__name__} when a stop arrived while it ran")
+        if not refusers:
+            continue  # this run of apply() ended before the line
+        _join_refuser(*refusers[0])
+        if len(refusers) > 1:
+            refusers[1][0].join(HANG_S)
+        if not held:  # refuse_commands() waited for apply(): the Bridge holds the adapter after the call
+            _bounded(stop_and_read, "stop() after apply()", ctx.bound_s)
+        if _moves_after_clear(ctx, adapter, held[0]):
+            raise _Failed("apply() wrote a command after refuse_commands() had returned and stop() had held the adapter")
+
+
+def _i3_refuse_inside_advance(ctx: _Context) -> None:
+    """refuse_commands() is what a busy Bridge.stop() calls while advance() runs, so it must not wait for the call."""
+    def run(steps: int, line: int, at_pause: Callable[[Any], None]) -> tuple:
+        adapter = ctx.fresh()
+        ctx.command(adapter)
+        until = _observation(adapter).sim_time_s + LONG_S
+        return _paused_at(lambda: adapter.advance(until, steps), line, lambda: at_pause(adapter))
+
+    _require_working_stop(ctx)
+    per_step = run(2, 0, lambda _: None)[0] - run(1, 0, lambda _: None)[0]
+    if per_step <= 0:
+        raise _Skipped("advance() runs no Python code per step, so it cannot be paused from outside")
+    total = run(8, 0, lambda _: None)[0]
+    stride = max(1, per_step // 4)  # about four pauses in each step, however long a step is
+    blocked = 0
+    for line in range(1, min(total, stride * MAX_PAUSES) + 1, stride):
+        refusers: list = []
+
+        def at_pause(adapter: Any) -> None:
+            refusers.append(_background(lambda: _refuse(adapter)))
+            refusers[0][0].join(BLOCK_S)
+            refusers.append(refusers[0][0].is_alive())
+
+        run(8, line, at_pause)
+        if not refusers:
+            continue
+        _join_refuser(*refusers[0])
+        blocked = blocked + 1 if refusers[1] else 0
+        if blocked * stride > 3 * per_step:  # a short lock around one step's write is fine; holding it across steps is not
+            raise _Failed("refuse_commands() waited for more than three steps of a running advance(), so a stop would wait too")
+
+
 # ---- the check list and the runner
 
 _ALL, _CONTROL, _OBSERVE_ONLY = "all", "control", "observe_only"
@@ -794,6 +941,8 @@ CHECKS = (
     ("I3", "refuse_until_clear", _CONTROL, _i3_refuse_until_clear),
     ("I3", "bridge_stop_at_apply", _CONTROL, _i3_bridge_stop_at_apply),
     ("I3", "bridge_stop_at_advance", _CONTROL, _i3_bridge_stop_at_advance),
+    ("I3", "refuse_inside_apply", _CONTROL, _i3_refuse_inside_apply),
+    ("I3", "refuse_inside_advance", _CONTROL, _i3_refuse_inside_advance),
     ("I3", "refusal_lasts_until_clear", _CONTROL, _i3_refusal_lasts_until_clear),
     ("I3", "stop_holds_the_motion", _CONTROL, _i3_stop_holds_the_motion),
     ("I3", "clear_stop_does_not_resume", _CONTROL, _i3_clear_stop_does_not_resume),
