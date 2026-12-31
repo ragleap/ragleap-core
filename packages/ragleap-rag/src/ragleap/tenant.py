@@ -182,6 +182,12 @@ class TenantRagLeap:
     async def aingest_video(self, filename, raw_bytes, metadata=None, **kw):
         return await asyncio.to_thread(self.ingest_video, filename, raw_bytes, metadata, **kw)
 
+    async def aupdate_document(self, document_id, text, filename=None, metadata=None):
+        """Async version of the scoped update_document() method."""
+        return await asyncio.to_thread(
+            self.update_document, document_id, text, filename, metadata
+        )
+
     async def aask(self, query, top_k=5, **kw):
         return await asyncio.to_thread(self.ask, query, top_k, **kw)
 
