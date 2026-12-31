@@ -14,7 +14,7 @@ cases.
 """
 import json
 
-from core.court import crossexam, forensics, messages, prooflog
+from core.court import crossexam, forensics, locators, messages, prooflog
 
 MAX_PACKAGES = 64               # as in the plan of the orchestrator
 MAX_CLAIMS = 200                # in one package
@@ -38,7 +38,7 @@ CODES = {
 CONDITIONS = tuple(CODES)
 REASONS = tuple(code for codes in CODES.values() for code in codes)
 UNREAD = {"no_claims", "claim_not_in_ledger", "claim_row_malformed"}         # no text and no citation was read, so nothing shows that they are right
-COUNTS = ("claims", "claims_checked", "figures", "citations", "citations_located", "located_by_quote", "located_by_answer", "questions",
+COUNTS = ("claims", "claims_checked", "figures", "citations", "citations_located", "located_by_quote", "located_by_answer", "located_by_gate", "questions",
           "questions_open", "questions_answered", "questions_admitted", "questions_unanswered")
 
 
@@ -82,7 +82,15 @@ def _read_file(file):
     items, rows = _by_ref(evidence, "E"), _by_ref(claims, "C")
     if items is None or rows is None or not all(crossexam._hash_ok(item.get("sha256")) for item in items.values()):
         return None, _fail("bad_file")
-    return (case, {ref: item["sha256"] for ref, item in items.items()}, rows), None
+    bounds = {}
+    for ref, item in items.items():
+        raw = item.get("locator_bounds")
+        if raw is not None:
+            normalized = locators.normalize_bounds(raw)
+            if not normalized["ok"] or normalized["bounds"] != raw:
+                return None, _fail("bad_file")
+        bounds[ref] = raw
+    return (case, {ref: item["sha256"] for ref, item in items.items()}, bounds, rows), None
 
 
 def _plain(value) -> bool:
@@ -195,16 +203,19 @@ def _read_replication(report):
 
 def _row_ok(row) -> bool:
     text, status, refs = row.get("text"), row.get("status"), row.get("evidence")
+    positions = row.get("evidence_locators", {})
     return (type(text) is str and len(text) <= MAX_CLAIM_TEXT and type(status) is str and status in STATUSES and type(refs) is list
-            and len(refs) <= MAX_REFS and all(_ref(r, "E") for r in refs) and len(set(refs)) == len(refs))
+            and len(refs) <= MAX_REFS and all(_ref(r, "E") for r in refs) and len(set(refs)) == len(refs)
+            and type(positions) is dict and len(positions) <= MAX_REFS and all(_ref(ref, "E") and ref in refs for ref in positions))
 
 
 class _Case:
     """What the file and the log show about each claim."""
 
-    def __init__(self, evidence, rows, changed, records):
-        self.evidence, self.rows, self.changed = evidence, rows, changed
-        self.counts, self.quotes, self.failed = {}, set(), set()             # claim: the counts of its number checks; (claim, item); claims
+    def __init__(self, evidence, bounds, rows, changed, records):
+        self.evidence, self.bounds, self.rows, self.changed = evidence, bounds, rows, changed
+        self.counts, self.quotes, self.locator_checks, self.failed = {}, set(), set(), set()
+        # claim: the counts of its number checks; (claim, item); (claim, item, canonical locator); claims
         for record in records:
             if record["kind"] == "check":
                 self.take_check(record["payload"], record["tokens"])
@@ -230,6 +241,12 @@ class _Case:
                     and crossexam._whole(detail["start"], 0, crossexam.MAX_SEQ)
                     and crossexam._whole(detail["end"], detail["start"] + 1, crossexam.MAX_SEQ)):
                 self.quotes.add((subject, detail["ref"]))
+            elif checker == "locator" and detail.keys() == {"ref", "locator"} and type(detail["ref"]) is str:
+                ref, locator = detail["ref"], detail["locator"]
+                checked = locators.validate_locator(locator, self.bounds.get(ref))
+                if checked["ok"]:
+                    encoded = json.dumps(checked["locator"], sort_keys=True, separators=(",", ":"))
+                    self.locator_checks.add((subject, ref, encoded))
 
     def claim(self, ref, count) -> list:
         """Every reason that keeps this claim open, in the order of REASONS. What was seen is added to `count`."""
@@ -261,17 +278,27 @@ class _Case:
             found["figures_count_differs"] = {}
         quoted = {e for e in cited if (ref, e) in self.quotes}
         answered = {e for e in cited if (ref, e, self.evidence.get(e)) in self.answers}
+        persisted = set()
+        positions = row.get("evidence_locators", {})
+        for evidence_ref in cited:
+            locator = positions.get(evidence_ref)
+            if locator is not None:
+                checked = locators.validate_locator(locator, self.bounds.get(evidence_ref))
+                if checked["ok"]:
+                    encoded = json.dumps(checked["locator"], sort_keys=True, separators=(",", ":"))
+                    if (ref, evidence_ref, encoded) in self.locator_checks:
+                        persisted.add(evidence_ref)
         if not cited:
             found["no_citation"] = {}
         for code, refs in (("evidence_not_in_file", [e for e in cited if e not in self.evidence]),
-                           ("citation_without_locator", [e for e in cited if e not in quoted | answered]),
+                           ("citation_without_locator", [e for e in cited if e not in quoted | answered | persisted]),
                            ("evidence_changed", [e for e in cited if e in self.changed])):
             if refs:
                 found[code] = {"evidence": refs}
         if row["status"] != "supported":
             found["claim_is_" + row["status"]] = {}
-        for name, n in (("figures", figures), ("citations", len(cited)), ("citations_located", len(quoted | answered)),
-                        ("located_by_quote", len(quoted)), ("located_by_answer", len(answered))):
+        for name, n in (("figures", figures), ("citations", len(cited)), ("citations_located", len(quoted | answered | persisted)),
+                        ("located_by_quote", len(quoted)), ("located_by_answer", len(answered)), ("located_by_gate", len(persisted))):
             count[name] += n
 
     def question_code(self, question):
@@ -328,7 +355,7 @@ def evaluate(file, records, chain, integrity, packages, replication=None) -> dic
     read, err = _read_file(file)
     if err:
         return err
-    case, evidence, rows = read
+    case, evidence, bounds, rows = read
     log, err = _read_records(records, case, chain)
     if err:
         return err
@@ -341,7 +368,7 @@ def evaluate(file, records, chain, integrity, packages, replication=None) -> dic
     report, err = _read_replication(replication)
     if err:
         return err
-    seen = _Case(evidence, rows, changed, log)
+    seen = _Case(evidence, bounds, rows, changed, log)
     out = {p["id"]: _package(seen, p, report) for p in packages}
     coverage = {name: sum(p["coverage"][name] for p in out.values()) for name in COUNTS}
     coverage.update(crossexam_skipped=seen.log["skipped"], crossexam_ignored=seen.log["ignored"])

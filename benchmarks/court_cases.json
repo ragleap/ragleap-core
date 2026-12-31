@@ -8,7 +8,8 @@
       "evidence": [
         {"ref": "E1", "content": "The store room has 12 boxes, and each box holds 7 pens.", "kind": "record", "reliability": "primary_record"}
       ],
-      "expected": {"verdict": "proven", "answer": "84"}
+      "expected": {"verdict": "proven", "answer": "84",
+                   "answer_policy": {"units": ["pens"], "allow_unitless": true}}
     },
     {
       "id": "logic-tallest",

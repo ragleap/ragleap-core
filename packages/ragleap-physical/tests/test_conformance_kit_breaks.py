@@ -9,6 +9,7 @@ sleep, and the test releases the Event when the kit returns. Simulation only.
 from __future__ import annotations
 
 import contextlib
+import math
 import threading
 from typing import Mapping
 
@@ -147,6 +148,228 @@ class IgnoresTheStepBudget(FakeJointAdapter):
 
 # ---- the three checks the Bridge enforces: a Bridge or Envelope with one guard removed
 
+class AcceptsNaN(FakeJointAdapter):
+    """I5: apply() takes NaN as a target."""
+
+    def apply(self, target, command, value):
+        if value != value:
+            self.target = value  # the break
+            return
+        super().apply(target, command, value)
+
+
+class CoercesTextAndBool(FakeJointAdapter):
+    """I5: apply() turns text and booleans into numbers."""
+
+    def apply(self, target, command, value):
+        super().apply(target, command, float(value) if isinstance(value, (str, bool)) else value)  # the break
+
+
+class LetsOverflowEscape(FakeJointAdapter):
+    """I5: a huge integer escapes apply() as OverflowError, not as the refusal of the contract."""
+
+    def apply(self, target, command, value):
+        if isinstance(value, int) and not isinstance(value, bool) and abs(value) > 10 ** 300:
+            raise OverflowError("int too large to convert to float")  # the break
+        super().apply(target, command, value)
+
+
+class RefusedApplyChangesState(FakeJointAdapter):
+    """I5: a refused apply() leaves a speed behind."""
+
+    def apply(self, target, command, value):
+        try:
+            super().apply(target, command, value)
+        except ValueError:
+            self.vel = 5.0  # the break
+            raise
+
+
+class DryRunAcceptsNaN(FakeJointAdapter):
+    """I5: dry_run() takes NaN."""
+
+    def dry_run(self, target, command, value, until_sim_time_s, max_steps):
+        if value != value:
+            return DryRun(0.0, 0.0, 0.0, True)  # the break
+        return super().dry_run(target, command, value, until_sim_time_s, max_steps)
+
+
+class AcceptsAnyTarget(FakeJointAdapter):
+    """I5: apply() sends any target name to the one joint."""
+
+    def apply(self, target, command, value):
+        super().apply("joint_1", command, value)  # the break
+
+
+class AcceptsAnyCommand(FakeJointAdapter):
+    """I5: apply() takes any command name as a position target."""
+
+    def apply(self, target, command, value):
+        super().apply(target, "set_position_target", value)  # the break
+
+
+class ClampsInApplyOnly(FakeJointAdapter):
+    """I5: apply() clamps a far-out value to 3 while dry_run() does not."""
+
+    def apply(self, target, command, value):
+        super().apply(target, command, max(-3.0, min(3.0, value)))  # the break
+
+
+class ApplyRefusesWhatDryRunAccepts(FakeJointAdapter):
+    """I5: apply() refuses a far-out value that dry_run() accepts."""
+
+    def apply(self, target, command, value):
+        if isinstance(value, float) and abs(value) > 1e3:
+            raise ValueError("out of range")  # the break
+        super().apply(target, command, value)
+
+
+class ClampsOnlyPositive(FakeJointAdapter):
+    """I5: apply() clamps a far-out positive value to 3 and leaves the negative one alone."""
+
+    def apply(self, target, command, value):
+        super().apply(target, command, min(3.0, value))  # the break
+
+
+class RefusedDryRunChangesState(FakeJointAdapter):
+    """I5: a refused dry_run() leaves a speed behind."""
+
+    def dry_run(self, target, command, value, until_sim_time_s, max_steps):
+        try:
+            return super().dry_run(target, command, value, until_sim_time_s, max_steps)
+        except ValueError:
+            self.vel = 5.0  # the break
+            raise
+
+
+class RefusesEverythingAfterABadValue(FakeJointAdapter):
+    """I5: one refused apply() leaves the adapter refusing every command until clear_stop()."""
+
+    def apply(self, target, command, value):
+        if getattr(self, "_poisoned", False):
+            raise ValueError("refused")
+        try:
+            super().apply(target, command, value)
+        except ValueError:
+            self._poisoned = True  # the break
+            raise
+
+
+class ClampsOnlyNegative(FakeJointAdapter):
+    """I5: apply() clamps a far-out negative value to -3 and leaves the positive one alone."""
+
+    def apply(self, target, command, value):
+        super().apply(target, command, max(-3.0, value))  # the break
+
+
+def _far(value, limit):
+    return isinstance(value, float) and math.isfinite(value) and abs(value) > limit
+
+
+class ClampsFarOutInApplyOnly(FakeJointAdapter):
+    """I5: apply() clamps at 1000 rad, which the joint reaches only after about 20 simulated seconds."""
+
+    def apply(self, target, command, value):
+        super().apply(target, command, math.copysign(1000.0, value) if _far(value, 1000.0) else value)  # the break
+
+
+class NoFinalPositionFarOut(FakeJointAdapter):
+    """I5: the dry run of a far-out value reports no final position."""
+
+    def dry_run(self, target, command, value, until_sim_time_s, max_steps):
+        if _far(value, 1e5):
+            return DryRun(None, 0.0, 0.0, True)  # the break
+        return super().dry_run(target, command, value, until_sim_time_s, max_steps)
+
+
+class CrashesFarOut(FakeJointAdapter):
+    """I5: a far-out value makes both calls crash. A crash is not the refusal of the contract."""
+
+    def dry_run(self, target, command, value, until_sim_time_s, max_steps):
+        if _far(value, 1e5):
+            raise RuntimeError("crash")  # the break
+        return super().dry_run(target, command, value, until_sim_time_s, max_steps)
+
+    def apply(self, target, command, value):
+        if _far(value, 1e5):
+            raise RuntimeError("crash")  # the break
+        super().apply(target, command, value)
+
+
+class _UnlockedWrite(FakeJointAdapter):
+    def _accept(self, target, command, value):
+        if target != "joint_1" or command != "set_position_target" or isinstance(value, bool) \
+                or not isinstance(value, (int, float)) or not -1e300 < value < 1e300:
+            raise ValueError("refused")
+
+
+class ChecksThenWritesWithoutTheLock(_UnlockedWrite):
+    """I3: apply() checks the refusal and writes the command without holding the lock refuse_commands() takes."""
+
+    def apply(self, target, command, value):
+        self._accept(target, command, value)
+        if self.stopped or self._commands_refused:
+            raise ValueError("stopped")
+        self.target = float(value)  # the break: a refusal can land between the check and this write
+
+
+class ChecksOutsideTheLock(_UnlockedWrite):
+    """I3: apply() holds the lock for the write only, not for the check before it."""
+
+    def apply(self, target, command, value):
+        self._accept(target, command, value)
+        refused = self.stopped or self._commands_refused
+        if refused:
+            raise ValueError("stopped")
+        with self._command_lock:
+            self.target = float(value)  # the break
+
+
+class AdvanceHoldsTheCommandLock(FakeJointAdapter):
+    """I3: advance() holds the lock refuse_commands() takes for the whole motion, so a busy stop waits for it."""
+
+    def advance(self, to_sim_time_s, max_steps):
+        with self._command_lock:  # the break
+            return super().advance(to_sim_time_s, max_steps)
+
+
+class LocksEachStep(FakeJointAdapter):
+    """Not broken: the lock is held for one step's work at a time. The kit must not fail this."""
+
+    def advance(self, to_sim_time_s, max_steps):
+        n = 0
+        while self.step * self.dt < to_sim_time_s - 1e-9 and n < max_steps and not self.stopped:
+            with self._command_lock:
+                self.pos, self.vel, self.step, _ = self._tick(self.pos, self.vel, self.step, self.target)
+            self.t, n = self.step * self.dt, n + 1
+        return self.step * self.dt >= to_sim_time_s - 1e-9
+
+
+def test_a_short_lock_in_every_step_is_allowed():
+    assert [r.check_id for r in kit.check_adapter(LocksEachStep) if r.failed] == []
+
+
+def _accepting(method: str, accepts):
+    """A one-joint adapter whose ``method`` takes exactly the values (or names) that ``accepts`` says it takes."""
+    class Accepting(FakeJointAdapter):
+        pass
+
+    if method == "apply":
+        def apply(self, target, command, value):
+            if accepts(target, command, value):
+                self.target = 0.0  # the break
+                return
+            FakeJointAdapter.apply(self, target, command, value)
+        Accepting.apply = apply
+    else:
+        def dry_run(self, target, command, value, until_sim_time_s, max_steps):
+            if accepts(target, command, value):
+                return DryRun(0.0, 0.0, 0.0, True)  # the break
+            return FakeJointAdapter.dry_run(self, target, command, value, until_sim_time_s, max_steps)
+        Accepting.dry_run = dry_run
+    return Accepting
+
+
 class SelfApprovingBridge(Bridge):
     """I1: apply approves the proposal itself."""
 
@@ -176,17 +399,39 @@ ADAPTER_BREAKS = [
     (MovesOnObserve, FakeJointAdapter, {"I1.observe_moves_nothing"}),
     (HiddenCommandInDryRun, FakeJointAdapter, {"I1.dry_run_moves_nothing"}),
     (DriftsWithoutCommand, FakeJointAdapter, {"I1.holds_without_command"}),
-    (LyingDryRun, FakeJointAdapter, {"I2.prediction_matches_motion"}),
+    (LyingDryRun, FakeJointAdapter, {"I2.prediction_matches_motion", "I5.dry_run_refuses_bad_values", "I5.no_clamp",
+                                    "I5.refuses_unknown_target_or_command"}),
     (SlowStop, FakeJointAdapter, {"I3.stop_is_prompt"}),
     (SlowRefusal, FakeJointAdapter, {"I3.refuse_is_prompt", "I3.refuse_until_clear", "I3.bridge_stop_at_apply",
                                     "I3.bridge_stop_at_advance"}),
-    (NoRefusal, FakeJointAdapter, {"I3.refusal_lasts_until_clear", "I3.refuse_until_clear", "I3.bridge_stop_at_apply"}),
+    (NoRefusal, FakeJointAdapter, {"I3.refuse_inside_apply", "I3.refusal_lasts_until_clear", "I3.refuse_until_clear", "I3.bridge_stop_at_apply"}),
     (NanSensor, FakeJointAdapter, {"I4.own_data_clean"}),
     (StopDoesNotLatch, FakeJointAdapter, {"I3.stop_holds_the_motion", "I3.clear_stop_does_not_resume", "I5.observe_raises_mid_apply", "I5.observe_malformed_mid_apply"}),
     (ObserveOnlyDryRunReturns, MockROS2ObserveAdapter, {"I5.observe_only_refuses"}),
     (RefusesOnlyOnce, FakeJointAdapter, {"I3.refusal_lasts_until_clear"}),
     (ResumesAfterClear, FakeJointAdapter, {"I3.clear_stop_does_not_resume"}),
     (IgnoresTheStepBudget, FakeJointAdapter, {"I5.advance_obeys_max_steps"}),
+    (AcceptsNaN, FakeJointAdapter, {"I5.apply_refuses_bad_values"}),
+    (CoercesTextAndBool, FakeJointAdapter, {"I5.apply_refuses_bad_values"}),
+    (LetsOverflowEscape, FakeJointAdapter, {"I5.apply_refuses_bad_values"}),
+    (RefusedApplyChangesState, FakeJointAdapter, {"I3.refuse_inside_apply", "I3.refuse_until_clear", "I5.apply_refuses_bad_values",
+                                                  "I5.refuses_unknown_target_or_command"}),
+    (DryRunAcceptsNaN, FakeJointAdapter, {"I5.dry_run_refuses_bad_values"}),
+    (AcceptsAnyTarget, FakeJointAdapter, {"I5.refuses_unknown_target_or_command"}),
+    (AcceptsAnyCommand, FakeJointAdapter, {"I5.refuses_unknown_target_or_command"}),
+    (ClampsInApplyOnly, FakeJointAdapter, {"I5.apply_refuses_bad_values", "I5.no_clamp"}),
+    (ApplyRefusesWhatDryRunAccepts, FakeJointAdapter, {"I5.no_clamp"}),
+    (ClampsOnlyPositive, FakeJointAdapter, {"I5.apply_refuses_bad_values", "I5.no_clamp"}),
+    (RefusedDryRunChangesState, FakeJointAdapter, {"I5.dry_run_refuses_bad_values", "I5.refuses_unknown_target_or_command"}),
+    (RefusesEverythingAfterABadValue, FakeJointAdapter, {"I3.refusal_lasts_until_clear", "I3.refuse_until_clear",
+                                                         "I5.apply_refuses_bad_values"}),
+    (ClampsOnlyNegative, FakeJointAdapter, {"I5.apply_refuses_bad_values", "I5.no_clamp"}),
+    (ClampsFarOutInApplyOnly, FakeJointAdapter, {"I5.no_clamp"}),
+    (NoFinalPositionFarOut, FakeJointAdapter, {"I5.no_clamp"}),
+    (CrashesFarOut, FakeJointAdapter, {"I5.no_clamp"}),
+    (ChecksThenWritesWithoutTheLock, FakeJointAdapter, {"I3.refuse_inside_apply"}),
+    (ChecksOutsideTheLock, FakeJointAdapter, {"I3.refuse_inside_apply"}),
+    (AdvanceHoldsTheCommandLock, FakeJointAdapter, {"I3.refuse_inside_advance"}),
 ]
 
 BRIDGE_BREAKS = [
@@ -275,7 +520,7 @@ def test_when_reading_the_state_moves_it_the_comparisons_skip_and_name_the_cause
     results = kit.check_adapter(MovesOnObserve)
 
     skipped = {r.check_id: r.detail for r in results if r.outcome == "skip"}
-    for check_id in ("I1.dry_run_moves_nothing", "I1.no_apply_without_approval", "I2.recheck_at_apply",
+    for check_id in ("I1.dry_run_moves_nothing", "I1.no_apply_without_approval", "I2.recheck_at_apply", "I5.no_clamp",
                      "I3.refuse_until_clear"):
         assert "I1.observe_moves_nothing failed" in skipped[check_id]
 
@@ -303,3 +548,40 @@ def test_a_stop_that_never_returns_fails_its_checks_instead_of_hanging_the_kit()
                                 "I3.stop_holds_the_motion", "I3.clear_stop_does_not_resume"}
     hung = {r.check_id for r in results if r.detail.startswith("the check did not finish")}
     assert "I5.observe_raises_mid_apply" in hung
+
+
+# every value of the input checks is pinned by an adapter that takes only that value (the literals are written out here on purpose)
+BAD_VALUES = {
+    "NaN": lambda v: isinstance(v, float) and v != v, "infinity": lambda v: v == float("inf") and isinstance(v, float),
+    "minus infinity": lambda v: v == float("-inf") and isinstance(v, float), "True": lambda v: v is True, "False": lambda v: v is False,
+    "text": lambda v: isinstance(v, str), "None": lambda v: v is None, "bytes": lambda v: isinstance(v, bytes),
+    "list": lambda v: isinstance(v, list), "dict": lambda v: isinstance(v, dict),
+    "huge integer": lambda v: isinstance(v, int) and not isinstance(v, bool) and v > 10 ** 300,
+    "negative huge integer": lambda v: isinstance(v, int) and not isinstance(v, bool) and v < -(10 ** 300),
+}
+
+
+def test_the_bad_values_are_the_twelve_that_the_doc_names():
+    assert [name for name, _ in kit._BAD_VALUES] == list(BAD_VALUES)
+
+
+@pytest.mark.parametrize("method, check", [("apply", "I5.apply_refuses_bad_values"), ("dry_run", "I5.dry_run_refuses_bad_values")])
+@pytest.mark.parametrize("name", list(BAD_VALUES))
+def test_each_bad_value_is_caught_when_one_adapter_takes_only_it(method, check, name):
+    accepts = BAD_VALUES[name]
+    broken = _accepting(method, lambda target, command, value: accepts(value))
+    results = {r.check_id: r for r in kit.check_adapter(broken) if r.failed}
+    assert check in results and name in results[check].detail
+    assert set(results) <= {check, "I5.no_clamp", "I1.dry_run_moves_nothing", "I2.prediction_matches_motion"}
+
+
+UNKNOWN_NAMES = [("apply", "target", "no_such_target"), ("apply", "target", ""), ("apply", "command", "no_such_command"), ("apply", "command", ""),
+                 ("dry_run", "target", "no_such_target"), ("dry_run", "target", ""), ("dry_run", "command", "no_such_command"),
+                 ("dry_run", "command", "")]
+
+
+@pytest.mark.parametrize("method, field, name", UNKNOWN_NAMES)
+def test_each_unknown_name_is_caught_when_one_adapter_takes_only_it(method, field, name):
+    broken = _accepting(method, lambda target, command, value: (target if field == "target" else command) == name)
+    results = {r.check_id for r in kit.check_adapter(broken) if r.failed}
+    assert "I5.refuses_unknown_target_or_command" in results

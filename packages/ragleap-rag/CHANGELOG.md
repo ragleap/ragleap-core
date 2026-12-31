@@ -5,9 +5,31 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `RagLeap.list_documents()` rejects invalid pagination and returns immediately for a zero limit.
+
+### Added
+
+- `RagLeap.iter_documents(page_size=100)` lazily reads the document catalog one page at a time.
+
 ### Changed
 
-- Tenant document ownership checks use direct backend metadata lookups when supported, with a fail-closed custom-backend fallback.
+- `RagLeap.ingest_batch()` now bounds concurrent work with `max_concurrency` (default 8, maximum 64).
+- `RagLeap.ingest_batch()` returns a fixed failure message and exception class instead of raw exception details.
+- Sync, streaming, and async RAG queries reject invalid `top_k` before embedding the query.
+- The in-memory query embedding cache now copies vectors on insertion and retrieval.
+- Redis embedding-cache prefixes reject glob syntax and other unsafe characters before connecting.
+- Built-in pgvector, FAISS, Milvus, Pinecone, Qdrant, and Weaviate search entry points now reject invalid `top_k` values consistently.
+- Query-embedding cache keys now include provider, model, dimensions, and endpoint identity without including API keys.
+- Tenant document listing now stops after the requested page and avoids scanning the catalog for a zero limit.
+- `TextChunker` rejects invalid chunk sizes and overlaps instead of silently replacing zero or failing later.
+
+- Tenant document ownership checks use direct backend metadata lookups when supported, with a fail-closed custom-backend fallback. Pgvector lookups treat malformed UUIDs as missing documents.
+
+### Security
+
+- Query rewrite fallback logs report exception types without copying provider error messages.
 
 ## [0.17.0] - 2026-12-30
 

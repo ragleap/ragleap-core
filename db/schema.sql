@@ -137,6 +137,10 @@ CREATE TABLE IF NOT EXISTS employee_memory (
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Copies of document text that earlier learning runs stored outside the documents are removed (both can be rebuilt by learning).
+UPDATE business_profile SET auto_learned_profile = '' WHERE auto_learned_profile LIKE '%FROM UPLOADED DOCUMENTS:%';
+DELETE FROM employee_memory WHERE source = 'auto_learn' AND text_content LIKE '%FROM UPLOADED DOCUMENTS:%';
+
 CREATE INDEX IF NOT EXISTS employee_memory_embedding_idx
     ON employee_memory USING hnsw ((embedding::halfvec(3072)) halfvec_cosine_ops);
 CREATE INDEX IF NOT EXISTS employee_memory_tags_idx
@@ -361,6 +365,7 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 );
 CREATE INDEX IF NOT EXISTS agent_runs_pending_idx ON agent_runs (pending_action_id) WHERE pending_action_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS agent_runs_created_idx ON agent_runs (created_at DESC);
+CREATE INDEX IF NOT EXISTS agent_runs_created_id_idx ON agent_runs (created_at DESC, id DESC);
 
 -- A run can have child runs (sub-agents) and can be cancelled. Existing rows become top-level runs (depth 0).
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS parent_id UUID;
@@ -730,6 +735,8 @@ CREATE TABLE IF NOT EXISTS court_evidence (
     UNIQUE (case_id, ref)
 );
 ALTER TABLE court_evidence ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE court_evidence ADD COLUMN IF NOT EXISTS locator_bounds JSONB;
+ALTER TABLE court_evidence ADD COLUMN IF NOT EXISTS locator_bounds_sha256 TEXT;
 CREATE TABLE IF NOT EXISTS court_claims (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     case_id UUID NOT NULL REFERENCES court_cases(id) ON DELETE CASCADE,
@@ -748,6 +755,7 @@ CREATE TABLE IF NOT EXISTS court_claim_evidence (
     PRIMARY KEY (claim_id, evidence_id)
 );
 ALTER TABLE court_claim_evidence ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT ragleap_tenant();
+ALTER TABLE court_claim_evidence ADD COLUMN IF NOT EXISTS locator JSONB;
 CREATE TABLE IF NOT EXISTS court_verdicts (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     case_id UUID NOT NULL UNIQUE REFERENCES court_cases(id) ON DELETE CASCADE,

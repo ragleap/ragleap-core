@@ -11,6 +11,10 @@ pip install ragleap-rag
 uv add ragleap-rag[gemini]
 ```
 
+## Security notice: pyarrow (December 2026)
+
+`pyarrow` releases before 26.0.1 are reported to be affected by a critical flaw in the bundled Brotli decoder. The `parquet` and `all` extras accept older versions that are already installed. Upgrade with `pip install -U "pyarrow>=26.0.1"`.
+
 ## Security notice: orjson (December 2026)
 
 `orjson` has critical vulnerabilities with no fixed release ([details](https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/)). ragleap-rag does not depend on it, but older `pinecone` and `pymilvus` releases install it. If you use those extras, upgrade to `pinecone>=11.1.0` and `pymilvus>=3.0.5`, then run `pip uninstall orjson` if nothing else needs it. Do not downgrade `orjson`: older versions may be affected too.

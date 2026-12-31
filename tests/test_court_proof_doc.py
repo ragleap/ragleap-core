@@ -55,6 +55,14 @@ def test_the_page_says_nothing_calls_it_yet_and_what_it_does_not_do():
         assert ("`%s`" % error) in DOC or error in DOC
 
 
+def test_the_page_and_the_docstring_describe_a_rounded_result():
+    from core.court import forensics
+    for text in (DOC, P.admit_claim.__doc__):
+        for phrase in ("(rounded)", "%d places" % forensics.MAX_PLACES):
+            assert phrase in " ".join(text.split()), phrase
+    assert "33.333333333333 (rounded)" in DOC and "`claimed` must be the exact value" in DOC
+
+
 def _section(doc, heading):
     """The text under '## heading' up to the next '## ' heading."""
     start = doc.index("## %s\n" % heading) + len("## %s\n" % heading)
@@ -72,7 +80,7 @@ def test_ac5_the_page_says_what_supported_means_and_what_it_does_not():
     for text in ('A claim is "supported" when it cites evidence ids that exist in the case.',          # (i)
                  "It does not mean that the evidence proves the claim.",                                # (iii)
                  "A figure passes if it appears anywhere in any cited item",                            # (iv)
-                 "#1932",
+                 "Typed positions are checked against admitted bounds",
                  "A quotation written in the claim is checked only if it is listed in `quotes`.",       # (v)
                  "The status in the ledger does not record whether a claim came through the gate."):    # (vi)
         assert text in part, text

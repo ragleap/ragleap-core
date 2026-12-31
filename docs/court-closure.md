@@ -6,7 +6,7 @@ Status: **library only, nothing calls it yet** (issue #2058, part of the AI cour
 
 A work package is a small part of a case with its own list of claims. `evaluate` says for each package whether it is `closed` or `open`, and lists every reason why it is open. A package is closed only when five conditions hold for every claim in it. A condition holds only when a record shows it: a record that is missing, malformed or of another form never counts in favour.
 
-The ledger does not store where in an item a claim found its evidence, so on a real case most packages will be open with `citation_without_locator`. That is the correct answer: no position was recorded.
+The ledger stores optional locator bounds with evidence and checked typed locators per claim. A package is still open with `citation_without_locator` when no accepted quote, typed locator, or citation answer records a position for that claim.
 
 Closed does not mean true. Coverage counts say what was checked and cited. They are not accuracy. Accuracy is measured only on known-answer cases.
 
@@ -49,9 +49,9 @@ What it does not show: that the check really ran. A record of the right form cou
 
 ### `citations`
 
-What shows it: each claim cites at least one item, each cited item is in the case file and unchanged, and each has a recorded position for this claim. Two records give a position: a `quote` check of the gate, and a citation answer that the cross-examination accepted on a question about this claim, with the hash that the item has in the case file.
+What shows it: each claim cites at least one item, each cited item is in the case file and unchanged, and each has a recorded position for this claim. Three records can give a position: a `quote` check of the gate, a typed locator check from the gate that exactly matches the per-claim locator in the case file, or a citation answer that the cross-examination accepted on a question about this claim, with the hash that the item has in the case file.
 
-What it does not show: that the place supports the claim. A citation shows that the place exists, not that it supports the claim. A quote position is a character range, not a typed locator. The ledger stores no locator.
+What it does not show: that the place supports the claim. A citation shows that the place exists, not that it supports the claim. A quote position is a character range, not a typed locator. Typed locators are stored per claim and checked against admitted evidence bounds; neither establishes that the evidence supports the claim.
 
 ### `questions`
 
@@ -95,7 +95,7 @@ The counts in `coverage` of a package:
 
 - `claims`, and `claims_checked`: those with no reason under `figures`. A claim whose row is missing or malformed is left out of `claims_checked` too.
 - `figures`: the figures written in the claims, checked or not.
-- `citations`: the items cited, counted for each claim. `citations_located`: those with a position. `located_by_quote` and `located_by_answer` say how; an item can be in both.
+- `citations`: the items cited, counted for each claim. `citations_located`: those with a position. `located_by_quote`, `located_by_answer` and `located_by_gate` say how; an item can be in more than one category.
 - `questions`, `questions_open`, `questions_answered`, `questions_admitted` and `questions_unanswered`: the questions about the claims.
 
 A claim whose row is missing or malformed adds nothing to the figures and the citations. The `coverage` of the whole call holds the sums of the counts of the packages, and two more. `crossexam_skipped` and `crossexam_ignored` are the records of the cross-examination that did not count (see court-crossexam.md).

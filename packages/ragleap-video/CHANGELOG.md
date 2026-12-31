@@ -9,6 +9,9 @@ All notable changes to ragleap-video are recorded here, in the Keep a Changelog 
 - Measured stop times for six settings on one laptop, Python 3.10 and 3.12, in docs/design/withdrawal-stop-time.md, made with benchmarks/video/withdrawal_stop.py. The gate closed within 0.2 ms in every run; a cooperative generator always stopped clean, with a worst stop of 0.52 s (400 ms frames in one chunk), and every run of a generator that ignores the signal was forced. Simulated timing on one machine with heavy timer overshoot; no real model, no network.
 - Tests for the generator, the controller and the stop times, and a CI job that runs them on Python 3.10 and 3.12.
 
+### Fixed
+- A sink that catches a reentrant withdraw() error can finish its already-started delivery without making the stop result invalid or leaving later withdraw() calls blocked.
+
 ## [0.0.1] - 2026-12-05
 ### Status
 - A placeholder release of the name only. Planned, research only: no code beyond the version, no model selected, nothing measured, nothing to run. Do not depend on it. What is planned and what is known is in issue 1229 and docs/design/phone-and-video-boundary.md in the repository.

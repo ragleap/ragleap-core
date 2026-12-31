@@ -318,7 +318,7 @@ def make_console(bridge: Bridge, tokens: Mapping[str, str], host: str = "127.0.0
                         bridge.stop() if stopping else bridge.clear_stop()
                     except Exception as exc:
                         # only the audit sink failed: answer with the state the Bridge is in, not with an error
-                        if not getattr(exc, "_from_audit_sink", False) or exc.__context__ is not None:
+                        if getattr(bridge._record_failure, "error", None) is not exc:
                             raise
                         unrecorded = {"audit_recorded": False}
                     stopped = bridge._stop_flag.is_set()

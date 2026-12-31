@@ -102,10 +102,7 @@ def auto_learn_from_all():
         conn = get_connection()
         try:
             cur = conn.cursor()
-            cur.execute("SELECT text FROM chunks ORDER BY created_at DESC LIMIT 15")
-            chunk_texts = [row[0][:200] for row in cur.fetchall() if row[0]]
-            if chunk_texts:
-                parts.append("FROM UPLOADED DOCUMENTS:\n" + "\n---\n".join(chunk_texts[:8]))
+            # Document text is not copied into what is learned: documents are read through retrieval only.
             try:
                 cur.execute("SELECT name FROM data_sources WHERE is_active = true")
                 names = [row[0] for row in cur.fetchall()]

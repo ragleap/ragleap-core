@@ -12,6 +12,11 @@ from abc import ABC, abstractmethod
 from typing import Dict, List, Optional
 
 
+def validate_top_k(top_k: object) -> None:
+    if type(top_k) is not int or top_k <= 0:
+        raise ValueError("top_k must be a positive integer")
+
+
 class VectorBackend(ABC):
     """Every vector storage backend must implement this interface."""
 
@@ -37,11 +42,13 @@ class VectorBackend(ABC):
 
     def search_sparse(self, query_text: str, top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
         """Keyword/full-text search. Default: not supported (see supports_sparse())."""
+        validate_top_k(top_k)
         return []
 
     def search_hybrid(self, query_text: str, embedding: List[float], top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
         """Combined dense+sparse via RRF. Default: falls back to dense-only
         if this backend doesn't support sparse search - see supports_sparse()."""
+        validate_top_k(top_k)
         return self.search_dense(embedding, top_k, metadata_filter)
 
     def supports_sparse(self) -> bool:

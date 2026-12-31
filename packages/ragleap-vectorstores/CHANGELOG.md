@@ -5,6 +5,10 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- All dense-search backends now require a positive integer `top_k`, including empty-query paths.
+
 ## [0.9.0] - 2026-12-30
 
 ### Fixed

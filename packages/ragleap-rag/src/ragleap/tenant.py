@@ -157,8 +157,20 @@ class TenantRagLeap:
             raise ValueError("limit must be a non-negative integer")
         if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
             raise ValueError("offset must be a non-negative integer")
-        mine = [d for d in self._all_docs() if self._is_mine(d)]  # scope: list
-        return mine[offset:offset + limit]
+        if limit == 0:
+            return []
+        mine = []
+        skipped = 0
+        for document in self._all_docs():
+            if not self._is_mine(document):
+                continue
+            if skipped < offset:
+                skipped += 1
+                continue
+            mine.append(document)
+            if len(mine) == limit:
+                break
+        return mine
 
     def delete_document(self, document_id):
         if self._find(document_id) is None:  # scope: delete
@@ -203,6 +215,12 @@ class TenantRagLeap:
 
     async def aingest_video(self, filename, raw_bytes, metadata=None, **kw):
         return await asyncio.to_thread(self.ingest_video, filename, raw_bytes, metadata, **kw)
+
+    async def aupdate_document(self, document_id, text, filename=None, metadata=None):
+        """Async version of the scoped update_document() method."""
+        return await asyncio.to_thread(
+            self.update_document, document_id, text, filename, metadata
+        )
 
     async def aask(self, query, top_k=5, **kw):
         return await asyncio.to_thread(self.ask, query, top_k, **kw)

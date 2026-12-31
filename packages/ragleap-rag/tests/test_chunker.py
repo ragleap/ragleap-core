@@ -26,6 +26,26 @@ def test_chunk_text_raises_on_invalid_overlap():
         TextChunker(chunk_size=10, chunk_overlap=10)
 
 
+@pytest.mark.parametrize("chunk_size", [0, -1, True, 1.5, "10"])
+def test_chunk_text_rejects_invalid_chunk_size(chunk_size):
+    with pytest.raises(ValueError, match="Chunk size"):
+        TextChunker(chunk_size=chunk_size)
+
+
+@pytest.mark.parametrize("chunk_overlap", [-1, True, 1.5, "2"])
+def test_chunk_text_rejects_invalid_chunk_overlap(chunk_overlap):
+    with pytest.raises(ValueError, match="Chunk overlap"):
+        TextChunker(chunk_size=10, chunk_overlap=chunk_overlap)
+
+
+def test_chunk_text_allows_zero_overlap_and_uses_defaults_only_when_omitted():
+    chunker = TextChunker(chunk_size=10, chunk_overlap=0)
+    assert chunker.chunk_size == 10
+    assert chunker.chunk_overlap == 0
+    with pytest.raises(ValueError, match="Chunk size"):
+        TextChunker(chunk_size=0)
+
+
 def test_chunk_text_reports_token_count_is_exact_flag():
     chunker = TextChunker(chunk_size=10, chunk_overlap=2)
     chunks = chunker.chunk_text("some real text to chunk here for this test")

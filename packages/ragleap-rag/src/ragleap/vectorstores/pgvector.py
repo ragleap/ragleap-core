@@ -6,9 +6,10 @@ than rewriting the logic, to keep regression risk near zero.
 """
 import json
 import logging
+import uuid
 from typing import Dict, List, Optional
 
-from ragleap.vectorstores.base import VectorBackend
+from ragleap.vectorstores.base import VectorBackend, validate_top_k
 from ragleap.db import ConnectionPool
 from ragleap import schema as _schema
 
@@ -56,6 +57,7 @@ class PgVectorBackend(VectorBackend):
             cur.close()
 
     def search_dense(self, embedding: List[float], top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
+        validate_top_k(top_k)
         if not embedding:
             return []
         dims = self._dimensions or len(embedding)
@@ -94,6 +96,7 @@ class PgVectorBackend(VectorBackend):
         return results
 
     def search_sparse(self, query_text: str, top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
+        validate_top_k(top_k)
         if not query_text or not query_text.strip():
             return []
         sql = """
@@ -122,6 +125,7 @@ class PgVectorBackend(VectorBackend):
         ]
 
     def search_hybrid(self, query_text: str, embedding: List[float], top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
+        validate_top_k(top_k)
         dense = self.search_dense(embedding, top_k * 3, metadata_filter)
         sparse = self.search_sparse(query_text, top_k * 3, metadata_filter)
 
@@ -183,17 +187,31 @@ class PgVectorBackend(VectorBackend):
         return deleted
 
     def get_document_filename(self, document_id: str) -> Optional[str]:
+        document_uuid = self._as_document_uuid(document_id)
+        if document_uuid is None:
+            return None
         with self._pool.get_connection() as conn:
             cur = conn.cursor()
-            cur.execute("SELECT filename FROM documents WHERE id = %s", (document_id,))
+            cur.execute("SELECT filename FROM documents WHERE id = %s", (document_uuid,))
             row = cur.fetchone()
             cur.close()
         return row[0] if row else None
 
     def get_document_metadata(self, document_id: str) -> Optional[Dict]:
+        document_uuid = self._as_document_uuid(document_id)
+        if document_uuid is None:
+            return None
         with self._pool.get_connection() as conn:
             cur = conn.cursor()
-            cur.execute("SELECT metadata FROM documents WHERE id = %s", (document_id,))
+            cur.execute("SELECT metadata FROM documents WHERE id = %s", (document_uuid,))
             row = cur.fetchone()
             cur.close()
         return dict(row[0] or {}) if row else None
+
+    @staticmethod
+    def _as_document_uuid(document_id: str) -> Optional[str]:
+        """Return a canonical UUID for database lookups, or None for bad IDs."""
+        try:
+            return str(uuid.UUID(str(document_id)))
+        except (TypeError, ValueError, AttributeError):
+            return None
