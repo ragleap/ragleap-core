@@ -75,9 +75,10 @@ def test_model_cannot_add_checker_or_use_negative_word_as_proof():
         return {**callbacks("not proven")["answer"](q, evidence, reasons), "comparison": SPEC}
     row = score(fixture((12, 10)), cb=callbacks(answer=answer))
     assert row["verdict"] == "cannot decide"
-    # Legacy no-opt-in path preserves literal short-answer semantics.
+    # The ordinary path now refuses a model value that its claim does not state.
     existing = experiments.run_experiment([fixture()], court_executor.make(callbacks("not proven")))
-    assert existing["cases"][0]["verdict"] == "proven"
+    assert existing["cases"][0]["verdict"] == "cannot decide"
+    assert existing["cases"][0]["answer"] is None
 
 
 def test_bad_host_scope_is_refused():
@@ -142,3 +143,21 @@ def test_no_positive_counterevidence_in_ordinary_case():
     out = run.run_case(cid, SPEC.question, cb["think"], cb["answer"], criticise=cb["criticise"], defend=cb["defend"],
                        relevance=cb["relevance"], final=True, engine_check=True, comparison=SPEC)
     assert out["ok"] and out["verdict"] == "cannot decide" and out["answer"] is None
+
+
+def test_comparison_does_not_bypass_an_explicit_second_opinion():
+    from core.court import run
+    data = fixture()
+    cid = ledger.create_case(PFX + "with-second", data["question"], data["rules_of_proof"])["case"]["id"]
+    for e in data["evidence"]:
+        assert ledger.add_evidence(cid, e["content"], e["kind"], "", e["reliability"], "benchmark")["ok"]
+    cb = callbacks("120")
+    proposed = lambda *a: dict(cb["answer"](*a), text="The result is 120.",
+                                calculations=[{"expression": "12*10", "claimed": "120"}])
+    seen = []
+    out = run.run_case(cid, SPEC.question, cb["think"], proposed,
+                       relevance=cb["relevance"], final=True, engine_check=True, comparison=SPEC,
+                       second=lambda *_: seen.append(True) or "99")
+    assert seen == [True]
+    assert out["state"] == "cannot decide" and out["verdict"] == "cannot decide"
+    assert out["open"][-1]["why"] == ["second_disagrees"]
