@@ -450,7 +450,7 @@ def valued(value):
     return lambda q, e, r: dict(good(q, e, r), value=value)
 
 
-@pytest.mark.parametrize("mine, other, state", [("1200", "1,200", "closed"), ("1200", "1200.0", "closed"), ("Yes.", "yes", "closed"),
+@pytest.mark.parametrize("mine, other, state", [("1200", "1,200", "closed"), ("1200", "1200.0", "closed"), ("Yes.", "yes", "cannot decide"),
                                                 ("1200", "900", "cannot decide"), ("yes", "cannot decide", "cannot decide"),
                                                 ("cannot decide", "cannot decide", "cannot decide"), (None, "1200", "cannot decide"),
                                                 ("1200", None, "cannot decide")])
@@ -463,7 +463,12 @@ def test_a_run_closes_only_when_a_second_agent_reaches_the_same_value(mine, othe
 
     got = run_case(new_case(), "How many units were sold?", think, valued(mine), final=True, second=second)
     assert got["state"] == state, got
-    assert seen == [("How many units were sold?", 1)]
+    if mine in ("Yes.", "yes"):
+        # An implicit yes for a numeric claim cannot reach the second agent.
+        assert got["open"][0]["why"] == ["value_claim_mismatch"]
+        assert seen == []
+    else:
+        assert seen == [("How many units were sold?", 1)]
 
 
 def test_the_second_agent_needs_final_and_a_broken_one_keeps_the_run_open():
