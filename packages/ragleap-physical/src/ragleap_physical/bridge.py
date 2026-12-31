@@ -215,6 +215,7 @@ class Bridge:
                 raise ConfigError("the envelope must list every joint the adapter can move; missing: " + ", ".join(missing))
         self._adapter, self._env, self.org_id = adapter, envelope, org_id
         self._max, self._clock, self._ttl, self._sink = max_capability, clock, float(ttl_s), audit_sink
+        self._record_failure = threading.local()  # per thread: another request cannot overwrite it
         self._max_pending, self._max_records, self._max_audit, self._chunk_s = max_pending, max_records, max_audit, chunk_s
         self._ledger: dict = {}
         self._applied_at: deque = deque()
@@ -258,10 +259,7 @@ class Bridge:
             try:
                 self._sink(sink_rec)
             except Exception as exc:
-                try:
-                    setattr(exc, "_from_audit_sink", in_flight is None)  # lets the console tell a record failure from a failed action
-                except AttributeError:
-                    pass
+                self._record_failure.error = exc if in_flight is None else None
                 raise
 
     def audit_anchor(self) -> tuple[int, str]:
