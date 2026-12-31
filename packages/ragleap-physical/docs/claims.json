@@ -1680,6 +1680,23 @@
      "ref": "tests/test_conformance_kit_breaks.py::test_each_unknown_name_is_caught_when_one_adapter_takes_only_it"
     }
    ]
+  },
+  {
+   "id": "C99",
+   "claim": "The console also reports the real state when an audit sink raises while handling its own error, instead of answering 500 for a stop or clear that took effect.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Simulation only.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_console_audit_errors.py::test_stop_and_clear_report_the_real_state_when_the_sink_wraps_its_error"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_console_audit_errors.py::test_a_reused_sink_error_does_not_turn_a_failed_stop_into_success"
+    }
+   ]
   }
  ]
 }

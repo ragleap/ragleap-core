@@ -4,6 +4,9 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- The console also reports the real state when an audit sink raises while handling its own error, instead of answering 500 for a stop or clear that took effect.
+
 ### Added
 - The conformance kit has four more I5 checks for control adapters: bad values in `apply()` and `dry_run()`, unknown targets and commands, and no clamping. An adapter that passed the kit before can fail it now.
 
