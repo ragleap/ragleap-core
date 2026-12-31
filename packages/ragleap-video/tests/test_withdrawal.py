@@ -240,6 +240,29 @@ def test_withdraw_from_the_sink_closes_the_gate_and_raises():
     assert result.error == "RuntimeError"
 
 
+def test_sink_that_catches_reentrant_withdraw_returns_a_stable_result():
+    holder = {}
+    caught = []
+
+    def sink(frame):
+        try:
+            holder["ctl"].withdraw()
+        except RuntimeError as exc:
+            caught.append(exc)
+
+    ctl = WithdrawalController(FakeFrameGenerator(FAST), sink, stop_bound=1.0)
+    holder["ctl"] = ctl
+    ctl.start()
+    assert ctl.join(WAIT)
+
+    result = ctl.withdraw()
+
+    assert len(caught) == 1
+    assert result.frames_delivered == 1
+    assert result.last_frame_delivered_at <= result.stopped_at
+    assert ctl.withdraw() is result
+
+
 @pytest.mark.parametrize("bound", [0, -1, 61, float("nan"), float("inf"), True, "1", None])
 def test_bad_stop_bound_is_refused(bound):
     with pytest.raises(ValueError):

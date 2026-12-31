@@ -8,6 +8,10 @@ All notable changes to ragleap-phone are recorded here, in the Keep a Changelog 
 
 - `JitterEstimator.observe()` refuses invalid RTP timestamps and non-finite arrival times before state changes.
 
+### Security
+
+- `RtpMediaEndpoint` requires an actual boolean for its non-loopback bind opt-in.
+
 ## [0.4.0] - 2026-12-30
 ### Status
 - Pre-alpha. Still a media library, not a phone product. New since 0.3.0: digits of a caller over ARI (accept_dtmf, off by default), run once against Asterisk 22.12.0 with one digit over loopback. Not built or not tested: repeated digits, a person or phone pressing keys, a real network, a PBX or trunk, NAT, authentication, SRTP, several calls.

@@ -12,6 +12,7 @@ Memory: pending proposals, kept records and the in-memory audit list are all cap
 from __future__ import annotations
 
 import functools
+import sys
 import hashlib
 import hmac
 import json
@@ -214,6 +215,7 @@ class Bridge:
                 raise ConfigError("the envelope must list every joint the adapter can move; missing: " + ", ".join(missing))
         self._adapter, self._env, self.org_id = adapter, envelope, org_id
         self._max, self._clock, self._ttl, self._sink = max_capability, clock, float(ttl_s), audit_sink
+        self._record_failure = threading.local()  # per thread: another request cannot overwrite it
         self._max_pending, self._max_records, self._max_audit, self._chunk_s = max_pending, max_records, max_audit, chunk_s
         self._ledger: dict = {}
         self._applied_at: deque = deque()
@@ -253,13 +255,11 @@ class Bridge:
                 del self.audit[:extra]  # memory cap; the sink (if any) has every entry
             sink_rec = dict(rec) if self._sink else None
         if self._sink and sink_rec is not None:
+            in_flight = sys.exc_info()[1]  # set when this record is written while another error is propagating
             try:
                 self._sink(sink_rec)
             except Exception as exc:
-                try:
-                    setattr(exc, "_from_audit_sink", True)  # lets the console tell a record failure from a failed action
-                except AttributeError:
-                    pass
+                self._record_failure.error = exc if in_flight is None else None
                 raise
 
     def audit_anchor(self) -> tuple[int, str]:
@@ -341,6 +341,10 @@ class Bridge:
                      expected_outcome, obs.observation_id, reason, now, now + self._ttl)
         self._env.check_state(obs)
         self._env.check_static(p, obs)
+        movable = self._adapter.targets()
+        if movable is not None and p.target not in movable:  # nothing to approve: apply() could only fail
+            self._log("rejected", code="unknown_target")
+            raise EnvelopeViolation("unknown_target", "the adapter does not list this target")
         self._ledger[p.proposal_id] = {"proposal": p, "digest": p.digest(), "state": "validated", "approval": None}
         self._evict()
         self._log("validated", proposal_id=p.proposal_id, digest=p.digest())

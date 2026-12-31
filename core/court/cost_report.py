@@ -1,6 +1,6 @@
 """Cost measures over saved experiment reports (#2083 part 2, part of #2079).
 
-Plain code, standard library only, and it only READS reports written by core/court/experiments.py (that file is not
+Plain code, standard library only, and it only READS reports written by core/court/experiments.py (the reports are never
 changed). Every number is recomputed from the per-case results, never from a summary stored in the file. Rules kept:
 - missing is not zero: a total is None unless every scored case reported it, and a division by nothing is None;
 - a "supported" claim is one that cites at least one evidence item. Whether the citation is RIGHT is not decided here;
@@ -25,8 +25,9 @@ def _cases(report):
     if (not isinstance(report, dict) or report.get("ok") is not True or report.get("kind") != "court_experiment_report"
             or report.get("version") != experiments.REPORT_VERSION or report.get("mode") not in experiments.MODES):
         return None
+    scoring_version = experiments._report_scoring_version(report)
     cases = report.get("cases")
-    if not isinstance(cases, list) or not cases or len(cases) > experiments.MAX_CASES:
+    if scoring_version is None or not isinstance(cases, list) or not cases or len(cases) > experiments.MAX_CASES:
         return None
     seen = set()
     for c in cases:
@@ -36,6 +37,8 @@ def _cases(report):
                 and all(c.get(f) is None or _whole(c.get(f)) for f in ("tokens_in", "tokens_out", "unsupported_claims"))
                 and (c.get("claims") is None or isinstance(c["claims"], list))
                 and (c.get("wrong_citations") is None or isinstance(c["wrong_citations"], list))):
+            return None
+        if not experiments._report_policy_valid(c, scoring_version):
             return None
         claims, unsupported = c.get("claims"), c.get("unsupported_claims")
         if (claims is None) != (unsupported is None) or (claims is not None and unsupported > len(claims)):
@@ -62,7 +65,7 @@ def measures(report):
                          else c["tokens_in"] + c["tokens_out"])
     supported = _sum_if_all(scored, lambda c: None if c["claims"] is None else len(c["claims"]) - c["unsupported_claims"])
     verdicts = sum(1 for c in scored if c["correct_verdict"] is True)
-    answers = sum(1 for c in scored if c["correct_answer"] is True)
+    answers = sum(1 for c in scored if experiments._report_answer_correct(c, experiments._report_scoring_version(report)) is True)
     return {"ok": True, "cases": len(cases), "scored": len(scored), "errors": len(cases) - len(scored),
             "tokens": tokens, "supported_claims": supported,
             "unsupported_claims": _sum_if_all(scored, lambda c: c["unsupported_claims"]),
@@ -83,8 +86,10 @@ def compare(before, after):
     for side, m in (("before", b), ("after", a)):
         if not m["ok"]:
             return {"ok": False, "error": "bad_report", "side": side}
-    bmap = {c["case_id"]: c["expected_verdict"] for c in before["cases"]}
-    amap = {c["case_id"]: c["expected_verdict"] for c in after["cases"]}
+    if experiments._report_scoring_version(before) != experiments._report_scoring_version(after):
+        return {"ok": False, "error": "case_mismatch", "field": "answer_scoring_version"}
+    bmap = {c["case_id"]: experiments._expected_identity(c) for c in before["cases"]}
+    amap = {c["case_id"]: experiments._expected_identity(c) for c in after["cases"]}
     if bmap != amap:
         return {"ok": False, "error": "case_mismatch"}
     # Totals from different scored cases have no comparable denominator. Keep the single-report measures

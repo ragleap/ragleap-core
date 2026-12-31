@@ -13,6 +13,8 @@ documentation but NOT live-verified against a real account - same
 caveat already attached to the Pinecone vector backend. Treat their
 defaults (models, dimensions) as best-effort until confirmed live.
 """
+import hashlib
+import json
 import os
 import logging
 from dataclasses import dataclass
@@ -141,6 +143,18 @@ class EmbeddingService:
         # Convenience passthrough attrs (some callers may read these directly)
         self.model = config.model
         self.dimensions = config.dimensions
+
+    @property
+    def cache_identity(self) -> str:
+        """Stable non-secret identity for vectors produced by this configuration."""
+        identity = {
+            "provider": self.config.provider,
+            "model": self.config.model,
+            "dimensions": self.config.dimensions,
+            "base_url": self.config.base_url,
+        }
+        encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
 
     def embed_text(self, text: str) -> Optional[List[float]]:
         """Generate an embedding vector for a single piece of text."""

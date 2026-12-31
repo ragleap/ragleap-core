@@ -233,7 +233,8 @@ def parse_feed(data: Union[bytes, bytearray, str], spec: FeedSpec, *, max_bytes:
     if len(lines) > max_messages:
         raise FeedError("the file must have 1 to %d messages" % max_messages)
     by_topic = {t.topic: i for i, t in enumerate(spec.topics)}
-    times, which, values = [], [], []
+    times: list[float] = []
+    which, values = [], []
     first = last = 0.0
     for n, line in enumerate(lines, start=1):
         obj = _message(line, n)
@@ -265,6 +266,8 @@ def parse_feed(data: Union[bytes, bytearray, str], spec: FeedSpec, *, max_bytes:
                 raise FeedError(f"line {n}, {top.sensor_id}: the payload is too large") from None
         if not math.isfinite(v) or not top.minimum <= v <= top.maximum:
             raise FeedError(f"line {n}, {top.sensor_id}: outside the declared range")
+        if times and t - first <= times[-1]:  # two file times can round to one replay time
+            raise FeedError(f"line {n}, {top.sensor_id}: time does not increase")
         times.append(t - first)
         which.append(i)
         values.append(v)

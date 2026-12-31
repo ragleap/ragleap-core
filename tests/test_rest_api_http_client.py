@@ -82,10 +82,34 @@ def test_a_good_connection_and_the_normal_data_shapes_still_work(server):
     assert _conn(_url(server, "/arr")).fetch_data() == [1, 2]
 
 
+@pytest.mark.parametrize("status", [200, 204, 206])
+def test_any_successful_http_status_passes_connection_test(server, status):
+    server.answers["/status"] = (status, b"")
+
+    assert _conn(_url(server, "/status")).test_connection() == (
+        True,
+        "Connection successful",
+    )
+
+
 def test_the_api_key_and_headers_are_sent(server):
     _conn(_url(server), headers={"X-Tenant": "7"}, key="k123").fetch_data()
     sent = server.seen[0]["headers"]
     assert sent["authorization"] == "Bearer k123" and sent["x-tenant"] == "7"
+
+
+def test_adding_the_api_key_does_not_mutate_source_headers(server):
+    source_headers = {"X-Tenant": "7"}
+    connector = _conn(_url(server), headers=source_headers, key="k123")
+
+    connector.test_connection()
+    connector.fetch_data()
+
+    assert source_headers == {"X-Tenant": "7"}
+    assert len(server.seen) == 2
+    for request in server.seen:
+        assert request["headers"]["authorization"] == "Bearer k123"
+        assert request["headers"]["x-tenant"] == "7"
 
 
 def test_calls_are_counted_per_caller_and_a_sync_without_a_user_is_not_untrusted(server):

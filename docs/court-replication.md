@@ -21,7 +21,7 @@ An executor that is not callable is refused with `bad_executor`.
 
 `agreement(first, second)` compares two saved `court_experiment_report`s of the same cases, so
 it also works on runs made elsewhere or at another time. Reports over different case ids, or
-with different expected verdicts or answers, are refused (`case_mismatch`); a malformed report
+with different expected verdicts, answers, unit policies or scoring-rule versions, are refused (`case_mismatch`); a malformed report
 is `bad_report` with the side named. Neither input is changed.
 
 Per case it reports:
@@ -46,8 +46,7 @@ stable, not right, and are counted apart from `both_correct`.
 
 The additive `answer_agreement` object in each case compares the saved answer strings,
 not their verdicts or saved `correct_answer` flags. It uses the existing experiment
-answer matcher (case and spacing folding, or exact numeric equality when both parse
-as numbers). It does not judge semantic equivalence, select evidence, or verify formulas.
+answer matcher (case and spacing folding, or exact numeric equality for well-formed scalars; explicit unit policy when provided). The current strict matcher recomputes saved answers, including legacy reports; legacy and new scoring-rule versions are never paired. It does not judge semantic equivalence, select evidence, or verify formulas.
 
 - `first` and `second`: each is `correct`, `wrong`, `missing` (absent, null, or
   blank answer on a known-answer case), `error` (failed executor), or `not_applicable`

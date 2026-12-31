@@ -85,6 +85,9 @@ def test_only_loopback_is_allowed_unless_the_operator_opts_in():
     for bad in (dict(host="not an ip"), dict(port=-1), dict(port=70000), dict(port=True)):
         with pytest.raises(ValueError):
             RtpMediaEndpoint(_cfg(), **bad)
+    for bad in ("false", 1, None):
+        with pytest.raises(ValueError, match="allow_non_loopback"):
+            RtpMediaEndpoint(_cfg(), host="192.168.1.5", allow_non_loopback=bad)
 
 
 def test_lifecycle_with_a_fake_transport():

@@ -45,6 +45,8 @@ class RtpMediaEndpoint(Adapter):
 
     def __init__(self, config, host="127.0.0.1", port=0, allow_non_loopback=False, clock=time.monotonic,
                  opener=None, step_seconds=STEP_SECONDS):
+        if not isinstance(allow_non_loopback, bool):
+            raise ValueError("allow_non_loopback must be True or False")
         try:
             ip = ipaddress.ip_address(host)
         except (ValueError, TypeError):
