@@ -8,7 +8,7 @@ import json
 import logging
 from typing import Dict, List, Optional
 
-from ragleap.vectorstores.base import VectorBackend
+from ragleap.vectorstores.base import VectorBackend, validate_top_k
 from ragleap.db import ConnectionPool
 from ragleap import schema as _schema
 
@@ -56,6 +56,7 @@ class PgVectorBackend(VectorBackend):
             cur.close()
 
     def search_dense(self, embedding: List[float], top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
+        validate_top_k(top_k)
         if not embedding:
             return []
         dims = self._dimensions or len(embedding)
@@ -94,6 +95,7 @@ class PgVectorBackend(VectorBackend):
         return results
 
     def search_sparse(self, query_text: str, top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
+        validate_top_k(top_k)
         if not query_text or not query_text.strip():
             return []
         sql = """
@@ -122,6 +124,7 @@ class PgVectorBackend(VectorBackend):
         ]
 
     def search_hybrid(self, query_text: str, embedding: List[float], top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
+        validate_top_k(top_k)
         dense = self.search_dense(embedding, top_k * 3, metadata_filter)
         sparse = self.search_sparse(query_text, top_k * 3, metadata_filter)
 

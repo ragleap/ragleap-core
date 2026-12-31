@@ -18,6 +18,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Sync, streaming, and async RAG queries reject invalid `top_k` before embedding the query.
 - The in-memory query embedding cache now copies vectors on insertion and retrieval.
 - Redis embedding-cache prefixes reject glob syntax and other unsafe characters before connecting.
+- Built-in pgvector, FAISS, Milvus, Pinecone, Qdrant, and Weaviate search entry points now reject invalid `top_k` values consistently.
 
 ## [0.17.0] - 2026-12-30
 

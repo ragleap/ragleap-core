@@ -76,7 +76,7 @@ import threading
 import uuid as uuid_module
 from typing import Dict, List, Optional
 
-from ragleap.vectorstores.base import VectorBackend
+from ragleap.vectorstores.base import VectorBackend, validate_top_k
 
 logger = logging.getLogger(__name__)
 
@@ -229,6 +229,7 @@ class WeaviateBackend(VectorBackend):
             self._collection.data.insert(properties=properties, vector={self._VECTOR_NAME: embedding}, uuid=weaviate_uuid)
 
     def search_dense(self, embedding: List[float], top_k: int, metadata_filter: Optional[Dict] = None) -> List[Dict]:
+        validate_top_k(top_k)
         if not embedding or self._collection is None:
             return []
         if self._dimensions and len(embedding) != self._dimensions:
