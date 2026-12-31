@@ -91,7 +91,8 @@ async def test_ingest_batch_partial_failure_does_not_block_others(rag):
     assert len(results) == 3
     assert results[0]["success"] is True
     assert results[1]["success"] is False
-    assert "Unknown batch item type" in results[1]["error"]
+    assert results[1]["error"] == "Unknown batch item type"
+    assert results[1]["error_type"] == "ValueError"
     assert results[2]["success"] is True
 
 

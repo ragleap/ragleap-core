@@ -841,7 +841,7 @@ class RagLeap:
 
         Returns a list of dicts, one per input item, in the same
         order: {"success": bool, "result": IngestResult | None,
-                "error": str | None}. Check "success" per item rather
+                "error": str | None, "error_type": str | None}. Check "success" per item rather
         than assuming the whole batch succeeded - a batch of 10 with
         3 failures still stores the other 7.
         """
@@ -886,7 +886,12 @@ class RagLeap:
                 else:
                     raise ValueError(f"Unknown batch item type '{item_type}'. Use file, url, image, audio, or video.")
 
-                return {"success": True, "result": result, "error": None}
+                return {
+                    "success": True,
+                    "result": result,
+                    "error": None,
+                    "error_type": None,
+                }
             except Exception as e:
                 item_type = item.get("type") if isinstance(item, dict) else None
                 safe_type = (
@@ -900,7 +905,17 @@ class RagLeap:
                     safe_type,
                     type(e).__name__,
                 )
-                return {"success": False, "result": None, "error": str(e)}
+                safe_error = (
+                    "Unknown batch item type"
+                    if safe_type == "unknown"
+                    else "Batch item failed"
+                )
+                return {
+                    "success": False,
+                    "result": None,
+                    "error": safe_error,
+                    "error_type": type(e).__name__,
+                }
 
         results = []
         items_iter = iter(items)
