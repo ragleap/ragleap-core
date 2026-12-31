@@ -12,6 +12,7 @@ Memory: pending proposals, kept records and the in-memory audit list are all cap
 from __future__ import annotations
 
 import functools
+import sys
 import hashlib
 import hmac
 import json
@@ -253,11 +254,12 @@ class Bridge:
                 del self.audit[:extra]  # memory cap; the sink (if any) has every entry
             sink_rec = dict(rec) if self._sink else None
         if self._sink and sink_rec is not None:
+            in_flight = sys.exc_info()[1]  # set when this record is written while another error is propagating
             try:
                 self._sink(sink_rec)
             except Exception as exc:
                 try:
-                    setattr(exc, "_from_audit_sink", True)  # lets the console tell a record failure from a failed action
+                    setattr(exc, "_from_audit_sink", in_flight is None)  # lets the console tell a record failure from a failed action
                 except AttributeError:
                     pass
                 raise
