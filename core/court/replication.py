@@ -62,7 +62,7 @@ def _answer_status(case):
         return "not_applicable"
     if answer is None or not answer.strip():
         return "missing"
-    return "correct" if experiments._answers_match(answer, expected) else "wrong"
+    return "correct" if experiments._answers_match(answer, expected, case.get("expected_answer_policy")) else "wrong"
 
 
 def _answer_agreement(first, second):
@@ -76,7 +76,7 @@ def _answer_agreement(first, second):
     elif "missing" in (f, s):
         outcome = "missing"
     else:
-        same = experiments._answers_match(first["answer"], second["answer"])
+        same = experiments._same_answers(first["answer"], second["answer"], first.get("expected_answer_policy"))
         if f == s == "correct":
             outcome = "both_correct"
         elif f == s == "wrong":
@@ -106,13 +106,15 @@ def agreement(first, second):
             return _fail("bad_report", side=side)
         checked.append({c["case_id"]: c for c in copy.deepcopy(report["cases"])})
     fmap, smap = checked
+    if experiments._report_scoring_version(first) != experiments._report_scoring_version(second):
+        return _fail("case_mismatch", field="answer_scoring_version")
     if set(fmap) != set(smap):
         return _fail("case_mismatch", only_first=sorted(set(fmap) - set(smap)), only_second=sorted(set(smap) - set(fmap)))
 
     rows = []
     for cid in sorted(fmap):
         f, s = fmap[cid], smap[cid]
-        if f["expected_verdict"] != s["expected_verdict"] or f.get("expected_answer") != s.get("expected_answer"):
+        if experiments._expected_identity(f) != experiments._expected_identity(s):
             return _fail("case_mismatch", case_id=cid)
         both = f["status"] == "scored" and s["status"] == "scored"
         row = {"case_id": cid, "both_scored": both, "verdict_first": f["verdict"], "verdict_second": s["verdict"],

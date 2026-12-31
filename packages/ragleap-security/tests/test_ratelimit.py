@@ -200,6 +200,44 @@ def test_sqlite_file_mode_and_shared_state(tmp_path):
     assert a.check("k").allowed and not b.check("k").allowed
 
 
+@pytest.mark.parametrize(
+    ("original_mode", "expected_mode"),
+    [(0o644, 0o640), (0o666, 0o660), (0o660, 0o660), (0o600, 0o600)],
+)
+def test_reopening_owned_sqlite_file_removes_only_other_permissions(
+    tmp_path, original_mode, expected_mode
+):
+    path = tmp_path / "existing.db"
+    path.write_bytes(b"")
+    os.chmod(path, original_mode)
+
+    SQLiteRateLimiter(path, 1.0, 1)
+
+    assert stat.S_IMODE(os.stat(path).st_mode) == expected_mode
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid"), reason="ownership checks require POSIX")
+def test_reopening_foreign_owned_sqlite_file_keeps_its_permissions(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    path = tmp_path / "shared.db"
+    path.write_bytes(b"")
+    os.chmod(path, 0o644)
+    actual_fstat = os.fstat
+    monkeypatch.setattr(
+        os,
+        "fstat",
+        lambda fd: SimpleNamespace(st_uid=os.geteuid() + 1),
+    )
+
+    SQLiteRateLimiter(path, 1.0, 1)
+
+    monkeypatch.setattr(os, "fstat", actual_fstat)
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o644
+
+
 def test_sqlite_fails_closed_when_the_database_is_unusable(tmp_path):
     path = tmp_path / "rl.db"
     lim = SQLiteRateLimiter(path, 1.0, 5)

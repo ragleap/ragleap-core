@@ -208,7 +208,8 @@ def parse_csv(data: Union[bytes, bytearray, str], spec: CsvSpec, *, max_bytes: i
     body = lines[1:]
     if not 1 <= len(body) <= max_rows:
         raise CsvError("the file must have 1 to %d data rows" % max_rows)
-    times, rows, first, last = [], [], 0.0, 0.0
+    times: list[float] = []
+    rows, first, last = [], 0.0, 0.0
     for n, line in enumerate(body, start=1):
         cells = line.split(",")
         if len(cells) != len(header):
@@ -225,6 +226,8 @@ def parse_csv(data: Union[bytes, bytearray, str], spec: CsvSpec, *, max_bytes: i
         last = t
         if t - first > MAX_SPAN_S:
             raise CsvError(f"row {n}: the file spans more than {MAX_SPAN_S:g} seconds")
+        if times and t - first <= times[-1]:  # two file times can round to one replay time
+            raise CsvError(f"row {n}, column {spec.time_column}: time does not increase")
         values = []
         for c in spec.columns:
             v = _field(cells[index[c.name]], n, c.name) * c.scale

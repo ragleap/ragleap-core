@@ -13,10 +13,12 @@ since an embedding is a pure function of (text, model).
 """
 import hashlib
 import logging
+import re
 from collections import OrderedDict
 from typing import List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
+_REDIS_PREFIX_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}\Z")
 
 
 class QueryEmbeddingCache:
@@ -36,13 +38,13 @@ class QueryEmbeddingCache:
         if key in self._store:
             self._store.move_to_end(key)  # mark as recently used
             self.hits += 1
-            return self._store[key]
+            return list(self._store[key])
         self.misses += 1
         return None
 
     def set(self, query: str, model: str, embedding: List[float]) -> None:
         key = self._key(query, model)
-        self._store[key] = embedding
+        self._store[key] = list(embedding)
         self._store.move_to_end(key)
         if len(self._store) > self.max_size:
             self._store.popitem(last=False)  # evict least recently used
@@ -80,6 +82,11 @@ class RedisQueryEmbeddingCache:
     """
 
     def __init__(self, redis_url: str, max_size: int = 1000, ttl_seconds: int = 86400, key_prefix: str = "ragleap:embcache:"):
+        if not isinstance(key_prefix, str) or _REDIS_PREFIX_RE.fullmatch(key_prefix) is None:
+            raise ValueError(
+                "key_prefix must be 1-128 ASCII letters, digits, ':', '.', '_' or '-' "
+                "and start with a letter or digit"
+            )
         try:
             import redis
         except ImportError as e:

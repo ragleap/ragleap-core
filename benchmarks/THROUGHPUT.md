@@ -39,3 +39,46 @@ State that is per process, so it behaves differently with more than one process:
 
 Queue workers (`docker compose --profile queue up -d --scale worker=3`) only run integration syncs, and only when
 `REDIS_URL` is set. Without `REDIS_URL` the app runs syncs itself and the worker idles.
+
+## Measure ingestion and chat separately (#1815)
+
+Use a fresh, **disposable** RagLeap instance bound to loopback with a disposable
+database and local/model test settings. These commands create synthetic documents
+and may make calls to the configured model: do not use a shared instance, real
+data, a remote model provider, or a production database. Tear down the test stack
+and its volume afterwards. This benchmark deliberately refuses a non-loopback
+origin.
+
+```bash
+rev=$(git rev-parse HEAD)
+setup='2 vCPU / 4 GiB RAM; WEB_CONCURRENCY=1; disposable PostgreSQL; local <model/version>'
+python3 benchmarks/rag_workload.py --disposable-local-instance --phase upload \
+  --count 100 --clients 8 --revision "$rev" --setup "$setup" > upload.json
+python3 benchmarks/rag_workload.py --disposable-local-instance --phase chat \
+  --count 100 --clients 8 --revision "$rev" --setup "$setup" > chat.json
+```
+
+Set the real server values in the label; that label is not a setting applied by
+the client. For an authenticated local install pass `--key-env BENCHMARK_KEY`
+with an existing throwaway key set in the environment. The upload phase runs
+before chat so there is data to retrieve. Each timed request uses a new HTTP
+connection; successful counts are validated against the response shape. Report
+the successful documents/min and answers/min, error counts and p50/p95
+successful-request latency. A nonempty answer is not a correctness evaluation.
+
+Repeat at least three times for each worker count on each machine size, keeping
+the model, warm-up policy, corpus, parallel clients and database fixed. Reset
+the dataset between repetitions; verify the server's actual worker count.
+Record CPU/RAM limits, database, model/runtime, commit and whether model/cache
+was warm. Report individual measurements or their median with range, rather
+than extrapolating to other deployments.
+
+**Queue delay is separate.** The RQ workers process integration syncs, not
+`/upload` or `/chat`. In a fresh local Redis/RQ stack, submit a fixed batch of
+synthetic integration-sync jobs, record their job IDs and export
+`enqueued_at` and `started_at` from the refreshed RQ job records. Calculate
+`(started_at - enqueued_at).total_seconds()` per started job and report p50/p95
+with the submitted, started, failed and unfinished counts. Record Redis/RQ
+versions, actual worker count and queue depth at start. Use a fresh queue for
+each run and keep producer and workers on the same time source. Do not report
+HTTP latency as queue latency, and do not treat unstarted jobs as zero delay.

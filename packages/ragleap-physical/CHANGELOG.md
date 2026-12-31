@@ -4,6 +4,27 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- `propose()` refuses a target that the adapter does not list, so such a proposal can no longer be approved.
+- The AI4I adapter refuses oversized input before copying it, and the CSV, message feed and recording parsers refuse a file whose row times become equal after being made relative to the first row.
+
+### Added
+- The conformance kit has two more I3 checks that pause `apply()` and `advance()` between lines of Python and call `refuse_commands()` there; they cannot pause inside compiled code.
+
+## [0.0.12] - 2026-12-31
+
+### Fixed
+- The console also reports the real state when an audit sink raises while handling its own error, instead of answering 500 for a stop or clear that took effect.
+
+### Added
+- The conformance kit has four more I5 checks for control adapters: bad values in `apply()` and `dry_run()`, unknown targets and commands, and no clamping. An adapter that passed the kit before can fail it now.
+
+### Known limits
+- An adapter that keeps the default `refuse_commands()` can still receive a command that a stop overtook (#1339).
+- The conformance kit does not test a stop that arrives inside a running `apply()` or `advance()`, cannot see a clamp that `dry_run()` and `apply()` share, and a pass is not a safety certification.
+- On hosted Windows the console's answer to a refused busy request can be lost (#1336).
+- Cross-machine repeatability is not claimed.
+
 ## [0.0.11] - 2026-12-28
 
 ### Fixed

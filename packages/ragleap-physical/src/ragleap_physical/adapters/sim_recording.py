@@ -267,7 +267,8 @@ def parse_recording(data: bytes | bytearray | str, spec: RecordingSpec, *, max_b
     if not 2 <= len(lines) <= max_rows + 1:
         raise RecordingError(f"the recording must have a header and 1 to {max_rows} rows")
     _check_header(lines[0], spec)
-    times, rows = [], []
+    times: list[float] = []
+    rows = []
     first = last = 0.0
     for n, line in enumerate(lines[1:], start=2):
         t, values = _row(line, n, spec)
@@ -278,6 +279,8 @@ def parse_recording(data: bytes | bytearray | str, spec: RecordingSpec, *, max_b
         last = t
         if t - first > MAX_SPAN_S:
             raise RecordingError(f"line {n}: the recording spans more than {MAX_SPAN_S:g} seconds")
+        if times and t - first <= times[-1]:  # two file times can round to one replay time
+            raise RecordingError(f"line {n}: t does not increase")
         times.append(t - first)
         rows.append(values)
     return Recording(tuple(times), tuple(rows))

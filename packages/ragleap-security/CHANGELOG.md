@@ -3,6 +3,12 @@
 All notable changes to `ragleap-security` are documented here. Format
 loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Reopening an existing SQLite rate-limit file tightens permissions only when the current process owns the file.
+
 ## [0.4.0] - 2026-11-26
 
 Design: #1569. One new module, `ragleap_security.canary`; nothing from 0.3.0 changed, so there are no behaviour changes and every 0.3.0 name still works. It is standard library only and is imported on its own (`from ragleap_security.canary import ...`). Canaries **detect and trace a leak; they never prevent copying**.

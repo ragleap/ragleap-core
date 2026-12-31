@@ -238,6 +238,19 @@ class Agent:
         self.rate_limiter = rate_limiter
         self.llm = llm
         self.policy = policy or Policy()
+        deadline = self.policy.deadline_seconds
+        if deadline is not None:
+            try:
+                valid_deadline = (
+                    not isinstance(deadline, bool)
+                    and isinstance(deadline, (int, float))
+                    and math.isfinite(float(deadline))
+                    and deadline >= 0
+                )
+            except (OverflowError, TypeError):
+                valid_deadline = False
+            if not valid_deadline:
+                raise ValueError("policy.deadline_seconds must be a finite non-negative number or None")
         self.store: StateStore = store or InMemoryStateStore()
         self.summarize = summarize
         style = prompt_style if prompt_style is not None else getattr(llm, "prompt_style", "json")

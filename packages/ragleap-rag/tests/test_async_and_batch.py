@@ -10,6 +10,28 @@ async def test_aingest_text_works(rag):
 
 
 @pytest.mark.asyncio
+async def test_aingest_url_preserves_private_url_opt_in():
+    from ragleap import RagLeap
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._require_tenant = False
+    calls = []
+    result = object()
+    rag.ingest_url = lambda url, metadata=None, allow_private_urls=False: (
+        calls.append((url, metadata, allow_private_urls)) or result
+    )
+
+    assert await rag.aingest_url("https://public.example", {"team": "x"}) is result
+    assert await rag.aingest_url(
+        "http://127.0.0.1/private", allow_private_urls=True
+    ) is result
+    assert calls == [
+        ("https://public.example", {"team": "x"}, False),
+        ("http://127.0.0.1/private", None, True),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_aingest_text_forwards_optional_metadata():
     from ragleap import RagLeap
 
@@ -69,7 +91,8 @@ async def test_ingest_batch_partial_failure_does_not_block_others(rag):
     assert len(results) == 3
     assert results[0]["success"] is True
     assert results[1]["success"] is False
-    assert "Unknown batch item type" in results[1]["error"]
+    assert results[1]["error"] == "Unknown batch item type"
+    assert results[1]["error_type"] == "ValueError"
     assert results[2]["success"] is True
 
 

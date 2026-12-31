@@ -1,6 +1,6 @@
 # Cost measures over saved experiment reports
 
-Status: **library only, reads reports and changes nothing** (issue #2083 part 2, part of #2079). This page describes `core/court/cost_report.py`. It reads reports written by `core/court/experiments.py`; that file is not changed. Standard library only.
+Status: **library only, reads reports and changes nothing** (issue #2083 part 2, part of #2079). This page describes `core/court/cost_report.py`. It reads reports written by `core/court/experiments.py` and never changes those reports. Standard library only.
 
 ## What it measures
 
@@ -16,7 +16,7 @@ A **supported** claim is one that cites at least one evidence item. Whether the 
 
 ## Before and after
 
-`compare(before, after)` needs the same cases with the same expected verdicts. Comparisons are valid only when the same case ids were scored on both sides. If the scored sets differ, every delta is `None` and the verdict is `unmeasurable`, while each report's totals and errors remain visible in `before` and `after`. Errors in the same cases on both sides leave the shared scored subset comparable. The result includes token and coverage deltas and one verdict:
+`compare(before, after)` needs the same cases with the same expected verdicts, answers, unit policies and answer-scoring rule version. New answer scores are recomputed from saved answers and policies rather than stored correctness flags. Comparisons are valid only when the same case ids were scored on both sides. If the scored sets differ, every delta is `None` and the verdict is `unmeasurable`, while each report's totals and errors remain visible in `before` and `after`. Errors in the same cases on both sides leave the shared scored subset comparable. The result includes token and coverage deltas and one verdict:
 
 | Verdict | Meaning |
 |---|---|

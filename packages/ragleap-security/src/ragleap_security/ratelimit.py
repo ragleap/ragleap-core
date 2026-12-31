@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 import os
 import sqlite3
+import stat
 import threading
 import time
 from collections import OrderedDict
@@ -127,14 +128,28 @@ class RateLimiter(_Limiter):
 class SQLiteRateLimiter(_Limiter):
     """Token bucket stored in an SQLite file, so several processes on one machine share it. One atomic
     transaction per check. It uses wall-clock time (time.time): a clock set forward refills early, a
-    clock set back adds no tokens. The file is created with mode 0600. Not for network filesystems."""
+    clock set back adds no tokens. New files use mode 0600; reopening an existing file removes
+    permissions for other users while preserving owner and group access when this process owns it.
+    Not for network filesystems."""
 
     def __init__(self, path: Union[str, "os.PathLike[str]"], rate: float, burst: float, *,
                  max_keys: int = 100_000, clock: Callable[[], float] = time.time):
         self._setup(rate, burst, max_keys)
         self._clock = clock
         self.path = os.fspath(path)
-        os.close(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600))
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            get_effective_uid = getattr(os, "geteuid", None)
+            file_stat = os.fstat(fd)
+            file_uid = getattr(file_stat, "st_uid", None)
+            if get_effective_uid is not None and file_uid == get_effective_uid():
+                safe_mode = stat.S_IMODE(file_stat.st_mode) & ~0o007
+                if hasattr(os, "fchmod"):
+                    os.fchmod(fd, safe_mode)
+                else:
+                    os.chmod(self.path, safe_mode)
+        finally:
+            os.close(fd)
         conn = self._connect()
         try:
             conn.execute("CREATE TABLE IF NOT EXISTS buckets (key TEXT PRIMARY KEY, tokens REAL NOT NULL, updated REAL NOT NULL)")

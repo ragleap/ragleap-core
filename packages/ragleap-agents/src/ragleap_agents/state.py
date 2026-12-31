@@ -107,8 +107,16 @@ class SQLiteStateStore:
     def __init__(self, path: Any, timeout: float = 30.0) -> None:
         if not isinstance(path, (str, os.PathLike)) or os.fspath(path) in ("", ":memory:"):
             raise ValueError("path must be a file path (':memory:' is not supported)")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+            raise ValueError("timeout must be a finite non-negative number")
+        try:
+            timeout_value = float(timeout)
+        except (OverflowError, ValueError):
+            raise ValueError("timeout must be a finite non-negative number") from None
+        if not math.isfinite(timeout_value) or timeout_value < 0:
+            raise ValueError("timeout must be a finite non-negative number")
         self._path = os.fspath(path)
-        self._timeout = float(timeout)
+        self._timeout = timeout_value
         if not os.path.exists(self._path):
             os.close(os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600))
         with self._db() as db:
