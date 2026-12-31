@@ -1714,6 +1714,23 @@
      "ref": "tests/test_conformance_kit_breaks.py::test_a_short_lock_in_every_step_is_allowed"
     }
    ]
+  },
+  {
+   "id": "C101",
+   "claim": "The AI4I adapter refuses oversized input before copying it, and the CSV, message feed and recording parsers refuse a file whose row times become equal after being made relative to the first row.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Simulation only.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_replay_input_limits.py::test_oversized_input_is_refused_without_a_copy"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_replay_input_limits.py::test_accepted_replay_times_strictly_increase"
+    }
+   ]
   }
  ]
 }

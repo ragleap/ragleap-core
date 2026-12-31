@@ -38,6 +38,10 @@ AI4I_SPEC = CsvSpec(
 
 def _normalize_header(data: Union[bytes, bytearray, str], max_bytes: int) -> bytes:
     """Replace only the known source header so the strict shared CSV parser can validate it."""
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or not 1 <= max_bytes <= MAX_BYTES:
+        raise CsvError(f"max_bytes must be an integer from 1 to {MAX_BYTES}")
+    if isinstance(data, (bytes, bytearray, str)) and len(data) > max_bytes:  # before any copy
+        raise CsvError(f"the data is larger than {max_bytes} bytes")
     if isinstance(data, (bytes, bytearray)):
         raw = bytes(data)
     elif isinstance(data, str):
@@ -47,8 +51,6 @@ def _normalize_header(data: Union[bytes, bytearray, str], max_bytes: int) -> byt
             raise CsvError("the data is not valid text") from None
     else:
         raise CsvError("the data must be bytes or text")
-    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or not 1 <= max_bytes <= MAX_BYTES:
-        raise CsvError(f"max_bytes must be an integer from 1 to {MAX_BYTES}")
     if len(raw) > max_bytes:
         raise CsvError(f"the data is larger than {max_bytes} bytes")
     try:
