@@ -20,7 +20,7 @@ from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
-from core.court import closure, critic_proposals, crossexam, forensics, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
+from core.court import closure, counterevidence, critic_proposals, crossexam, forensics, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
 from core.court import tokens as tokens_
 from core.court import packages as work
 from core.court import registry as teams
@@ -360,7 +360,7 @@ def _cross_examine(case_id, claims, claim_questions, criticise, defend, relevanc
 
 def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None, ladder=None,
              registered=None, imagine=None, report=False, bench=None, packages=False, fits=None, relevance=None, bench_families=None,
-             final=False, second=None, critic_materiality=None, engine_check=False):
+             final=False, second=None, critic_materiality=None, engine_check=False, comparison=None):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     If supplied, fits(question, claim, evidence) is the per-claim relevance check. Its existing refusal contract is unchanged.
@@ -374,6 +374,7 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
     decisions or omit the checker.
     bench_families is a host-supplied list of canonical, distinct model-family identifiers in bench order.
     With engine_check=True a run closes only if core/court/closure.py, reading the case file and the whole log, also says closed.
+    An optional host SyntheticComparison requires final and engine checks, without a bench. It adds a separate checked verdict and answer.
     Returns {"ok": True, "state": "closed" | "cannot decide", "claims", "open", "rounds"}. A round that changes nothing ends the run."""
     if not (_text(problem) and callable(think) and callable(answer) and type(rounds) is int and 0 < rounds <= MAX_ROUNDS
             and (criticise is None and defend is None or callable(criticise) and callable(defend))):
@@ -395,6 +396,8 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
     if ((relevance is not None and (not callable(relevance)
             or any(relevance is role for role in (think, answer, criticise, defend, *(bench or [])))))
             or (bench is None and bench_families is not None)):
+        return {"ok": False, "error": "bad_request"}
+    if comparison is not None and (type(comparison) is not counterevidence.SyntheticComparison or not final or not engine_check or bench is not None):
         return {"ok": False, "error": "bad_request"}
     if critic_materiality is not None and (criticise is None or not callable(critic_materiality)
             or any(critic_materiality is role for role in (think, answer, criticise, defend, second, *(bench or [])))):
@@ -536,12 +539,58 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
         failed = _judge(case_id, problem, asked, bench, families, out)
         if failed:
             return failed
+    if comparison is not None and out["ok"]:
+        failed = _comparison_verdict(case_id, problem, questions, claims, evidence, comparison, out)
+        if failed:
+            return failed
     if report and out["ok"]:
         made = prooflog.report(case_id)
         if not made["ok"]:
             return made
         out["report"] = made["text"]
     return out
+
+
+def _comparison_verdict(case_id, problem, questions, claims, evidence, spec, out):
+    """A closed run does not by itself establish the comparison's proposition."""
+    out["verdict"], out["answer"] = "cannot decide", None
+    if out["state"] != "closed":
+        recorded = prooflog.append(case_id, "note", "orchestrator", {"run": "synthetic_comparison", "outcome": "cannot decide"})
+        return None if recorded["ok"] else recorded
+    final_refs = [claims[qid] for qid, question in questions.items() if question == problem and qid in claims]
+
+    def check_and_record(cur):
+        # Keep the case and existing evidence stable while checking the current
+        # snapshot and writing its audit note. Ledger appenders lock the case.
+        case = ledger._case_row(cur, case_id, lock=True)
+        if not case:
+            return {"ok": False, "error": "not_found"}
+        cur.execute("SELECT id FROM court_evidence WHERE case_id = %s AND tenant_id = ragleap_tenant() FOR SHARE", (case_id,))
+        cur.fetchall()
+        current, intact, rows, chain = (ledger.list_evidence(case_id, include_content=True), ledger.verify_integrity(case_id),
+                                        ledger.list_claims(case_id), prooflog.verify(case_id))
+        for result in (current, intact, rows, chain):
+            if not result["ok"]:
+                return result
+        final_claim = next((c for c in rows["claims"] if len(final_refs) == 1 and c["ref"] == final_refs[0]), None)
+        checked = None
+        if (case["status"] == "open" and intact["intact"] is True and evidence == current["evidence"] and final_claim is not None
+                and final_claim["status"] == "supported" and set(final_claim["evidence"]) == set(spec.refs)):
+            checked = counterevidence.evaluate(spec, case, problem, current["evidence"])
+        note = {"run": "synthetic_comparison", "outcome": "cannot decide"}
+        if type(checked) is counterevidence.CheckedComparison:
+            note.update(outcome=checked.verdict, refs=list(checked.refs), actual=str(checked.actual), minimum=str(checked.minimum),
+                        basis=final_claim["ref"], evidence_hashes={e["ref"]: e["sha256"] for e in current["evidence"]})
+        recorded = prooflog.append(case_id, "note", "orchestrator", note, cur=cur)
+        if not recorded["ok"]:
+            return recorded
+        return {"ok": True, "verdict": note["outcome"], "answer": note.get("actual")}
+
+    result = ledger._run(check_and_record)
+    if not result["ok"]:
+        return result
+    out["verdict"], out["answer"] = result["verdict"], result["answer"]
+    return None
 
 
 def _judge(case_id, problem, asked, bench, families, out):
