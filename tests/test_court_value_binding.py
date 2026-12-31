@@ -147,3 +147,60 @@ def test_binding_never_replaces_the_calculation_or_relevance_gate():
                           lambda *_: answer("It is 84.", "84"), final=True, relevance=check)
     assert result["state"] == "cannot decide" and result["open"][0]["why"] == ["irrelevant_answer"]
     assert candidate_values == ["84", "84"] and "value" not in result
+
+
+@pytest.mark.parametrize("rewrite, names, expected", [
+    (False, ("one", "two"), "cannot decide"),
+    (True, ("one", "two"), "closed"),
+    (True, ("one",), "cannot decide"),
+])
+def test_temporal_claim_wording_with_independent_roles(rewrite, names, expected):
+    """A correct interior word is not an explicit terminal binding.
+
+    Exercise the production role decoder and independent-judge contract using
+    scripted model responses; this is not a live-model success-rate claim.
+    """
+    from tests.test_court_role_independence import fixture, stage_calls
+
+    fact = "The arrival came after the departure."
+    question = "Did the arrival come before or after the departure?"
+    cid = ledger.create_case(PFX + "temporal-binding", question)["case"]["id"]
+    assert ledger.add_evidence(cid, fact)["ref"] == "E1"
+    proposals = []
+
+    def replies(role, model, body):
+        if role == "think":
+            return {"questions": []}
+        if role == "answer":
+            proposals.append(body)
+            explicit = rewrite and len(proposals) > 1
+            return {"text": "The temporal relation is after." if explicit else fact,
+                    "value": "after", "evidence": ["E1"],
+                    "quotes": [{"ref": "E1", "quote": fact}]}
+        if role == "criticise":
+            return {"questions": []}
+        if role == "relevance":
+            return {"answers": True}
+        raise AssertionError(role)
+
+    built, seen = fixture(replies, names)
+    result = run.run_case(cid, question, built["think"], built["answer"],
+                          final=True, relevance=built["relevance"],
+                          criticise=built["criticise"], defend=built["defend"])
+    assert result["state"] == expected, result
+    assert prooflog.verify(cid)["ok"]
+    assert len(proposals) >= 2 and "value_claim_mismatch" in proposals[1]
+    if not rewrite:
+        assert result["open"][0]["why"] == ["value_claim_mismatch"]
+        assert stage_calls(seen, "claim") == []
+    elif len(names) == 1:
+        assert result["open"][0]["why"] == ["relevance_unverified"]
+        assert stage_calls(seen, "claim") == []
+    else:
+        assert result["value"] == "after"
+        assert stage_calls(seen, "claim") == ["two"]
+        assert stage_calls(seen, "problem") == ["two"]
+        assert len(ledger.list_claims(cid)["claims"]) == 1
+        return
+    assert "value" not in result
+    assert ledger.list_claims(cid)["claims"] == []
