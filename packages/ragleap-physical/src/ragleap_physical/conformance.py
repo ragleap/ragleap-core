@@ -701,6 +701,84 @@ def _i5_advance_obeys_max_steps(ctx: _Context) -> None:
         raise _Failed("advance() ran more steps than max_steps allows")
 
 
+_BAD_VALUES = (
+    ("NaN", float("nan")), ("infinity", float("inf")), ("minus infinity", float("-inf")), ("True", True), ("False", False),
+    ("text", "0.1"), ("None", None), ("bytes", b"0.1"), ("list", [0.1]), ("dict", {"value": 0.1}),
+    ("huge integer", 10 ** 400), ("negative huge integer", -(10 ** 400)),
+)
+_BIG = 1e6  # a finite value far outside any plausible range, as a multiple of the plan's own value
+LONG_S = 30.0  # simulated seconds I5.no_clamp lets a far-out value run, long enough for a clamp to be reached
+
+
+def _i5_apply_refuses_bad_values(ctx: _Context) -> None:
+    adapter, plan = ctx.fresh(), ctx.plan
+    before = _snap(adapter)
+    for name, bad in _BAD_VALUES:
+        _expect_refusal(lambda: adapter.apply(plan.target, plan.command, bad), f"apply() with {name}")
+    if not ctx.unchanged(before, adapter):
+        raise _Failed("a refused apply() changed the state")
+    try:
+        ctx.command(adapter)
+    except Exception as exc:
+        raise _Failed(f"apply() was refused after the bad values ({type(exc).__name__})") from None
+
+
+def _i5_dry_run_refuses_bad_values(ctx: _Context) -> None:
+    adapter, plan = ctx.fresh(), ctx.plan
+    before = _snap(adapter)
+    until = _observation(adapter).sim_time_s + HORIZON_S
+    for name, bad in _BAD_VALUES:
+        _expect_refusal(lambda: adapter.dry_run(plan.target, plan.command, bad, until, MAX_STEPS), f"dry_run() with {name}")
+    if not ctx.unchanged(before, adapter):
+        raise _Failed("a refused dry_run() changed the state")
+
+
+def _i5_refuses_unknown_target_or_command(ctx: _Context) -> None:
+    adapter, plan = ctx.fresh(), ctx.plan
+    before = _snap(adapter)
+    until = _observation(adapter).sim_time_s + HORIZON_S
+    for target in ("no_such_target", ""):
+        _expect_refusal(lambda: adapter.apply(target, plan.command, plan.value), "apply() with an unknown target")
+        _expect_refusal(lambda: adapter.dry_run(target, plan.command, plan.value, until, MAX_STEPS), "dry_run() with an unknown target")
+    for command in ("no_such_command", ""):
+        _expect_refusal(lambda: adapter.apply(plan.target, command, plan.value), "apply() with an unknown command")
+        _expect_refusal(lambda: adapter.dry_run(plan.target, command, plan.value, until, MAX_STEPS), "dry_run() with an unknown command")
+    if not ctx.unchanged(before, adapter):
+        raise _Failed("a refused call changed the state")
+
+
+def _attempt(call: Callable[[], Any]) -> tuple:
+    try:
+        return "accepted", call()
+    except ValueError:
+        return "refused", None
+
+
+def _i5_no_clamp(ctx: _Context) -> None:
+    """A value far outside the range is refused by both calls, or carried out as asked by both. Never changed on the way."""
+    if not ctx.stable:
+        raise _Skipped("reading the state changes it (I1.observe_moves_nothing failed)")
+    plan = ctx.plan
+    for sign in (1.0, -1.0):
+        adapter = ctx.fresh()
+        big = sign * _BIG * max(1.0, abs(plan.value))
+        start = _observation(adapter).sim_time_s
+        predicted, prediction = _attempt(lambda: adapter.dry_run(plan.target, plan.command, big, start + LONG_S, MAX_STEPS))
+        applied, _ = _attempt(lambda: adapter.apply(plan.target, plan.command, big))
+        if predicted != applied:
+            raise _Failed(f"dry_run() {predicted} a value far outside the range and apply() {applied} it")
+        if applied == "refused":
+            continue
+        try:
+            final = finite(getattr(prediction, "final_pos", None))
+        except ValidationError:
+            raise _Failed("the dry run did not report a finite final position") from None
+        adapter.advance(start + LONG_S, MAX_STEPS)
+        position = _observation(adapter).entity(plan.target).pos
+        if abs(position - final) > _tolerance(final, position):
+            raise _Failed("the motion after apply() of a value far outside the range differs from its dry run (a clamp in one call only, or a wrong prediction)")
+
+
 # ---- the check list and the runner
 
 _ALL, _CONTROL, _OBSERVE_ONLY = "all", "control", "observe_only"
@@ -724,6 +802,10 @@ CHECKS = (
     ("I5", "observe_raises_mid_apply", _CONTROL, _i5_observe_raises_mid_apply),
     ("I5", "observe_malformed_mid_apply", _CONTROL, _i5_observe_malformed_mid_apply),
     ("I5", "advance_obeys_max_steps", _CONTROL, _i5_advance_obeys_max_steps),
+    ("I5", "apply_refuses_bad_values", _CONTROL, _i5_apply_refuses_bad_values),
+    ("I5", "dry_run_refuses_bad_values", _CONTROL, _i5_dry_run_refuses_bad_values),
+    ("I5", "refuses_unknown_target_or_command", _CONTROL, _i5_refuses_unknown_target_or_command),
+    ("I5", "no_clamp", _CONTROL, _i5_no_clamp),
     ("I5", "observe_only_refuses", _OBSERVE_ONLY, _i5_observe_only_refuses),
 )
 

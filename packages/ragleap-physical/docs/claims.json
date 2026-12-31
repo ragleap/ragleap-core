@@ -1663,6 +1663,23 @@
      "ref": "tests/test_mujoco_servo_stop.py::test_a_speed_written_by_a_step_that_was_running_at_stop_is_cleared_when_advance_ends"
     }
    ]
+  },
+  {
+   "id": "C98",
+   "claim": "The conformance kit has four more I5 checks for control adapters: bad values in `apply()` and `dry_run()`, unknown targets and commands, and no clamping.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Simulation only.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit_breaks.py::test_each_bad_value_is_caught_when_one_adapter_takes_only_it"
+    },
+    {
+     "type": "test",
+     "ref": "tests/test_conformance_kit_breaks.py::test_each_unknown_name_is_caught_when_one_adapter_takes_only_it"
+    }
+   ]
   }
  ]
 }

@@ -41,6 +41,10 @@ I4.own_data_clean pass
 I5.observe_raises_mid_apply pass
 I5.observe_malformed_mid_apply pass
 I5.advance_obeys_max_steps pass
+I5.apply_refuses_bad_values pass
+I5.dry_run_refuses_bad_values pass
+I5.refuses_unknown_target_or_command pass
+I5.no_clamp pass
 I5.observe_only_refuses skip
 ```
 
@@ -84,10 +88,14 @@ I4 device data is untrusted
 - `I4.hostile_data_cleaned`: the kit adds hostile fields to your adapter's observation (an `org_id`, `trust`, NaN, infinity, very long strings, wrong types, unknown units). The Bridge drops them, `org_id` comes from the Bridge config, and your own entities survive. A malformed observation is refused with `ValidationError`.
 - `I4.own_data_clean`: your adapter's own observation, before and after `stop()`, passes with nothing dropped or cut, so it does not rely on the Bridge to clean it.
 
-I5 fail closed on unknown state
+I5 fail closed on unknown state and unknown input
 - `I5.observe_raises_mid_apply`: after the adapter accepts a command, reading the state raises. Apply does not return, the Bridge stops the adapter, and the adapter then refuses commands.
 - `I5.observe_malformed_mid_apply`: the same with a malformed observation instead of an error.
 - `I5.advance_obeys_max_steps`: `advance()` with a budget of 3 steps runs at most 3.
+- `I5.apply_refuses_bad_values`: `apply()` refuses each of these values with `ValueError`: NaN, infinity, minus infinity, `True`, `False`, text, `None`, bytes, a list, a dict, and an integer too large for a float (both signs). A refusal changes nothing, and a good command is taken afterwards. An adapter that turns text or a boolean into a number, or lets `OverflowError` escape, fails.
+- `I5.dry_run_refuses_bad_values`: the same values for `dry_run()`, which also changes nothing.
+- `I5.refuses_unknown_target_or_command`: `apply()` and `dry_run()` refuse a target and a command that the adapter does not know, and an empty one, and change nothing.
+- `I5.no_clamp`: a value a million times the plan's own, in both signs, is refused by both `dry_run()` and `apply()`, or carried out as asked by both: after 30 simulated seconds the position equals the dry run's. An adapter that clamps in one call only, or refuses in one only, fails. A clamp that both calls share cannot be seen, because a servo that is limited by its own speed looks the same, and so cannot a clamp further out than the motion gets in those 30 seconds.
 - `I5.observe_only_refuses`: an observe-only adapter refuses `apply()` and `dry_run()` (with `ValueError`, `PermissionError` or `NotImplementedError`) and changes nothing. An observe-only Bridge refuses proposals.
 
 If `I1.observe_moves_nothing` fails, the checks that compare states are skipped with that reason, because no comparison means anything then. The result still fails.
@@ -108,4 +116,4 @@ Every check has at least one deliberate break in `tests/test_conformance_kit_bre
 
 ## Where it was run
 
-On 2026-12-23, on macOS 26.6.2 (arm64), with ragleap-physical 0.0.7 and pytest 9.2.0: Python 3.12.13 with MuJoCo 4.2.0, and Python 3.10.20 with MuJoCo 3.17.0. Other versions and operating systems are unverified.
+On 2026-12-23, on macOS 26.6.2 (arm64), with ragleap-physical 0.0.7 and pytest 9.2.0: Python 3.12.13 with MuJoCo 4.2.0, and Python 3.10.20 with MuJoCo 3.17.0. Other versions and operating systems are unverified. The four input checks under I5 were added later and were not part of that run.
