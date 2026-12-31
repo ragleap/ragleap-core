@@ -10,6 +10,8 @@ import os
 import pytest
 from ragleap.embedding import EmbeddingConfig, EmbeddingService
 
+pytestmark = pytest.mark.no_database
+
 # Captured before conftest.py's autouse fake_embedder fixture monkeypatches
 # EmbeddingService.embed_text/embed_batch for every test in the suite - lets
 # the dispatch test below temporarily restore real behavior for one test.
@@ -279,6 +281,7 @@ def test_ollama_embed_text_empty_string_returns_none():
 
 
 @pytestmark_ollama
+@pytest.mark.requires_database
 def test_ollama_full_rag_integration_with_faiss(tmp_path, database_url):
     """Real end-to-end proof: Ollama embeds -> stored in a real FAISS
     index -> retrieved via real cosine similarity search. Uses FAISS

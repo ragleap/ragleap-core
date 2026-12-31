@@ -76,10 +76,25 @@ def database_url():
     return TEST_DATABASE_URL
 
 
+def _requires_database(item):
+    for marker in item.iter_markers("skipif"):
+        condition = marker.args[0] if marker.args else marker.kwargs.get("condition")
+        if isinstance(condition, bool) and condition:
+            return False
+    return (
+        item.get_closest_marker("requires_database") is not None
+        or item.get_closest_marker("no_database") is None
+    )
+
+
 @pytest.fixture(scope="session", autouse=True)
-def _init_schema_once(database_url):
+def _init_schema_once(database_url, request):
     """Schema init is idempotent (IF NOT EXISTS everywhere), so doing
-    this once per test session is safe and matches real-world usage."""
+    this once per test session is safe and matches real-world usage.
+    Pure unit-test selections can opt out with the no_database marker."""
+    if not any(_requires_database(item) for item in request.session.items):
+        yield
+        return
     rag = RagLeap(
         database_url=database_url,
         embedder=EmbeddingConfig(provider="gemini", model="models/gemini-embedding-001", api_key="example-test-key", dimensions=TEST_DIMENSIONS),
@@ -90,9 +105,13 @@ def _init_schema_once(database_url):
 
 
 @pytest.fixture(autouse=True)
-def _clean_tables(database_url):
+def _clean_tables(database_url, request):
     """Truncate data tables before each test so tests are isolated
-    from each other. Schema/extensions/indexes stay in place."""
+    from each other. Schema/extensions/indexes stay in place. Tests marked
+    no_database skip this fixture unless they also require the database."""
+    if not _requires_database(request.node):
+        yield
+        return
     import psycopg2
     conn = psycopg2.connect(database_url)
     try:
