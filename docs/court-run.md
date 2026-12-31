@@ -84,3 +84,28 @@ A calculation that an agent gives without `claimed` is worked out by the code (`
 The gate is given the exact result: `12.5` for `25/2`, and the fraction `100/3` when the figure has to be rounded. In the text, a rounded result is marked: `33.333333333333 (rounded)`. It has 12 places, or 12 significant digits when it is below 1, and never more than 30 places, so close to that limit fewer significant digits are left. An exact figure has no mark. A result that is not zero but would read 0 in 30 places is refused (`result_cannot_be_shown`) and the question stays open; so is a result too long to write.
 
 With `second` (and `final=True`), a run that would close asks another agent for its own value without showing it any claim, and closes only when the two values are equal. When the code worked out the value, the other agent's value is compared with the exact value: for `100/3`, the reply `100/3` agrees and `33.33` does not, so the run ends with `cannot decide`. Two agents can still be wrong in the same way.
+
+A supplied short `value` for the actual final question is now checked against the
+calculation-resolved claim **before** admitting it. An unsupported value leaves the
+question open with `value_claim_mismatch`, which is sent back to the advocate for
+correction. The proof log records acceptance with the claim reference or
+refusal with the distinct reason, without recording the raw proposed value.
+The independent second opinion receives no rejected value, and the benchmark
+executor reads only the value bound to a single admitted final claim; it
+does not read the last model callback. The trusted per-claim callback receives
+the explicit final value when one is present; the built-in shortened judge
+prompt still shows only the claim text. The separately code-checked synthetic
+comparison does not consume model values, but a host that additionally requests
+a second opinion still has that gate enforced.
+
+The deterministic binding is deliberately narrow: a single simple affirmative
+clause must explicitly state the terminal quantity or answer phrase. Numeric
+values compare exactly, the optional literal unit must match, and a marked
+rounded figure binds only to its unique exact checked calculation. In a displayed
+equation only the checked result is a value, never a factor. Unexpressed yes/no,
+negated, alternative, compound, and otherwise unsupported claims are refused
+rather than guessed; an explicit standalone yes/no still needs the normal
+relevance and proof gates. This is an explicit surface-binding contract, not
+general natural-language entailment or correctness of a claim. Broader language
+support would require a separately reviewed policy. An absent or explicit
+`cannot decide` value cannot produce a scored proven short answer.
