@@ -71,6 +71,17 @@ def build(replies, policy=None, summarize=False, store=None, big=None, **policy_
     return Agent(llm, make_tools(log, big), pol, store, summarize), llm, log
 
 
+@pytest.mark.parametrize("deadline", [-1, True, float("nan"), float("inf"), float("-inf"), 10**400])
+def test_agent_rejects_invalid_deadline_policy(deadline):
+    with pytest.raises(ValueError, match="deadline_seconds"):
+        build([], policy=Policy(deadline_seconds=deadline))
+
+
+@pytest.mark.parametrize("deadline", [None, 0, 0.001, 120, 2.5])
+def test_agent_accepts_valid_deadline_policy(deadline):
+    build([], policy=Policy(deadline_seconds=deadline))
+
+
 # ---- no-ops ----
 
 def test_no_tools_or_empty_task_makes_no_model_call():

@@ -5,6 +5,10 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `Agent` rejects non-finite and negative execution deadlines before a run starts; zero remains an immediate-stop deadline.
+
 ### Added
 
 - `SQLiteStateStore.prune_terminal(unix_timestamp)` explicitly deletes old terminal runs while preserving running, approval-paused, and invalid stored rows.
