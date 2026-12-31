@@ -4,6 +4,9 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- The conformance kit has four more I5 checks for control adapters: bad values in `apply()` and `dry_run()`, unknown targets and commands, and no clamping. An adapter that passed the kit before can fail it now.
+
 ## [0.0.11] - 2026-12-28
 
 ### Fixed
