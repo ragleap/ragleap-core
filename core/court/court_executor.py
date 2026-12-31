@@ -31,14 +31,8 @@ def make(callbacks, engine_check=True, comparison=None):
             added = ledger.add_evidence(case_id, item["content"], item["kind"], item["source"], item["reliability"], "benchmark")
             if not added["ok"] or added["ref"] != item["ref"]:       # the scorer compares refs, so they must be the case's own
                 raise RuntimeError("evidence not added under its ref")
-        last = {}
-
         def answer(question, evidence, reasons):
-            got = callbacks["answer"](question + told, evidence, reasons)
-            if question == problem and isinstance(got, dict):
-                last.clear()
-                last.update(got)
-            return got
+            return callbacks["answer"](question + told, evidence, reasons)
 
         out = run.run_case(case_id, problem, think, answer, criticise=callbacks["criticise"], defend=callbacks["defend"],
                            relevance=callbacks["relevance"], final=True, engine_check=engine_check, comparison=comparison)
@@ -46,10 +40,7 @@ def make(callbacks, engine_check=True, comparison=None):
             raise RuntimeError("the run stopped")
         if comparison is not None:
             return {"verdict": out["verdict"], "answer": out["answer"]}
-        value = last.get("value")
-        if isinstance(value, str) and "{c" in value and isinstance(last.get("text"), str):
-            value = run._work_out(dict(last))[0].get("value")        # the same sums the run did, never the model's own
-        value = value.strip() if isinstance(value, str) else ""
+        value = out.get("value", "")  # only a checked final value from the admitted claim
         closed = out["state"] == "closed" and value != "" and value.lower() != "cannot decide" and "{c" not in value
         return {"verdict": "proven" if closed else "cannot decide", "answer": value if closed else None}
 
