@@ -52,3 +52,22 @@ def test_missing_callbacks():
 def test_a_long_rule_reaches_the_models_without_stopping_the_run():
     case = dict(CASE, rules_of_proof="Use only the evidence. " * 30)
     assert report("1200", case)["status"] == "scored"
+
+
+def test_actual_open_run_records_no_evidence_claim_for_model_outage():
+    from core.court import abstention_report
+
+    calls = built("1200")
+    calls["answer"] = lambda *args: {"missing": "a usable reply from a model"}
+    got = experiments.run_experiment([CASE], court_executor.make(calls))
+    assert got["cases"][0]["verdict"] == "cannot decide"
+    assert got["cases"][0]["trace"] == {"abstention_causes": ["system_limit"]}
+    assert abstention_report.measures(got)["cause_counts"]["evidence_missing"] == 0
+
+
+def test_actual_check_refusal_is_kept_in_the_saved_trace():
+    calls = built("1200")
+    calls["relevance"] = lambda *args: False
+    got = experiments.run_experiment([CASE], court_executor.make(calls))
+    assert got["cases"][0]["verdict"] == "cannot decide"
+    assert got["cases"][0]["trace"] == {"abstention_causes": ["check_refused"]}
