@@ -3,7 +3,7 @@
 from ragleap.embedding import EmbeddingConfig, EmbeddingService
 
 
-def _service(provider="openai", dimensions=1536, base_url=None, api_key="secret-key"):
+def _service(provider="openai", dimensions=1536, base_url=None, api_key="example-api-key"):
     return EmbeddingService(
         EmbeddingConfig(
             provider=provider,
@@ -16,12 +16,12 @@ def _service(provider="openai", dimensions=1536, base_url=None, api_key="secret-
 
 
 def test_identical_embedding_configs_have_the_same_cache_identity():
-    first = _service(api_key="first-key")
-    second = _service(api_key="different-key")
+    first = _service(api_key="example-first-key")
+    second = _service(api_key="example-second-key")
 
     assert first.cache_identity == second.cache_identity
-    assert "first-key" not in first.cache_identity
-    assert "different-key" not in second.cache_identity
+    assert "example-first-key" not in first.cache_identity
+    assert "example-second-key" not in second.cache_identity
 
 
 def test_provider_dimensions_and_endpoint_change_cache_identity():
