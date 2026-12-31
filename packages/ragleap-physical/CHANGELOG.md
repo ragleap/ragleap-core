@@ -4,11 +4,19 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-12-31
+
 ### Fixed
 - The console also reports the real state when an audit sink raises while handling its own error, instead of answering 500 for a stop or clear that took effect.
 
 ### Added
 - The conformance kit has four more I5 checks for control adapters: bad values in `apply()` and `dry_run()`, unknown targets and commands, and no clamping. An adapter that passed the kit before can fail it now.
+
+### Known limits
+- An adapter that keeps the default `refuse_commands()` can still receive a command that a stop overtook (#1339).
+- The conformance kit does not test a stop that arrives inside a running `apply()` or `advance()`, cannot see a clamp that `dry_run()` and `apply()` share, and a pass is not a safety certification.
+- On hosted Windows the console's answer to a refused busy request can be lost (#1336).
+- Cross-machine repeatability is not claimed.
 
 ## [0.0.11] - 2026-12-28
 
