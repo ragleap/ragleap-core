@@ -107,5 +107,10 @@ negated, alternative, compound, and otherwise unsupported claims are refused
 rather than guessed; an explicit standalone yes/no still needs the normal
 relevance and proof gates. This is an explicit surface-binding contract, not
 general natural-language entailment or correctness of a claim. Broader language
-support would require a separately reviewed policy. An absent or explicit
+support would require a separately reviewed policy. For example, a claim
+"The arrival came after the departure" with value "after" is refused with
+`value_claim_mismatch`: a correct interior word is not an explicit binding.
+A subsequent answer can express the same relation as "The temporal relation
+is after", but it must still pass independent relevance and proof checks.
+An absent or explicit
 `cannot decide` value cannot produce a scored proven short answer.
