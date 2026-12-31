@@ -71,7 +71,7 @@ def test_a_failing_model_falls_back_to_the_next():
 def test_a_reply_in_the_wrong_shape_is_never_an_answer(reply):
     built = roles.build(*setup("one"), lambda *a: {"ok": True, "text": reply})
     assert built["answer"]("q", [], []) == {"missing": "a usable reply from a model"}
-    assert built["think"]("p", [], {}) == [] and built["relevance"]("claim", "q", {"text": "t"}, []) is False
+    assert built["think"]("p", [], {}) == [] and built["relevance"]("claim", "q", {"text": "t"}, []) is None
     assert built["calls"][0]["outcome"] == "bad_output"
     with pytest.raises(RuntimeError):
         built["criticise"]("c", [])

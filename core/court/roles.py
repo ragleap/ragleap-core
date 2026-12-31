@@ -8,6 +8,7 @@ import re
 import time
 
 from core import model_router as router
+from core.court import role_provenance
 
 TASKS = {"think": "reason", "answer": "reason", "criticise": "critique", "defend": "reason", "relevance": "judge"}
 MAX_TRIES = 8
@@ -94,7 +95,7 @@ def build(config, tenant, send, local_only=True, tasks=None, clock=time.time):
     for task in wanted.values():
         if not isinstance(task, str) or task not in config["tasks"] or config["tasks"][task].get("no_model"):
             return {"ok": False, "error": "unknown_task"}
-    health, calls, authors = {}, [], {}
+    health, calls, authors = {}, [], set()
 
     def ask(role, body, exclude=()):
         """(shaped reply, model id), or (None, None) when no allowed model gave a usable one."""
@@ -137,7 +138,8 @@ def build(config, tenant, send, local_only=True, tasks=None, clock=time.time):
         if value is None:
             return {"missing": "a usable reply from a model"}
         if isinstance(value.get("text"), str):
-            authors[value["text"]] = model
+            authors.add(model)
+            return role_provenance.authored(value, model)
         return value
 
     def criticise(claim, evidence):
@@ -147,21 +149,24 @@ def build(config, tenant, send, local_only=True, tasks=None, clock=time.time):
         return value
 
     def defend(question, claim, evidence):
-        value, _ = ask("defend", "Claim: %s\nQuestion: %s\nDocuments:\n%s" % (claim, question, documents(evidence)))
+        value, model = ask("defend", "Claim: %s\nQuestion: %s\nDocuments:\n%s" % (claim, question, documents(evidence)))
+        if value is not None:
+            authors.add(model)
+            return role_provenance.authored(value, model)
         return value
 
     def relevance(stage, question, candidate, evidence):
-        """A model never judges its own claim. When the author is not known, every author is left out."""
-        claim = (candidate.get("claim") or candidate.get("text")) if isinstance(candidate, dict) else None
-        author = authors.get(claim) if isinstance(claim, str) else None
+        """Exclude the writers of the concrete claim/defence, or every known writer if attribution is incomplete."""
+        writers, complete = role_provenance.attribution(candidate)
+        excluded = writers if complete else writers | authors
         shown = candidate
         if stage == "claim" and isinstance(candidate, dict) and isinstance(candidate.get("text"), str):
             shown = candidate["text"]                 # the gate checks quotes and sums; a small model is lost in them
         value, _ = ask("relevance", "Question: %s\n%s: %s\nDocuments:\n%s"
                        % (question, "Claim" if stage == "claim" else "Candidate (%s)" % stage,
                           shown if isinstance(shown, str) else json.dumps(shown, default=str), documents(evidence)),
-                       exclude={author} if author else set(authors.values()))
-        return bool(value) and value["answers"] is True
+                       exclude=excluded)
+        return None if value is None else value["answers"]
 
     return {"ok": True, "think": think, "answer": answer, "criticise": criticise, "defend": defend, "relevance": relevance,
             "health": health, "calls": calls}
