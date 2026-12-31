@@ -82,6 +82,16 @@ def test_a_good_connection_and_the_normal_data_shapes_still_work(server):
     assert _conn(_url(server, "/arr")).fetch_data() == [1, 2]
 
 
+@pytest.mark.parametrize("status", [200, 204, 206])
+def test_any_successful_http_status_passes_connection_test(server, status):
+    server.answers["/status"] = (status, b"")
+
+    assert _conn(_url(server, "/status")).test_connection() == (
+        True,
+        "Connection successful",
+    )
+
+
 def test_the_api_key_and_headers_are_sent(server):
     _conn(_url(server), headers={"X-Tenant": "7"}, key="k123").fetch_data()
     sent = server.seen[0]["headers"]
