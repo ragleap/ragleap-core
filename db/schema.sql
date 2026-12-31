@@ -361,6 +361,7 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 );
 CREATE INDEX IF NOT EXISTS agent_runs_pending_idx ON agent_runs (pending_action_id) WHERE pending_action_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS agent_runs_created_idx ON agent_runs (created_at DESC);
+CREATE INDEX IF NOT EXISTS agent_runs_created_id_idx ON agent_runs (created_at DESC, id DESC);
 
 -- A run can have child runs (sub-agents) and can be cancelled. Existing rows become top-level runs (depth 0).
 ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS parent_id UUID;
