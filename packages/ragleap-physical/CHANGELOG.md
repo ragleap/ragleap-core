@@ -4,6 +4,9 @@ All notable changes are listed here. Format: Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- The AI4I adapter refuses oversized input before copying it, and the CSV, message feed and recording parsers refuse a file whose row times become equal after being made relative to the first row.
+
 ### Added
 - The conformance kit has two more I3 checks that pause `apply()` and `advance()` between lines of Python and call `refuse_commands()` there; they cannot pause inside compiled code.
 
