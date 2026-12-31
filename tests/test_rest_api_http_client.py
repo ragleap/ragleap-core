@@ -88,6 +88,20 @@ def test_the_api_key_and_headers_are_sent(server):
     assert sent["authorization"] == "Bearer k123" and sent["x-tenant"] == "7"
 
 
+def test_adding_the_api_key_does_not_mutate_source_headers(server):
+    source_headers = {"X-Tenant": "7"}
+    connector = _conn(_url(server), headers=source_headers, key="k123")
+
+    connector.test_connection()
+    connector.fetch_data()
+
+    assert source_headers == {"X-Tenant": "7"}
+    assert len(server.seen) == 2
+    for request in server.seen:
+        assert request["headers"]["authorization"] == "Bearer k123"
+        assert request["headers"]["x-tenant"] == "7"
+
+
 def test_calls_are_counted_per_caller_and_a_sync_without_a_user_is_not_untrusted(server):
     _conn(_url(server)).test_connection()
     _conn(_url(server)).fetch_data()
