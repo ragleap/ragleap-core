@@ -12,11 +12,12 @@ The rules the kit keeps for itself:
   case and are never passed to the executor, and neither is the case's metadata, which is benchmark-side
   bookkeeping only;
 - verdicts are the court's (`tokens.VERDICTS`); an expected answer is compared exactly after folding case
-  and spacing, or exactly as a number (`forensics.parse_number`) when both sides are numbers; nothing here
-  judges meaning;
+  and spacing, or exactly as a well-formed number (`forensics.parse_number`); a numeric case may
+  explicitly declare accepted unit suffixes, never inferred from the answer or question. Nothing here judges meaning;
 - missing is not zero: tokens, claims and citations an executor did not report stay `None`, never 0, and a
   score whose denominator is empty is `None`, never a made-up number;
-- a failed executor is an error, not a wrong answer: it is counted apart and left out of the accuracy;
+- a failed executor is an error, not a wrong answer: it is counted apart and left out of the accuracy; an
+  explicit question length refusal is separately counted within those errors;
 - runs are reproducible in their answers: cases run in case-id order, each case gets a seed derived from
   the run seed and its id, and the executor gets its own copy of the input. Durations are measured, so
   they are the one part of a report that changes between repeats. A seed does not make a real model
@@ -26,15 +27,18 @@ import argparse
 import copy
 import hashlib
 import json
+import re
 import time
 from pathlib import Path
 
 from core.court import ledger
+from core.court.experiment_errors import QuestionTooLong
 from core.court.forensics import parse_number
 from core.court.tokens import VERDICTS, cited_ids
 
 MODES = ("single_agent", "review_panel", "full_court")
 REPORT_VERSION = 1
+ANSWER_SCORING_VERSION = 2
 MAX_CASES = 1000
 MAX_CASE_ID = 64
 MAX_TITLE = ledger.MAX_TITLE
@@ -46,7 +50,12 @@ MAX_CLAIMS = ledger.MAX_REFS
 DEFAULT_CASES = Path(__file__).resolve().parents[2] / "benchmarks" / "court_cases.json"
 _CASE_FIELDS = {"id", "title", "question", "rules_of_proof", "token_budget", "evidence", "expected", "metadata"}
 _EVIDENCE_FIELDS = {"ref", "content", "kind", "source", "reliability"}
-_EXPECTED_FIELDS = {"verdict", "answer"}
+_EXPECTED_FIELDS = {"verdict", "answer", "answer_policy"}
+# Whole ASCII scalars only. Commas may group thousands, never separate decimals or arbitrary digits.
+_PLAIN_SCALAR = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[+-]?[0-9]+/[0-9]+")
+_GROUPED_SCALAR = re.compile(r"[+-]?[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?")
+_UNIT = re.compile(r"[A-Za-z]+(?:[ /-][A-Za-z]+)*")
+_MAX_UNITS, _MAX_UNIT_LENGTH = 16, 32
 
 
 def _fail(code, **more):
@@ -154,13 +163,19 @@ def validate_case(case):
     answer = expected.get("answer")
     if answer is not None and _text(answer, MAX_ANSWER, True) is None:
         return _fail("bad_expected_answer")
+    policy = None
+    if "answer_policy" in expected:
+        policy = _validated_answer_policy(answer, expected["answer_policy"])
+        if policy is None:
+            return _fail("bad_answer_policy")
     metadata = case.get("metadata", {})
     if not isinstance(metadata, dict) or not _jsonable(metadata):
         return _fail("bad_metadata")
     return {"ok": True, "case": {
         "id": case_id, "title": title.strip(), "question": question, "rules_of_proof": rules,
         "token_budget": budget, "evidence": evidence,
-        "expected": {"verdict": expected["verdict"], "answer": answer}, "metadata": copy.deepcopy(metadata)}}
+        "expected": {"verdict": expected["verdict"], "answer": answer,
+                     **({"answer_policy": policy} if policy is not None else {})}, "metadata": copy.deepcopy(metadata)}}
 
 
 def validate_cases(cases):
@@ -252,12 +267,70 @@ def _fold(text):
     return " ".join(text.split()).casefold().rstrip(".")
 
 
-def _answers_match(got, expected):
-    """Exact after folding case and spacing; exact as numbers when both sides are numbers ("84" matches "84.0")."""
-    if _fold(got) == _fold(expected):
-        return True
-    left, right = parse_number(_fold(got).replace(",", "")), parse_number(_fold(expected).replace(",", ""))
-    return left is not None and right is not None and left == right
+def _scalar(text):
+    """Read a complete, bounded, unambiguous scalar; do not delete arbitrary punctuation."""
+    if not isinstance(text, str) or len(text) > MAX_ANSWER:
+        return None
+    text = text.strip()
+    if _GROUPED_SCALAR.fullmatch(text):
+        text = text.replace(",", "")
+    elif not _PLAIN_SCALAR.fullmatch(text):
+        return None
+    return parse_number(text)
+
+
+def _validated_answer_policy(answer, raw):
+    """Accept only an explicit unit policy for a numeric expected answer. Return a canonical copy."""
+    if (_scalar(answer) is None or not isinstance(raw, dict) or set(raw) != {"units", "allow_unitless"}
+            or type(raw["allow_unitless"]) is not bool):
+        return None
+    units = raw["units"]
+    if (not isinstance(units, list) or not 1 <= len(units) <= _MAX_UNITS
+            or any(not isinstance(u, str) or not 1 <= len(u) <= _MAX_UNIT_LENGTH
+                   or not _UNIT.fullmatch(u) for u in units) or len(set(units)) != len(units)):
+        return None
+    return {"units": sorted(units), "allow_unitless": raw["allow_unitless"]}
+
+
+def _policy_number(text, policy):
+    """Read a scalar with a declared exact, case-sensitive unit, or an explicitly allowed bare number."""
+    if not isinstance(text, str) or len(text) > MAX_ANSWER:
+        return None
+    text = " ".join(text.split())
+    if policy["allow_unitless"]:
+        bare = _scalar(text)
+        if bare is not None:
+            return bare
+    for unit in policy["units"]:
+        suffix = " " + unit
+        if text.endswith(suffix):
+            value = _scalar(text[:-len(suffix)])
+            if value is not None:
+                return value
+    return None
+
+
+def _answers_match(got, expected, policy=None):
+    """Exact scalar equality under a declared unit policy; otherwise legacy text or strict scalar equality."""
+    if not isinstance(got, str) or not isinstance(expected, str):
+        return False
+    if policy is not None:
+        left, right = _policy_number(got, policy), _scalar(expected)
+        return left is not None and right is not None and left == right
+    left, right = _scalar(got), _scalar(expected)
+    if left is not None or right is not None:
+        return left is not None and right is not None and left == right
+    return _fold(got) == _fold(expected)
+
+
+def _same_answers(first, second, policy=None):
+    """Compare actual replies; agreement on a wrong reply is not evidence of correctness."""
+    if policy is None:
+        return _answers_match(first, second)
+    left, right = _policy_number(first, policy), _policy_number(second, policy)
+    if left is not None or right is not None:
+        return left is not None and right is not None and left == right
+    return " ".join(first.split()) == " ".join(second.split())
 
 
 def _case_seed(seed, case_id):
@@ -277,7 +350,9 @@ def _score(case, spoken, duration_ms):
         "verdict": spoken["verdict"], "expected_verdict": expected["verdict"],
         "correct_verdict": spoken["verdict"] == expected["verdict"],
         "answer": spoken["answer"], "expected_answer": expected["answer"],
-        "correct_answer": None if expected["answer"] is None else (spoken["answer"] is not None and _answers_match(spoken["answer"], expected["answer"])),
+        "expected_answer_policy": copy.deepcopy(expected.get("answer_policy")),
+        "correct_answer": None if expected["answer"] is None else (spoken["answer"] is not None and
+            _answers_match(spoken["answer"], expected["answer"], expected.get("answer_policy"))),
         "claims": spoken["claims"],
         "unsupported_claims": sum(1 for c in spoken["claims"] if not c["evidence_refs"]) if claims_reported else None,
         "wrong_citations": _ref_sort(cited - evidence_refs),
@@ -298,6 +373,7 @@ def _summary(results):
     correct = sum(1 for r in scored if r["correct_verdict"])
     return {
         "total": len(results), "scored": len(scored), "errors": len(results) - len(scored),
+        "question_too_long": sum(1 for r in results if r["error"] == "question_too_long"),
         "correct_verdicts": correct, "verdict_accuracy": correct / len(scored) if scored else None,
         "answer_total": len(answered), "correct_answers": sum(1 for r in answered if r["correct_answer"]),
         "answer_accuracy": (sum(1 for r in answered if r["correct_answer"]) / len(answered)) if answered else None,
@@ -342,13 +418,16 @@ def run_experiment(cases, executor, mode="single_agent", seed=0, config=None):
         try:
             spoken = _check_output(executor(copy.deepcopy(case_input), case_config))
             error = None if spoken else "bad_executor_response"
+        except QuestionTooLong:
+            spoken, error = None, "question_too_long"                 # preflight refusal, no answer or tokens
         except Exception:                                            # the message is not kept: it could carry a secret
             spoken, error = None, "executor_error"
         duration_ms = round((time.perf_counter() - start) * 1000, 3)
         if error:
             results.append({"case_id": case["id"], "status": "error", "error": error,
                             "verdict": None, "expected_verdict": case["expected"]["verdict"], "correct_verdict": None,
-                            "answer": None, "expected_answer": case["expected"]["answer"], "correct_answer": None,
+                            "answer": None, "expected_answer": case["expected"]["answer"],
+                            "expected_answer_policy": copy.deepcopy(case["expected"].get("answer_policy")), "correct_answer": None,
                             "claims": None, "unsupported_claims": None, "wrong_citations": [],
                             "tokens_in": None, "tokens_out": None, "model": None, "provider": None,
                             "duration_ms": duration_ms, "trace": None})
@@ -356,19 +435,53 @@ def run_experiment(cases, executor, mode="single_agent", seed=0, config=None):
             results.append(_score(case, spoken, duration_ms))
     return {"ok": True, "kind": "court_experiment_report", "version": REPORT_VERSION,
             "mode": mode, "seed": seed, "config": run_config,
-            "executor": {"name": getattr(executor, "__name__", None) or type(executor).__name__},
+            "answer_scoring_version": ANSWER_SCORING_VERSION, "executor": {"name": getattr(executor, "__name__", None) or type(executor).__name__},
             "cases": results, "summary": _summary(results)}
 
 
 # ---------------------------------------------------------------- comparing saved reports
+
+def _report_scoring_version(report):
+    """A missing version marks a legacy report; newer scoring rules must not mix with it."""
+    value = report.get("answer_scoring_version", 1)
+    return value if type(value) is int and value in (1, ANSWER_SCORING_VERSION) else None
+
+
+def _report_policy_valid(case, scoring_version):
+    """The legacy report had no policy. New reports must record policy (even when absent)."""
+    raw = case.get("expected_answer_policy")
+    if scoring_version == 1:
+        return raw is None
+    return ("expected_answer_policy" in case and
+            all(case.get(field) is None or _text(case[field], MAX_ANSWER) is not None
+                for field in ("answer", "expected_answer")) and
+            (raw is None or _validated_answer_policy(case.get("expected_answer"), raw) is not None))
+
+
+def _report_answer_correct(case, scoring_version):
+    """Recompute new scores from the saved answer; keep the recorded legacy score for old reports."""
+    if scoring_version == 1:
+        return case.get("correct_answer")
+    if case.get("status") != "scored" or case.get("expected_answer") is None:
+        return None
+    return _answers_match(case.get("answer"), case["expected_answer"], case.get("expected_answer_policy"))
+
+
+def _expected_identity(case):
+    """Canonical benchmark answer contract, for callers that already validated the report."""
+    policy = case.get("expected_answer_policy")
+    return (case["expected_verdict"], case.get("expected_answer"),
+            None if policy is None else (tuple(sorted(policy["units"])), policy["allow_unitless"]))
+
 
 def _check_report(report):
     """The parts of a saved report the comparison reads, or None if the report does not keep the shape `run_experiment` writes."""
     if (not isinstance(report, dict) or report.get("ok") is not True or report.get("kind") != "court_experiment_report"
             or report.get("version") != REPORT_VERSION or report.get("mode") not in MODES or not _whole(report.get("seed"))):
         return None
+    scoring_version = _report_scoring_version(report)
     cases = report.get("cases")
-    if not isinstance(cases, list) or not cases:
+    if scoring_version is None or not isinstance(cases, list) or not cases:
         return None
     out, seen = [], set()
     for case in cases:
@@ -386,9 +499,19 @@ def _check_report(report):
         for field in ("tokens_in", "tokens_out"):
             if case.get(field) is not None and not _whole(case.get(field)):
                 return None
+        if not _report_policy_valid(case, scoring_version):
+            return None
+        length_refusal = case.get("error") == "question_too_long"
+        if length_refusal and (case["status"] != "error" or any(
+                case.get(field) is not None for field in
+                ("verdict", "answer", "correct_verdict", "correct_answer", "tokens_in", "tokens_out"))):
+            return None
         seen.add(cid)
         out.append({field: case.get(field) for field in
-                    ("case_id", "status", "verdict", "expected_verdict", "correct_verdict", "answer", "expected_answer", "correct_answer", "tokens_in", "tokens_out")})
+                    ("case_id", "status", "verdict", "expected_verdict", "correct_verdict", "answer", "expected_answer",
+                     "expected_answer_policy", "correct_answer", "tokens_in", "tokens_out")})
+        out[-1]["correct_answer"] = _report_answer_correct(case, scoring_version)
+        out[-1]["question_too_long"] = length_refusal  # explicit reason only, never inferred from legacy errors
     return out
 
 
@@ -406,8 +529,8 @@ def _tokens_total(cases):
 
 def compare_reports(before, after):
     """Diff two saved reports of the same cases: which cases got better, which got worse, and how the scores moved.
-    Both reports must be `court_experiment_report` version 1 over the same case ids with the same expected verdicts
-    and answers, or the comparison is refused. Scores are recomputed from the per-case results, so a summary edited
+    Both reports must be `court_experiment_report` version 1 over the same case ids with the same expected verdicts,
+    answers, policies and scoring-rule version, or the comparison is refused. Scores are recomputed from the per-case results, so a summary edited
     inside a saved file cannot move the comparison. An outcome is "improved" when the verdict is correct after and
     was not before (an error becoming correct counts), and "worsened" the other way; anything else is "unchanged"."""
     checked = []
@@ -417,6 +540,8 @@ def compare_reports(before, after):
             return _fail("bad_report", side=side)
         checked.append((report, cases))
     (brep, bcases), (arep, acases) = checked
+    if _report_scoring_version(brep) != _report_scoring_version(arep):
+        return _fail("case_mismatch", field="answer_scoring_version")
     bmap = {c["case_id"]: c for c in bcases}
     amap = {c["case_id"]: c for c in acases}
     if set(bmap) != set(amap):
@@ -424,14 +549,16 @@ def compare_reports(before, after):
     diffs = []
     for cid in sorted(bmap):
         b, a = bmap[cid], amap[cid]
-        if b["expected_verdict"] != a["expected_verdict"] or b["expected_answer"] != a["expected_answer"]:
+        if _expected_identity(b) != _expected_identity(a):
             return _fail("case_mismatch", case_id=cid)
         outcome = ("improved" if a["correct_verdict"] is True and b["correct_verdict"] is not True
                    else "worsened" if b["correct_verdict"] is True and a["correct_verdict"] is not True else "unchanged")
         diffs.append({"case_id": cid, "outcome": outcome, "verdict_changed": b["verdict"] != a["verdict"],
                       "answer_changed": b["answer"] != a["answer"], "correct_before": b["correct_verdict"],
                       "correct_after": a["correct_verdict"], "correct_answer_before": b["correct_answer"],
-                      "correct_answer_after": a["correct_answer"]})
+                      "correct_answer_after": a["correct_answer"],
+                      "question_too_long_before": b["question_too_long"],
+                      "question_too_long_after": a["question_too_long"]})
 
     def delta(lo, hi):
         return hi - lo if lo is not None and hi is not None else None
@@ -444,6 +571,8 @@ def compare_reports(before, after):
                "unchanged": sum(1 for d in diffs if d["outcome"] == "unchanged"),
                "errors_before": sum(1 for c in bcases if c["status"] == "error"),
                "errors_after": sum(1 for c in acases if c["status"] == "error"),
+               "question_too_long_before": sum(c["question_too_long"] for c in bcases),
+               "question_too_long_after": sum(c["question_too_long"] for c in acases),
                "verdict_accuracy_before": vb, "verdict_accuracy_after": va, "verdict_accuracy_delta": delta(vb, va),
                "answer_accuracy_before": ab, "answer_accuracy_after": aa, "answer_accuracy_delta": delta(ab, aa),
                "tokens_total_before": tb, "tokens_total_after": ta, "tokens_total_delta": delta(tb, ta)}

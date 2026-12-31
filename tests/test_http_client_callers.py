@@ -10,6 +10,7 @@ import os
 # file -> (number of request/check_url calls, trust values: a literal or "<variable>", enforce: True or None (warn by choice), why)
 CALLERS = {
     "core/action_senders.py": (5, {"owner"}, True, "webhook, slack, the HubSpot CRM update and the two Google calendar calls (token exchange, events.insert): public-only before, so enforce keeps them no looser"),
+    "core/court_sender.py": (1, {"owner"}, "<variable>", "court model calls: the address is in a file only the operator writes; public-only unless it is localhost or a written-out private address"),
     "core/smtp_transport.py": (1, {"owner"}, None, "check of SMTP_HOST before the mail connection (no request is sent through the client); warn default of the LAN policy because internal mail relays are common"),
     "core/page_fetch.py": (1, {"untrusted"}, True, "page fetch: the URL is named by the model, so untrusted; the hostname allow list runs before every hop"),
     "core/mcp_client.py": (1, {"owner"}, True, "MCP client: the server URL is owner-configured (MCP_SERVERS); public-only before, so enforce keeps it no looser"),

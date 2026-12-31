@@ -11,6 +11,7 @@ control, not real GenerationService), fail-open behavior when the
 rewrite LLM call itself raises, and plumbing tests proving
 query_rewrite= flows correctly through ask() end-to-end via the
 existing fake_call_provider/fake_embedder fixtures."""
+import logging
 import pytest
 from ragleap import RagLeap, ProviderConfig, EmbeddingConfig
 from ragleap.query_rewrite import (
@@ -132,6 +133,23 @@ def test_multi_query_variants_accepts_the_inclusive_count_boundaries(count):
     assert variants[0] == "original"
     assert len(variants) <= count
     assert raw is not None
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda generator: contextual_rewrite(generator, "follow-up", "history"),
+        lambda generator: hyde_document(generator, "question"),
+        lambda generator: multi_query_variants(generator, "question"),
+    ],
+)
+def test_query_rewrite_fallback_logs_do_not_include_provider_error_text(caplog, operation):
+    marker = "provider-error-detail-must-not-be-logged"
+    generator = _StubGenerator(raises=RuntimeError(marker))
+    with caplog.at_level(logging.WARNING):
+        operation(generator)
+    assert "RuntimeError" in caplog.text
+    assert marker not in caplog.text
 
 
 # --- reciprocal_rank_fusion ---

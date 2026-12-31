@@ -150,6 +150,13 @@ def test_both_sides_racing_still_record_exactly_once(env, world, monkeypatch):
     events = _events(monkeypatch)
     run_id, action_id = _waiting_run(world, monkeypatch)
     start = threading.Barrier(2)
+    send, seen = autonomy._send_via_channel, {"cancel_during_send": False}
+
+    def watched(*args):
+        result = send(*args)
+        seen["cancel_during_send"] = agent_loop.cancel_requested(run_id)     # the execution side re-reads after this
+        return result
+    monkeypatch.setattr(autonomy, "_send_via_channel", watched)
 
     def approve():
         start.wait()
@@ -167,8 +174,28 @@ def test_both_sides_racing_still_record_exactly_once(env, world, monkeypatch):
     assert not any(t.is_alive() for t in threads)
     overlaps = _overlaps(events)
     assert len(overlaps) <= 1
-    if world["sent"] and agent_loop.get_run(run_id)["status"] == "cancelled":
+    if world["sent"] and seen["cancel_during_send"]:       # a cancel that lands after the send may find the run resumed
         assert len(overlaps) == 1 and overlaps[0]["run_id"] == run_id
+
+
+def test_a_cancel_after_the_send_on_a_resumed_run_records_no_overlap(env, world, monkeypatch):
+    """The action ran before anyone cancelled: it is in the log as executed, and it did not run on a cancelled run."""
+    events = _events(monkeypatch)
+    run_id, action_id = _waiting_run(world, monkeypatch)
+    real, seen = autonomy._record_overlap_if_cancelled, {}
+
+    def then_cancel(*args):
+        real(*args)                                  # the execution side has looked: no cancel yet
+        conn = autonomy.get_connection()
+        cur = conn.cursor()
+        cur.execute("UPDATE agent_runs SET status = 'running' WHERE id = %s", (run_id,))      # the loop has resumed
+        conn.commit()
+        conn.close()
+        seen["cancel"] = agent_loop.cancel_run(run_id)
+    monkeypatch.setattr(autonomy, "_record_overlap_if_cancelled", then_cancel)
+    autonomy.resolve_pending(action_id, approve=True)
+    assert len(world["sent"]) == 1 and seen["cancel"]["stopping"] == [run_id]
+    assert not _overlaps(events)
 
 
 def test_a_cross_tenant_record_flips_nothing(env, world, monkeypatch):

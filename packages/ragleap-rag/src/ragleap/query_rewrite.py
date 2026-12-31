@@ -65,7 +65,7 @@ def contextual_rewrite(generator, query: str, history_prefix: str, override_prov
         rewritten = (result.get("answer") or "").strip()
         return (rewritten if rewritten else query), result
     except Exception as e:
-        logger.warning(f"Contextual query rewrite failed, using original query for retrieval: {e}")
+        logger.warning("Contextual query rewrite failed, using original query for retrieval (%s)", type(e).__name__)
         return query, None
 
 
@@ -85,7 +85,7 @@ def hyde_document(generator, query: str, override_provider=None) -> Tuple[str, O
         hypothetical = (result.get("answer") or "").strip()
         return (hypothetical if hypothetical else query), result
     except Exception as e:
-        logger.warning(f"HyDE passage generation failed, using original query for retrieval: {e}")
+        logger.warning("HyDE passage generation failed, using original query for retrieval (%s)", type(e).__name__)
         return query, None
 
 
@@ -109,7 +109,7 @@ def multi_query_variants(generator, query: str, n: int = 3, override_provider=No
         variants = [query] + [line for line in lines if line.lower() != query.lower()]
         return variants[:n] if len(variants) > n else variants, result
     except Exception as e:
-        logger.warning(f"Multi-query generation failed, using original query only: {e}")
+        logger.warning("Multi-query generation failed, using original query only (%s)", type(e).__name__)
         return [query], None
 
 

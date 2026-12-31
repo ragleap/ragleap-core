@@ -1,11 +1,13 @@
 """roles.build: the run loop driven by whatever models the operator lists, with a scripted send."""
 import json
+import uuid
 
 import pytest
 
+from core.court import ledger as L
 from core.court import roles
 from core.court.run import run_case
-from tests.test_court_run import clean, new_case  # noqa: F401  (clean removes the cases after each test)
+from tests.test_court_run import PFX, clean, new_case  # noqa: F401  (clean removes the cases after each test)
 
 
 def model(family, local=True):
@@ -69,7 +71,7 @@ def test_a_failing_model_falls_back_to_the_next():
 def test_a_reply_in_the_wrong_shape_is_never_an_answer(reply):
     built = roles.build(*setup("one"), lambda *a: {"ok": True, "text": reply})
     assert built["answer"]("q", [], []) == {"missing": "a usable reply from a model"}
-    assert built["think"]("p", [], {}) == [] and built["relevance"]("claim", "q", {"text": "t"}, []) is False
+    assert built["think"]("p", [], {}) == [] and built["relevance"]("claim", "q", {"text": "t"}, []) is None
     assert built["calls"][0]["outcome"] == "bad_output"
     with pytest.raises(RuntimeError):
         built["criticise"]("c", [])
@@ -94,3 +96,41 @@ def test_bad_requests():
     for kwargs in ({"local_only": 1}, {"tasks": "x"}, {"tasks": {"think": "nope"}}, {"clock": 1}):
         assert roles.build(config, tenant, print, **kwargs)["ok"] is False, kwargs
     assert roles.build(config, tenant, None) == {"ok": False, "error": "bad_request"}
+
+
+@pytest.mark.parametrize("given, kept", [
+    ("12 \u00d7 7", {"expression": "12 * 7"}), ("12 \u00d7 7 = 84", {"expression": "12 * 7", "claimed": "84"}),
+    ("84 \u00f7 7 \u2212 2", {"expression": "84 / 7 - 2"}), ("= 84", {"expression": "= 84"}), ("1=1=1", {"expression": "1=1=1"}),
+])
+def test_sums_written_with_signs_or_a_result_are_read(given, kept):
+    assert roles._sum({"expression": given}) == kept
+
+
+@pytest.mark.parametrize("expression, state", [("12 \u00d7 7", "closed"), ("12 \u00d7 7 = 84", "closed"), ("12 \u00d7 7 = 85", "cannot decide")])
+def test_a_real_models_way_of_writing_a_sum(expression, state):
+    """The shape a real model sent on 2026-12-31. A wrong written result is still refused."""
+    fact = "The store room has 12 boxes, and each box holds 7 pens."
+    replies = dict(GOOD, think={"questions": []},
+                   answer={"text": "12 \u00d7 7 = 84", "value": "84", "evidence": ["E1"], "quotes": [{"ref": "E1", "quote": fact}],
+                           "calculations": [{"expression": expression}]})
+    send, _ = scripted(replies)
+    built = roles.build(*setup("one", "two"), send)
+    case_id = L.create_case(PFX + str(uuid.uuid4())[:8], "How many pens?")["case"]["id"]
+    assert L.add_evidence(case_id, fact)["ref"] == "E1"
+    got = run_case(case_id, "How many pens are there in all?", built["think"], built["answer"], relevance=built["relevance"], final=True)
+    assert got["state"] == state, got
+
+
+def test_the_judge_is_shown_only_the_claim_text_at_the_claim_stage():
+    seen = []
+
+    def send(choice, messages):
+        seen.append(messages[1]["content"])
+        return {"ok": True, "text": '{"answers": true}'}
+
+    built = roles.build(*setup("one", "two"), send)
+    evidence = [{"ref": "E1", "content": "A fact."}]
+    assert built["relevance"]("claim", "How many?", {"text": "There are 84.", "calculations": [{"expression": "12*7"}]}, evidence)
+    assert seen[-1] == "Question: How many?\nClaim: There are 84.\nDocuments:\nE1: A fact."
+    assert built["relevance"]("defense", "Why?", {"claim": "c", "answer": "a"}, evidence)
+    assert '"answer": "a"' in seen[-1] and "Candidate (defense)" in seen[-1]

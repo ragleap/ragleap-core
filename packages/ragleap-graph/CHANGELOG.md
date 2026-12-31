@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+
+- Optional audit warnings report database exception types without copying driver messages into logs.
+
 ## [0.11.0] - 2026-11-11
 
 ### Added

@@ -29,7 +29,7 @@
 
 RagLeap Core هو المحرك مفتوح المصدر الذي يشغّل منصة RagLeap — نظام ذكاء اصطناعي مستضاف ذاتياً يدير أعمالك انطلاقاً من وثائقك الخاصة وعلى خوادمك أنت، دون أي ارتباط بمورّد خارجي.
 
-**46 موظفاً بالذكاء الاصطناعي لكل دور وظيفي:** 9 أدوار عامة أساسية (مدير، سكرتير، مدير تنفيذي، مبيعات، دعم عملاء، موارد بشرية، مالية، تسويق، عمليات) إضافةً إلى 37 دوراً متخصصاً عالمياً (موظف توظيف، وكيل عقارات، استقبال قانوني، استقبال رعاية صحية، وكيل تأمين، وغيرها) — القائمة الكاملة في [`core/employees/defaults.py`](core/employees/defaults.py).
+**46 موظفاً بالذكاء الاصطناعي لكل دور وظيفي:** 9 أدوار عامة أساسية (مدير، سكرتير، مدير تنفيذي، مبيعات، دعم عملاء، موارد بشرية، مالية، تسويق، عمليات) إضافةً إلى 37 دوراً متخصصاً عالمياً (موظف توظيف، وكيل عقارات، استقبال قانوني، استقبال رعاية صحية، وكيل تأمين، وغيرها) — القائمة الكاملة في [`core/employees/defaults.py`](../core/employees/defaults.py).
 
 **ماذا يفعل:**
 - ذاكرة ذاتية التعلم مرجّحة بالنتائج
@@ -605,7 +605,7 @@ flowchart TD
 
 ## المساهمة
 
-RagLeap Core يعمل ومُختبَر ومفتوح للمساهمات الآن. راجع [CONTRIBUTING.md](../CONTRIBUTING.md) لكيفية البدء، وتحقق من تسمية [good first issue](../../issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) للمهام المحددة النطاق.
+RagLeap Core يعمل ومُختبَر ومفتوح للمساهمات الآن. راجع [CONTRIBUTING.md](../CONTRIBUTING.md) لكيفية البدء، وتحقق من تسمية [good first issue](https://github.com/ragleap/ragleap-core/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) للمهام المحددة النطاق.
 
 تريد معرفة ما يُعمل عليه بالضبط وما هو متاح للمطالبة به؟ تحقق من [لوحة المشروع](https://github.com/users/antonyrag/projects/1) — المشكلات مُرتَّبة كـ Good First Issue وReady (Scoped) أو Needs Scoping، حتى تختار شيئاً يناسب مقدار عمل التصميم الذي تريد القيام به مقارنةً بالبناء فقط.
 
@@ -613,8 +613,8 @@ RagLeap Core يعمل ومُختبَر ومفتوح للمساهمات الآن.
 
 ## المجتمع
 
-- [GitHub Issues](../../issues) — الأخطاء وطلبات الميزات
-- [GitHub Discussions](../../discussions) — الأفكار والأسئلة
+- [GitHub Issues](https://github.com/ragleap/ragleap-core/issues) — الأخطاء وطلبات الميزات
+- [GitHub Discussions](https://github.com/ragleap/ragleap-core/discussions) — الأفكار والأسئلة
 - [ragleap.com](https://ragleap.com) — موقع المشروع
 
 ## الترخيص

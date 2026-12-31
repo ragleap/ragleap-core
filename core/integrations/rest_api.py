@@ -140,7 +140,7 @@ class RestAPIConnector(BaseDatabaseConnector):
     def test_connection(self) -> Tuple[bool, str]:
         try:
             endpoint = self.data_source.api_endpoint
-            headers = self.data_source.api_headers or {}
+            headers = dict(self.data_source.api_headers or {})
 
             if self.data_source.api_key:
                 headers['Authorization'] = f'Bearer {self.data_source.api_key}'
@@ -150,7 +150,7 @@ class RestAPIConnector(BaseDatabaseConnector):
             response = http_client.request("GET", endpoint, headers=headers, timeout=10, total_timeout=15,
                                            allow_http=True, purpose="rest_api:test", trust="owner")
 
-            if response.status == 200:
+            if response.ok:
                 return True, "Connection successful"
             else:
                 return False, f"API returned status {response.status}"
@@ -163,7 +163,7 @@ class RestAPIConnector(BaseDatabaseConnector):
     def fetch_data(self, user_identifier: str = None) -> List[Dict]:
         try:
             endpoint = self.data_source.api_endpoint
-            headers = self.data_source.api_headers or {}
+            headers = dict(self.data_source.api_headers or {})
 
             if self.data_source.api_key:
                 headers['Authorization'] = f'Bearer {self.data_source.api_key}'

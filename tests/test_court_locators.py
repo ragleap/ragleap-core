@@ -1,10 +1,30 @@
 """Synthetic artifact geometry; no file or network access."""
 import unittest
 
-from core.court.locators import validate_locator
+from core.court.locators import normalize_bounds, validate_locator
 
 
 class LocatorTests(unittest.TestCase):
+    def test_bounds_normalize_to_bounded_json_values(self):
+        self.assertEqual(normalize_bounds({
+            "kind": "disk_image", "members": frozenset({"b.txt", "a.txt"})
+        }), {"ok": True, "bounds": {"kind": "disk_image", "members": ["a.txt", "b.txt"]}})
+        self.assertEqual(normalize_bounds({"kind": "pdf", "lines_per_page": [2, 4]}),
+                         {"ok": True, "bounds": {"kind": "pdf", "lines_per_page": [2, 4]}})
+        for bounds in (
+            {"kind": "pdf", "lines_per_page": [1, True]},
+            {"kind": "pdf", "lines_per_page": [1], "extra": 1},
+            {"kind": "disk_image", "members": ["../outside"]},
+            {"kind": "image", "width": 2**53, "height": 10},
+        ):
+            with self.subTest(bounds=bounds):
+                self.assertEqual(normalize_bounds(bounds), {"ok": False, "error": "bad_locator_bounds"})
+
+    def test_normalized_disk_image_bounds_validate_as_json_arrays(self):
+        normalized = normalize_bounds({"kind": "disk_image", "members": ["docs/report.txt"]})["bounds"]
+        self.assertEqual(validate_locator({"kind": "disk_image", "path": "docs/report.txt"}, normalized),
+                         {"ok": True, "locator": {"kind": "disk_image", "path": "docs/report.txt"}})
+
     def test_inclusive_extent_and_one_based_indices(self):
         examples = (
             (dict(kind="video", start_ms=0, end_ms=7), dict(kind="video", duration_ms=7)),
