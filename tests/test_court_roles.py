@@ -119,3 +119,18 @@ def test_a_real_models_way_of_writing_a_sum(expression, state):
     assert L.add_evidence(case_id, fact)["ref"] == "E1"
     got = run_case(case_id, "How many pens are there in all?", built["think"], built["answer"], relevance=built["relevance"], final=True)
     assert got["state"] == state, got
+
+
+def test_the_judge_is_shown_only_the_claim_text_at_the_claim_stage():
+    seen = []
+
+    def send(choice, messages):
+        seen.append(messages[1]["content"])
+        return {"ok": True, "text": '{"answers": true}'}
+
+    built = roles.build(*setup("one", "two"), send)
+    evidence = [{"ref": "E1", "content": "A fact."}]
+    assert built["relevance"]("claim", "How many?", {"text": "There are 84.", "calculations": [{"expression": "12*7"}]}, evidence)
+    assert seen[-1] == "Question: How many?\nClaim: There are 84.\nDocuments:\nE1: A fact."
+    assert built["relevance"]("defense", "Why?", {"claim": "c", "answer": "a"}, evidence)
+    assert '"answer": "a"' in seen[-1] and "Candidate (defense)" in seen[-1]

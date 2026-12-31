@@ -21,7 +21,8 @@ _ASK = {
     "criticise": 'Ask what could make the claim wrong. Shape: {"questions": [{"ask": "why or how", "text": "..."}]}. Empty list if nothing.',
     "defend": 'Answer the question about the claim. Shape: {"citation": {"evidence": "E1", "locator": {"kind": "text", "line": 1}}} '
               'or {"calculation": {"expression": "...", "claimed": "..."}} or {"admission": {"type": "assumption", "text": "..."}}',
-    "relevance": 'Does the candidate answer this exact question on these documents? Shape: {"answers": true or false}',
+    "relevance": 'Judge only this: does the claim answer the exact question, going by the documents? '
+                 'Reply exactly {"answers": true} or {"answers": false}.',
 }
 
 
@@ -153,8 +154,12 @@ def build(config, tenant, send, local_only=True, tasks=None, clock=time.time):
         """A model never judges its own claim. When the author is not known, every author is left out."""
         claim = (candidate.get("claim") or candidate.get("text")) if isinstance(candidate, dict) else None
         author = authors.get(claim) if isinstance(claim, str) else None
-        value, _ = ask("relevance", "Stage: %s\nQuestion: %s\nCandidate: %s\nDocuments:\n%s"
-                       % (stage, question, json.dumps(candidate, default=str), documents(evidence)),
+        shown = candidate
+        if stage == "claim" and isinstance(candidate, dict) and isinstance(candidate.get("text"), str):
+            shown = candidate["text"]                 # the gate checks quotes and sums; a small model is lost in them
+        value, _ = ask("relevance", "Question: %s\n%s: %s\nDocuments:\n%s"
+                       % (question, "Claim" if stage == "claim" else "Candidate (%s)" % stage,
+                          shown if isinstance(shown, str) else json.dumps(shown, default=str), documents(evidence)),
                        exclude={author} if author else set(authors.values()))
         return bool(value) and value["answers"] is True
 
