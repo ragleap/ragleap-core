@@ -666,6 +666,24 @@ class RagLeap:
             return []
         return self._vector_backend.list_documents(limit=limit, offset=offset)
 
+    def iter_documents(self, page_size: int = 100):
+        """Yield documents newest-first, fetching each next page only when needed.
+
+        Concurrent ingests can shift offset-based pages; use a stable snapshot
+        if a point-in-time export is required.
+        """
+        if isinstance(page_size, bool) or not isinstance(page_size, int) or page_size <= 0:
+            raise ValueError("page_size must be a positive integer")
+        offset = 0
+        while True:
+            page = self.list_documents(limit=page_size, offset=offset)
+            if not page:
+                return
+            yield from page
+            if len(page) < page_size:
+                return
+            offset += len(page)
+
     def delete_document(self, document_id: str) -> bool:
         """
         Delete a document and all its chunks. Returns True if a document

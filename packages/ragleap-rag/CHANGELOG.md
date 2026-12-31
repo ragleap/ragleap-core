@@ -8,6 +8,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `RagLeap.list_documents()` rejects invalid pagination and returns immediately for a zero limit.
+### Added
+
+- `RagLeap.iter_documents(page_size=100)` lazily reads the document catalog one page at a time.
 
 ## [0.17.0] - 2026-12-30
 
