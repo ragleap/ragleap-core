@@ -1,17 +1,17 @@
 """Meta Cloud API owner-only document commands; never used by other providers."""
 import logging
 import re
-from urllib.parse import urlsplit
-
-import requests
+from urllib.parse import urlencode, urlsplit
 
 from core import autonomy, channel_documents, channel_tenant
+from core import http_client
 
 logger = logging.getLogger(__name__)
 
 _DOWNLOAD_HOSTS = frozenset({"lookaside.fbsbx.com"})
 _DOWNLOAD_FAILED = "I could not get that file from WhatsApp, so I did not add it."
 _MEDIA_ID = re.compile(r"[0-9]{1,64}")
+_MAX_METADATA_BYTES = 64 * 1024
 
 
 def _allowed_url(url):
@@ -43,14 +43,16 @@ def _download_document(name, media_id, token, phone_id, version):
 
     headers = {"Authorization": f"Bearer {token}"}
     try:
-        with requests.get(
-            f"https://graph.facebook.com/{version}/{media_id}",
-            params={"phone_number_id": phone_id},
-            headers=headers, timeout=30, allow_redirects=False,
-        ) as response:
-            if response.status_code != 200:
-                return _DOWNLOAD_FAILED
-            metadata = response.json()
+        query = urlencode({"phone_number_id": phone_id})
+        response = http_client.request(
+            "GET", f"https://graph.facebook.com/{version}/{media_id}?{query}",
+            headers=headers, timeout=30, total_timeout=30, max_bytes=_MAX_METADATA_BYTES,
+            purpose="whatsapp_media_metadata", trust="user_influenced", enforce=True,
+            allow_http=False, max_redirects=0,
+        )
+        if response.status != 200 or response.truncated:
+            return _DOWNLOAD_FAILED
+        metadata = response.json()
         if not isinstance(metadata, dict) or metadata.get("id") != media_id:
             return _DOWNLOAD_FAILED
         size = metadata.get("file_size")
@@ -63,21 +65,24 @@ def _download_document(name, media_id, token, phone_id, version):
         url = metadata.get("url")
         if not _allowed_url(url):
             return _DOWNLOAD_FAILED
-        with requests.get(url, headers=headers, timeout=60, stream=True, allow_redirects=False) as response:
-            if response.status_code != 200:
-                return _DOWNLOAD_FAILED
-            raw = bytearray()
-            for part in response.iter_content(chunk_size=65536):
-                if len(raw) + len(part) > min(size, channel_documents.MAX_BYTES):
-                    return _DOWNLOAD_FAILED
-                raw.extend(part)
+        # The shared client reads in bounded chunks, aborts oversize bodies (including
+        # those without a Content-Length), checks each resolved address and refuses redirects.
+        response = http_client.request(
+            "GET", url, headers=headers, timeout=60, total_timeout=60,
+            max_bytes=min(size, channel_documents.MAX_BYTES),
+            purpose="whatsapp_media_download", trust="untrusted", enforce=True,
+            allow_http=False, max_redirects=0,
+        )
+        if response.status != 200 or response.truncated:
+            return _DOWNLOAD_FAILED
+        raw = response.body
         if len(raw) != size:
             return _DOWNLOAD_FAILED
     except Exception:
         # The exception may contain a token-bearing URL or upstream body.
         logger.warning("WhatsApp: a file could not be downloaded")
         return _DOWNLOAD_FAILED
-    return channel_documents.add_document(clean, bytes(raw))
+    return channel_documents.add_document(clean, raw)
 
 
 def handle(message, metadata, *, signed):
