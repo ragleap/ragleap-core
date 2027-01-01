@@ -465,13 +465,42 @@ class McpClient:
         # token_for, scope, guard and lock are set by ragleap_integrations.tenancy.McpHub:
         # a per-request token, the scope events carry, a rate-limit check and a lock that
         # serializes this scope's requests. Without them nothing changes.
-        self.config = config
+        policy = config.policy
+        policy_snapshot = (
+            McpPolicy(
+                approve=policy.approve,
+                pre_approved=list(policy.pre_approved),
+                approve_scoped=policy.approve_scoped,
+            )
+            if policy is not None
+            else None
+        )
+        self.config = McpConfig(
+            servers=[
+                McpServerConfig(
+                    name=server.name,
+                    url=server.url,
+                    token=server.token,
+                    trust_annotations=server.trust_annotations,
+                )
+                for server in config.servers
+            ],
+            allowed_tools=list(config.allowed_tools),
+            max_result_chars=config.max_result_chars,
+            max_description_chars=config.max_description_chars,
+            max_schema_chars=config.max_schema_chars,
+            total_timeout=config.total_timeout,
+            op_timeout=config.op_timeout,
+            max_response_bytes=config.max_response_bytes,
+            policy=policy_snapshot,
+            on_event=config.on_event,
+        )
         self._token_for = token_for
         self._scope = scope
         self._guard = guard
         self._lock = lock
-        self._servers = {s.name: s for s in config.servers}
-        self._allowed = set(config.allowed_tools)
+        self._servers = {s.name: s for s in self.config.servers}
+        self._allowed = frozenset(self.config.allowed_tools)
         self._ids = itertools.count(1)
         self._eras: Dict[str, str] = {}
         self._transport = transport or self._default_transport
