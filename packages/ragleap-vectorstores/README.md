@@ -93,3 +93,43 @@ continues to refresh each write for read-after-write behavior. Input is
 validated as it is consumed; if a later chunk is invalid after an earlier
 batch was sent, that earlier batch may already be indexed because this method
 is not atomic.
+
+### Live OpenSearch bulk integration
+
+The dedicated OpenSearch bulk integration workflow exercises representative
+2.x (2.19.9) and 3.x (3.8.0) official server images with the same
+`opensearch-py==3.2.0` client. The tests use the real backend and server,
+covering successful indexing across batches, a server-rejected item among
+successful items, immediate search visibility with `refresh=True`, and
+explicit refresh after default unrefreshed writes. The matrix does not claim
+coverage for every patch release, OpenSearch 1.x, future major versions, or
+authenticated/managed clusters.
+
+The ordinary test suite skips these tests unless explicitly enabled. To run
+the live test locally, start an official OpenSearch image on a disposable
+single-node development instance; **never use a production instance**.
+From the repository root (Linux Docker; select either matrix version):
+
+```bash
+version=2.19.9
+docker run --rm --name ragleap-opensearch-bulk -d \
+  -p 127.0.0.1:9200:9200 \
+  -e discovery.type=single-node \
+  -e DISABLE_INSTALL_DEMO_CONFIG=true \
+  -e DISABLE_SECURITY_PLUGIN=true \
+  -e 'OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g' \
+  "opensearchproject/opensearch:$version"
+# Wait for the local cluster to report yellow or green health.
+curl --fail --max-time 5 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s'
+python -m pip install -e packages/ragleap-rag -e 'packages/ragleap-vectorstores[test,opensearch]' 'opensearch-py==3.2.0'
+RAGLEAP_OPENSEARCH_BULK_LIVE=1 RAGLEAP_OPENSEARCH_EXPECTED_VERSION="$version" \
+  python -m pytest packages/ragleap-vectorstores/tests/test_opensearch_bulk_live.py -v
+docker rm -f -v ragleap-opensearch-bulk
+```
+
+The live suite targets only loopback, validates the exact server version,
+uses unique synthetic index names, and deletes only its own test indexes.
+The CI workflow additionally bounds startup, request, and job durations and
+removes its disposable container even on test failure. See the official
+[Docker setup](https://docs.opensearch.org/latest/install-and-configure/install-opensearch/docker/)
+for host prerequisites (including Linux `vm.max_map_count`).
