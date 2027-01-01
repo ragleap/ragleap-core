@@ -9,9 +9,12 @@ from core.court.experiment_errors import QuestionTooLong
 ROLES = ("think", "answer", "criticise", "defend", "relevance")
 
 
-def make(callbacks, engine_check=True, comparison=None):
-    """executor(case_input, config), or None when a callback is missing."""
+def make(callbacks, engine_check=True, comparison=None, strict_value_binding=False):
+    """Return executor(case_input, config); strict final-value binding is host opt-in."""
     if not isinstance(callbacks, dict) or not all(callable(callbacks.get(name)) for name in ROLES) or type(engine_check) is not bool:
+        return None
+
+    if type(strict_value_binding) is not bool:
         return None
 
     if comparison is not None and (type(comparison) is not counterevidence.SyntheticComparison or not engine_check):
@@ -40,7 +43,8 @@ def make(callbacks, engine_check=True, comparison=None):
             return callbacks["answer"](question + told, evidence, reasons)
 
         out = run.run_case(case_id, problem, think, answer, criticise=callbacks["criticise"], defend=callbacks["defend"],
-                           relevance=callbacks["relevance"], final=True, engine_check=engine_check, comparison=comparison)
+                           relevance=callbacks["relevance"], final=True, engine_check=engine_check, comparison=comparison,
+                           strict_value_binding=strict_value_binding)
         if not out["ok"]:
             raise RuntimeError("the run stopped")
         if comparison is not None:
@@ -48,7 +52,7 @@ def make(callbacks, engine_check=True, comparison=None):
             if reply["verdict"] == "cannot decide":
                 reply["trace"] = abstention_report.stop_trace(out)
             return reply
-        value = out.get("value", "")  # only a checked final value from the admitted claim
+        value = out.get("value", "")  # only the admitted final claim's value; strict check is optional
         closed = out["state"] == "closed" and value != "" and value.lower() != "cannot decide" and "{c" not in value
         reply = {"verdict": "proven" if closed else "cannot decide", "answer": value if closed else None}
         if not closed:
