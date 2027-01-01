@@ -25,5 +25,5 @@ Autonomy must not be off, and if you limit the allowed actions, `delete_document
 - A delete is an owner command. It is not an agent tool: the planner cannot propose it.
 - All replies are fixed texts. No error text and no file content is sent back.
 - File names are cut to a plain name (no folders) before they are shown or stored.
-- The bot token is never written to the log. Meta media IDs are resolved first through Graph API, then downloaded only from the exact HTTPS host lookaside.fbsbx.com; neither request follows redirects. The metadata size and streamed bytes must agree and fit the 20 MB limit.
+- The bot token is never written to the log. Meta media IDs are resolved first through Graph API, then downloaded only from the exact HTTPS host lookaside.fbsbx.com; both requests use the shared HTTP client with named enforced trust levels and no redirects. Graph metadata is capped at 64 KiB, and the advertised size and downloaded bytes must agree and fit the 20 MB limit.
 - No editing of a document; no search by name. Meta is covered by offline webhook and HTTP doubles; the real service was not tested in CI.
