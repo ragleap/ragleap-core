@@ -61,17 +61,46 @@ class EvidenceStopTests(unittest.TestCase):
         self.assertFalse(g.request("receipt", "web", reserve_tokens=5)["ok"])
         self.assertEqual(g.snapshot()["reason"], "token_limit")
 
+    def test_repeated_request_and_each_rejection_are_logged(self):
+        for channel in ("manual", "web", "connector"):
+            with self.subTest(channel=channel):
+                g = guard()
+                g.begin_round()
+                self.assertTrue(g.request("invoice", channel, reserve_tokens=2)["ok"])
+                budget = g.snapshot()["budget"]
+                for _ in range(2):
+                    self.assertEqual(g.request("invoice", channel, reserve_tokens=2),
+                                     {"ok": False, "error": "duplicate_request"})
+                self.assertEqual(g.events(), [
+                    {"seq": 1, "kind": "request", "key": "invoice", "channel": channel,
+                     "round": 1, "reserved": 2},
+                    {"seq": 2, "kind": "refused", "reason": "duplicate_request",
+                     "key": "invoice", "channel": channel},
+                    {"seq": 3, "kind": "refused", "reason": "duplicate_request",
+                     "key": "invoice", "channel": channel},
+                ])
+                self.assertEqual(g.snapshot()["requests"], 1)
+                self.assertEqual(g.snapshot()["budget"], budget)
+
     def test_duplicate_request_across_channels_and_rounds(self):
         g = guard()
         g.begin_round()
         g.request("invoice", "web", reserve_tokens=2)
         self.assertEqual(g.request("invoice", "connector", reserve_tokens=1)["error"],
                          "duplicate_request")
+        self.assertEqual(g.events()[-1], {
+            "seq": 2, "kind": "refused", "reason": "duplicate_request",
+            "key": "invoice", "channel": "connector",
+        })
         self.assertEqual(g.begin_round()["error"], "pending_answers")
         g.answer("invoice", actual_tokens=2)
         g.begin_round()
         self.assertEqual(g.request("invoice", "manual", reserve_tokens=1)["error"],
                          "duplicate_request")
+        self.assertEqual(g.events()[-1], {
+            "seq": 5, "kind": "refused", "reason": "duplicate_request",
+            "key": "invoice", "channel": "manual",
+        })
         self.assertEqual(g.snapshot()["requests"], 1)
         self.assertEqual([e["kind"] for e in g.events()].count("request"), 1)
 

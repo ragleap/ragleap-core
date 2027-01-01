@@ -3,7 +3,7 @@
 It takes the callbacks of roles.build (or any host callbacks of the same shape) and plays each case through run.run_case.
 It writes a real case to the database, so use a test database. No network and no keys here.
 """
-from core.court import counterevidence, ledger, run
+from core.court import abstention_report, counterevidence, ledger, run
 from core.court.experiment_errors import QuestionTooLong
 
 ROLES = ("think", "answer", "criticise", "defend", "relevance")
@@ -44,9 +44,15 @@ def make(callbacks, engine_check=True, comparison=None):
         if not out["ok"]:
             raise RuntimeError("the run stopped")
         if comparison is not None:
-            return {"verdict": out["verdict"], "answer": out["answer"]}
+            reply = {"verdict": out["verdict"], "answer": out["answer"]}
+            if reply["verdict"] == "cannot decide":
+                reply["trace"] = abstention_report.stop_trace(out)
+            return reply
         value = out.get("value", "")  # only a checked final value from the admitted claim
         closed = out["state"] == "closed" and value != "" and value.lower() != "cannot decide" and "{c" not in value
-        return {"verdict": "proven" if closed else "cannot decide", "answer": value if closed else None}
+        reply = {"verdict": "proven" if closed else "cannot decide", "answer": value if closed else None}
+        if not closed:
+            reply["trace"] = abstention_report.stop_trace(out)
+        return reply
 
     return court

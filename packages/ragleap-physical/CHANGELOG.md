@@ -5,6 +5,7 @@ All notable changes are listed here. Format: Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- `propose()` refuses a target that the adapter does not list, so such a proposal can no longer be approved.
 - The AI4I adapter refuses oversized input before copying it, and the CSV, message feed and recording parsers refuse a file whose row times become equal after being made relative to the first row.
 
 ### Added

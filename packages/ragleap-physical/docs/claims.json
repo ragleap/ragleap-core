@@ -1731,6 +1731,19 @@
      "ref": "tests/test_replay_input_limits.py::test_accepted_replay_times_strictly_increase"
     }
    ]
+  },
+  {
+   "id": "C102",
+   "claim": "`propose()` refuses a target that the adapter does not list, so such a proposal can no longer be approved.",
+   "where": "CHANGELOG.md",
+   "status": "verified",
+   "note": "Simulation only.",
+   "evidence": [
+    {
+     "type": "test",
+     "ref": "tests/test_propose_unlisted_target.py::test_propose_refuses_a_target_the_adapter_does_not_list"
+    }
+   ]
   }
  ]
 }
