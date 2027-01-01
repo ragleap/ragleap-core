@@ -3,7 +3,11 @@ LRU eviction, disabled-cache behavior, and integration through ask()."""
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from ragleap.cache import QueryEmbeddingCache, RedisQueryEmbeddingCache
+
+pytestmark = pytest.mark.no_database
 
 
 def test_cache_miss_then_hit():
@@ -104,6 +108,7 @@ def test_cache_clear_resets_everything():
     assert cache.stats() == {"hits": 0, "misses": 0, "hit_rate": 0.0, "size": 0}
 
 
+@pytest.mark.requires_database
 def test_rag_cache_disabled_returns_zeroed_stats(database_url):
     from ragleap import RagLeap, ProviderConfig, EmbeddingConfig
     from conftest import TEST_DIMENSIONS
@@ -117,6 +122,7 @@ def test_rag_cache_disabled_returns_zeroed_stats(database_url):
     assert rag.cache_stats() == {"hits": 0, "misses": 0, "hit_rate": 0.0, "size": 0, "enabled": False}
 
 
+@pytest.mark.requires_database
 def test_rag_ask_repeated_query_is_a_cache_hit(rag):
     rag.ingest_text(filename="a.txt", text="Some content about testing.")
 
@@ -130,6 +136,7 @@ def test_rag_ask_repeated_query_is_a_cache_hit(rag):
     assert stats_after_second["hits"] == 1
 
 
+@pytest.mark.requires_database
 def test_rag_cache_backend_redis_requires_redis_url(database_url):
     from ragleap import RagLeap, ProviderConfig, EmbeddingConfig
     from conftest import TEST_DIMENSIONS
