@@ -109,3 +109,7 @@ tracked as engineering work. Until then, use this page and your own tools.
 For a repeatable pre-release review of dependencies, secrets, validation,
 authorization, and retention, see the
 [internal security self-review checklist](security-self-review.md).
+
+## Learned notes
+
+What was learned from conversations and approvals reaches a role as marked notes, outside the authoritative business context. A run that was given such notes is treated as having read outside content, so its outbound actions ask for approval. `TAINT_RETRIEVED_DOCUMENTS` does not turn this off.

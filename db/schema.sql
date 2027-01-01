@@ -140,6 +140,8 @@ CREATE TABLE IF NOT EXISTS employee_memory (
 -- Copies of document text that earlier learning runs stored outside the documents are removed (both can be rebuilt by learning).
 UPDATE business_profile SET auto_learned_profile = '' WHERE auto_learned_profile LIKE '%FROM UPLOADED DOCUMENTS:%';
 DELETE FROM employee_memory WHERE source = 'auto_learn' AND text_content LIKE '%FROM UPLOADED DOCUMENTS:%';
+UPDATE business_profile SET auto_learned_profile = '' WHERE auto_learned_profile LIKE '%RECENTLY LEARNED:%';
+DELETE FROM employee_memory WHERE source = 'auto_learn' AND text_content LIKE '%RECENTLY LEARNED:%';
 
 CREATE INDEX IF NOT EXISTS employee_memory_embedding_idx
     ON employee_memory USING hnsw ((embedding::halfvec(3072)) halfvec_cosine_ops);

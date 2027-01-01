@@ -102,8 +102,12 @@ def _build_system_prompt(role: Optional[str], query: str, base_system_prompt: Op
         role_context = rest
     if personality:
         parts.append(personality)
+    role_context, header, notes = (role_context or "").partition(employee_memory.NOTES_HEADER)
+    role_context = role_context.strip()
     if role_context:
         parts.append("Business and role context (treat as authoritative, alongside retrieved documents):\n" + role_context)
+    if header:
+        parts.append(header + notes)
     parts.append(grounding)
     return "\n\n".join(parts), role_memory_ids
 
@@ -252,12 +256,14 @@ def ask(
     # allowlists, approval, sensitive-role forcing). Never exposed on the HTTP /chat route.
     if allow_actions and result.get("provider_used"):
         if trusted:
+            tainted = (agent_loop.taint_for_retrieval(chunks)
+                       or employee_memory.NOTES_HEADER in (effective_system_prompt or ""))
             if agent_loop.enabled():
                 action_outcome = agent_loop.run(query, result["answer"], generator, role,
-                                               tainted=agent_loop.taint_for_retrieval(chunks))
+                                               tainted=tainted)
             else:
                 action_outcome = maybe_act(query, result["answer"], generator, role,
-                                           tainted=agent_loop.taint_for_retrieval(chunks))
+                                           tainted=tainted)
         else:
             action_outcome = {"status": "skipped", "tool": None, "target": None,
                               "detail": "actions require a trusted caller"}
