@@ -161,6 +161,15 @@ def _within_json_depth(value: Any, max_depth: int = 64) -> bool:
     return True
 
 
+def _load_reply(data: Any) -> Any:
+    """json.loads for a server reply, with one depth limit on every Python
+    version (3.14 and later parse very deep input without RecursionError)."""
+    obj = json.loads(data)
+    if not _within_json_depth(obj, 256):
+        raise ValueError("reply is nested too deeply")
+    return obj
+
+
 @dataclass
 class McpServerConfig:
     """One remote MCP server. url must be https to a public host (checked
@@ -384,7 +393,7 @@ def _sse_find(data: bytes, rpc_id: int, final: bool) -> Optional[Dict[str, Any]]
         if not parts:
             continue
         try:
-            obj = json.loads("\n".join(parts))
+            obj = _load_reply("\n".join(parts))
         except (ValueError, RecursionError):
             continue
         if isinstance(obj, dict) and obj.get("id") == rpc_id and ("result" in obj or "error" in obj):
@@ -398,7 +407,7 @@ def _rpc_from_response(resp: "_net.HttpResponse", rpc_id: int) -> Dict[str, Any]
         obj = _sse_find(resp.body, rpc_id, True)
     elif resp.content_type == "application/json":
         try:
-            obj = json.loads(resp.body)
+            obj = _load_reply(resp.body)
         except (ValueError, RecursionError):
             obj = None
         if not (isinstance(obj, dict) and obj.get("id") == rpc_id and ("result" in obj or "error" in obj)):
@@ -423,7 +432,7 @@ def _jsonrpc_error(resp: "_net.HttpResponse") -> Optional[Dict[str, Any]]:
     """The error object when the body is a JSON-RPC error response (what the
     spec calls a recognized modern error), else None."""
     try:
-        obj = json.loads(resp.body)
+        obj = _load_reply(resp.body)
     except (ValueError, RecursionError):
         return None
     if (isinstance(obj, dict) and obj.get("jsonrpc") == "2.0" and isinstance(obj.get("error"), dict)

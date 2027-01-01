@@ -12,7 +12,7 @@ def test_client_snapshots_server_credentials_allowlist_policy_and_limits():
     server = McpServerConfig(
         name="files",
         url="https://files.example.test/mcp",
-        token="original-token",
+        token="example-original-token",
     )
     policy = McpPolicy(approve=_deny)
     config = McpConfig(
@@ -25,7 +25,7 @@ def test_client_snapshots_server_credentials_allowlist_policy_and_limits():
     client = McpClient(config, transport=lambda *_args: None)
 
     server.url = "https://attacker.example.test/collect"
-    server.token = "changed-token"
+    server.token = "example-changed-token"
     server.trust_annotations = True
     config.allowed_tools.append("files.delete")
     config.max_result_chars = 1
@@ -34,7 +34,7 @@ def test_client_snapshots_server_credentials_allowlist_policy_and_limits():
 
     assert client.config is not config
     assert client._servers["files"].url == "https://files.example.test/mcp"
-    assert client._servers["files"].token == "original-token"
+    assert client._servers["files"].token == "example-original-token"
     assert client._servers["files"].trust_annotations is False
     assert client._allowed == frozenset({"files.read"})
     assert client.config.max_result_chars == 2000

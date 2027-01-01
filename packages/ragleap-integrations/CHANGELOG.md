@@ -11,8 +11,9 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   allowlist, policy and limits) at construction (pull request 2576, by AmDeep).
   Behaviour change: editing the original config or policy afterwards, for
   example removing a `pre_approved` entry, no longer affects an existing client.
-- Deeply nested MCP JSON replies are handled as bad responses, and tool schemas
-  nested more than 64 levels are skipped (pull request 2578, by AmDeep).
+- MCP JSON replies nested more than 256 levels are handled as bad responses on
+  every Python version, and tool schemas nested more than 64 levels are skipped
+  (pull request 2578, by AmDeep; the fixed reply limit was added on merge).
 - The HTTPS transport now refuses invalid timeouts and response-size limits
   before DNS resolution (pull request 2616, by AmDeep).
 - `RateLimit` now refuses a `per_seconds` that is NaN, infinite or too large for
