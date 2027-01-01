@@ -22,6 +22,7 @@ import logging
 from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
+MAX_QUERY_VARIANTS = 10
 
 CONTEXTUAL_REWRITE_PROMPT = """Given the conversation history and a follow-up question, rewrite the follow-up question to be a standalone question that includes all necessary context from the history. Do not answer the question - only rewrite it. If the question is already standalone, return it unchanged. Respond with ONLY the rewritten question, nothing else.
 
@@ -95,6 +96,8 @@ def multi_query_variants(generator, query: str, n: int = 3, override_provider=No
 
     Returns (list_of_query_variants, raw_generate_answer_result_or_None).
     """
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= MAX_QUERY_VARIANTS:
+        raise ValueError(f"n must be an integer from 1 to {MAX_QUERY_VARIANTS}")
     prompt = MULTI_QUERY_PROMPT.format(n=n, query=query)
     try:
         result = generator.generate_answer(

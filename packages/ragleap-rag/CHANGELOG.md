@@ -28,6 +28,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `TextChunker` rejects invalid chunk sizes and overlaps instead of silently replacing zero or failing later.
 
 - Tenant document ownership checks use direct backend metadata lookups when supported, with a fail-closed custom-backend fallback. Pgvector lookups treat malformed UUIDs as missing documents.
+- `multi_query_variants()` accepts between 1 and 10 requested variants and refuses invalid counts before generation.
 
 ### Security
 

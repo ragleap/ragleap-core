@@ -15,7 +15,7 @@ import logging
 import pytest
 from ragleap import RagLeap, ProviderConfig, EmbeddingConfig
 from ragleap.query_rewrite import (
-    contextual_rewrite, hyde_document, multi_query_variants, reciprocal_rank_fusion,
+    MAX_QUERY_VARIANTS, contextual_rewrite, hyde_document, multi_query_variants, reciprocal_rank_fusion,
 )
 from conftest import TEST_DATABASE_URL, TEST_DIMENSIONS
 
@@ -116,6 +116,23 @@ def test_multi_query_variants_fails_open_to_original_only():
     variants, raw = multi_query_variants(gen, "How do I reset my password?", n=3)
     assert variants == ["How do I reset my password?"]
     assert raw is None
+
+
+@pytest.mark.parametrize("count", [0, -1, True, 1.5, "3", MAX_QUERY_VARIANTS + 1])
+def test_multi_query_variants_rejects_invalid_counts_before_calling_generator(count):
+    gen = _StubGenerator(answer="unused")
+    with pytest.raises(ValueError, match="n must be an integer"):
+        multi_query_variants(gen, "question", n=count)
+    assert gen.calls == []
+
+
+@pytest.mark.parametrize("count", [1, MAX_QUERY_VARIANTS])
+def test_multi_query_variants_accepts_the_inclusive_count_boundaries(count):
+    gen = _StubGenerator(answer="Alternative phrasing.")
+    variants, raw = multi_query_variants(gen, "original", n=count)
+    assert variants[0] == "original"
+    assert len(variants) <= count
+    assert raw is not None
 
 
 @pytest.mark.parametrize(
