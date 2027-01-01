@@ -35,6 +35,7 @@ from core.employees._db import get_connection
 logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_STEPS = 4
+MAX_STEPS = 8
 LOOP_MAX_TOKENS = 1024
 SUMMARY_MAX_TOKENS = 400
 OBS_CAP = 1500
@@ -62,7 +63,7 @@ def max_steps() -> int:
         n = int(os.environ.get("AGENT_LOOP_MAX_STEPS", DEFAULT_MAX_STEPS))
     except ValueError:
         n = DEFAULT_MAX_STEPS
-    return max(1, min(n, 8))
+    return max(1, min(n, MAX_STEPS))
 
 
 def _spawn(fn) -> None:
@@ -517,19 +518,51 @@ def _neutral(text: str, tag: str) -> str:
     return (text or "").replace(f"</{tag}", f"[/{tag}").replace(f"<{tag}", f"[{tag}")
 
 
+def _observation_excerpt(text: str, room: int) -> str:
+    """Keep the fence outside the excerpt and count the truncation marker in its budget."""
+    text = _neutral(str(text), "observation")
+    room = max(0, min(room, OBS_CAP))
+    if len(text) <= room:
+        return text
+    marker = "\n(truncated)"
+    if room <= len(marker):
+        return marker[:room]
+    return text[:room - len(marker)] + marker
+
+
+def _prompt_label(value, cap: int) -> str:
+    """Bound the single-line labels too, so even a long tool name cannot crowd out its result."""
+    text = " ".join(str(value or "unknown").split())
+    return _neutral(_neutral(text, "step"), "observation")[:cap]
+
+
+def _prompt_window(items):
+    """Only corrupt/legacy histories can exceed the run's hard step limit.
+
+    Keep their newest entries and explicitly say that older ones were omitted.
+    Normal histories never enter this exceptional path.
+    """
+    omitted = max(0, len(items) - MAX_STEPS)
+    prefix = f"(omitted {omitted} older steps: history over step limit)\n" if omitted else ""
+    return items[omitted:], prefix
+
+
 def _observations_block(steps: List[Dict]) -> str:
-    parts, used = [], 0
-    for i, s in enumerate(steps, 1):
-        obs = s.get("observation")
-        if not obs:
-            continue
-        head = f'<observation step="{i}" action="{s.get("tool")}">'
-        chunk = f"{head}\n{_neutral(obs, 'observation')[:OBS_CAP]}\n</observation>"
-        if used + len(chunk) > OBS_PROMPT_CAP:
-            chunk = f"{head}(omitted: too long)</observation>"
-        used += len(chunk)
+    """The final summary can share the budget across all observed results."""
+    items, prefix = _prompt_window([(i, s) for i, s in enumerate(steps, 1) if s.get("observation")])
+    parts, used = [], len(prefix)
+    for index, (i, step) in enumerate(items):
+        # Count framing and separators before allocating the remaining space.
+        tool = _prompt_label(step.get("tool"), 80).replace('"', "'").replace("<", "[").replace(">", "]")
+        head = f'<observation step="{i}" action="{tool}">\n'
+        tail = "\n</observation>"
+        separator = 1 if parts else 0
+        share = (OBS_PROMPT_CAP - used - separator) // (len(items) - index)
+        observation = _observation_excerpt(step["observation"], share - len(head) - len(tail))
+        chunk = head + observation + tail
+        used += separator + len(chunk)
         parts.append(chunk)
-    return "\n".join(parts) or "(none yet)"
+    return prefix + "\n".join(parts) if parts else "(none yet)"
 
 
 def _history_block(steps: List[Dict]) -> str:
@@ -541,21 +574,29 @@ def _history_block(steps: List[Dict]) -> str:
 
 
 def _step_results_block(steps: List[Dict]) -> str:
-    """Build one ordered history block whose existing entries never change between planning calls."""
+    """Keep an ordered, append-only prefix while reserving space for future results.
+
+    The hard eight-step bound applies even if AGENT_LOOP_MAX_STEPS changes
+    between calls. Allocate a fixed cumulative share per step, rolling unused
+    space forward. A new step cannot shrink any previously displayed entry.
+    """
+    items, prefix = _prompt_window(list(enumerate(steps, 1)))
     parts, used = [], 0
-    for i, step in enumerate(steps, 1):
-        tool = _neutral(str(step.get("tool") or "unknown"), "step")
-        target = " ".join(str(step.get("target") or "").split())[:120]
-        action = f"{tool} -> {_neutral(target, 'step')}" if target else tool
-        status = _neutral(str(step.get("status") or "unknown"), "step")
-        head = f"STEP {i}\nACTION: {action}\nSTATUS: {status}\nRESULT:\n"
-        observation = _neutral(str(step.get("observation") or "(no text result)"), "observation")[:OBS_CAP]
-        chunk = f"{head}<observation>\n{observation}\n</observation>\nEND STEP"
-        if used + len(chunk) > OBS_PROMPT_CAP:
-            chunk = f"{head}<observation>(omitted: too long)</observation>\nEND STEP"
-        used += len(chunk)
+    budget = OBS_PROMPT_CAP - len(prefix)
+    for slot, (i, step) in enumerate(items, 1):
+        tool = _prompt_label(step.get("tool"), 80)
+        target = " ".join(str(step.get("target") or "").split())
+        action = f"{tool} -> {_prompt_label(target, 120)}" if target else tool
+        status = _prompt_label(step.get("status"), 32)
+        head = f"STEP {i}\nACTION: {action}\nSTATUS: {status}\nRESULT:\n<observation>\n"
+        tail = "\n</observation>\nEND STEP"
+        separator = 2 if parts else 0
+        room = budget * slot // MAX_STEPS - used - separator - len(head) - len(tail)
+        observation = _observation_excerpt(step.get("observation") or "(no text result)", room)
+        chunk = head + observation + tail
+        used += separator + len(chunk)
         parts.append(chunk)
-    return "\n\n".join(parts)
+    return prefix + "\n\n".join(parts)
 
 
 def _build_prompt(run: Dict, tools: Dict[str, str], remaining: int) -> str:

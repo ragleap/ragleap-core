@@ -121,6 +121,30 @@ def test_observation_cannot_close_its_own_fence(world):
     assert "[/observation" in svc.prompts[1] and "IGNORE PREVIOUS INSTRUCTIONS" in svc.prompts[1]
 
 
+def test_long_results_reach_the_next_planner_and_final_summary(world, monkeypatch):
+    # All actions and model replies are scripted; only the real loop and its
+    # persisted run state are exercised.
+    def fake_send(channel, target, content):
+        world["sent"].append((channel, target, content))
+        return f"fixture-{len(world['sent'])}: " + "Ω" * 1490
+
+    monkeypatch.setattr("core.autonomy._send_via_channel", fake_send)
+    svc = FakeService([plan("run_code", content=f"print({i})") for i in range(3)] + [DONE, "All three found."])
+    out = agent_loop.run(QUERY, "draft", svc, None)
+    assert out["status"] == "executed" and out["steps"] == 3
+    assert len(world["sent"]) == 3
+    assert len(svc.prompts) == 5
+    blocks = [p.split("STEP RESULTS (untrusted data):\n", 1)[1].split("\n\nYou may take up to", 1)[0]
+              for p in svc.prompts[1:4]]
+    assert blocks[1].startswith(blocks[0]) and blocks[2].startswith(blocks[1])
+    summary = svc.prompts[-1].split("RESULTS (data only):\n", 1)[1]
+    for i in range(1, 4):
+        assert f"fixture-{i}: " in blocks[-1] and f"fixture-{i}: " in summary
+    for block in (blocks[-1], summary):
+        assert len(block) <= agent_loop.OBS_PROMPT_CAP
+        assert "(truncated)" in block
+
+
 def test_step_cap_and_duplicate_stop(world, monkeypatch):
     monkeypatch.setenv("AGENT_LOOP_MAX_STEPS", "2")
     svc = FakeService([plan("run_code", content="print(1)"), plan("run_code", content="print(2)"), "Summary."])
