@@ -748,10 +748,15 @@ async def whatsapp_webhook(request: Request):
         else:
             logger.warning("WhatsApp webhook: unsigned request accepted because WHATSAPP_ALLOW_UNSIGNED=true (local testing only)")
 
+        from channels.whatsapp import documents
+
         payload = await request.json()
         for entry in payload.get("entry", []):
             for change in entry.get("changes", []):
-                for message in change.get("value", {}).get("messages", []):
+                value = change.get("value", {})
+                for message in value.get("messages", []):
+                    if documents.handle(message, value.get("metadata"), signed=bool(signature)):
+                        continue
                     text = (message.get("text") or {}).get("body", "")
                     meta_from = message.get("from", "")
                     if not text or not meta_from:
