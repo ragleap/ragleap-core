@@ -172,7 +172,11 @@ class EmbeddingService:
             elif self.config.provider == "voyage":
                 return self._embed_voyage([text])[0]
         except Exception as e:
-            logger.error(f"Embedding generation failed ({self.config.provider}): {e}")
+            logger.error(
+                "Embedding generation failed (%s, %s)",
+                self.config.provider,
+                type(e).__name__,
+            )
             return None
 
     def embed_batch(self, texts: List[str]) -> List[Optional[List[float]]]:
@@ -190,7 +194,11 @@ class EmbeddingService:
             elif self.config.provider == "voyage":
                 return self._embed_voyage(texts)
         except Exception as e:
-            logger.error(f"Batch embedding generation failed ({self.config.provider}): {e}")
+            logger.error(
+                "Batch embedding generation failed (%s, %s)",
+                self.config.provider,
+                type(e).__name__,
+            )
             return [None] * len(texts)
 
     def _embed_gemini(self, text: str) -> Optional[List[float]]:

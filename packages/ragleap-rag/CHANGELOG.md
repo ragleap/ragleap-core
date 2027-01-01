@@ -7,10 +7,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Embedding failures log only the provider and exception class, not raw provider exception details.
+
 - `RagLeap.list_documents()` rejects invalid pagination and returns immediately for a zero limit.
+
 ### Added
 
 - `RagLeap.iter_documents(page_size=100)` lazily reads the document catalog one page at a time.
+
 ### Changed
 
 - `RagLeap.ingest_batch()` now bounds concurrent work with `max_concurrency` (default 8, maximum 64).
@@ -22,6 +26,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Query-embedding cache keys now include provider, model, dimensions, and endpoint identity without including API keys.
 - Tenant document listing now stops after the requested page and avoids scanning the catalog for a zero limit.
 - `TextChunker` rejects invalid chunk sizes and overlaps instead of silently replacing zero or failing later.
+
 ### Security
 
 - Query rewrite fallback logs report exception types without copying provider error messages.
