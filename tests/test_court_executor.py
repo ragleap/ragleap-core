@@ -17,8 +17,8 @@ def built(value):
     return roles.build(*setup("one", "two"), lambda choice, messages: {"ok": True, "text": json.dumps(replies[role_of(messages)])})
 
 
-def report(value, case=CASE):
-    got = experiments.run_experiment([case], court_executor.make(built(value)))
+def report(value, case=CASE, **options):
+    got = experiments.run_experiment([case], court_executor.make(built(value), **options))
     assert got["ok"] is True, got
     return got["cases"][0]
 
@@ -29,8 +29,15 @@ def test_a_closed_run_is_scored_with_its_short_answer():
 
 
 def test_a_value_contradicting_the_claim_is_not_reported_as_proven():
-    row = report("1300")
+    row = report("1300", strict_value_binding=True)
     assert row["verdict"] == "cannot decide" and row["answer"] is None
+    assert row["trace"] == {"abstention_causes": ["check_refused"]}
+
+
+def test_default_short_value_is_unchecked_not_semantically_verified():
+    row = report("1300")
+    assert row["verdict"] == "proven" and row["answer"] == "1300"
+    assert row["correct_answer"] is False
 
 
 def test_a_bound_but_benchmark_wrong_value_is_still_scored():
