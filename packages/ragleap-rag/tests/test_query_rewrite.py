@@ -19,6 +19,8 @@ from ragleap.query_rewrite import (
 )
 from conftest import TEST_DATABASE_URL, TEST_DIMENSIONS
 
+pytestmark = pytest.mark.no_database
+
 
 def _make_rag(**kwargs):
     return RagLeap(
@@ -181,6 +183,7 @@ def test_rrf_empty_lists_returns_empty():
 
 # --- Plumbing tests: query_rewrite= flows through ask() correctly ---
 
+@pytest.mark.requires_database
 def test_ask_without_query_rewrite_has_no_query_rewrite_key():
     rag = _make_rag()
     rag.ingest_text("a.txt", "Some content about testing things.")
@@ -188,6 +191,7 @@ def test_ask_without_query_rewrite_has_no_query_rewrite_key():
     assert "query_rewrite" not in result
 
 
+@pytest.mark.requires_database
 def test_ask_with_contextual_rewrite_needs_session_id_to_do_anything():
     """No session_id means no history means contextual_rewrite makes no
     LLM call and query_rewrite_info still gets set (strategy recorded),
@@ -200,6 +204,7 @@ def test_ask_with_contextual_rewrite_needs_session_id_to_do_anything():
     assert result["query_rewrite"]["rewritten_query"] == "A question"
 
 
+@pytest.mark.requires_database
 def test_ask_with_hyde_returns_hyde_document_field():
     rag = _make_rag()
     rag.ingest_text("a.txt", "Some content about testing things.")
@@ -210,6 +215,7 @@ def test_ask_with_hyde_returns_hyde_document_field():
     assert len(result["query_rewrite"]["hyde_document"]) > 0
 
 
+@pytest.mark.requires_database
 def test_ask_with_multi_query_returns_variants_and_retrieves():
     rag = _make_rag()
     rag.ingest_text("a.txt", "Some content about testing things.")
@@ -222,6 +228,7 @@ def test_ask_with_multi_query_returns_variants_and_retrieves():
     assert result["chunks_sent"] >= 1
 
 
+@pytest.mark.requires_database
 def test_ask_final_answer_always_uses_original_query_not_rewritten():
     """The rewrite only affects what gets retrieved, never what's shown
     to the generation model as the actual question being answered -
@@ -234,6 +241,7 @@ def test_ask_final_answer_always_uses_original_query_not_rewritten():
     assert "What testing things exist?" in result["answer"]
 
 
+@pytest.mark.requires_database
 def test_ask_query_rewrite_cost_contributes_to_cumulative_spend():
     """The extra rewrite LLM call should be recorded into cumulative
     cost tracking, using the same CostTracker infrastructure as the
