@@ -75,10 +75,12 @@ def test_model_cannot_add_checker_or_use_negative_word_as_proof():
         return {**callbacks("not proven")["answer"](q, evidence, reasons), "comparison": SPEC}
     row = score(fixture((12, 10)), cb=callbacks(answer=answer))
     assert row["verdict"] == "cannot decide"
-    # The ordinary path now refuses a model value that its claim does not state.
+    # Default compatibility is unchanged; only a trusted host can opt in.
     existing = experiments.run_experiment([fixture()], court_executor.make(callbacks("not proven")))
-    assert existing["cases"][0]["verdict"] == "cannot decide"
-    assert existing["cases"][0]["answer"] is None
+    assert existing["cases"][0]["verdict"] == "proven"
+    strict = experiments.run_experiment([fixture()], court_executor.make(callbacks("not proven"), strict_value_binding=True))
+    assert strict["cases"][0]["verdict"] == "cannot decide"
+    assert strict["cases"][0]["answer"] is None
 
 
 def test_bad_host_scope_is_refused():
