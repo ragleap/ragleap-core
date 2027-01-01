@@ -82,3 +82,42 @@ with the submitted, started, failed and unfinished counts. Record Redis/RQ
 versions, actual worker count and queue depth at start. Use a fresh queue for
 each run and keep producer and workers on the same time source. Do not report
 HTTP latency as queue latency, and do not treat unstarted jobs as zero delay.
+
+The offline reporter `queue_delay.py` calculates these counts and nearest-rank
+percentiles from a saved batch, without connecting to Redis or a model:
+
+```bash
+python3 benchmarks/queue_delay.py queue-batch.json --revision "$rev" \
+  --setup 'CPU/RAM; Redis/RQ versions; actual workers; initial queue depth'
+```
+
+Export the submitted IDs separately and refresh each job at a declared cutoff.
+For example, the following **synthetic fixture** illustrates the input shape
+(not a measured result):
+
+```json
+{
+  "submitted_job_ids": ["job-one", "job-two"],
+  "jobs": [
+    {"id": "job-one", "status": "finished", "enqueued_at": "2026-01-01T12:00:00Z",
+     "started_at": "2026-01-01T12:00:02Z"},
+    {"id": "job-two", "status": "queued", "enqueued_at": "2026-01-01T12:00:00Z",
+     "started_at": null}
+  ]
+}
+```
+
+For each refreshed RQ Job, map its `id`, `get_status(refresh=True)` (the enum
+value, not its Python representation), `enqueued_at`, and `started_at` to these
+fields. Serialize timestamps as ISO 8601 with explicit offsets; if the RQ
+version returns naive UTC datetimes, attach UTC only when that time basis has
+been verified. Keep a single attempt per job (disable retries and requeues),
+and only the fresh synthetic batch of immediately enqueued jobs. Preserve missing IDs in the
+submitted list; the reporter counts unavailable records separately, never
+as zero delay. It rejects duplicate or unrelated IDs, impossible time order,
+and inconsistent status/timestamps. It reports queue delay for every observed
+started job, including failed or still-running jobs, and reports null p50/p95
+when none started. Failed, unfinished, stopped, canceled or missing records
+produce a nonzero exit status, even though the partial report is printed.
+Do not quote delay percentiles without their denominators or treat the fixture
+as a performance result. The two-machine measurements are still required.
