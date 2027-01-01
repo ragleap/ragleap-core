@@ -143,6 +143,33 @@ def _has_control_chars(value: str) -> bool:
     return any(ord(c) < 32 or ord(c) == 127 for c in value)
 
 
+def _within_json_depth(value: Any, max_depth: int = 64) -> bool:
+    """Bound nested containers before recursive JSON/schema operations."""
+    stack = [(value, 0)]
+    seen = set()
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            return False
+        if isinstance(current, (dict, list)):
+            identity = id(current)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            children = current.values() if isinstance(current, dict) else current
+            stack.extend((child, depth + 1) for child in children)
+    return True
+
+
+def _load_reply(data: Any) -> Any:
+    """json.loads for a server reply, with one depth limit on every Python
+    version (3.14 and later parse very deep input without RecursionError)."""
+    obj = json.loads(data)
+    if not _within_json_depth(obj, 256):
+        raise ValueError("reply is nested too deeply")
+    return obj
+
+
 @dataclass
 class McpServerConfig:
     """One remote MCP server. url must be https to a public host (checked
@@ -366,8 +393,8 @@ def _sse_find(data: bytes, rpc_id: int, final: bool) -> Optional[Dict[str, Any]]
         if not parts:
             continue
         try:
-            obj = json.loads("\n".join(parts))
-        except ValueError:
+            obj = _load_reply("\n".join(parts))
+        except (ValueError, RecursionError):
             continue
         if isinstance(obj, dict) and obj.get("id") == rpc_id and ("result" in obj or "error" in obj):
             return obj
@@ -380,8 +407,8 @@ def _rpc_from_response(resp: "_net.HttpResponse", rpc_id: int) -> Dict[str, Any]
         obj = _sse_find(resp.body, rpc_id, True)
     elif resp.content_type == "application/json":
         try:
-            obj = json.loads(resp.body)
-        except ValueError:
+            obj = _load_reply(resp.body)
+        except (ValueError, RecursionError):
             obj = None
         if not (isinstance(obj, dict) and obj.get("id") == rpc_id and ("result" in obj or "error" in obj)):
             obj = None
@@ -405,8 +432,8 @@ def _jsonrpc_error(resp: "_net.HttpResponse") -> Optional[Dict[str, Any]]:
     """The error object when the body is a JSON-RPC error response (what the
     spec calls a recognized modern error), else None."""
     try:
-        obj = json.loads(resp.body)
-    except ValueError:
+        obj = _load_reply(resp.body)
+    except (ValueError, RecursionError):
         return None
     if (isinstance(obj, dict) and obj.get("jsonrpc") == "2.0" and isinstance(obj.get("error"), dict)
             and isinstance(obj["error"].get("code"), int)):
@@ -465,13 +492,42 @@ class McpClient:
         # token_for, scope, guard and lock are set by ragleap_integrations.tenancy.McpHub:
         # a per-request token, the scope events carry, a rate-limit check and a lock that
         # serializes this scope's requests. Without them nothing changes.
-        self.config = config
+        policy = config.policy
+        policy_snapshot = (
+            McpPolicy(
+                approve=policy.approve,
+                pre_approved=list(policy.pre_approved),
+                approve_scoped=policy.approve_scoped,
+            )
+            if policy is not None
+            else None
+        )
+        self.config = McpConfig(
+            servers=[
+                McpServerConfig(
+                    name=server.name,
+                    url=server.url,
+                    token=server.token,
+                    trust_annotations=server.trust_annotations,
+                )
+                for server in config.servers
+            ],
+            allowed_tools=list(config.allowed_tools),
+            max_result_chars=config.max_result_chars,
+            max_description_chars=config.max_description_chars,
+            max_schema_chars=config.max_schema_chars,
+            total_timeout=config.total_timeout,
+            op_timeout=config.op_timeout,
+            max_response_bytes=config.max_response_bytes,
+            policy=policy_snapshot,
+            on_event=config.on_event,
+        )
         self._token_for = token_for
         self._scope = scope
         self._guard = guard
         self._lock = lock
-        self._servers = {s.name: s for s in config.servers}
-        self._allowed = set(config.allowed_tools)
+        self._servers = {s.name: s for s in self.config.servers}
+        self._allowed = frozenset(self.config.allowed_tools)
         self._ids = itertools.count(1)
         self._eras: Dict[str, str] = {}
         self._transport = transport or self._default_transport
@@ -698,7 +754,15 @@ class McpClient:
                 if not isinstance(schema, dict) or schema.get("type") != "object":
                     out.skipped.append((key, "inputSchema is not an object schema"))
                     continue
-                if len(json.dumps(schema)) > cfg.max_schema_chars:
+                if not _within_json_depth(schema):
+                    out.skipped.append((key, "inputSchema is too deeply nested"))
+                    continue
+                try:
+                    schema_size = len(json.dumps(schema))
+                except (TypeError, ValueError, RecursionError):
+                    out.skipped.append((key, "inputSchema is invalid"))
+                    continue
+                if schema_size > cfg.max_schema_chars:
                     out.skipped.append((key, "inputSchema is too large"))
                     continue
                 try:
