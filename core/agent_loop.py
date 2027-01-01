@@ -387,14 +387,24 @@ def _flag_cancel(run_id: str) -> None:
         conn.close()
 
 
-_STALE_SQL = ("((status = 'running') OR (status = 'waiting_approval' AND NOT EXISTS "
-              "(SELECT 1 FROM autonomy_pending p WHERE p.action_id = agent_runs.pending_action_id))) "
-              "AND updated_at < now() - make_interval(secs => %s)")
+# A parent waiting on a delegate has no pending action of its own. Only its actual waiting_child step, linked to
+# a same-tenant child, can keep it alive: a pending child approval or a recent child save (including the terminal
+# save immediately before on_child_ended resumes the parent). The latter is bounded by the same stale limit.
+_STALE_SQL = ("updated_at < now() - make_interval(secs => %s) AND "
+              "(status = 'running' OR (status = 'waiting_approval' AND NOT EXISTS "
+              "(SELECT 1 FROM autonomy_pending p WHERE p.action_id = agent_runs.pending_action_id) AND NOT EXISTS "
+              "(SELECT 1 FROM agent_runs c WHERE agent_runs.pending_action_id IS NULL "
+              "AND c.parent_id = agent_runs.id AND c.tenant_id = agent_runs.tenant_id "
+              "AND agent_runs.steps @> jsonb_build_array(jsonb_build_object("
+              "'tool', 'delegate', 'status', 'waiting_child', 'child_run_id', c.id::text)) "
+              "AND (c.updated_at >= now() - make_interval(secs => %s) OR "
+              "(c.status = 'waiting_approval' AND EXISTS (SELECT 1 FROM autonomy_pending p "
+              "WHERE p.action_id = c.pending_action_id AND p.tenant_id = c.tenant_id))))))")
 
 
 def _sweep_one(run_id: str, status: str) -> bool:
     """Fail ONE stale run, in one conditional statement that repeats the whole test: a run that was saved in the meantime, or that
-    got its pending row back, is left alone. True when this call changed it."""
+    got its pending row back, or that is waiting for a live child, is left alone. True when this call changed it."""
     from core import subagents as _sub
     conn = get_connection()
     try:
@@ -402,7 +412,7 @@ def _sweep_one(run_id: str, status: str) -> bool:
         cur.execute("UPDATE agent_runs SET status = 'failed', updated_at = now(), summary = %s "
                     "WHERE id = %s AND status = %s AND " + _STALE_SQL + " RETURNING id",
                     (f"Stopped: this run was abandoned (no activity for over {_sub._idle_text(CANCEL_STALE_SECONDS)}, for example after a restart).",
-                     str(run_id), status, int(CANCEL_STALE_SECONDS)))
+                     str(run_id), status, int(CANCEL_STALE_SECONDS), int(CANCEL_STALE_SECONDS)))
         changed = cur.fetchone() is not None
         conn.commit()
         cur.close()
@@ -415,8 +425,10 @@ def sweep_stale_runs(limit: int = 50) -> int:
     """Fail the runs that have no live thread any more, so none stays 'running' or 'waiting_approval' for ever after a crash or a
     restart (nothing resumes a run; before this only the owner's cancel could clear one). A run counts as dead when it is 'running', or
     'waiting_approval' with no pending row for its action, and has not been saved for CANCEL_STALE_SECONDS (a claim of its approval
-    and every step restart that clock). Top-level runs are failed here; children go through subagents.reconcile_children of their
-    parent, which also gives their budget reservation back. Runs only on the scheduler leader. Returns how many runs it changed.
+    and every step restart that clock). A waiting parent is protected while its linked child has a pending approval or a recent
+    save, including a bounded window for the resume callback after a terminal save. Top-level runs are failed here; children go
+    through subagents.reconcile_children of their parent, which also gives their budget reservation back. Runs only on the
+    scheduler leader. Returns how many runs it changed.
     NOT covered: a run that is slower than the limit without saving (no tool call here is). Never raises."""
     from core import subagents as _sub
     swept, parents = 0, set()
@@ -425,7 +437,7 @@ def sweep_stale_runs(limit: int = 50) -> int:
         try:
             cur = conn.cursor()
             cur.execute("SELECT id, parent_id, role, status FROM agent_runs WHERE " + _STALE_SQL + " ORDER BY updated_at LIMIT %s",
-                        (int(CANCEL_STALE_SECONDS), int(limit)))
+                        (int(CANCEL_STALE_SECONDS), int(CANCEL_STALE_SECONDS), int(limit)))
             rows = cur.fetchall()
             conn.commit()
             cur.close()

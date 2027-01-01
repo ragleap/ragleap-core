@@ -377,6 +377,109 @@ def test_approving_the_child_action_finishes_the_child_and_resumes_the_parent(wo
     assert "Child sent it." in second.prompts[-2]
 
 
+
+def _age_waiting_tree(parent, child, seconds=7200):
+    sql("UPDATE agent_runs SET updated_at = now() - make_interval(secs => %s) WHERE id IN (%s, %s)",
+        (seconds, parent["id"], child["id"]))
+
+
+def test_stale_sweep_keeps_a_parent_through_late_child_approval_and_resume(world, monkeypatch):
+    from core import autonomy
+    real_send = autonomy._send_via_channel
+    during = []
+
+    def check_waiting():
+        assert agent_loop.get_run(parent["id"])["status"] == "waiting_approval"
+
+    def send(channel, target, content):
+        # The pending row has been claimed, but the child's clock has restarted.
+        assert not autonomy._pending_exists(aid)
+        assert agent_loop.sweep_stale_runs() == 0
+        check_waiting()
+        during.append("dispatch")
+        return real_send(channel, target, content)
+
+    monkeypatch.setattr(autonomy, "_send_via_channel", send)
+    real_end = subagents.on_child_ended
+
+    def end(run):
+        # The child's terminal save precedes the parent's resume callback.
+        assert agent_loop.get_run(child["id"])["status"] == "done"
+        assert agent_loop.sweep_stale_runs() == 0
+        check_waiting()
+        during.append("resume")
+        real_end(run)
+
+    monkeypatch.setattr(subagents, "on_child_ended", end)
+    out, _ = held(world, monkeypatch, [DONE, "Child ended.", DONE, "Parent done."])
+    parent, children = parent_and_children()
+    child = children[0]
+    aid = out["action_id"]
+    _age_waiting_tree(parent, child)
+    # Even an already selected stale candidate must be rechecked atomically.
+    assert agent_loop._sweep_one(parent["id"], "waiting_approval") is False
+    assert agent_loop.sweep_stale_runs() == 0
+    check_waiting()
+    assert agent_loop.get_run(child["id"])["status"] == "waiting_approval"
+    assert autonomy._pending_exists(aid)
+    assert "approved" in autonomy.process_approval_response("YES " + aid)
+    autonomy.process_approval_response("YES " + aid)
+    finished = agent_loop.get_run(parent["id"])
+    assert finished["status"] == "done" and finished["steps"][0]["status"] == "executed"
+    assert finished["summary"] == "Parent done."
+    assert during == ["dispatch", "resume"] and len(world["sent"]) == 1
+    assert agent_loop.sweep_stale_runs() == 0
+    assert not any(event == "agent_run_swept" for event, _ in world["audit"])
+
+
+@pytest.mark.parametrize("state", ["running", "waiting_approval", "done"])
+def test_stale_parent_waiting_for_a_dead_child_is_still_swept(world, monkeypatch, state):
+    out, _ = held(world, monkeypatch, [])
+    parent, children = parent_and_children()
+    child = children[0]
+    sql("DELETE FROM autonomy_pending WHERE action_id = %s", (out["action_id"],))
+    sql("UPDATE agent_runs SET status = %s WHERE id = %s", (state, child["id"]))
+    _age_waiting_tree(parent, child)
+    agent_loop.sweep_stale_runs()
+    assert agent_loop.get_run(parent["id"])["status"] == "failed"
+    assert agent_loop.get_run(child["id"])["status"] == ("done" if state == "done" else "failed")
+    if state != "done":
+        assert sql("SELECT reserved_tokens FROM agent_runs WHERE id = %s", (child["id"],), fetch=True)[0][0] == 0
+    assert agent_loop.sweep_stale_runs() == 0
+
+
+def test_recent_terminal_child_does_not_protect_an_abandoned_parent_forever(world, monkeypatch):
+    out, _ = held(world, monkeypatch, [])
+    parent, children = parent_and_children()
+    child = children[0]
+    _age_waiting_tree(parent, child)
+    sql("DELETE FROM autonomy_pending WHERE action_id = %s", (out["action_id"],))
+    sql("UPDATE agent_runs SET status = 'done', updated_at = now() WHERE id = %s", (child["id"],))
+    assert agent_loop.sweep_stale_runs() == 0
+    assert agent_loop.get_run(parent["id"])["status"] == "waiting_approval"
+    _age_waiting_tree(parent, child)
+    assert agent_loop.sweep_stale_runs() == 1
+    assert agent_loop.get_run(parent["id"])["status"] == "failed"
+
+
+@pytest.mark.parametrize("mismatch", ["step_id", "parent_id", "tenant"])
+def test_unrelated_pending_child_cannot_keep_a_stale_parent_alive(world, monkeypatch, mismatch):
+    held(world, monkeypatch, [])
+    parent, children = parent_and_children()
+    child = children[0]
+    if mismatch == "step_id":
+        parent["steps"][0]["child_run_id"] = "00000000-0000-0000-0000-000000000000"
+        agent_loop._save(parent)
+    elif mismatch == "parent_id":
+        sql("UPDATE agent_runs SET parent_id = %s WHERE id = %s",
+            ("00000000-0000-0000-0000-000000000000", child["id"]))
+    else:
+        sql("UPDATE agent_runs SET tenant_id = 'other-test-tenant' WHERE id = %s", (child["id"],))
+    _age_waiting_tree(parent, child)
+    agent_loop.sweep_stale_runs()
+    assert agent_loop.get_run(parent["id"])["status"] == "failed"
+    assert agent_loop.get_run(child["id"])["status"] == "waiting_approval"
+
 def test_rejecting_the_child_action_lets_the_parent_go_on(world, monkeypatch):
     out, second = held(world, monkeypatch, [DONE, "Parent summary."])
     agent_loop.on_resolved(out["action_id"], False, "")
@@ -387,7 +490,10 @@ def test_rejecting_the_child_action_lets_the_parent_go_on(world, monkeypatch):
 
 def test_cancelling_the_parent_while_on_hold_cancels_the_child_and_nothing_resumes(world, monkeypatch):
     out, _ = held(world, monkeypatch, [DONE, "never used"])
-    res = agent_loop.cancel_run(parent_and_children()[0]["id"])
+    parent, children = parent_and_children()
+    _age_waiting_tree(parent, children[0])
+    assert agent_loop.sweep_stale_runs() == 0
+    res = agent_loop.cancel_run(parent["id"])
     parent, children = parent_and_children()
     assert len(res["cancelled"]) == 2 and parent["status"] == "cancelled" and children[0]["status"] == "cancelled"
     before = world["spawned"]
