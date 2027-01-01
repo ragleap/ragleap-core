@@ -7,7 +7,14 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- `McpClient` now snapshots validated server credentials, allowlists, policies, and limits at construction.
+- `McpClient` now takes its own copy of the configuration (servers, tokens,
+  allowlist, policy and limits) at construction (pull request 2576, by AmDeep).
+  Behaviour change: editing the original config or policy afterwards, for
+  example removing a `pre_approved` entry, no longer affects an existing client.
+- Deeply nested MCP JSON replies are handled as bad responses, and tool schemas
+  nested more than 64 levels are skipped (pull request 2578, by AmDeep).
+- The HTTPS transport now refuses invalid timeouts and response-size limits
+  before DNS resolution (pull request 2616, by AmDeep).
 - `RateLimit` now refuses a `per_seconds` that is NaN, infinite or too large for
   a float, with `McpConfigError` (pull request 2488, by AmDeep).
 - `McpConfig` now checks limits by type (pull request 2489, by AmDeep):
