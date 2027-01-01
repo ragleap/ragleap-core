@@ -1,5 +1,7 @@
 """Meta documents are tested using fake webhook requests and fake Graph responses only."""
+import asyncio
 import json
+import threading
 import uuid
 
 from unittest.mock import patch
@@ -7,8 +9,9 @@ from unittest.mock import patch
 import pytest
 
 from channels.whatsapp import documents as wd
-from core import autonomy, channel_documents, channel_tenant, http_client
-from test_whatsapp_meta import TEST_BODY, _call_post, _meta_config, _sign
+from core import autonomy, channel_documents, channel_tenant, http_client, tenant
+from test_whatsapp_meta import (TEST_BODY, _MetaJsonRequest, _call_post,
+                                _meta_config, _route, _sign)
 
 OWNER = "15551234567"
 PHONE = "111222333"
@@ -64,6 +67,52 @@ def test_signed_owner_document_reaches_shared_ingest(owner):
     add.assert_called_once_with("note.txt", b"abc")
     send.assert_called_once_with(OWNER, "Added note.txt")
     ask.assert_not_called()
+
+
+def test_signed_document_ingest_keeps_webhook_event_loop_responsive(owner):
+    """A pending synchronous ingest must not block another coroutine."""
+    body = json.loads(TEST_BODY)
+    body["entry"][0]["changes"][0]["value"]["messages"] = [DOC]
+    raw = json.dumps(body).encode()
+    request = _MetaJsonRequest(raw, {"x-hub-signature-256": _sign(raw)})
+    metadata = Response(payload={"id": MEDIA, "file_size": 3, "url": URL})
+    file = Response(parts=(b"abc",))
+
+    async def exercise():
+        loop = asyncio.get_running_loop()
+        loop_thread = threading.get_ident()
+        started = asyncio.Event()
+        release = threading.Event()
+
+        def ingest(name, data):
+            assert threading.get_ident() != loop_thread
+            assert tenant.current_tenant() == "test-tenant"
+            assert (name, data) == ("note.txt", b"abc")
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(timeout=5), "event loop failed to release ingestion"
+            return "Added note.txt"
+
+        with tenant.use_tenant("test-tenant"), _meta_config(), \
+             patch.object(wd.http_client, "request", side_effect=[metadata, file]), \
+             patch.object(channel_documents, "add_document", side_effect=ingest) as add, \
+             patch("channels.whatsapp.router.send_whatsapp_message") as send, \
+             patch("channels.whatsapp.router.handle_incoming_message") as ask:
+            task = asyncio.create_task(_route("POST")(request))
+            try:
+                # This coroutine can progress while ingestion is waiting in a worker.
+                await asyncio.wait_for(started.wait(), timeout=5)
+                assert not task.done()
+                send.assert_not_called()
+            finally:
+                release.set()
+                result = await task
+            assert result == {"ok": True}
+            add.assert_called_once_with("note.txt", b"abc")
+            send.assert_called_once_with(OWNER, "Added note.txt")
+            ask.assert_not_called()
+            assert tenant.current_tenant() == "test-tenant"
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("url", [
