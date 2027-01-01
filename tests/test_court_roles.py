@@ -145,3 +145,10 @@ def test_a_claim_longer_than_the_run_takes_is_a_bad_reply_not_a_silent_loss():
         built = roles.build(*setup("one"), lambda *a: {"ok": True, "text": reply})
         built["answer"]("q", [], [])
         assert built["calls"][0]["outcome"] == outcome, size
+
+
+@pytest.mark.parametrize("copied", ["the short answer only", "...", " The Short Answer. "])
+def test_a_copied_placeholder_is_never_an_answer(copied):
+    reply = json.dumps({"text": "Co-occurrence does not prove causation.", "value": copied})
+    built = roles.build(*setup("one"), lambda *a: {"ok": True, "text": reply})
+    assert "value" not in built["answer"]("q", [], [])
