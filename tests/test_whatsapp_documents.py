@@ -1,5 +1,6 @@
 """Meta documents are tested using fake webhook requests and fake Graph responses only."""
 import json
+import uuid
 
 from unittest.mock import patch
 
@@ -195,12 +196,16 @@ def test_bad_graph_response_never_downloads(owner, metadata):
 
 
 def test_network_error_keeps_untrusted_url_and_token_out_of_reply_and_logs(owner, caplog):
-    secret = "not-for-reply-or-logs"
-    with _meta_config(), patch.object(wd.requests, "get", side_effect=RuntimeError(secret)), \
+    marker = uuid.uuid4().hex
+    private_url = f"{URL}&private={marker}"
+    error = RuntimeError(f"Bearer {marker}: {private_url}")
+    with _meta_config(META_ACCESS_TOKEN=marker), patch.object(wd.requests, "get", side_effect=error) as get, \
          patch("channels.whatsapp.router.send_whatsapp_message") as send:
         _webhook(DOC)
+    assert get.call_args.kwargs["headers"]["Authorization"] == f"Bearer {marker}"
     send.assert_called_once_with(OWNER, wd._DOWNLOAD_FAILED)
-    assert secret not in caplog.text
+    assert marker not in caplog.text
+    assert private_url not in caplog.text
 
 
 def test_other_provider_cannot_use_meta_document_commands(owner):
