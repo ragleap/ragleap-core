@@ -46,6 +46,39 @@ spec:
           serviceAccountName: ragleap-neo4j-backup
           restartPolicy: OnFailure
           initContainers:
+            # Check the same backup PVC used by the dump before stopping Neo4j.
+            # This is a minimum free-space floor, not a guarantee the dump fits.
+            - name: backup-space-preflight
+              image: busybox:1.36
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  minimum=${BACKUP_MIN_FREE_KIB:-1024}
+                  case "$minimum" in
+                    *[!0-9]*) echo "BACKUP_MIN_FREE_KIB must be a positive integer" >&2; exit 1 ;;
+                  esac
+                  if ! [ "$minimum" -gt 0 ] 2>/dev/null; then
+                    echo "BACKUP_MIN_FREE_KIB must be a positive integer" >&2
+                    exit 1
+                  fi
+                  if ! usage=$(LC_ALL=C df -Pk /backups); then
+                    echo "Cannot measure free disk space on /backups" >&2
+                    exit 1
+                  fi
+                  available=$(printf '%s\n' "$usage" | awk 'NR == 2 {print $4}')
+                  case "$available" in
+                    ""|*[!0-9]*) echo "Cannot measure free disk space on /backups" >&2; exit 1 ;;
+                  esac
+                  if ! [ "$available" -ge "$minimum" ] 2>/dev/null; then
+                    echo "Not enough free disk space on /backups: ${available} KiB available, ${minimum} KiB required" >&2
+                    exit 1
+                  fi
+              volumeMounts:
+                - name: backup-data
+                  mountPath: /backups
+                  readOnly: true
             - name: scale-down
               image: alpine/kubectl:1.37.2
               command:
