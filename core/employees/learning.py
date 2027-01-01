@@ -114,11 +114,8 @@ def auto_learn_from_all():
         finally:
             conn.close()
 
-        recent = memory.tag_search(["learned_pattern", "approval", "lead", "mail", "voice"], top_k=10)
-        recent = [r for r in recent if r.get("importance", 0) >= 0.75]
-        if recent:
-            learned_texts = [r.get("summary") or r["text_content"][:150] for r in recent]
-            parts.append("RECENTLY LEARNED:\n" + "\n".join(learned_texts))
+        # Learned interactions and approvals are not copied here: they can carry an outsider's words, and this profile is
+        # trusted context. They reach a role as marked notes (memory.format_context).
 
         if not parts:
             return
