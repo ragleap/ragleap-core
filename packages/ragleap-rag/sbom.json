@@ -278,7 +278,7 @@
       "version": "1.4.0"
     },
     {
-      "bom-ref": "attrs==26.1.0",
+      "bom-ref": "attrs==26.2.0",
       "description": "Classes Without Boilerplate",
       "externalReferences": [
         {
@@ -290,11 +290,6 @@
           "comment": "from packaging metadata Project-URL: Funding",
           "type": "other",
           "url": "https://github.com/sponsors/hynek"
-        },
-        {
-          "comment": "from packaging metadata Project-URL: Tidelift",
-          "type": "other",
-          "url": "https://tidelift.com/subscription/pkg/pypi-attrs?utm_source=pypi-attrs&utm_medium=pypi"
         },
         {
           "comment": "from packaging metadata Project-URL: Changelog",
@@ -316,9 +311,9 @@
         }
       ],
       "name": "attrs",
-      "purl": "pkg:pypi/attrs@26.1.0",
+      "purl": "pkg:pypi/attrs@26.2.0",
       "type": "library",
-      "version": "26.1.0"
+      "version": "26.2.0"
     },
     {
       "bom-ref": "beautifulsoup4==4.15.0",
@@ -1602,7 +1597,7 @@
       "version": "2.18.4"
     },
     {
-      "bom-ref": "huggingface_hub==2.8.0",
+      "bom-ref": "huggingface_hub==2.9.0",
       "description": "Client library to download and publish models, datasets and other repos on the huggingface.co hub",
       "externalReferences": [
         {
@@ -1626,9 +1621,9 @@
         }
       ],
       "name": "huggingface_hub",
-      "purl": "pkg:pypi/huggingface-hub@2.8.0",
+      "purl": "pkg:pypi/huggingface-hub@2.9.0",
       "type": "library",
-      "version": "2.8.0"
+      "version": "2.9.0"
     },
     {
       "bom-ref": "hyperframe==6.2.1",
@@ -2206,7 +2201,7 @@
       "version": "1.32.0"
     },
     {
-      "bom-ref": "openai==3.76.1",
+      "bom-ref": "openai==3.77.0",
       "description": "The official Python library for the openai API",
       "externalReferences": [
         {
@@ -2229,9 +2224,9 @@
         }
       ],
       "name": "openai",
-      "purl": "pkg:pypi/openai@3.76.1",
+      "purl": "pkg:pypi/openai@3.77.0",
       "type": "library",
-      "version": "3.76.1"
+      "version": "3.77.0"
     },
     {
       "bom-ref": "openpyxl==3.1.5",
@@ -4336,7 +4331,7 @@
       "version": "2.0.2"
     },
     {
-      "bom-ref": "xlsxwriter==3.3.7",
+      "bom-ref": "xlsxwriter==3.3.8",
       "description": "A Python module for creating Excel XLSX files.",
       "externalReferences": [
         {
@@ -4374,9 +4369,9 @@
         }
       ],
       "name": "xlsxwriter",
-      "purl": "pkg:pypi/xlsxwriter@3.3.7",
+      "purl": "pkg:pypi/xlsxwriter@3.3.8",
       "type": "library",
-      "version": "3.3.7"
+      "version": "3.3.8"
     }
   ],
   "dependencies": [
@@ -4432,7 +4427,7 @@
       "ref": "arrow==1.4.0"
     },
     {
-      "ref": "attrs==26.1.0"
+      "ref": "attrs==26.2.0"
     },
     {
       "dependsOn": [
@@ -4680,7 +4675,7 @@
         "tqdm==4.70.2",
         "typing_extensions==4.16.0"
       ],
-      "ref": "huggingface_hub==2.8.0"
+      "ref": "huggingface_hub==2.9.0"
     },
     {
       "ref": "hyperframe==6.2.1"
@@ -4714,7 +4709,7 @@
     },
     {
       "dependsOn": [
-        "attrs==26.1.0",
+        "attrs==26.2.0",
         "fqdn==1.6.0",
         "idna==3.22",
         "isoduration==20.11.0",
@@ -4793,7 +4788,7 @@
         "urllib3==2.8.1",
         "websockets==17.4"
       ],
-      "ref": "openai==3.76.1"
+      "ref": "openai==3.77.0"
     },
     {
       "dependsOn": [
@@ -4829,7 +4824,7 @@
         "pytz==2026.6",
         "tzdata==2026.6",
         "xlrd==2.0.2",
-        "xlsxwriter==3.3.7"
+        "xlsxwriter==3.3.8"
       ],
       "ref": "pandas==3.1.2"
     },
@@ -4967,7 +4962,7 @@
         "lxml==6.2.1",
         "pillow==13.0.0",
         "typing_extensions==4.16.0",
-        "xlsxwriter==3.3.7"
+        "xlsxwriter==3.3.8"
       ],
       "ref": "python-pptx==1.0.2"
     },
@@ -4997,7 +4992,7 @@
     },
     {
       "dependsOn": [
-        "attrs==26.1.0",
+        "attrs==26.2.0",
         "rpds-py==2026.9.1",
         "typing_extensions==4.16.0"
       ],
@@ -5039,12 +5034,12 @@
         "beautifulsoup4==4.15.0",
         "faiss-cpu==1.16.1",
         "google-genai==3.12.0",
-        "huggingface_hub==2.8.0",
+        "huggingface_hub==2.9.0",
         "jsonschema==4.26.0",
         "lxml_html_clean==0.4.9",
         "odfpy==1.4.1",
         "onnxruntime==1.32.0",
-        "openai==3.76.1",
+        "openai==3.77.0",
         "openpyxl==3.1.5",
         "pandas==3.1.2",
         "pillow==13.0.0",
@@ -5106,7 +5101,7 @@
     },
     {
       "dependsOn": [
-        "huggingface_hub==2.8.0"
+        "huggingface_hub==2.9.0"
       ],
       "ref": "tokenizers==1.0.1"
     },
@@ -5186,7 +5181,7 @@
       "ref": "xlrd==2.0.2"
     },
     {
-      "ref": "xlsxwriter==3.3.7"
+      "ref": "xlsxwriter==3.3.8"
     }
   ],
   "metadata": {
@@ -5225,9 +5220,9 @@
       ],
       "name": "ragleap-rag",
       "type": "library",
-      "version": "0.17.0"
+      "version": "0.18.0"
     },
-    "timestamp": "2026-12-30T10:18:54.525626+00:00",
+    "timestamp": "2027-01-01T07:35:34.535723+00:00",
     "tools": {
       "components": [
         {
@@ -5331,7 +5326,7 @@
       ]
     }
   },
-  "serialNumber": "urn:uuid:9a207f79-90c8-4eff-a3a7-5eff67e996f1",
+  "serialNumber": "urn:uuid:35f79784-7132-47b2-88fe-f595c4b10911",
   "version": 1,
   "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
   "bomFormat": "CycloneDX",
