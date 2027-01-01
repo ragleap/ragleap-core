@@ -1,0 +1,211 @@
+"""Meta documents are tested using fake webhook requests and fake Graph responses only."""
+import json
+
+from unittest.mock import patch
+
+import pytest
+
+from channels.whatsapp import documents as wd
+from core import autonomy, channel_documents, channel_tenant
+from test_whatsapp_meta import TEST_BODY, _call_post, _meta_config, _sign
+
+OWNER = "15551234567"
+PHONE = "111222333"
+MEDIA = "123456"
+URL = "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=123456"
+GRAPH = "https://graph.facebook.com/v24.0/123456"
+DOC = {"from": OWNER, "type": "document", "document": {"id": MEDIA, "filename": "note.txt"}}
+
+
+class Response:
+    def __init__(self, *, status=200, payload=None, parts=()):
+        self.status_code = status
+        self.payload = payload
+        self.parts = parts
+        self.closed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.closed = True
+
+    def json(self):
+        return self.payload
+
+    def iter_content(self, chunk_size):
+        assert chunk_size == 65536
+        yield from self.parts
+
+
+def _webhook(message, *, signed=True, phone=PHONE):
+    body = json.loads(TEST_BODY)
+    value = body["entry"][0]["changes"][0]["value"]
+    value["messages"] = [message]
+    value["metadata"]["phone_number_id"] = phone
+    raw = json.dumps(body).encode()
+    return _call_post({"x-hub-signature-256": _sign(raw)} if signed else {}, body=raw)
+
+
+@pytest.fixture
+def owner(monkeypatch):
+    monkeypatch.setenv("CHANNEL_DOCUMENTS_ENABLED", "true")
+    monkeypatch.setattr(autonomy, "get_autonomy_settings",
+                        lambda: {"approval_channel": "whatsapp", "approval_target": "+1 555-123-4567"})
+
+
+def test_signed_owner_document_reaches_shared_ingest(owner):
+    metadata = Response(payload={"id": MEDIA, "file_size": "3", "url": URL})
+    file = Response(parts=(b"a", b"bc"))
+    with _meta_config(), patch.object(wd.requests, "get", side_effect=[metadata, file]) as get, \
+         patch.object(channel_documents, "add_document", return_value="Added note.txt") as add, \
+         patch("channels.whatsapp.router.send_whatsapp_message") as send, \
+         patch("channels.whatsapp.router.handle_incoming_message") as ask:
+        assert _webhook(DOC) == {"ok": True}
+    assert get.call_count == 2
+    headers = {"Authorization": "Bearer EAAG-test-access-token"}
+    assert get.call_args_list[0].args == (GRAPH,)
+    assert get.call_args_list[0].kwargs == {"params": {"phone_number_id": PHONE}, "headers": headers,
+                                            "timeout": 30, "allow_redirects": False}
+    assert get.call_args_list[1].args == (URL,)
+    assert get.call_args_list[1].kwargs == {"headers": headers, "timeout": 60, "stream": True,
+                                            "allow_redirects": False}
+    assert metadata.closed and file.closed
+    add.assert_called_once_with("note.txt", b"abc")
+    send.assert_called_once_with(OWNER, "Added note.txt")
+    ask.assert_not_called()
+
+
+@pytest.mark.parametrize("url", [
+    "http://lookaside.fbsbx.com/file", "https://lookaside.fbsbx.com.evil.test/file",
+    "https://evil.test@lookaside.fbsbx.com/file", "https://lookaside.fbsbx.com:443/file",
+    "https://lookaside.fbsbx.com./file", "https://127.0.0.1/file",
+    "https://lookaside.fbsbx.com\\@evil.test/file", "https://lookaside.fbsbx.com/file#fragment",
+    "https://lookaside.fbsbx.com/file\n", "https://sub.lookaside.fbsbx.com/file",
+    "https://graph.facebook.com/file", None,
+])
+def test_unapproved_download_url_never_receives_bearer_token(owner, url):
+    with _meta_config(), patch.object(wd.requests, "get", return_value=Response(payload={
+            "id": MEDIA, "file_size": 3, "url": url})) as get, \
+         patch.object(channel_documents, "add_document") as add, \
+         patch("channels.whatsapp.router.send_whatsapp_message") as send:
+        assert _webhook(DOC) == {"ok": True}
+    assert get.call_count == 1
+    add.assert_not_called()
+    send.assert_called_once_with(OWNER, wd._DOWNLOAD_FAILED)
+
+
+@pytest.mark.parametrize("size", [None, True, 0, -1, 1.5, 20 * 1024 * 1024 + 1])
+def test_invalid_advertised_size_stops_before_download(owner, size):
+    with _meta_config(), patch.object(wd.requests, "get", return_value=Response(payload={
+            "id": MEDIA, "file_size": size, "url": URL})) as get, \
+         patch.object(channel_documents, "add_document") as add, \
+         patch("channels.whatsapp.router.send_whatsapp_message") as send:
+        _webhook(DOC)
+    assert get.call_count == 1
+    add.assert_not_called()
+    assert "file" in send.call_args.args[1]
+
+
+@pytest.mark.parametrize("status,parts", [(302, ()), (200, (b"ab",)), (200, (b"abcd",)),
+                                         (200, (b"ab", b"cd"))])
+def test_download_rejects_redirect_or_size_mismatch(owner, status, parts):
+    first = Response(payload={"id": MEDIA, "file_size": 3, "url": URL})
+    second = Response(status=status, parts=parts)
+    with _meta_config(), patch.object(wd.requests, "get", side_effect=[first, second]) as get, \
+         patch.object(channel_documents, "add_document") as add, \
+         patch("channels.whatsapp.router.send_whatsapp_message") as send:
+        _webhook(DOC)
+    assert get.call_count == 2 and second.closed
+    add.assert_not_called()
+    send.assert_called_once_with(OWNER, wd._DOWNLOAD_FAILED)
+
+
+@pytest.mark.parametrize("change", [
+    {"from": "15551234568"}, {"group_id": "group"}, {"recipient_type": "group"},
+    {"from": ""}, {"from": "15551234567@g.us"}, {"type": "image"}, {"document": None},
+])
+def test_ineligible_messages_do_not_download(owner, change):
+    with _meta_config(), patch.object(wd.requests, "get") as get, \
+         patch("channels.whatsapp.router.send_whatsapp_message") as send:
+        assert _webhook({**DOC, **change}) == {"ok": True}
+    get.assert_not_called()
+    send.assert_not_called()
+
+
+def test_disabled_unsigned_wrong_phone_and_failed_tenant(monkeypatch):
+    monkeypatch.setattr(autonomy, "get_autonomy_settings",
+                        lambda: {"approval_channel": "whatsapp", "approval_target": OWNER})
+    with _meta_config(), patch.object(wd.requests, "get") as get, \
+         patch("channels.whatsapp.router.send_whatsapp_message") as send:
+        _webhook(DOC)  # disabled by default
+        monkeypatch.setenv("CHANNEL_DOCUMENTS_ENABLED", "true")
+        monkeypatch.setenv("WHATSAPP_ALLOW_UNSIGNED", "true")
+        _webhook(DOC, signed=False)
+        _webhook(DOC, phone="999")
+        with patch.object(channel_tenant, "for_sender", side_effect=channel_tenant.LookupFailed):
+            _webhook(DOC)
+    get.assert_not_called()
+    send.assert_not_called()
+
+
+def test_list_and_delete_share_owner_gate_and_approval(owner):
+    def text(body):
+        return {"from": OWNER, "type": "text", "text": {"body": body}}
+    with _meta_config(), patch.object(channel_documents, "list_text", return_value="list") as listing, \
+         patch.object(channel_documents, "_rows", return_value=[{
+             "id": "abcdef12-3456-1234-1234-123456789012", "filename": "note.txt", "chunks": 2,
+         }]), patch.object(autonomy, "execute_or_request", return_value={"status": "pending_approval"}) as gate, \
+         patch("channels.whatsapp.router.send_whatsapp_message") as send, \
+         patch("channels.whatsapp.router.handle_incoming_message") as ask:
+        assert _webhook(text("/documents")) == {"ok": True}
+        assert _webhook(text("/delete_document abcdef12")) == {"ok": True}
+        assert _webhook({**text("/documents"), "from": "15551234568"}) == {"ok": True}
+    listing.assert_called_once_with()
+    assert gate.call_count == 1
+    action, channel, target, content = gate.call_args.args
+    assert (action, channel, target) == ("delete_document", "document_delete", "abcdef12-3456-1234-1234-123456789012")
+    assert json.loads(content)["filename"] == "note.txt"
+    assert send.call_args_list[0].args == (OWNER, "list")
+    assert "Nothing is deleted until you approve." in send.call_args_list[1].args[1]
+    ask.assert_called_once_with("15551234568", "/documents")
+
+
+@pytest.mark.parametrize("document", [{"filename": "exe.exe", "id": MEDIA},
+                                      {"filename": "note.txt", "id": "123/../../etc"},
+                                      {"filename": "note.txt", "id": MEDIA + "?"}])
+def test_invalid_name_or_media_id_is_rejected_without_graph_call(owner, document):
+    with _meta_config(), patch.object(wd.requests, "get") as get, \
+         patch("channels.whatsapp.router.send_whatsapp_message") as send:
+        _webhook({**DOC, "document": document})
+    get.assert_not_called()
+    send.assert_called_once()
+
+
+@pytest.mark.parametrize("metadata", [
+    Response(status=302), Response(payload=None),
+    Response(payload={"id": "999", "file_size": 3, "url": URL}),
+])
+def test_bad_graph_response_never_downloads(owner, metadata):
+    with _meta_config(), patch.object(wd.requests, "get", return_value=metadata) as get, \
+         patch("channels.whatsapp.router.send_whatsapp_message") as send:
+        _webhook(DOC)
+    assert get.call_count == 1
+    send.assert_called_once_with(OWNER, wd._DOWNLOAD_FAILED)
+
+
+def test_network_error_keeps_untrusted_url_and_token_out_of_reply_and_logs(owner, caplog):
+    secret = "not-for-reply-or-logs"
+    with _meta_config(), patch.object(wd.requests, "get", side_effect=RuntimeError(secret)), \
+         patch("channels.whatsapp.router.send_whatsapp_message") as send:
+        _webhook(DOC)
+    send.assert_called_once_with(OWNER, wd._DOWNLOAD_FAILED)
+    assert secret not in caplog.text
+
+
+def test_other_provider_cannot_use_meta_document_commands(owner):
+    from channels.whatsapp import router
+    with _meta_config(), patch.object(router, "WHATSAPP_PROVIDER", "twilio"), \
+         patch.object(wd.requests, "get") as get:
+        assert wd.handle(DOC, {"phone_number_id": PHONE}, signed=True) is False
+    get.assert_not_called()
