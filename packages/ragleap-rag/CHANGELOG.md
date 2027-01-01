@@ -27,6 +27,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tenant document listing now stops after the requested page and avoids scanning the catalog for a zero limit.
 - `TextChunker` rejects invalid chunk sizes and overlaps instead of silently replacing zero or failing later.
 
+- Tenant document ownership checks use direct backend metadata lookups when supported, with a fail-closed custom-backend fallback. Pgvector lookups treat malformed UUIDs as missing documents.
+
 ### Security
 
 - Query rewrite fallback logs report exception types without copying provider error messages.
