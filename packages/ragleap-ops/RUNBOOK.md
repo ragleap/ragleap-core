@@ -229,13 +229,22 @@ a `1006.9G` volume -- confirming the pattern genuinely works.
 
 ### Neo4j backup (`ragleap-neo4j-backup`)
 
-More involved -- this job **scales `ragleap-neo4j` to 0 replicas
-first** (via a dedicated `ragleap-neo4j-backup` ServiceAccount/Role),
-takes the dump, and does not automatically scale it back up (the job
-only scales down; nothing in this CronJob restores replicas). **If a
-neo4j backup job fails partway through, this is now handled
-automatically -- see below -- but it's still worth knowing how to
-check manually:**
+Before stopping Neo4j, the `backup-space-preflight` init container
+checks available space on the same `ragleap-backup-data` PVC that
+receives the dump. Set `BACKUP_MIN_FREE_KIB` on that init container to a
+positive integer reflecting expected dump size and spare capacity
+(default 1024 KiB, a floor, not a guarantee the entire dump fits).
+A low or unreadable capacity, or an invalid threshold, stops the init
+sequence before the scale-down command is reached. Check its logs
+with `kubectl logs -n ragleap-core <backup-pod> -c backup-space-preflight`
+(use `--previous` if the failed container has restarted). This check
+does not reserve space; other jobs can consume capacity after it runs.
+
+After the check succeeds, the job **scales `ragleap-neo4j` to 0 replicas**
+(via a dedicated `ragleap-neo4j-backup` ServiceAccount/Role) and takes the
+dump. If the backup fails partway through, the scale-up watcher normally
+restores replicas (see below), but it's still worth knowing how to check
+manually:
 
 ```bash
 kubectl get deployment -n ragleap-core ragleap-neo4j
