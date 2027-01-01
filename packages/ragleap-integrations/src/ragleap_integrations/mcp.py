@@ -143,6 +143,24 @@ def _has_control_chars(value: str) -> bool:
     return any(ord(c) < 32 or ord(c) == 127 for c in value)
 
 
+def _within_json_depth(value: Any, max_depth: int = 64) -> bool:
+    """Bound nested containers before recursive JSON/schema operations."""
+    stack = [(value, 0)]
+    seen = set()
+    while stack:
+        current, depth = stack.pop()
+        if depth > max_depth:
+            return False
+        if isinstance(current, (dict, list)):
+            identity = id(current)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            children = current.values() if isinstance(current, dict) else current
+            stack.extend((child, depth + 1) for child in children)
+    return True
+
+
 @dataclass
 class McpServerConfig:
     """One remote MCP server. url must be https to a public host (checked
@@ -367,7 +385,7 @@ def _sse_find(data: bytes, rpc_id: int, final: bool) -> Optional[Dict[str, Any]]
             continue
         try:
             obj = json.loads("\n".join(parts))
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(obj, dict) and obj.get("id") == rpc_id and ("result" in obj or "error" in obj):
             return obj
@@ -381,7 +399,7 @@ def _rpc_from_response(resp: "_net.HttpResponse", rpc_id: int) -> Dict[str, Any]
     elif resp.content_type == "application/json":
         try:
             obj = json.loads(resp.body)
-        except ValueError:
+        except (ValueError, RecursionError):
             obj = None
         if not (isinstance(obj, dict) and obj.get("id") == rpc_id and ("result" in obj or "error" in obj)):
             obj = None
@@ -406,7 +424,7 @@ def _jsonrpc_error(resp: "_net.HttpResponse") -> Optional[Dict[str, Any]]:
     spec calls a recognized modern error), else None."""
     try:
         obj = json.loads(resp.body)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if (isinstance(obj, dict) and obj.get("jsonrpc") == "2.0" and isinstance(obj.get("error"), dict)
             and isinstance(obj["error"].get("code"), int)):
@@ -727,7 +745,15 @@ class McpClient:
                 if not isinstance(schema, dict) or schema.get("type") != "object":
                     out.skipped.append((key, "inputSchema is not an object schema"))
                     continue
-                if len(json.dumps(schema)) > cfg.max_schema_chars:
+                if not _within_json_depth(schema):
+                    out.skipped.append((key, "inputSchema is too deeply nested"))
+                    continue
+                try:
+                    schema_size = len(json.dumps(schema))
+                except (TypeError, ValueError, RecursionError):
+                    out.skipped.append((key, "inputSchema is invalid"))
+                    continue
+                if schema_size > cfg.max_schema_chars:
                     out.skipped.append((key, "inputSchema is too large"))
                     continue
                 try:
