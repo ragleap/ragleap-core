@@ -134,3 +134,14 @@ def test_the_judge_is_shown_only_the_claim_text_at_the_claim_stage():
     assert seen[-1] == "Question: How many?\nClaim: There are 84.\nDocuments:\nE1: A fact."
     assert built["relevance"]("defense", "Why?", {"claim": "c", "answer": "a"}, evidence)
     assert '"answer": "a"' in seen[-1] and "Candidate (defense)" in seen[-1]
+
+
+def test_a_claim_longer_than_the_run_takes_is_a_bad_reply_not_a_silent_loss():
+    from core.court import run as run_module
+    assert roles.MAX_CLAIM == run_module.MAX_TEXT
+    assert "under 300 characters" in roles._ASK["answer"]
+    for size, outcome in ((400, "ok"), (401, "bad_output")):
+        reply = json.dumps({"text": "x" * size})
+        built = roles.build(*setup("one"), lambda *a: {"ok": True, "text": reply})
+        built["answer"]("q", [], [])
+        assert built["calls"][0]["outcome"] == outcome, size
