@@ -14,6 +14,8 @@ does the arithmetic. Which numbers go into the formula is still the model's choi
 too many places is rounded and marked, "33.333333333333 (rounded)", with at most 30 places. A nonzero one that would read 0 is refused.
 With `second(problem, evidence)` (needs `final=True`), a run that would close asks a second agent, which sees no claim, for its own value;
 unless it equals the "value" of the final answer (a worked-out one is the exact value) the run is "cannot decide". Agreement lowers the risk of a wrong close, it is not proof.
+With host opt-in strict_value_binding=True, an explicit short final value must be supported by its calculation-resolved claim (value_binding.py).
+By default the surface check is off; an admitted short value is recorded as unchecked, not semantically verified.
 With `final=True`, the problem itself is also a question (id "final"), so the run has to answer what was asked, not only its parts.
 With `bench`, distinct host-configured judge families vote on a closed run, and `proof.admit_verdict` checks the verdict."""
 import re
@@ -21,7 +23,7 @@ from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
-from core.court import closure, counterevidence, critic_proposals, crossexam, forensics, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies
+from core.court import closure, counterevidence, critic_proposals, crossexam, forensics, hypothesis_proposals, ledger, package_flow, proof, prooflog, rods, strategies, value_binding
 from core.court import tokens as tokens_
 from core.court import role_provenance
 from core.court import packages as work
@@ -368,7 +370,7 @@ def _cross_examine(case_id, claims, claim_questions, claim_authorship, criticise
 
 def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=None, tokens=60_000, criticise=None, defend=None, ladder=None,
              registered=None, imagine=None, report=False, bench=None, packages=False, fits=None, relevance=None, bench_families=None,
-             final=False, second=None, critic_materiality=None, engine_check=False, comparison=None):
+             final=False, second=None, critic_materiality=None, engine_check=False, comparison=None, strict_value_binding=False):
     """`think(problem, evidence, feedback)` gives a list of {"id", "question"}. `answer(question, evidence, reasons)` gives
     {"text", "evidence", "quotes", "calculations"}, or {"missing": text} when it cannot. `feedback` maps a question id to why it is open.
     If supplied, fits(question, claim, evidence) is the per-claim relevance check. Its existing refusal contract is unchanged.
@@ -383,6 +385,8 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
     bench_families is a host-supplied list of canonical, distinct model-family identifiers in bench order.
     With engine_check=True a run closes only if core/court/closure.py, reading the case file and the whole log, also says closed.
     An optional host SyntheticComparison requires final and engine checks, without a bench. It adds a separate checked verdict and answer.
+    strict_value_binding is a host-only opt-in for the narrow explicit claim/value check. By default ordinary
+    model wording remains eligible and any admitted short value is logged as unchecked.
     Returns {"ok": True, "state": "closed" | "cannot decide", "claims", "open", "rounds"}. A round that changes nothing ends the run."""
     if not (_text(problem) and callable(think) and callable(answer) and type(rounds) is int and 0 < rounds <= MAX_ROUNDS
             and (criticise is None and defend is None or callable(criticise) and callable(defend))):
@@ -399,7 +403,7 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
     values = {}
     if type(engine_check) is not bool:
         return {"ok": False, "error": "bad_request"}
-    if type(final) is not bool:
+    if type(final) is not bool or type(strict_value_binding) is not bool:
         return {"ok": False, "error": "bad_request"}
     if ((relevance is not None and (not callable(relevance)
             or any(relevance is role for role in (think, answer, criticise, defend, *(bench or [])))))
@@ -474,8 +478,26 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
             if problem_with_sum:
                 reasons[qid] = [problem_with_sum]
                 continue
+            # Only the actual final question can supply the reported short answer.
+            # A typed comparison alone never uses the model's short value.
+            # If the host also requests a second opinion, keep that gate intact.
+            is_final_value = final and question == problem and (comparison is None or second is not None)
+            value = got.get("value") if is_final_value else None
+            has_value = value is not None and not (isinstance(value, str) and
+                        value.strip().casefold().rstrip(".") in ("", "cannot decide"))
+            if strict_value_binding and has_value and not value_binding.supports(got["text"], value, got.get("calculations", [])):
+                reasons[qid] = ["value_claim_mismatch"]
+                noted = prooflog.append(case_id, "note", agent, {
+                    "run": "value_binding", "question": qid, "outcome": "value_claim_mismatch"})
+                if not noted["ok"]:
+                    return noted
+                continue
+            # The off-by-default compatibility path never scores non-string values.
+            has_value = has_value and isinstance(value, str)
             candidate = {k: got.get(k, []) for k in ("evidence", "calculations", "quotes")}
             candidate["text"] = got["text"]
+            if strict_value_binding and has_value:
+                candidate["value"] = value
             cited = candidate["evidence"]
             relevant_evidence = [e for e in evidence if isinstance(cited, (list, tuple)) and e["ref"] in cited]
             if fits is not None:
@@ -501,7 +523,13 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
             if result["ok"]:
                 claims[qid] = result["ref"]
                 claim_authorship[result["ref"]] = authorship
-                values[qid] = got.get("value")
+                if has_value:
+                    values[qid] = value.strip()
+                    noted = prooflog.append(case_id, "note", agent, {
+                        "run": "value_binding", "question": qid, "claim": result["ref"],
+                        "outcome": "accepted" if strict_value_binding else "unchecked"})
+                    if not noted["ok"]:
+                        return noted
                 reasons.pop(qid, None)
                 if team:
                     failed = team.end(qid, claim=result["ref"])
@@ -534,11 +562,15 @@ def run_case(case_id, problem, think, answer, rounds=3, registry=None, limits=No
         team.finish()
     out = _finish(case_id, problem, questions, claims, reasons, done, criticise, defend, relevance, evidence, critic_materiality, engine_check,
                   claim_authorship)
-    if second and out["ok"] and out["state"] == "closed":
-        mine = next((values.get(q) for q, text in questions.items() if text == problem), None)
-        failed = _second_opinion(case_id, problem, evidence, second, mine, out)
-        if failed:
-            return failed
+    if final and (comparison is None or second is not None) and out["ok"] and out["state"] == "closed":
+        bound = [values.get(qid) for qid, question in questions.items() if question == problem]
+        mine = bound[0] if len(bound) == 1 else None
+        if mine is not None:
+            out["value"] = mine
+        if second:
+            failed = _second_opinion(case_id, problem, evidence, second, mine, out)
+            if failed:
+                return failed
     asked = {ref: questions[qid] for qid, ref in claims.items()}
     if out["ok"]:
         for item in out["open"]:

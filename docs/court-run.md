@@ -84,3 +84,41 @@ A calculation that an agent gives without `claimed` is worked out by the code (`
 The gate is given the exact result: `12.5` for `25/2`, and the fraction `100/3` when the figure has to be rounded. In the text, a rounded result is marked: `33.333333333333 (rounded)`. It has 12 places, or 12 significant digits when it is below 1, and never more than 30 places, so close to that limit fewer significant digits are left. An exact figure has no mark. A result that is not zero but would read 0 in 30 places is refused (`result_cannot_be_shown`) and the question stays open; so is a result too long to write.
 
 With `second` (and `final=True`), a run that would close asks another agent for its own value without showing it any claim, and closes only when the two values are equal. When the code worked out the value, the other agent's value is compared with the exact value: for `100/3`, the reply `100/3` agrees and `33.33` does not, so the run ends with `cannot decide`. Two agents can still be wrong in the same way.
+
+The optional host argument `strict_value_binding=True` checks a supplied short
+`value` against the calculation-resolved claim **before** admitting it. This
+mode is **off by default**: ordinary model wording can close under the existing
+proof, relevance, cross-examination and closure-engine checks. The default
+short value is associated with the admitted final claim but is not checked for
+semantic support; the proof log records `outcome: unchecked`. The default can
+therefore still report a value the claim does not support. Enabling strict mode
+is a deliberate trusted-host decision, not a field in a model reply.
+
+In strict mode an unsupported value leaves the question open with
+`value_claim_mismatch`, sent back to the advocate for correction. The proof log
+records acceptance with the claim reference or refusal with the distinct
+reason, without recording the raw proposed value. In both modes the benchmark
+executor receives the value associated with the single admitted final claim,
+not the last model callback. The independent second opinion is still checked;
+it cannot rescue a strict-mode mismatch. In strict mode the trusted per-claim
+relevance callback receives the explicit final value when present; the built-in
+shortened judge prompt is unchanged. The separately code-checked synthetic
+comparison does not consume model values, but a host that additionally requests
+a second opinion still has that gate enforced.
+
+When opted in, the deterministic binding is deliberately narrow: a single simple affirmative
+clause must explicitly state the terminal quantity or answer phrase. Numeric
+values compare exactly, the optional literal unit must match, and a marked
+rounded figure binds only to its unique exact checked calculation. In a displayed
+equation only the checked result is a value, never a factor. Unexpressed yes/no,
+negated, alternative, compound, and otherwise unsupported claims are refused
+rather than guessed; an explicit standalone yes/no still needs the normal
+relevance and proof gates. This is an explicit surface-binding contract, not
+general natural-language entailment or correctness of a claim. Broader language
+support would require a separately reviewed policy. For example, a claim
+"The arrival came after the departure" with value "after" is refused in strict mode with
+`value_claim_mismatch`: a correct interior word is not an explicit binding.
+A subsequent answer can express the same relation as "The temporal relation
+is after", but it must still pass independent relevance and proof checks.
+An absent or explicit
+`cannot decide` value cannot produce a scored proven short answer.

@@ -2,9 +2,10 @@
 
 Status: **library only, nothing calls it yet** (#1838, #2000). `core/court/court_executor.py` plays each benchmark case of [the experiment kit](court-experiments.md) through [the run loop](court-run.md), so the court itself can be measured, not a separate script.
 
-`make(callbacks, engine_check=True)` returns an executor for `experiments.run_experiment`. `callbacks` are those of [court roles](court-roles.md). Each case is written to the database as a real case: use a test database.
+`make(callbacks, engine_check=True, strict_value_binding=False)` returns an executor for `experiments.run_experiment`. `callbacks` are those of [court roles](court-roles.md). Each case is written to the database as a real case: use a test database.
 
 - A closed run with a short answer is reported as `proven` with that answer. Everything else is `cannot decide`.
+- By default the short value is associated with the admitted final claim but its semantic support is unchecked. A trusted host may opt in to `make(callbacks, strict_value_binding=True)` for the deliberately narrow explicit-value check described in [the run loop](court-run.md). This may refuse correct values in ordinary prose; the default preserves eligibility for those replies. The strict option does not change the proof, independent relevance or closure checks and cannot be enabled or disabled from model replies or benchmark data.
 - The default run loop cannot say `likely` or `not proven`, so cases that expect those count as wrong verdicts.
 - A trusted host may opt in to `make(callbacks, comparison=spec)` for the narrow synthetic arithmetic contract below.
 - A run that stops with an error is counted as an error, not as an answer.
