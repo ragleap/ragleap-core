@@ -26,7 +26,7 @@ def direct(proposed, **kwargs):
     cid = case()
     seen = []
     result = run.run_case(cid, QUESTION, lambda *_: [], lambda q, e, reasons: (
-        seen.append(list(reasons)) or proposed), final=True, relevance=lambda *_: True, **kwargs)
+        seen.append(list(reasons)) or proposed), final=True, relevance=lambda *_: True, strict_value_binding=True, **kwargs)
     assert prooflog.verify(cid)["ok"]
     return cid, result, seen
 
@@ -98,7 +98,7 @@ def test_model_can_correct_mismatch_before_any_claim_is_admitted():
         tried.append(reasons)
         return answer("It is 84.", "84" if reasons else "99")
     result = run.run_case(cid, QUESTION, lambda *_: [], revise, final=True,
-                          relevance=lambda *_: True, second=lambda *_: "84")
+                          relevance=lambda *_: True, second=lambda *_: "84", strict_value_binding=True)
     assert tried == [[], ["value_claim_mismatch"]]
     assert result["state"] == "closed" and result["value"] == "84"
     assert len(ledger.list_claims(cid)["claims"]) == 1
@@ -125,8 +125,8 @@ def test_executor_scores_only_value_bound_by_the_run():
     fixture = {"id": "binding", "title": PFX + "binding", "question": QUESTION,
                "evidence": [{"ref": "E1", "content": EVIDENCE}],
                "expected": {"verdict": "proven", "answer": "84"}}
-    wrong = experiments.run_experiment([fixture], court_executor.make(callbacks("99")))["cases"][0]
-    good = experiments.run_experiment([fixture], court_executor.make(callbacks("84")))["cases"][0]
+    wrong = experiments.run_experiment([fixture], court_executor.make(callbacks("99"), strict_value_binding=True))["cases"][0]
+    good = experiments.run_experiment([fixture], court_executor.make(callbacks("84"), strict_value_binding=True))["cases"][0]
     assert wrong["verdict"] == "cannot decide" and wrong["answer"] is None
     assert good["verdict"] == "proven" and good["answer"] == "84"
 
@@ -144,7 +144,7 @@ def test_binding_never_replaces_the_calculation_or_relevance_gate():
             return False
         return True
     result = run.run_case(cid, QUESTION, lambda *_: [],
-                          lambda *_: answer("It is 84.", "84"), final=True, relevance=check)
+                          lambda *_: answer("It is 84.", "84"), final=True, relevance=check, strict_value_binding=True)
     assert result["state"] == "cannot decide" and result["open"][0]["why"] == ["irrelevant_answer"]
     assert candidate_values == ["84", "84"] and "value" not in result
 
@@ -186,7 +186,7 @@ def test_temporal_claim_wording_with_independent_roles(rewrite, names, expected)
     built, seen = fixture(replies, names)
     result = run.run_case(cid, question, built["think"], built["answer"],
                           final=True, relevance=built["relevance"],
-                          criticise=built["criticise"], defend=built["defend"])
+                          criticise=built["criticise"], defend=built["defend"], strict_value_binding=True)
     assert result["state"] == expected, result
     assert prooflog.verify(cid)["ok"]
     assert len(proposals) >= 2 and "value_claim_mismatch" in proposals[1]
