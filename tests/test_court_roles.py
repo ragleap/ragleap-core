@@ -171,3 +171,12 @@ def test_a_model_that_tries_again_is_told_what_a_refusal_means():
 def test_the_prompts_say_what_closing_needs():
     assert "one exact quote in quotes for each document" in roles._ASK["answer"]
     assert "keeps the claim open" in roles._ASK["defend"] and "no_locator" in roles._HINTS
+
+
+def test_a_critic_label_the_court_does_not_accept_is_never_silence():
+    from core.court.messages import ASKS
+    assert all(ask in roles._ASK["criticise"] for ask in ASKS) and '"ask": "why or how"' not in roles._ASK["criticise"]
+    odd, good = {"ask": "why or how", "text": "t"}, {"ask": "how", "text": "u"}
+    assert roles._shaped("criticise", {"questions": [odd]}) is None
+    assert roles._shaped("criticise", {"questions": [odd, good]}) == [good]
+    assert roles._shaped("criticise", {"questions": []}) == []

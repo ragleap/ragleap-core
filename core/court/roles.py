@@ -8,6 +8,7 @@ import re
 import time
 
 from core import model_router as router
+from core.court.messages import ASKS
 from core.court import role_provenance
 
 TASKS = {"think": "reason", "answer": "reason", "criticise": "critique", "defend": "reason", "relevance": "judge"}
@@ -21,7 +22,7 @@ _ASK = {
     "think": 'Write the questions that must be answered. Shape: {"questions": [{"id": "short-id", "question": "..."}]}',
     "answer": 'Answer from the documents. Shape: {"text": "...", "value": "...", "evidence": ["E1"], "quotes": [{"ref": "E1", "quote": "exact words"}], '
               '"calculations": [{"expression": "12*7"}]}. In expression use only digits, + - * / and brackets. Write {c1} in text for a sum. Keep text under 300 characters: one or two sentences. Every number in text must be written in a document you list in evidence, or be {c1}, {c2} for a calculation. Give one exact quote in quotes for each document you list in evidence. Do not write your working or in-between numbers in text. value is the short answer alone, such as a number, a name, yes or no. If you cannot: {"missing": "what is needed"}',
-    "criticise": 'Ask what could make the claim wrong. Shape: {"questions": [{"ask": "why or how", "text": "..."}]}. Empty list if nothing.',
+    "criticise": 'Ask what could make the claim wrong. Shape: {"questions": [{"ask": "why", "text": "..."}]}. ask is one of: why, where, what, when, who, how, how much, what if, what else. Empty list if nothing.',
     "defend": 'Answer the question about the claim. If the documents answer it, cite the line or give the sum. An admission of an assumption '
               'keeps the claim open, so use it only when the documents do not answer. Shape: {"citation": {"evidence": "E1", "locator": {"kind": "text", "line": 1}}} '
               'or {"calculation": {"expression": "...", "claimed": "..."}} or {"admission": {"type": "assumption", "text": "..."}}',
@@ -78,6 +79,9 @@ def _shaped(role, value):
         items = value.get("questions")
         keys = ("id", "question") if role == "think" else ("ask", "text")
         if isinstance(items, list) and all(isinstance(i, dict) and all(isinstance(i.get(k), str) for k in keys) for i in items):
+            if role == "criticise" and items:
+                items = [i for i in items if i["ask"] in ASKS]
+                return items or None              # only unknown labels: a bad reply, never "nothing to ask"
             return items
         return None
     if role == "answer":
