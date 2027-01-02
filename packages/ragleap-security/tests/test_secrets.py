@@ -114,6 +114,6 @@ def test_redact_limits_and_types():
 def test_redact_is_linear_on_hostile_input():
     for hostile in ("Bearer " + "a" * 400_000, _j("-----BEGIN ", "PRIVATE KEY-----") * 20_000,
                     "authorization:" + " " * 400_000, "sk-" * 300_000):
-        t = time.monotonic()
+        t = time.process_time()  # processor time: a busy machine must not fail this
         redact(hostile)
-        assert time.monotonic() - t < 5
+        assert time.process_time() - t < 5

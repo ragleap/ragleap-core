@@ -5,6 +5,10 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (read first)
+
+- Creating a second `SQLiteRateLimiter` or `SQLiteCanaryStore` for a file no longer drops the SQLite locks the same process already holds on it. Before, another process could then take the write lock during an open transaction. 0.4.0 has this bug.
+
 ### Fixed
 
 - Reopening an existing SQLite rate-limit file tightens permissions only when the current process owns the file.
