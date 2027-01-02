@@ -26,6 +26,7 @@ from ragleap.embedding import EmbeddingService, EmbeddingConfig
 from ragleap.vectorstores import VectorBackend, PgVectorBackend
 from ragleap.generation import GenerationService, ProviderConfig
 from ragleap.cost import CostTracker
+from ragleap import corrective as _corrective
 from ragleap import query_rewrite as _query_rewrite
 from ragleap.guardrails import GuardrailViolation, run_guardrails
 from ragleap import evaluation as _evaluation
@@ -368,6 +369,7 @@ class RagLeap:
         response_format: Optional[Dict] = None,
         query_rewrite: Optional[str] = None,
         multi_query_n: int = 3,
+        retrieval_grader: Optional[Callable[[str, List[Dict]], bool]] = None,
     ) -> Dict:
         """
         Answer a question grounded in previously ingested documents.
@@ -410,6 +412,14 @@ class RagLeap:
         retrieved. Result gains "query_rewrite" with the strategy used
         and what was actually retrieved-with (rewritten_query,
         hyde_document, or query_variants) when a strategy is set.
+
+        retrieval_grader=<callable(query, chunks) -> bool> turns on
+        corrective retrieval (off by default). If it returns a false value,
+        the query is rewritten (HyDE, one extra LLM call), searched once
+        more with the same filters, and both result lists are merged. Any
+        failure keeps the first results. Result gains "corrective":
+        {"triggered", "rewritten_query", "error"}. Not available on
+        ask_stream() or retrieve().
 
         Returns: {"answer": str, "sources": List[str], "provider_used": str,
                   "usage": dict|None, "chunks_sent": int}
@@ -470,6 +480,28 @@ class RagLeap:
                 self._reranker = RerankerService()
             chunks = self._reranker.rerank(query, chunks, top_k=top_k)
 
+        corrective_info = None
+        if retrieval_grader is not None:
+            def search_again(text: str) -> Optional[List[Dict]]:
+                embedding = self._embed_query_cached(text)
+                if embedding is None:
+                    return None
+                if hybrid:
+                    found = self._vector_backend.search_hybrid(query, embedding, top_k=pool_size, metadata_filter=metadata_filter)
+                else:
+                    found = self._vector_backend.search_dense(embedding, top_k=pool_size, metadata_filter=metadata_filter)
+                if rerank and found:
+                    if self._reranker is None:
+                        self._reranker = RerankerService()
+                    found = self._reranker.rerank(query, found, top_k=top_k)
+                return found
+
+            chunks, corrective_info = _corrective.correct(
+                query, chunks, retrieval_grader, self._generator, search_again, top_k,
+                lambda r: self._cost_tracker.record(r.get("provider_used"), r.get("model_used"), r.get("usage")),
+                override_provider,
+            )
+
         fire_event(
             {"query": query, "hybrid": hybrid, "rerank": rerank, "top_k": top_k, "chunks_retrieved": len(chunks), "streaming": False, "query_rewrite": query_rewrite},
             self._on_query, "on_query",
@@ -483,6 +515,8 @@ class RagLeap:
 
         if query_rewrite_info is not None:
             result["query_rewrite"] = query_rewrite_info
+        if corrective_info is not None:
+            result["corrective"] = corrective_info
 
         cost_usd = self._cost_tracker.record(result.get("provider_used"), result.get("model_used"), result.get("usage"))
         result["cost"] = {
@@ -952,6 +986,7 @@ class RagLeap:
         hybrid: bool = True,
         session_id: Optional[str] = None,
         rerank: bool = False,
+        retrieval_grader: Optional[Callable[[str, List[Dict]], bool]] = None,
     ) -> Dict:
         """Async version of ask(). See aingest() for details on the
         threading approach."""
@@ -959,7 +994,7 @@ class RagLeap:
         return await asyncio.to_thread(
             self.ask, query, top_k=top_k, temperature=temperature,
             system_prompt=system_prompt, max_tokens=max_tokens, hybrid=hybrid,
-            session_id=session_id, rerank=rerank,
+            session_id=session_id, rerank=rerank, retrieval_grader=retrieval_grader,
         )
 
     async def aask_stream(

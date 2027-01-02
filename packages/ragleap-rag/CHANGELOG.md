@@ -5,6 +5,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Opt-in corrective retrieval: `ask(retrieval_grader=...)` retries the search once with a rewritten query when your grader rejects the chunks. Whether it improves answers has not been measured.
+
 ## [0.18.0] - 2027-01-01
 
 ### Added
