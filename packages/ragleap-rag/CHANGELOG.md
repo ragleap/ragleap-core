@@ -35,6 +35,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - The in-memory query embedding cache now synchronizes concurrent reads, writes, clears, and statistics.
+### Fixed
+
+- Redis query-cache reads reject and remove malformed, non-finite, or incorrectly shaped embedding entries.
 
 ## [0.17.0] - 2026-12-30
 

@@ -13,6 +13,7 @@ since an embedding is a pure function of (text, model).
 """
 import hashlib
 import logging
+import math
 import re
 import threading
 from collections import OrderedDict
@@ -25,6 +26,23 @@ _REDIS_PREFIX_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}\Z")
 def _validate_positive_integer(name: str, value: object) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"{name} must be a positive integer")
+
+
+def _validated_embedding(value) -> Optional[List[float]]:
+    if not isinstance(value, list) or not value:
+        return None
+    normalized = []
+    for coordinate in value:
+        if isinstance(coordinate, bool) or not isinstance(coordinate, (int, float)):
+            return None
+        try:
+            number = float(coordinate)
+        except (OverflowError, ValueError):
+            return None
+        if not math.isfinite(number):
+            return None
+        normalized.append(number)
+    return normalized
 
 
 class QueryEmbeddingCache:
@@ -125,15 +143,26 @@ class RedisQueryEmbeddingCache:
         key = self._key(query, model)
         raw = self._client.get(key)
         if raw is not None:
-            self.hits += 1
-            return json.loads(raw)
+            try:
+                embedding = _validated_embedding(json.loads(raw))
+            except (TypeError, ValueError, RecursionError):
+                embedding = None
+            if embedding is not None:
+                self.hits += 1
+                return embedding
+            self._client.delete(key)
+            self.misses += 1
+            return None
         self.misses += 1
         return None
 
     def set(self, query: str, model: str, embedding: List[float]) -> None:
         import json
         key = self._key(query, model)
-        self._client.set(key, json.dumps(embedding), ex=self.ttl_seconds)
+        normalized = _validated_embedding(embedding)
+        if normalized is None:
+            raise ValueError("embedding must be a non-empty list of finite numbers")
+        self._client.set(key, json.dumps(normalized, allow_nan=False), ex=self.ttl_seconds)
 
     def clear(self) -> None:
         cursor = 0
