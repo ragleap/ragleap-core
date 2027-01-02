@@ -18,6 +18,12 @@
 5. Any claim that a feature improves answers is measured.
 6. API documentation and an upgrade guide exist.
 
+## Experimental
+
+These may change in a minor version and are not covered by the rules above.
+
+- Corrective retrieval: the `retrieval_grader` option of `ask()` and `aask()`.
+
 ## Public surface today (generated from the code)
 
 - `IngestResult` (`ragleap/__init__.py`)

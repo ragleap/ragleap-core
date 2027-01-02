@@ -112,9 +112,13 @@ class GraphRetriever:
         top_k: int = 5,
         namespace: Optional[str] = None,
         metadata_filter: Optional[dict] = None,
+        user_id: Optional[str] = None,
     ) -> dict:
         """
         Retrieve for a query using the configured mode.
+
+        namespace and user_id scope the graph lookups. metadata_filter
+        scopes only the vector chunks, so pass both when tenants share data.
 
         Returns:
         {
@@ -135,7 +139,7 @@ class GraphRetriever:
             domain_terms=self._config.domain_terms,
         )
 
-        graph_context = self._build_graph_context(query_entities, namespace)
+        graph_context = self._build_graph_context(query_entities, namespace, user_id)
 
         if self._config.mode == "graph_only":
             chunks: list[dict] = []
@@ -167,7 +171,7 @@ class GraphRetriever:
         }
 
     def _build_graph_context(
-        self, query_entities: list[str], namespace: Optional[str]
+        self, query_entities: list[str], namespace: Optional[str], user_id: Optional[str] = None
     ) -> dict:
         context: dict = {"related_documents": [], "related_entities": []}
         if self._config.include_communities:
@@ -175,12 +179,15 @@ class GraphRetriever:
         if not query_entities:
             return context
 
+        scope: dict = {"namespace": namespace}
+        if user_id is not None:
+            scope["user_id"] = user_id
         related_documents = self._graph.find_documents_by_entities(
-            query_entities, namespace=namespace, limit=self._config.max_graph_results
+            query_entities, limit=self._config.max_graph_results, **scope
         )
         related_entities = self._graph.search_related_entities(
             query_entities,
-            namespace=namespace,
+            **scope,
             max_depth=self._config.graph_expand_depth,
             limit=self._config.max_graph_results,
         )
@@ -189,7 +196,7 @@ class GraphRetriever:
         if self._config.include_communities:
             context["communities"] = self._graph.find_communities(
                 query_entities,
-                namespace=namespace,
+                **scope,
                 limit=self._config.max_communities,
             )
         return context

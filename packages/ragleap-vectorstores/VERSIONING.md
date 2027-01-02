@@ -18,6 +18,12 @@
 5. Any claim that a feature improves answers is measured.
 6. API documentation and an upgrade guide exist.
 
+## Experimental
+
+These may change in a minor version and are not covered by the rules above.
+
+- Multi-vector search on `LanceDBBackend`: `init_multivector_schema()`, `insert_chunk_multivector()`, `search_multivector()`.
+
 ## Public surface today (generated from the code)
 
 - `ChromaBackend` (`ragleap_vectorstores/chroma_backend.py`): constructor, `init_schema()`, `insert_document()`, `insert_chunk()`, `search_dense()`, `supports_sparse()`, `list_documents()`, `delete_document()`, `get_document_metadata()`, `get_document_filename()`

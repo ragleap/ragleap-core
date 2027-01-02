@@ -102,6 +102,41 @@ extraction=ExtractionConfig(
 )
 ```
 
+## Reading the graph
+
+Every read is scoped by `namespace` and `user_id`. Leaving `user_id` out matches only data stored without one.
+
+```python
+from ragleap_graph import GraphConfig, GraphIndex
+
+graph = GraphIndex(GraphConfig(uri="bolt://localhost:7687", user="neo4j", password=my_password))
+scope = {"namespace": "acme", "user_id": "u1"}
+
+names = graph.extract_query_entities("Where does Alice work?")
+graph.find_documents_by_entities(names, **scope)
+graph.search_related_entities(names, max_depth=2, **scope)
+graph.find_entities_by_type("PERSON", **scope)
+graph.document_entities("doc-1", **scope)
+graph.find_relations("alice", direction="outgoing", **scope)
+graph.find_lineage("alice", "acme corp", **scope)
+graph.health_check()
+graph.close()
+```
+
+`find_relations(..., as_of=...)` filters by time when the index was built with `GraphIndex(temporal=True)`.
+
+### Retrieval with vector search
+
+`GraphRetriever(graph, rag, GraphRetrievalConfig(mode="hybrid"))` combines `rag.retrieve()` chunks with graph context. Call `retriever.retrieve(query, namespace="acme", user_id="u1", metadata_filter=...)`. `metadata_filter` applies to the chunks; `namespace` and `user_id` apply to the graph. Use `mode="graph_only"` to skip the vector search.
+
+### Communities (experimental)
+
+`detect_communities()` groups entities without writing. `refresh_communities()` stores them, with an optional `summarizer(info) -> str` that you supply. `find_communities()` reads them. A small test showed no better answers, so measure on your own data.
+
+### Maintenance (experimental)
+
+`backfill_user_id_defaults()`, `backfill_composite_key()` and `backfill_co_occurs_with_composite_key()` are one-time migrations for graphs written by older versions.
+
 ## Operations
 
 `ragleap-graph` is a knowledge-graph retrieval library, not a database
