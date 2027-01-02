@@ -312,6 +312,17 @@ def test_bad_limits_are_refused(name, bad):
         ExactCache(ttl_seconds=60, **{name: bad})
 
 
+@pytest.mark.parametrize("bad", [0, -1, True, float("nan"), float("inf"), float("-inf"), 10**400])
+def test_non_finite_or_non_positive_ttls_are_refused(bad):
+    with pytest.raises(InvalidRequestError, match="ttl_seconds"):
+        ExactCache(ttl_seconds=bad)
+
+
+@pytest.mark.parametrize("good", [0.001, 1, 120.5])
+def test_finite_positive_ttls_are_accepted(good):
+    assert ExactCache(ttl_seconds=good).ttl_seconds == good
+
+
 @pytest.mark.parametrize("bad", ["FAIR", "random", None, 1, ""])
 def test_a_bad_eviction_mode_is_refused(bad):
     with pytest.raises(InvalidRequestError):

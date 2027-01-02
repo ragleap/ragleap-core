@@ -3,6 +3,12 @@
 All notable changes to `ragleap-optimizer` are documented here. Format
 loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- `ExactCache` rejects non-finite TTLs so cache entries cannot be configured never to expire accidentally.
+
 ## [0.1.1] - 2026-11-16
 
 Design: #1423. Per-tenant budgets for `ExactCache`. Found in a multi-tenant audit of the libraries.

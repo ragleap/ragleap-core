@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import threading
 import time
 from collections import OrderedDict
@@ -43,8 +44,17 @@ class ExactCache:
                  eviction: str = "fair", max_entries_per_scope: Optional[int] = None,
                  max_value_bytes: Optional[int] = _UNSET, max_bytes_per_scope: Optional[int] = None,
                  max_bytes: Optional[int] = None):
-        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, (int, float)) or not ttl_seconds > 0:
-            raise InvalidRequestError("ttl_seconds must be a positive number")
+        try:
+            valid_ttl = (
+                not isinstance(ttl_seconds, bool)
+                and isinstance(ttl_seconds, (int, float))
+                and math.isfinite(float(ttl_seconds))
+                and ttl_seconds > 0
+            )
+        except (OverflowError, TypeError):
+            valid_ttl = False
+        if not valid_ttl:
+            raise InvalidRequestError("ttl_seconds must be a finite positive number")
         if isinstance(max_entries, bool) or not isinstance(max_entries, int) or max_entries < 1:
             raise InvalidRequestError("max_entries must be a positive int")
         if eviction not in ("fair", "lru"):
