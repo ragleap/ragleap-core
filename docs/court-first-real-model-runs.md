@@ -232,4 +232,6 @@ One close in the second run was wrong: it accepted placeholder text from our pro
 
 One of the 3 in the basic row named the invoice where the kit expected the document number; it was counted by hand.
 
+Found afterwards: in the runs in this table, 25 of 39 critic questions were thrown away, because models copied `why or how` from our prompt and the court does not accept that label. The critic had much less effect than designed, so a closed case here was tested less than it should have been.
+
 **Limits:** the code and prompts changed between runs because of what earlier runs showed, so the rows cannot be compared as repeats. Each row is one run. Results were checked by the same AI session that made the changes. The court missed the right answer in most cases where "proven" was expected. This does not show that it is accurate.
