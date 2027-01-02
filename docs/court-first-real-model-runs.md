@@ -215,7 +215,7 @@ Cases written by someone else would be a stronger test. Open a GitHub issue with
 
 ## The court itself with real models
 
-Run on 31 December 2026 and 1 January 2027. The court's own run loop played 46 made-up cases from the experiment kit, using NVIDIA trial models with local models as fallback. The test script is not in the repository.
+Run on 31 December 2026 and 1 January 2027. The court's own run loop played made-up cases from the experiment kit (46 cases; the 20 mixed cases were run twice, so 66 runs), using NVIDIA trial models with local models as fallback. The test script is not in the repository. The cases and their expected answers were written by contributors to this repository (galuh1300d, Subhadip-Paul2006, BILLKISHORE and AmosBunde), at least some of them with AI help.
 
 Earlier attempts that let the court write extra questions closed nothing (five cases, then two single-case runs). For the runs below the extra questions were switched off, so each case was asked only its own question.
 
@@ -226,8 +226,10 @@ Earlier attempts that let the court write extra questions closed nothing (five c
 | 20 mixed, run again | 8 | 3 | 1 |
 | 21 weak evidence | 0 | 0 | none |
 
-The other close in the first run had the right area and said the report's claim was not supported; the kit expected "not proven", which the court could not say in this run. The one in the second run accepted placeholder text from the prompt as the answer. Its claim was true, but the answer was not one. This was a bug and is fixed (#2671).
+One other close had the right area and said the report's claim was not supported, while the kit expected "not proven".
 
-One of the basic answers named the invoice where the kit expected the document number; it is counted here as the expected answer, judged by hand.
+One close in the second run was wrong: it accepted placeholder text from our prompt as the answer. A fix is merged (#2671).
 
-**Limits:** the code and prompts changed between runs because of what earlier runs showed, so the rows cannot be compared as repeats. Each row is one run. Results were checked by the same AI session that made the changes. The court missed many right answers. This does not show that it is accurate.
+One of the 3 in the basic row named the invoice where the kit expected the document number; it was counted by hand.
+
+**Limits:** the code and prompts changed between runs because of what earlier runs showed, so the rows cannot be compared as repeats. Each row is one run. Results were checked by the same AI session that made the changes. The court missed the right answer in most cases where "proven" was expected. This does not show that it is accurate.
