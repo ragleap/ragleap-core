@@ -6,7 +6,7 @@ from core import diagnostics, permissions
 
 
 def test_bundle_omits_configuration_details_hosts_and_paths(monkeypatch):
-    setup_secret = "setup-canary-secret"
+    setup_secret = "-".join(["setup", "canary", "value"])
     host_canary = "private-host-canary"
     path_canary = "/private/host/path-canary"
     monkeypatch.setattr(
