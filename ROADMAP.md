@@ -86,7 +86,7 @@ RagLeap's production RAG engine originally lived inside a larger private Django 
 - [x] Deterministic community detection (Louvain), opt-in in retrieval — shipped v0.10.0
 - [x] Opt-in temporal relation edges, plus a tenant-isolation fix in three queries — shipped v0.11.0
 
-Also open: rotating a previously-exposed `GEMINI_API_KEY` ([#155](https://github.com/ragleap/ragleap-core/issues/155)), deciding how a future `ragleap-voice` package should relate to the existing `channels/voice/` code ([#156](https://github.com/ragleap/ragleap-core/issues/156)), and confirming the `/simple/` PyPI proxy serves real package data ([#157](https://github.com/ragleap/ragleap-core/issues/157)).
+Also open: rotating a previously-exposed `GEMINI_API_KEY` ([#155](https://github.com/ragleap/ragleap-core/issues/155)), deciding how the now-shipped `ragleap-voice` package should relate to the existing `channels/voice/` code ([#156](https://github.com/ragleap/ragleap-core/issues/156), [decision proposal](docs/voice-layer-boundary.md)), and confirming the `/simple/` PyPI proxy serves real package data ([#157](https://github.com/ragleap/ragleap-core/issues/157)).
 
 ## Phase 8 — Ecosystem expansion (planned)
 
