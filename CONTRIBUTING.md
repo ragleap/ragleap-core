@@ -80,11 +80,19 @@ There are two ways to add an employee. Pick the one that fits.
 
 ### A. A built-in role (ships with every install)
 
+Before starting, check the existing catalog in `core/employees/defaults.py`
+and [Discussion #257 (Contribute a new AI Employee role)](https://github.com/ragleap/ragleap-core/discussions/257).
+Claim your role idea there (or open a focused issue) so another contributor
+doesn't build the same role. [Issue #259](https://github.com/ragleap/ragleap-core/issues/259)
+tracks the long-term catalog roadmap; an individual role contribution does not
+close it.
+
 Edit `core/employees/defaults.py`:
 
-1. Add the role name to `ROLE_CHOICES`.
+1. Add a unique lowercase snake_case role name to `ROLE_CHOICES`.
 2. Add an entry to `DEFAULT_ROLES` with `role`, `display_name`, `channels`,
-   `skill_tags` and a real `personality` (at least a couple of sentences).
+   `skill_tags` and a full `personality` paragraph describing the role's
+   purpose, tone, boundaries, and when to escalate to a human.
 3. Add the same role name to `ROLE_SKILL_TAGS` with the tags used to find its memory.
 4. If the role touches health, legal, tax, immigration, insurance or compliance
    work, also add it to `SENSITIVE_DOMAIN_ROLES` and add a matching compliance
@@ -101,6 +109,12 @@ missing, or if a role carries a sensitive-domain tag (legal, compliance,
 healthcare, medical, clinical, immigration, regulatory) without being listed in
 `SENSITIVE_DOMAIN_ROLES`. If you have reviewed a role and it is genuinely not
 sensitive, list it in `REVIEWED_NOT_SENSITIVE` in that test file with a reason.
+
+Open a focused PR for the role definition and report the merge back in the
+discussion. Adding a role does not expand automatic routing. Owner
+configuration can set a channel default, but does not remove the existing
+restrictions on untrusted callers. See
+[`core/employees/channel_roles.py`](core/employees/channel_roles.py).
 
 ### B. A custom role at runtime (no code change)
 
