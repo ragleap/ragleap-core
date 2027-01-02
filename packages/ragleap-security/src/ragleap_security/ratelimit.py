@@ -7,7 +7,6 @@ from __future__ import annotations
 import math
 import os
 import sqlite3
-import stat
 import threading
 import time
 from collections import OrderedDict
@@ -15,6 +14,7 @@ from dataclasses import dataclass
 from typing import Callable, Union
 
 from .scope import Scope
+from ._files import create_private, remove_other_access
 
 MAX_KEY_CHARS = 256
 _EVICT_SCAN = 32
@@ -137,19 +137,8 @@ class SQLiteRateLimiter(_Limiter):
         self._setup(rate, burst, max_keys)
         self._clock = clock
         self.path = os.fspath(path)
-        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            get_effective_uid = getattr(os, "geteuid", None)
-            file_stat = os.fstat(fd)
-            file_uid = getattr(file_stat, "st_uid", None)
-            if get_effective_uid is not None and file_uid == get_effective_uid():
-                safe_mode = stat.S_IMODE(file_stat.st_mode) & ~0o007
-                if hasattr(os, "fchmod"):
-                    os.fchmod(fd, safe_mode)
-                else:
-                    os.chmod(self.path, safe_mode)
-        finally:
-            os.close(fd)
+        create_private(self.path)
+        remove_other_access(self.path)
         conn = self._connect()
         try:
             conn.execute("CREATE TABLE IF NOT EXISTS buckets (key TEXT PRIMARY KEY, tokens REAL NOT NULL, updated REAL NOT NULL)")

@@ -21,6 +21,7 @@ PKG = Path(__file__).resolve().parent.parent
 S, A, K, L = "src/ragleap_security/scope.py", "src/ragleap_security/audit.py", "src/ragleap_security/secrets.py", "src/ragleap_security/limits.py"
 NT = "src/ragleap_security/net.py"
 CY = "src/ragleap_security/canary.py"
+FI = "src/ragleap_security/_files.py"
 KY, CR, RL, IN = ("src/ragleap_security/keys.py", "src/ragleap_security/crypto.py",
                   "src/ragleap_security/ratelimit.py", "src/ragleap_security/integrity.py")
 
@@ -130,7 +131,7 @@ MUTATIONS = [
     ('ratelimit: zero cost accepted', [(RL, 'return _positive(cost, "cost", 1e-9)', 'return _positive(cost, "cost", 0.0)')]),
     ('ratelimit: retry_after ignores the rate', [(RL, 'else (c - tokens) / self.rate', 'else (c - tokens)')]),
     ('ratelimit: cost above burst has a finite retry_after', [(RL, 'retry = math.inf if c > self.burst else', 'retry = 5.0 if c > self.burst else')]),
-    ("ratelimit: sqlite file made world-readable", [(RL, "os.O_RDWR | os.O_CREAT, 0o600", "os.O_RDWR | os.O_CREAT, 0o644")]),
+    ("ratelimit: sqlite file made world-readable", [(FI, "os.O_CREAT | os.O_EXCL, 0o600", "os.O_CREAT | os.O_EXCL, 0o644")]),
     ("ratelimit: sqlite failure allows the request", [(RL, 'return Decision(False, 0.0, 1.0, "unavailable")', 'return Decision(True, 0.0, 0.0, "")')]),
     ("ratelimit: require does not raise", [(RL, "        if not d.allowed:\n            raise RateLimitError", "        if False:\n            raise RateLimitError")]),
     # --- integrity (0.2.0)
@@ -283,7 +284,12 @@ MUTATIONS = [
     ("canary: sqlite store removes another scope's record", [(CY, '"DELETE FROM canaries WHERE id = ? AND scope_key = ?", (canary_id, scope_key))', '"DELETE FROM canaries WHERE id = ? AND ? = ?", (canary_id, scope_key, scope_key))')]),
     ("canary: sqlite remove always reports success", [(CY, "return cur.rowcount == 1", "return True")]),
     ("canary: sqlite count ignores the scope", [(CY, 'conn.execute("SELECT COUNT(*) FROM canaries WHERE scope_key = ?", (scope_key,)).fetchone()[0]\n        finally:', 'conn.execute("SELECT COUNT(*) FROM canaries").fetchone()[0]\n        finally:')]),
-    ("canary: sqlite file readable by others", [(CY, "os.O_RDWR | os.O_CREAT, 0o600", "os.O_RDWR | os.O_CREAT, 0o644")]),
+    ("canary: new sqlite file is not prepared", [(CY, "        create_private(self.path)\n", "")]),
+    ("files: an existing file is opened", [(FI, "os.O_CREAT | os.O_EXCL, 0o600", "os.O_CREAT, 0o600")]),
+    ("files: a symlink target is left to sqlite", [(FI, "os.open(os.path.realpath(path),", "os.open(path,")]),
+    ("files: other users keep access", [(FI, "& ~0o007", "& ~0o000")]),
+    ("files: group access is removed too", [(FI, "& ~0o007", "& ~0o077")]),
+    ("files: a foreign file is changed", [(FI, "if info.st_uid == euid():", "if True:")]),
 ]
 
 

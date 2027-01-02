@@ -35,6 +35,7 @@ from typing import Dict, List, Optional, Union
 from .audit import AuditLog
 from .keys import Key, KeyRing
 from .scope import Scope, ScopeError, require_scope
+from ._files import create_private
 
 PREFIX = "rlc1_"
 ID_BYTES = 10
@@ -166,7 +167,7 @@ class SQLiteCanaryStore(CanaryStore):
 
     def __init__(self, path: Union[str, "os.PathLike[str]"]):
         self.path = os.fspath(path)
-        os.close(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600))
+        create_private(self.path)
         conn = self._connect()
         try:
             try:

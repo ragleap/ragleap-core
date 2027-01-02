@@ -768,11 +768,17 @@ def test_a_deadline_that_ran_out_during_one_hop_stops_before_the_next_lookup(srv
     clock, lookups = Clock(), []
 
     def connector(ip, port, timeout):
-        clock.t += 100                                           # the first connection was "slow"
         return socket.create_connection(("127.0.0.1", srv.port), timeout=5)
 
     pol = Rig(srv, timeout=10).policy
     f = SafeFetcher(lambda s: pol, clock=clock, _resolver=lambda h, p: lookups.append(h) or [PUBLIC], _connector=connector)
+    next_url = f._next_url
+
+    def time_runs_out(*args):
+        clock.t += 100  # the first hop used up the time; its own socket timeouts were not shortened
+        return next_url(*args)
+
+    f._next_url = time_runs_out
     with pytest.raises(NetError, match="timeout"):
         f.get(A, "http://api.example.com:%d/redir?to=/ok" % srv.port)
     assert lookups == ["api.example.com"]

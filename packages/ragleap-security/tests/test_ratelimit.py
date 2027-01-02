@@ -220,21 +220,14 @@ def test_reopening_owned_sqlite_file_removes_only_other_permissions(
 def test_reopening_foreign_owned_sqlite_file_keeps_its_permissions(
     tmp_path, monkeypatch
 ):
-    from types import SimpleNamespace
-
     path = tmp_path / "shared.db"
     path.write_bytes(b"")
     os.chmod(path, 0o644)
-    actual_fstat = os.fstat
-    monkeypatch.setattr(
-        os,
-        "fstat",
-        lambda fd: SimpleNamespace(st_uid=os.geteuid() + 1),
-    )
+    owner = os.geteuid()
+    monkeypatch.setattr(os, "geteuid", lambda: owner + 1)
 
     SQLiteRateLimiter(path, 1.0, 1)
 
-    monkeypatch.setattr(os, "fstat", actual_fstat)
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o644
 
 
