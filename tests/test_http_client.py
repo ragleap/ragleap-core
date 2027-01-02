@@ -566,7 +566,7 @@ def test_the_module_uses_only_the_standard_library_for_the_connection():
     assert code.count("PROXY_VARIABLES") == 2 and "PROXY_VARIABLES" in note and "proxies=" not in code
 
 
-ALLOWED_USERS = ["channels/whatsapp/documents.py", "core/action_senders.py", "core/api.py", "core/court_sender.py", "core/http_adapter.py", "core/integrations/rest_api.py", "core/integrations/woocommerce_connector.py", "core/mcp_client.py", "core/page_fetch.py", "core/smtp_transport.py", "core/workflows.py"]  # api.py: the counters route only; each caller PR adds its file here ON PURPOSE
+ALLOWED_USERS = ["channels/whatsapp/documents.py", "core/action_senders.py", "core/api.py", "core/court_sender.py", "core/diagnostics.py", "core/http_adapter.py", "core/integrations/rest_api.py", "core/integrations/woocommerce_connector.py", "core/mcp_client.py", "core/page_fetch.py", "core/smtp_transport.py", "core/workflows.py"]  # api.py and diagnostics.py only read counters; each caller PR adds its file here ON PURPOSE
 
 
 def test_only_the_listed_callers_use_the_client():
@@ -583,6 +583,10 @@ def test_only_the_listed_callers_use_the_client():
     api_src = open(os.path.join(root, "core", "api.py"), encoding="utf-8").read()
     # api.py reads the counters and the policy; it never sends a request through the client
     assert not re.search(r"core_http_client\.(request|check_url|_open|_send)", api_src)
+    diagnostics_src = open(os.path.join(root, "core", "diagnostics.py"), encoding="utf-8").read()
+    # The diagnostics bundle reads counters only; it must not make or validate requests.
+    assert "http_client.counters()" in diagnostics_src
+    assert not re.search(r"http_client\.(request|check_url|_open|_send)", diagnostics_src)
 
 
 # ---- untrusted callers, counters, the purpose ----

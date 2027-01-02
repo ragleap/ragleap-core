@@ -67,6 +67,7 @@ RULES = (
     ("POST", "/agent-runs/{run_id}/cancel", "operator"),
     # Admins change how the system is set up and what it may spend
     ("GET", "/audit", "admin"),
+    ("GET", "/diagnostics", "admin"),
     ("GET", "/retention", "admin"),
     ("POST", "/retention/purge", "owner"),
     ("GET", "/office-files/{name}", "owner"),

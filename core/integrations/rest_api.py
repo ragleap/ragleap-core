@@ -176,6 +176,9 @@ class RestAPIConnector(BaseDatabaseConnector):
             if not response.ok:
                 raise RuntimeError(f"API returned status {response.status}")
 
+            if response.status == 204:
+                return []
+
             data = response.json()
             if not getattr(self.data_source, "single_page", False):
                 _check_not_paged(response, data)
@@ -188,7 +191,11 @@ class RestAPIConnector(BaseDatabaseConnector):
                         return data[key]
                 return [data]
 
-            return []
+            if data is None:
+                return []
+            raise RuntimeError(
+                "REST API returned unsupported JSON type: %s" % type(data).__name__
+            )
 
         except http_client.HttpClientError as e:
             logger.error(f"REST API fetch refused or failed ({e.code})")

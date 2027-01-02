@@ -911,7 +911,8 @@ def _make_state(world, who):
     return st
 
 
-_LISTS = ["/autonomy/pending", "/autonomy/log", "/overview", "/agent-runs", "/agent-runs?status=running"]
+_LISTS = ["/autonomy/pending", "/autonomy/log", "/overview", "/agent-runs", "/agent-runs?status=running",
+          "/agent-runs?limit=1"]
 
 
 def _decisions(st):
@@ -944,11 +945,21 @@ def test_tenant_b_cannot_see_or_decide_the_actions_and_runs_of_tenant_a(world, c
     a, b = _make_state(world, A), _make_state(world, B)
     key_a, key_b = _owner_key(world, A), _owner_key(world, B)
     del provider_calls[:]
+    first_page_a = _call(client, "GET", "/agent-runs?limit=1", key_a).json()
     before = snapshot(world, A)
     for url in _LISTS:
         r = _call(client, "GET", url, key_b)
         assert r.status_code == 200 and not _state_hits(a, url, r.text), (url, r.status_code, _state_hits(a, url, r.text))
     assert b["p1"] in _call(client, "GET", "/autonomy/pending", key_b).text and b["running"] in _call(client, "GET", "/agent-runs", key_b).text
+    assert first_page_a["next_cursor"], "tenant A should have a second page"
+    cursor_page_b = _call(
+        client,
+        "GET",
+        "/agent-runs?limit=1&cursor=" + first_page_a["next_cursor"],
+        key_b,
+    )
+    assert cursor_page_b.status_code == 200
+    assert not _state_hits(a, "/agent-runs", cursor_page_b.text)
     for method, url in [("POST", u) for u in _decisions(a)] + [("GET", u) for u in _reads(a)] + [("POST", u) for u in _cancels(a)]:
         r = _call(client, method, url, key_b)
         assert r.status_code == 404 and not _state_hits(a, url, r.text), (method, url, r.status_code, _state_hits(a, url, r.text))

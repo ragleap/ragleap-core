@@ -44,7 +44,7 @@ from core import office
 from core import document_store as core_documents
 from core import settings as core_settings
 from core import vector_dims as core_vector_dims
-from core import setup_status
+from core import setup_status, diagnostics
 from core import observability
 from core import folder_ingest
 from core import audit
@@ -1975,6 +1975,17 @@ def get_setup_status():
     return setup_status.build(api_key_set=bool(RAGLEAP_API_KEY))
 
 
+@app.get("/diagnostics", include_in_schema=False)
+def diagnostics_bundle():
+    """Opt-in, administrator-only export of redacted deployment status."""
+    if not diagnostics.enabled() or not RAGLEAP_API_KEY:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return diagnostics.build(
+        core_version=app.version,
+        api_key_set=bool(RAGLEAP_API_KEY),
+    )
+
+
 @app.get("/usage/summary")
 def office_usage_summary():
     """Token usage per role and globally, next to any configured budget caps."""
@@ -2008,9 +2019,12 @@ def delete_uploaded_document(document_id: str):
 
 
 @app.get("/agent-runs")
-def list_agent_runs(limit: int = 50, status: str | None = None):
+def list_agent_runs(limit: int = 50, status: str | None = None, cursor: str | None = None):
     """Agent-loop runs, newest first (status: running, waiting_approval, done, failed, rejected, budget, cancelled)."""
-    return {"runs": agent_loop.list_runs(limit=limit, status=status)}
+    try:
+        return agent_loop.list_runs_page(limit=limit, status=status, cursor=cursor)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid cursor.") from exc
 
 
 @app.get("/agent-runs/{run_id}")
