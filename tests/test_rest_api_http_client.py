@@ -112,6 +112,19 @@ def test_json_null_is_an_explicit_empty_rest_result(server):
     assert _conn(_url(server, "/null")).fetch_data() == []
 
 
+def test_no_content_response_is_an_empty_source_result(server):
+    server.answers["/empty"] = (204, b"")
+
+    assert _conn(_url(server, "/empty")).fetch_data() == []
+
+
+def test_empty_json_body_with_status_200_still_fails(server):
+    server.answers["/empty"] = (200, b"")
+
+    with pytest.raises(json.JSONDecodeError):
+        _conn(_url(server, "/empty")).fetch_data()
+
+
 def test_the_api_key_and_headers_are_sent(server):
     _conn(_url(server), headers={"X-Tenant": "7"}, key="k123").fetch_data()
     sent = server.seen[0]["headers"]
