@@ -120,6 +120,12 @@ class TenantRagLeap:
                 return
             offset += _PAGE
 
+    def iter_documents(self):
+        """Yield tenant-visible documents one backend page at a time."""
+        for document in self._all_docs():
+            if self._is_mine(document):
+                yield document
+
     def _is_mine(self, doc):
         md = doc.get("metadata")
         return isinstance(md, dict) and md.get("tenant_id") == self.tenant_id
