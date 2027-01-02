@@ -21,10 +21,16 @@ logger = logging.getLogger(__name__)
 _REDIS_PREFIX_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}\Z")
 
 
+def _validate_positive_integer(name: str, value: object) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
+
+
 class QueryEmbeddingCache:
     """Simple in-memory LRU cache for query embeddings."""
 
     def __init__(self, max_size: int = 1000):
+        _validate_positive_integer("max_size", max_size)
         self.max_size = max_size
         self._store: OrderedDict[Tuple[str, str], List[float]] = OrderedDict()
         self.hits = 0
@@ -87,6 +93,8 @@ class RedisQueryEmbeddingCache:
                 "key_prefix must be 1-128 ASCII letters, digits, ':', '.', '_' or '-' "
                 "and start with a letter or digit"
             )
+        _validate_positive_integer("max_size", max_size)
+        _validate_positive_integer("ttl_seconds", ttl_seconds)
         try:
             import redis
         except ImportError as e:

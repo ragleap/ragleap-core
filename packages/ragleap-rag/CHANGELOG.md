@@ -29,6 +29,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 - Embedding and query-rewrite failure logs no longer include provider error messages.
+### Fixed
+
+- Query cache capacity and Redis TTL settings now require positive integers.
 
 ## [0.17.0] - 2026-12-30
 
