@@ -39,15 +39,22 @@ def test_one_file_per_tenant_named_by_hash(sharded, tmp_path):
     assert not any("acme" in n or "globex" in n for n in os.listdir(tmp_path / "mem"))
 
 
-def test_directory_and_files_are_private(tmp_path):
+def test_new_directory_and_files_are_private(tmp_path):
     d = tmp_path / "mem"
-    d.mkdir(mode=0o755)
-    os.chmod(d, 0o755)
     s = ShardedStore(d)
     s.add(A, "x y")
     assert mode(d) == 0o700
     for n in os.listdir(d):
         assert mode(d / n) == 0o600, n
+    s.close()
+
+
+def test_existing_directory_removes_other_access_but_preserves_group_bits(tmp_path):
+    d = tmp_path / "mem"
+    d.mkdir(mode=0o777)
+    os.chmod(d, 0o777)
+    s = ShardedStore(d)
+    assert mode(d) == 0o770
     s.close()
 
 
