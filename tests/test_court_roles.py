@@ -166,3 +166,8 @@ def test_a_model_that_tries_again_is_told_what_a_refusal_means():
     asked = seen[-1][1]["content"]
     assert "unverified_number (a number in text is not in any document" in asked and "; something_else\n" in asked
     assert "Do not write your working" in seen[-1][0]["content"]
+
+
+def test_the_prompts_say_what_closing_needs():
+    assert "one exact quote in quotes for each document" in roles._ASK["answer"]
+    assert "keeps the claim open" in roles._ASK["defend"] and "no_locator" in roles._HINTS
