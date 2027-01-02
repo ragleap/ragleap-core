@@ -753,21 +753,42 @@ flowchart TD
 Synced context is stored per user identifier. It is not yet injected into chat answers (see the known limitations below).
 
 RagLeap Core connects to external databases and business tools, syncing
-per-user context to personalize RAG responses. Nine connectors are included: MySQL, PostgreSQL, MongoDB, generic REST APIs, Salesforce, HubSpot, Shopify, Google Sheets, and Stripe. Newer connector code for CSV upload, Airtable, BigQuery, Snowflake, WooCommerce, Notion, Slack, Gmail and Razorpay is also in the repo; treat those as experimental until you have verified them against your own account (tracked in #27).
+per-user context to personalize RAG responses. All 18 source types have connector implementations:
+MySQL, PostgreSQL, MongoDB, generic REST APIs, Salesforce, HubSpot, Shopify,
+Google Sheets, Stripe, CSV upload, Slack, Notion, Airtable, Razorpay,
+WooCommerce, Snowflake, BigQuery, and Gmail. The eight external connectors
+requested in [#27](https://github.com/ragleap/ragleap-core/issues/27) were
+added by [#209](https://github.com/ragleap/ragleap-core/pull/209),
+[#219](https://github.com/ragleap/ragleap-core/pull/219),
+[#220](https://github.com/ragleap/ragleap-core/pull/220),
+[#223](https://github.com/ragleap/ragleap-core/pull/223),
+[#227](https://github.com/ragleap/ragleap-core/pull/227),
+[#229](https://github.com/ragleap/ragleap-core/pull/229),
+[#240](https://github.com/ragleap/ragleap-core/pull/240), and
+[#254](https://github.com/ragleap/ragleap-core/pull/254). Their presence in
+the connector factory and mocked tests is not evidence of live verification;
+treat these external connectors as experimental until verified against an
+account you are authorized to use (see #27 for tracking). CSV upload is a
+separate local source and does not need an external account.
 
 Every CRM/SaaS connector uses credentials you provide directly — a
 username/password, a private-app token, an admin API token, a
 service-account JSON file, or a secret key, depending on the service.
-None require registering an OAuth app; nothing here depends on RagLeap
-owning any third-party developer account.
+Nothing here depends on RagLeap owning a third-party developer account.
+Gmail is the exception to static credentials: bring your own registered OAuth
+client and an externally obtained refresh token; RagLeap does not perform the
+OAuth consent flow.
 
 Credentials are encrypted at rest (Fernet/AES-128) before being stored.
 
 **Setup:**
 1. Generate an encryption key: `python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
 2. Set `ADDON_ENCRYPTION_KEY` in `.env` to that value
-3. Install the SDK for the connector(s) you want (each is optional — see
-   `requirements.txt`)
+3. Install the SDK for the connector(s) you want (see `requirements.txt`).
+   Snowflake (`snowflake-connector-python`), BigQuery
+   (`google-cloud-bigquery`), and Gmail (`google-api-python-client` and
+   `google-auth`) are optional SDKs imported lazily and are not listed as
+   direct requirements.
 4. Create a data source: `POST /integrations` with `name`, `source_type`,
    and the relevant credential fields
 5. Test it: `POST /integrations/{id}/test`
@@ -779,10 +800,11 @@ credential encryption (checked as actual ciphertext in the database,
 not just assumed) all confirmed working.
 
 **Known limitations:**
-- 9 of the 18 source types listed in the retired hosted platform's UI have
-  real connectors here. CSV Upload, Snowflake, BigQuery, WooCommerce,
-  Airtable, Notion, Razorpay, Slack, and Gmail are good-first-issue
-  candidates for anyone wanting to add one
+- Implemented does not mean live-verified. The eight external additions
+  above have mocked connection and fetch tests; live validation against
+  authorized accounts is separate work. Some vendor SDKs still make their
+  own network calls outside the shared HTTP client (see
+  [HTTP client status](docs/http-client.md)).
 - Sync is on-demand only (`POST /integrations/{id}/sync`) — no
   scheduled background sync yet, though the schema tracks
   `sync_interval_minutes` for a future Celery-beat-equivalent
