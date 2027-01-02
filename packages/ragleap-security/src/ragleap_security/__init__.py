@@ -13,7 +13,7 @@ from ragleap_security.ratelimit import Decision, RateLimiter, RateLimitError, SQ
 from ragleap_security.scope import Scope, ScopeError, require_scope
 from ragleap_security.secrets import SecretError, SecretStr, from_env, redact
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 __all__ = [
     "AuditError", "AuditLog", "CryptoError", "Deadline", "Decision", "GENESIS", "IntegrityError", "IntegrityResult",

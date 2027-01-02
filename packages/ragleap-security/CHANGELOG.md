@@ -5,13 +5,22 @@ loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Fixed (read first)
+## [0.4.1] - 2027-01-02
 
-- Creating a second `SQLiteRateLimiter` or `SQLiteCanaryStore` for a file no longer drops the SQLite locks the same process already holds on it. Before, another process could then take the write lock during an open transaction. 0.4.0 has this bug.
+A fix release. No new features.
+
+### Behaviour changes (read first)
+
+- `Deadline(seconds)` refuses infinity, NaN and integers too large for a float with `ValueError`. Before, `float("inf")` meant no deadline. `FetchPolicy` already limited its timeout to 120 seconds.
+- Opening an existing `SQLiteRateLimiter` file that this process owns removes the access of other users. Owner and group access are kept.
 
 ### Fixed
 
-- Reopening an existing SQLite rate-limit file tightens permissions only when the current process owns the file.
+- Creating a second `SQLiteRateLimiter` or `SQLiteCanaryStore` for a file no longer drops the SQLite locks the same process already holds on it. Before, another process could then take the write lock during an open transaction. 0.4.0 has this bug.
+
+### Thanks
+
+- Amardeep Singh, for the deadline and file permission fixes.
 
 ## [0.4.0] - 2026-11-26
 
