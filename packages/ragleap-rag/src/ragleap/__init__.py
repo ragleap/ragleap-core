@@ -818,6 +818,19 @@ class RagLeap:
         import asyncio
         return await asyncio.to_thread(self.ingest_video, filename, raw_bytes, transcriber, metadata)
 
+    async def aupdate_document(
+        self,
+        document_id: str,
+        text: str,
+        filename: Optional[str] = None,
+        metadata: Optional[Dict] = None,
+    ) -> IngestResult:
+        """Async version of update_document(). See aingest() for details."""
+        import asyncio
+        return await asyncio.to_thread(
+            self.update_document, document_id, text, filename, metadata
+        )
+
     async def ingest_batch(
         self,
         items: List[Dict],
@@ -1035,6 +1048,7 @@ for _name in (
     "list_documents", "delete_document", "update_document",
     "aingest", "aingest_text", "aingest_url", "aingest_image", "aingest_audio", "aingest_video",
     "ingest_batch", "aask", "aask_stream", "alist_documents", "adelete_document",
+    "aupdate_document",
 ):
     setattr(RagLeap, _name, _guard_unscoped(getattr(RagLeap, _name), _name))
 del _name

@@ -158,3 +158,37 @@ async def test_ingest_batch_file_item_keeps_metadata(rag):
     ])
     assert results[0]["success"] is True
     assert seen == [("m.txt", {"team": "x"})]
+
+
+@pytest.mark.asyncio
+async def test_aupdate_document_forwards_arguments_and_result():
+    from ragleap import RagLeap
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._require_tenant = False
+    calls = []
+    result = object()
+    rag.update_document = lambda document_id, text, filename=None, metadata=None: (
+        calls.append((document_id, text, filename, metadata)) or result
+    )
+
+    assert await rag.aupdate_document(
+        "d1", "new text", "renamed.txt", {"category": "new"}
+    ) is result
+    assert await rag.aupdate_document("d2", "another version") is result
+    assert calls == [
+        ("d1", "new text", "renamed.txt", {"category": "new"}),
+        ("d2", "another version", None, None),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_aupdate_document_honors_require_tenant_guard():
+    from ragleap import RagLeap
+    from ragleap.tenant import TenantRequiredError
+
+    rag = RagLeap.__new__(RagLeap)
+    rag._require_tenant = True
+
+    with pytest.raises(TenantRequiredError):
+        await rag.aupdate_document("d1", "new text")
