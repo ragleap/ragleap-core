@@ -47,7 +47,7 @@ from ragleap.tenant import TenantRagLeap, TenantRequiredError
 
 logger = logging.getLogger(__name__)
 
-__version__ = "0.18.0"
+__version__ = "0.19.0"
 __all__ = ["RagLeap", "ProviderConfig", "EmbeddingConfig", "IngestResult", "TranscriptionConfig", "VectorBackend", "PgVectorBackend", "TenantRagLeap", "TenantRequiredError"]
 DEFAULT_BATCH_CONCURRENCY = 8
 MAX_BATCH_CONCURRENCY = 64

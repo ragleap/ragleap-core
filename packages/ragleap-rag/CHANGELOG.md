@@ -5,8 +5,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.19.0] - 2027-01-02
+
 ### Added
 - Opt-in corrective retrieval: `ask(retrieval_grader=...)` retries the search once with a rewritten query when your grader rejects the chunks. Whether it improves answers has not been measured.
+- `RagLeap.aupdate_document()`.
+- Tenant views have `iter_documents()`.
+
+### Fixed
+- Query cache capacity and Redis TTL settings now require positive integers.
+- The in-memory query embedding cache now synchronizes concurrent reads, writes, clears, and statistics.
+- Redis query-cache reads reject and remove malformed, non-finite, or incorrectly shaped embedding entries.
 
 ## [0.18.0] - 2027-01-01
 
@@ -32,15 +41,6 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 - Embedding and query-rewrite failure logs no longer include provider error messages.
-### Fixed
-
-- Query cache capacity and Redis TTL settings now require positive integers.
-### Fixed
-
-- The in-memory query embedding cache now synchronizes concurrent reads, writes, clears, and statistics.
-### Fixed
-
-- Redis query-cache reads reject and remove malformed, non-finite, or incorrectly shaped embedding entries.
 
 ## [0.17.0] - 2026-12-30
 
