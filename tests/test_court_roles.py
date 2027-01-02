@@ -152,3 +152,17 @@ def test_a_copied_placeholder_is_never_an_answer(copied):
     reply = json.dumps({"text": "Co-occurrence does not prove causation.", "value": copied})
     built = roles.build(*setup("one"), lambda *a: {"ok": True, "text": reply})
     assert "value" not in built["answer"]("q", [], [])
+
+
+def test_a_model_that_tries_again_is_told_what_a_refusal_means():
+    seen = []
+
+    def send(choice, messages):
+        seen.append(messages)
+        return {"ok": True, "text": '{"missing": "x"}'}
+
+    built = roles.build(*setup("one"), send)
+    built["answer"]("q", [], ["unverified_number", "something_else"])
+    asked = seen[-1][1]["content"]
+    assert "unverified_number (a number in text is not in any document" in asked and "; something_else\n" in asked
+    assert "Do not write your working" in seen[-1][0]["content"]
