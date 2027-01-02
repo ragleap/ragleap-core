@@ -44,7 +44,7 @@ from core import office
 from core import document_store as core_documents
 from core import settings as core_settings
 from core import vector_dims as core_vector_dims
-from core import setup_status
+from core import setup_status, diagnostics
 from core import observability
 from core import folder_ingest
 from core import audit
@@ -1973,6 +1973,17 @@ def test_embedding_connection():
 def get_setup_status():
     """Read-only setup checklist for the AI Office Setup tab. Never returns secrets or error text."""
     return setup_status.build(api_key_set=bool(RAGLEAP_API_KEY))
+
+
+@app.get("/diagnostics", include_in_schema=False)
+def diagnostics_bundle():
+    """Opt-in, administrator-only export of redacted deployment status."""
+    if not diagnostics.enabled() or not RAGLEAP_API_KEY:
+        raise HTTPException(status_code=404, detail="Not Found")
+    return diagnostics.build(
+        core_version=app.version,
+        api_key_set=bool(RAGLEAP_API_KEY),
+    )
 
 
 @app.get("/usage/summary")

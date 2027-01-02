@@ -80,7 +80,7 @@ def test_the_table_and_the_allowed_user_list_agree():
     for node in ast.parse(open(path, encoding="utf-8").read()).body:
         if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "ALLOWED_USERS" for t in node.targets):
             allowed = ast.literal_eval(node.value)
-    assert allowed is not None and sorted(CALLERS) == sorted(x for x in allowed if x != "core/api.py")
+    assert allowed is not None and sorted(CALLERS) == sorted(x for x in allowed if x not in ("core/api.py", "core/diagnostics.py"))   # these two only read counters
 
 
 def test_nobody_imports_the_client_functions_under_another_name():
