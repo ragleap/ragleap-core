@@ -13,7 +13,9 @@ since an embedding is a pure function of (text, model).
 """
 import hashlib
 import logging
+import math
 import re
+import threading
 from collections import OrderedDict
 from typing import List, Optional, Tuple
 
@@ -21,44 +23,72 @@ logger = logging.getLogger(__name__)
 _REDIS_PREFIX_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}\Z")
 
 
+def _validate_positive_integer(name: str, value: object) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
+
+
+def _validated_embedding(value) -> Optional[List[float]]:
+    if not isinstance(value, list) or not value:
+        return None
+    normalized = []
+    for coordinate in value:
+        if isinstance(coordinate, bool) or not isinstance(coordinate, (int, float)):
+            return None
+        try:
+            number = float(coordinate)
+        except (OverflowError, ValueError):
+            return None
+        if not math.isfinite(number):
+            return None
+        normalized.append(number)
+    return normalized
+
+
 class QueryEmbeddingCache:
     """Simple in-memory LRU cache for query embeddings."""
 
     def __init__(self, max_size: int = 1000):
+        _validate_positive_integer("max_size", max_size)
         self.max_size = max_size
         self._store: OrderedDict[Tuple[str, str], List[float]] = OrderedDict()
         self.hits = 0
         self.misses = 0
+        self._lock = threading.RLock()
 
     def _key(self, query: str, model: str) -> Tuple[str, str]:
         return (model, query)
 
     def get(self, query: str, model: str) -> Optional[List[float]]:
         key = self._key(query, model)
-        if key in self._store:
-            self._store.move_to_end(key)  # mark as recently used
-            self.hits += 1
-            return list(self._store[key])
-        self.misses += 1
-        return None
+        with self._lock:
+            if key in self._store:
+                self._store.move_to_end(key)  # mark as recently used
+                self.hits += 1
+                return list(self._store[key])
+            self.misses += 1
+            return None
 
     def set(self, query: str, model: str, embedding: List[float]) -> None:
         key = self._key(query, model)
-        self._store[key] = list(embedding)
-        self._store.move_to_end(key)
-        if len(self._store) > self.max_size:
-            self._store.popitem(last=False)  # evict least recently used
-            logger.debug("Cache full; evicted the least recently used query embedding.")
+        with self._lock:
+            self._store[key] = list(embedding)
+            self._store.move_to_end(key)
+            if len(self._store) > self.max_size:
+                self._store.popitem(last=False)  # evict least recently used
+                logger.debug("Cache full; evicted the least recently used query embedding.")
 
     def clear(self) -> None:
-        self._store.clear()
-        self.hits = 0
-        self.misses = 0
+        with self._lock:
+            self._store.clear()
+            self.hits = 0
+            self.misses = 0
 
     def stats(self) -> dict:
-        total = self.hits + self.misses
-        hit_rate = round(self.hits / total, 4) if total > 0 else 0.0
-        return {"hits": self.hits, "misses": self.misses, "hit_rate": hit_rate, "size": len(self._store)}
+        with self._lock:
+            total = self.hits + self.misses
+            hit_rate = round(self.hits / total, 4) if total > 0 else 0.0
+            return {"hits": self.hits, "misses": self.misses, "hit_rate": hit_rate, "size": len(self._store)}
 
 
 class RedisQueryEmbeddingCache:
@@ -87,6 +117,8 @@ class RedisQueryEmbeddingCache:
                 "key_prefix must be 1-128 ASCII letters, digits, ':', '.', '_' or '-' "
                 "and start with a letter or digit"
             )
+        _validate_positive_integer("max_size", max_size)
+        _validate_positive_integer("ttl_seconds", ttl_seconds)
         try:
             import redis
         except ImportError as e:
@@ -111,15 +143,26 @@ class RedisQueryEmbeddingCache:
         key = self._key(query, model)
         raw = self._client.get(key)
         if raw is not None:
-            self.hits += 1
-            return json.loads(raw)
+            try:
+                embedding = _validated_embedding(json.loads(raw))
+            except (TypeError, ValueError, RecursionError):
+                embedding = None
+            if embedding is not None:
+                self.hits += 1
+                return embedding
+            self._client.delete(key)
+            self.misses += 1
+            return None
         self.misses += 1
         return None
 
     def set(self, query: str, model: str, embedding: List[float]) -> None:
         import json
         key = self._key(query, model)
-        self._client.set(key, json.dumps(embedding), ex=self.ttl_seconds)
+        normalized = _validated_embedding(embedding)
+        if normalized is None:
+            raise ValueError("embedding must be a non-empty list of finite numbers")
+        self._client.set(key, json.dumps(normalized, allow_nan=False), ex=self.ttl_seconds)
 
     def clear(self) -> None:
         cursor = 0
