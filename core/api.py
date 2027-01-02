@@ -2008,9 +2008,12 @@ def delete_uploaded_document(document_id: str):
 
 
 @app.get("/agent-runs")
-def list_agent_runs(limit: int = 50, status: str | None = None):
+def list_agent_runs(limit: int = 50, status: str | None = None, cursor: str | None = None):
     """Agent-loop runs, newest first (status: running, waiting_approval, done, failed, rejected, budget, cancelled)."""
-    return {"runs": agent_loop.list_runs(limit=limit, status=status)}
+    try:
+        return agent_loop.list_runs_page(limit=limit, status=status, cursor=cursor)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid cursor.") from exc
 
 
 @app.get("/agent-runs/{run_id}")

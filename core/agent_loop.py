@@ -18,6 +18,7 @@ choosing the next. Safety properties:
 - a final tools-disabled pass writes a short summary from the results
 The loop never raises into the caller.
 """
+import base64
 import hashlib
 import json
 import logging
@@ -48,6 +49,7 @@ FINISHED_STATUSES = ("done", "failed", "rejected", "budget", "cancelled")
 CANCEL_STALE_SECONDS = 900   # a run still "running" this long after its last update has no live thread (for example after a restart)
 MAX_TREE_NODES = 200
 MAX_TREE_DEPTH = 8
+MAX_RUN_PAGE_SIZE = 200
 
 
 class _BudgetBlocked(Exception):
@@ -207,22 +209,90 @@ def start_key_counts() -> List[Dict]:
         conn.close()
 
 
-def list_runs(limit: int = 50, status: Optional[str] = None) -> List[Dict]:
+def _encode_run_cursor(created_at, run_id: str) -> str:
+    created = (
+        created_at.isoformat()
+        if hasattr(created_at, "isoformat")
+        else str(created_at)
+    )
+    payload = json.dumps(
+        {"version": 1, "created_at": created, "id": str(run_id)},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+
+
+def _decode_run_cursor(cursor: str):
+    """Return the timestamp and UUID boundary encoded by a run-list cursor."""
+    if not isinstance(cursor, str) or not cursor or len(cursor) > 512:
+        raise ValueError("invalid cursor")
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        payload = json.loads(base64.b64decode(padded, altchars=b"-_", validate=True))
+        if (
+            not isinstance(payload, dict)
+            or set(payload) != {"version", "created_at", "id"}
+            or type(payload["version"]) is not int
+            or payload["version"] != 1
+            or not isinstance(payload["created_at"], str)
+            or not isinstance(payload["id"], str)
+        ):
+            raise ValueError("invalid cursor")
+        created_at = datetime.fromisoformat(payload["created_at"])
+        if created_at.tzinfo is None or created_at.utcoffset() is None:
+            raise ValueError("invalid cursor")
+        run_id = uuid.UUID(payload["id"])
+        return created_at, run_id
+    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise ValueError("invalid cursor") from exc
+
+
+def list_runs_page(
+    limit: int = 50,
+    status: Optional[str] = None,
+    cursor: Optional[str] = None,
+) -> Dict:
+    """List one stable, tenant-scoped page of agent runs and its next cursor."""
+    page_size = max(1, min(int(limit), MAX_RUN_PAGE_SIZE))
+    boundary = _decode_run_cursor(cursor) if cursor is not None else None
     conn = get_connection()
     try:
         cur = conn.cursor()
         sql, params = f"SELECT {_COLS} FROM agent_runs", []
+        conditions = []
         if status in RUN_STATUSES:
-            sql += " WHERE status = %s"
+            conditions.append("status = %s")
             params.append(status)
-        sql += " ORDER BY created_at DESC LIMIT %s"
-        params.append(max(1, min(int(limit), 200)))
+        if boundary is not None:
+            conditions.append("(created_at, id) < (%s, %s)")
+            params.extend((boundary[0], str(boundary[1])))
+        if conditions:
+            sql += " WHERE " + " AND ".join(conditions)
+        sql += " ORDER BY created_at DESC, id DESC LIMIT %s"
+        params.append(page_size + 1)
         cur.execute(sql, params)
         rows = cur.fetchall()
         cur.close()
-        return [_row(r) for r in rows]
+        has_more = len(rows) > page_size
+        page_rows = rows[:page_size]
+        runs = [_row(row) for row in page_rows]
+        columns = _COLS.split(", ")
+        next_cursor = (
+            _encode_run_cursor(
+                page_rows[-1][columns.index("created_at")],
+                page_rows[-1][columns.index("id")],
+            )
+            if has_more and page_rows
+            else None
+        )
+        return {"runs": runs, "next_cursor": next_cursor}
     finally:
         conn.close()
+
+
+def list_runs(limit: int = 50, status: Optional[str] = None) -> List[Dict]:
+    """Backward-compatible list-only interface for existing internal callers."""
+    return list_runs_page(limit=limit, status=status)["runs"]
 
 
 def get_run(run_id: str) -> Optional[Dict]:
