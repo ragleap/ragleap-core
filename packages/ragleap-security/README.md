@@ -2,7 +2,9 @@
 
 Small, auditable security primitives for the ragleap libraries. The core is standard library only; encryption is an optional extra. Alpha. **Not independently audited**: see `docs/threat-model.md` for exactly what is and is not defended.
 
-## What is in 0.4.0
+## What is in 0.4.1
+
+0.4.1 is a fix release: SQLite locks are kept when a second store is made, `Deadline` must be finite, and a reopened rate-limit file is closed to other users (see the changelog).
 
 From 0.1.0:
 
@@ -85,6 +87,6 @@ Encryption does not protect data while the program is running, and does not help
 
 Without the `cryptography` package the crypto tests are skipped and everything else still runs.
 
-## Not in 0.4.0
+## Not in 0.4.1
 
 Watermarks and network beacons for canaries (deliberately not built: weak evidence, and no infrastructure for beacons), `pin`, POST and other methods in `net`, public-key signatures, streaming encryption for very large files, a policy engine, output detectors and a red-team harness are planned (issue #899) and not available yet.
