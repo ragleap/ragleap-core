@@ -92,6 +92,26 @@ def test_any_successful_http_status_passes_connection_test(server, status):
     )
 
 
+@pytest.mark.parametrize(
+    ("body", "type_name"),
+    [(b'"not a record list"', "str"), (b"17", "int"), (b"true", "bool")],
+)
+def test_scalar_json_responses_are_not_silently_treated_as_empty(server, body, type_name):
+    server.answers["/scalar"] = (200, body)
+
+    with pytest.raises(
+        RuntimeError,
+        match="REST API returned unsupported JSON type: " + type_name,
+    ):
+        _conn(_url(server, "/scalar")).fetch_data()
+
+
+def test_json_null_is_an_explicit_empty_rest_result(server):
+    server.answers["/null"] = (200, b"null")
+
+    assert _conn(_url(server, "/null")).fetch_data() == []
+
+
 def test_the_api_key_and_headers_are_sent(server):
     _conn(_url(server), headers={"X-Tenant": "7"}, key="k123").fetch_data()
     sent = server.seen[0]["headers"]
