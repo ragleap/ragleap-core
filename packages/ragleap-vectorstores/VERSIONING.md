@@ -1,6 +1,6 @@
-# ragleap-vectorstores versioning policy (DRAFT)
+# ragleap-vectorstores versioning policy
 
-**Status: DRAFT.** A proposal, not a commitment until the maintainer adopts it.
+**Status: rules adopted on 2027-01-02.** The package is still before 1.0.0, and the gates below are not yet met.
 
 ## Rules
 
