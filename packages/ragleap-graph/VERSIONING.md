@@ -119,6 +119,13 @@ stable (no breaking changes without a major version bump):
   alongside this (currently `>=3.10` in `pyproject.toml`, no explicit
   policy on when that floor moves)?
 
+## Experimental
+
+These may change in a minor version and are not covered by the rules above.
+
+- Communities: `detect_communities()`, `refresh_communities()`, `find_communities()` and `include_communities`.
+- The `backfill_*()` migration helpers.
+
 ## Public surface today (generated from the code)
 
 The list earlier in this file is older. This one includes what was added since.

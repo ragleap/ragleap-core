@@ -5,6 +5,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `GraphRetriever.retrieve()` accepts `user_id`, so graph context can be read for data stored under a user.
+
 ## [0.11.1] - 2027-01-01
 
 ### Security
