@@ -1,5 +1,15 @@
 # ragleap-graph Versioning Policy (Draft — v1.0 readiness proposal)
 
+## Adopted rules (2027-01-02)
+
+These four rules are adopted. The rest of this file is still a draft.
+
+- Stable means: no removal, rename or behaviour-breaking default change of the public surface without a major version.
+- New optional parameters and new methods with unchanged defaults are allowed in a minor version.
+- A removal gets a `DeprecationWarning` for at least one minor version first, and the CHANGELOG names the replacement.
+- Names starting with `_`, storage layouts and performance are not covered.
+
+
 **Status: DRAFT.** This is a proposal for what a `v1.0` stability
 commitment would mean, written to be reviewed and either adopted,
 amended, or rejected by the maintainer. It is not itself a commitment
