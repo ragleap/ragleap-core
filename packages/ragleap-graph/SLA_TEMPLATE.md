@@ -27,9 +27,10 @@ This template applies to:
 - `ragleap-graph` (PyPI, open-source, MIT-licensed)
 
 It does **not** apply to:
-- The commercial `ragleap.com` multi-tenant SaaS platform (has, or should
-  have, its own separate, dedicated SLA — this template is written for
-  the open-source libraries only)
+- A future managed or hosted offering. The former commercial SaaS product
+  was retired on 2026-11-19, and managed hosting, support and SLAs remain
+  planned but not built (see the [roadmap](../../ROADMAP.md)). This
+  template is only for the open-source libraries.
 - The self-hosted edition installer/admin panel (arguably needs its own
   version of this document, since self-hosted customers have different
   failure modes — e.g. "the installer failed on their infrastructure" vs.
@@ -56,10 +57,16 @@ premature and should be trimmed to just the Community tier.
 | Low | Cosmetic, documentation, feature request | No commitment | Best-effort |
 
 **These numbers are placeholders.** Real numbers require deciding:
-- Is this a solo-maintainer commitment (Joseph personally) or does it
-  assume a support team that doesn't exist yet?
+- Would this be a solo-maintainer commitment, or would it require a
+  support team that does not exist yet?
 - What happens if a critical issue lands during a non-working period?
   Realistic answer for a solo maintainer: probably nothing formal yet.
+
+Security vulnerabilities are not ordinary public support tickets. Use
+the existing [private vulnerability reporting process](../../SECURITY.md#reporting-a-vulnerability).
+That policy describes what reporters can currently expect and explicitly
+states that there is no formal SLA; the critical row above creates no
+new commitment.
 
 ## 4. What's explicitly NOT covered
 
@@ -78,9 +85,9 @@ premature and should be trimmed to just the Community tier.
 **Not applicable to the open-source packages themselves** — they run on
 the customer's own infrastructure, so "uptime" is the customer's
 responsibility, not something RagLeap can commit to for self-hosted
-usage. If this SLA is ever extended to cover the commercial SaaS
-(`ragleap.com`), that needs an entirely separate uptime/availability
-section with real historical numbers, not present in this template.
+usage. A future managed or hosted offering would need its own separately
+reviewed uptime/availability commitments supported by actual monitoring
+and historical measurements. None are supplied by this template.
 
 ## 6. Data handling & audit logging
 
@@ -105,8 +112,9 @@ counsel input.
       anyone as binding
 - [ ] Decide realistic response-time numbers based on actual maintainer
       capacity, not aspirational ones
-- [ ] Decide whether self-hosted and SaaS need separate SLA documents
-      (likely yes, given very different failure modes)
+- [ ] If managed hosting is built, decide whether self-hosted and hosted
+      offerings need separate SLA documents, given their different
+      failure modes
 - [ ] Cross-reference with `VERSIONING.md` (draft, #177) — the SLA's
       "which versions are supported" section should match whatever
       deprecation policy is eventually adopted there
