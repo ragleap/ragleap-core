@@ -4,6 +4,10 @@ All notable changes to ragleap-phone are recorded here, in the Keep a Changelog 
 
 ## [Unreleased]
 
+### Fixed
+
+- `JitterEstimator.observe()` refuses invalid RTP timestamps and non-finite arrival times before state changes.
+
 ### Security
 
 - `RtpMediaEndpoint` requires an actual boolean for its non-loopback bind opt-in.

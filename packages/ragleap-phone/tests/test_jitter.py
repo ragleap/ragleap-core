@@ -58,3 +58,21 @@ def test_milliseconds_converts_from_timestamp_units():
     for bad in (0, -1, True, 1.5, "8000"):
         with pytest.raises(ValueError):
             JitterEstimator(bad)
+
+
+@pytest.mark.parametrize("timestamp", [-1, 0x100000000, True, 1.5, "1"])
+def test_observe_rejects_invalid_rtp_timestamps_without_mutating_state(timestamp):
+    est = JitterEstimator()
+    est.observe(10, 0.0)
+    with pytest.raises(ValueError, match="rtp_timestamp"):
+        est.observe(timestamp, 0.02)
+    assert est.count == 1 and est._prev == (10, 0.0) and est.samples == 0.0
+
+
+@pytest.mark.parametrize("arrival", [float("nan"), float("inf"), float("-inf"), True, "0.02", 10**400])
+def test_observe_rejects_non_finite_or_non_numeric_arrival_without_mutating_state(arrival):
+    est = JitterEstimator()
+    est.observe(10, 0.0)
+    with pytest.raises(ValueError, match="arrival_seconds"):
+        est.observe(170, arrival)
+    assert est.count == 1 and est._prev == (10, 0.0) and est.samples == 0.0
