@@ -108,3 +108,18 @@ stable (no breaking changes without a major version bump):
 - Should there be a formal "supported Python versions" commitment
   alongside this (currently `>=3.10` in `pyproject.toml`, no explicit
   policy on when that floor moves)?
+
+## Public surface today (generated from the code)
+
+The list earlier in this file is older. This one includes what was added since.
+
+- `GraphConfig` (`ragleap_graph/__init__.py`)
+- `GraphIndex` (`ragleap_graph/__init__.py`): constructor, `close()`, `extract_query_entities()`, `upsert_document()`, `find_documents_by_entities()`, `search_related_entities()`, `find_relations()`, `document_entities()`, `find_entities_by_type()`, `find_lineage()`, `detect_communities()`, `refresh_communities()`, `find_communities()`, `backfill_user_id_defaults()`, `backfill_composite_key()`, `backfill_co_occurs_with_composite_key()`, `health_check()`
+- `ExtractionConfig` (`ragleap_graph/extraction.py`)
+- `ExtractedEntity` (`ragleap_graph/extraction.py`)
+- `LLMEntityExtractor` (`ragleap_graph/extraction.py`): constructor, `extract()`
+- `EntityDeduplicator` (`ragleap_graph/extraction.py`): constructor, `resolve()`
+- `ExtractedRelation` (`ragleap_graph/extraction.py`)
+- `LLMRelationExtractor` (`ragleap_graph/extraction.py`): constructor, `extract()`
+- `GraphRetrievalConfig` (`ragleap_graph/retrieval.py`)
+- `GraphRetriever` (`ragleap_graph/retrieval.py`): constructor, `retrieve()`
