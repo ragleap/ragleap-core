@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-29
+## [0.2.0] - 2027-01-02
 
 ### Added
 - Optional `BackgroundExporter` with a bounded pending queue, one daemon worker,
