@@ -755,7 +755,9 @@ async def whatsapp_webhook(request: Request):
             for change in entry.get("changes", []):
                 value = change.get("value", {})
                 for message in value.get("messages", []):
-                    if documents.handle(message, value.get("metadata"), signed=bool(signature)):
+                    # Download and ingestion are synchronous; keep the event loop responsive.
+                    if await asyncio.to_thread(documents.handle, message, value.get("metadata"),
+                                               signed=bool(signature)):
                         continue
                     text = (message.get("text") or {}).get("body", "")
                     meta_from = message.get("from", "")
